@@ -110,7 +110,7 @@ function Get-CAInvIntuneCompliance {
         New-CAInvRecord -Domain $domain -CheckId 'Device-03' -ObjectType 'Device' `
             -Property 'complianceState' -ObservedValue "$compliant of $($managed.Count) managed devices compliant." `
             -Status ($(if ($d03Gap) { 'Gap' } else { 'Ready' })) -GraphSource 'GET /deviceManagement/managedDevices' `
-            -Recommendation ($(if ($d03Gap) { 'No managed device is compliant. A policy that requires a compliant device would lock out every user until at least one device is enrolled and compliant. Enroll and verify a pilot device first.' } else { $null })) | Out-Null
+            -Recommendation ($(if (-not $d03Gap) { $null } elseif ($managed.Count -eq 0) { 'Intune returned no managed devices (the read itself succeeded). If devices are expected, check that they are enrolled in this tenant. A policy that requires a compliant device would lock out every user until at least one device is enrolled and compliant.' } else { 'No managed device is compliant. A policy that requires a compliant device would lock out every user until at least one device is enrolled and compliant. Enroll and verify a pilot device first.' })) | Out-Null
     }
 
     $dmsResp = Invoke-CAInvGraph -Uri 'deviceManagement/settings' -ApiVersion 'beta'
