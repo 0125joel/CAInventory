@@ -164,7 +164,7 @@
     },
     "x509CertificateSingleFactor": {
       "label": "Certificate (single-factor)",
-      "weight": 5,
+      "weight": 0,
       "mfaStrength": false,
       "modes": [
         "x509CertificateSingleFactor"

@@ -66,7 +66,10 @@ function Get-CAInvIntuneCompliance {
     $byPlatform = @{}
     foreach ($p in $policies) {
         $plat = & $platformOf $p
-        $assigned = @(Get-CAInvProp $p 'assignments' @()).Count -gt 0
+        # An exclusion-only assignment targets nobody: only count assignments that include someone.
+        $assigned = @(@(Get-CAInvProp $p 'assignments' @()) | Where-Object {
+                [string](Get-CAInvProp (Get-CAInvProp $_ 'target') '@odata.type' '') -notmatch 'exclusion'
+            }).Count -gt 0
         if (-not $byPlatform.ContainsKey($plat)) { $byPlatform[$plat] = [PSCustomObject]@{ Total = 0; Assigned = 0 } }
         $byPlatform[$plat].Total++
         if ($assigned) { $byPlatform[$plat].Assigned++ }
@@ -103,9 +106,11 @@ function Get-CAInvIntuneCompliance {
     if ($ctx.PSObject.Properties.Name -contains 'ManagedDevices') {
         $managed = @($ctx.ManagedDevices)
         $compliant = @($managed | Where-Object { (Get-CAInvProp $_ 'complianceState' '') -eq 'compliant' }).Count
+        $d03Gap = ($compliant -eq 0)
         New-CAInvRecord -Domain $domain -CheckId 'Device-03' -ObjectType 'Device' `
             -Property 'complianceState' -ObservedValue "$compliant of $($managed.Count) managed devices compliant." `
-            -Status 'Ready' -GraphSource 'GET /deviceManagement/managedDevices' | Out-Null
+            -Status ($(if ($d03Gap) { 'Gap' } else { 'Ready' })) -GraphSource 'GET /deviceManagement/managedDevices' `
+            -Recommendation ($(if ($d03Gap) { 'No managed device is compliant. A policy that requires a compliant device would lock out every user until at least one device is enrolled and compliant. Enroll and verify a pilot device first.' } else { $null })) | Out-Null
     }
 
     $dmsResp = Invoke-CAInvGraph -Uri 'deviceManagement/settings' -ApiVersion 'beta'

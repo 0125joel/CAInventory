@@ -133,51 +133,80 @@ function Get-CAInvPrivilegedAccess {
             -ObjectType 'Policy' -Property 'roleActivationPolicy' `
             -GraphSource 'GET /policies/roleManagementPolicies' `
             -Consequence ('Without PIM, there is no role activation policy to assess.')) {
-        $rmpResp = Invoke-CAInvGraph -Uri "policies/roleManagementPolicies?`$filter=scopeId eq '/' and scopeType eq 'Directory'" -ApiVersion 'v1.0'
-        if ($rmpResp.Failed) {
+        # Role management policies are per role. Read the policy of each role Microsoft names for
+        # phishing-resistant MFA (config/admin-roles.json), falling back to Global Administrator.
+        # Rule ids follow Maester's reads (policy assignment per role, expand policy rules).
+        $recommendedNames = @(Get-CAInvProp $script:CAInvContext 'Config.AdminRoles.phishingResistantRecommended' @())
+        $targetRoles = @($roleDefMap.Values | Where-Object { $recommendedNames -contains $_.displayName } |
+                ForEach-Object { [PSCustomObject]@{ Id = [string]$_.id; Name = [string]$_.displayName } })
+        if ($targetRoles.Count -eq 0) {
+            $targetRoles = @([PSCustomObject]@{
+                    Id   = (Get-CAInvRoleTemplateId -Name 'globalAdministrator' -Fallback '62e90394-69f5-4237-9190-012177145e10')
+                    Name = 'Global Administrator'
+                })
+        }
+
+        $noMfa = [System.Collections.Generic.List[string]]::new()
+        $ctxOnly = [System.Collections.Generic.List[string]]::new()
+        $noJustification = [System.Collections.Generic.List[string]]::new()
+        $unreadable = [System.Collections.Generic.List[string]]::new()
+        $firstError = $null
+        $readable = 0
+        foreach ($tr in $targetRoles) {
+            $uri = "policies/roleManagementPolicyAssignments?`$filter=scopeId eq '/' and scopeType eq 'DirectoryRole' and roleDefinitionId eq '$($tr.Id)'&`$expand=policy(`$expand=rules)"
+            $pr = Invoke-CAInvGraph -Uri $uri -ApiVersion 'v1.0'
+            $assignment = if ($pr.Failed) { $null } else { @($pr.Value) | Select-Object -First 1 }
+            $rules = @(Get-CAInvProp $assignment 'policy.rules' @())
+            if ($pr.Failed -or $rules.Count -eq 0) {
+                [void]$unreadable.Add($tr.Name)
+                if ($pr.Failed -and -not $firstError) { $firstError = @($pr.ErrorMessage) }
+                continue
+            }
+            $readable++
+            $enablement = $rules | Where-Object { (Get-CAInvProp $_ 'id' '') -eq 'Enablement_EndUser_Assignment' } | Select-Object -First 1
+            $authCtx = $rules | Where-Object { (Get-CAInvProp $_ 'id' '') -eq 'AuthenticationContext_EndUser_Assignment' } | Select-Object -First 1
+            $enabledRules = @(Get-CAInvProp $enablement 'enabledRules' @())
+            $hasMfa = $enabledRules -contains 'MultiFactorAuthentication'
+            $hasCtx = ((Get-CAInvProp $authCtx 'isEnabled' $false) -eq $true)
+            if (-not $hasMfa -and -not $hasCtx) { [void]$noMfa.Add($tr.Name) }
+            elseif (-not $hasMfa) { [void]$ctxOnly.Add($tr.Name) }
+            if ($enabledRules -notcontains 'Justification') { [void]$noJustification.Add($tr.Name) }
+        }
+
+        if ($readable -eq 0) {
             New-CAInvRecord -Domain $domain -CheckId 'Identity-11' -ObjectType 'Policy' `
                 -Property 'roleActivationPolicy' -Status 'Not assessed' `
-                -NotAssessedReason ('Could not read roleManagementPolicies: {0}. May require Entra ID P2.' -f @($rmpResp.ErrorMessage)) `
-                -GraphSource 'GET /policies/roleManagementPolicies' | Out-Null
+                -NotAssessedReason ('Could not read the role management policy of any of the {0} role(s) checked: {1}. May require Entra ID P2.' -f @($targetRoles.Count, ($firstError -join '; '))) `
+                -GraphSource 'GET /policies/roleManagementPolicyAssignments' | Out-Null
         }
         else {
-            $orgDefault = @($rmpResp.Value) | Select-Object -First 1
-            if (-not $orgDefault) {
-                New-CAInvRecord -Domain $domain -CheckId 'Identity-11' -ObjectType 'Policy' `
-                    -Property 'roleActivationPolicy' -Status 'Not assessed' `
-                    -NotAssessedReason ('No organization-wide role activation policy found.') `
-                    -GraphSource 'GET /policies/roleManagementPolicies' | Out-Null
+            $id11Status = if ($noMfa.Count -gt 0) { 'Gap' }
+            elseif ($ctxOnly.Count -gt 0 -or $noJustification.Count -gt 0 -or $unreadable.Count -gt 0) { 'Review required' }
+            else { 'Ready' }
+            $observed = "{0} of {1} role(s) read. No MFA or authentication context on activation: {2}. Authentication context instead of MFA: {3}. No justification required: {4}. Not readable: {5}." -f @(
+                $readable, $targetRoles.Count,
+                $(if ($noMfa.Count) { $noMfa -join ', ' } else { 'none' }),
+                $(if ($ctxOnly.Count) { $ctxOnly -join ', ' } else { 'none' }),
+                $(if ($noJustification.Count) { $noJustification -join ', ' } else { 'none' }),
+                $(if ($unreadable.Count) { $unreadable -join ', ' } else { 'none' }))
+            $id11Recommendation = if ($noMfa.Count -gt 0) {
+                'Require MFA (or an authentication context) on PIM activation for the roles listed; without it, a compromised account can activate a privileged role without extra verification.'
             }
-            else {
-                $rulesResp = Invoke-CAInvGraph -Uri "policies/roleManagementPolicies/$($orgDefault.id)/rules" -ApiVersion 'v1.0'
-                if ($rulesResp.Failed) {
-                    New-CAInvRecord -Domain $domain -CheckId 'Identity-11' -ObjectType 'Policy' `
-                        -ObjectId $orgDefault.id -Property 'roleActivationPolicy' -Status 'Not assessed' `
-                        -NotAssessedReason ('Could not read activation rules: {0}' -f @($rulesResp.ErrorMessage)) `
-                        -GraphSource 'GET /policies/roleManagementPolicies/{id}/rules' | Out-Null
-                }
-                else {
-                    $enablementRule = @($rulesResp.Value) | Where-Object { (Get-CAInvProp $_ '@odata.type' '') -match 'EnablementRule' } | Select-Object -First 1
-                    $enabledRules = @(Get-CAInvProp $enablementRule 'enabledRules' @())
-                    $mfaRequired = $enabledRules -contains 'MultiFactorAuthentication'
-                    $justificationRequired = $enabledRules -contains 'Justification'
-
-                    $id11Status = if (-not $mfaRequired) { 'Gap' } elseif (-not $justificationRequired) { 'Review required' } else { 'Ready' }
-                    $id11Recommendation = if (-not $mfaRequired) {
-                        'Require MFA on PIM role activation; without this requirement, a compromised account can activate a privileged role without extra verification.'
-                    }
-                    elseif (-not $justificationRequired) {
-                        'Require a justification on PIM role activation; without an audit trail, there''s no way to trace afterward why a privileged role was activated.'
-                    }
-                    else { $null }
-                    New-CAInvRecord -Domain $domain -CheckId 'Identity-11' -ObjectType 'Policy' `
-                        -ObjectId $orgDefault.id -Property 'roleActivationRequirements' `
-                        -ObservedValue "MFA-on-activation=$mfaRequired; justification-required=$justificationRequired" `
-                        -Status $id11Status -ManualReview:($id11Status -eq 'Review required') `
-                        -GraphSource 'GET /policies/roleManagementPolicies/{id}/rules' `
-                        -Recommendation $id11Recommendation | Out-Null
-                }
+            elseif ($ctxOnly.Count -gt 0) {
+                'These roles use an authentication context on activation instead of the MFA requirement. Confirm that a Conditional Access policy targets that context and requires the strength you intend (see Foundation-15).'
             }
+            elseif ($noJustification.Count -gt 0) {
+                'Require a justification on PIM activation for the roles listed; without it there is no trail of why a privileged role was activated.'
+            }
+            elseif ($unreadable.Count -gt 0) {
+                'Some role policies could not be read; the result covers only the roles that were.'
+            }
+            else { $null }
+            New-CAInvRecord -Domain $domain -CheckId 'Identity-11' -ObjectType 'Policy' `
+                -Property 'roleActivationRequirements' -ObservedValue $observed `
+                -Status $id11Status -ManualReview:($id11Status -eq 'Review required') `
+                -GraphSource 'GET /policies/roleManagementPolicyAssignments' `
+                -Recommendation $id11Recommendation | Out-Null
         }
     }
 

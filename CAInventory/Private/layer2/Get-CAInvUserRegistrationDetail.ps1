@@ -28,8 +28,9 @@ function Get-CAInvUserRegistrationDetail {
         Split-CAInvUsersByActivity — same reasoning as Identity-02/Identity-04: a user who hasn't
         signed in for a long time won't get stuck once CA enforcement kicks in, and doesn't belong
         in the queue as a separately assessed migration risk. Unknown method types (not in the
-        map) count as the weakest level and are logged separately, so a missing mapping never
-        silently labels a user as 'strong enough'.
+        map) are logged separately. For the below-minimum verdict, an unmapped method is lenient on
+        purpose: the user only counts as below the minimum when the registration report does not
+        list them as MFA-registered either, so a missing mapping never creates a false gap.
 
         Also stores per user which
         authentication strengths they satisfy: SatisfiedStrengths and UncertainStrengths, computed
@@ -105,8 +106,7 @@ function Get-CAInvUserRegistrationDetail {
     $recommendedRoles = @(if ($adminRoleConfig) { @(Get-CAInvProp $adminRoleConfig 'phishingResistantRecommended' @()) } else { @() })
 
     $phishResistantMethods = @('fido2SecurityKey', 'windowsHelloForBusiness', 'passKeyDeviceBound',
-        'passKeyDeviceBoundAuthenticator', 'certificateBasedAuthentication', 'x509CertificateSingleFactor',
-        'x509CertificateMultiFactor')
+        'passKeyDeviceBoundAuthenticator', 'certificateBasedAuthentication', 'x509CertificateMultiFactor')
 
     $strengthMap = $null
     if ($script:CAInvContext.PSObject.Properties['Config'] -and $script:CAInvContext.Config -and $script:CAInvContext.Config.MethodStrengthMap) {

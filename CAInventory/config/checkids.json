@@ -200,7 +200,7 @@
       "category": "Authentication methods",
       "title": "Break-glass and registration campaign",
       "reviewQuestion": "Can the emergency account be reached by the registration campaign?",
-      "description": "A CA exclusion does not automatically stop a registration campaign (proof-up). This check looks at whether the emergency account falls within the campaign's targeting, since that can still render emergency access unusable.",
+      "description": "A CA exclusion does not automatically stop a registration campaign (proof-up). This check looks at whether the emergency account falls within the campaign's targeting, since that can still render emergency access unusable. An account that is only excluded through a nested group is Review required: Microsoft Learn does not say whether nested members are honored.",
       "reliability": "high",
       "defaultSeverity": "High",
       "selfDesigned": true
@@ -328,7 +328,7 @@
       "domain": "6.7",
       "category": "Registration campaign",
       "title": "Registration campaign status and configuration",
-      "description": "Records whether the registration campaign (proof-up nudge) is on, which method is targeted, and how the include/exclude targeting looks. Baseline context for who gets hit by a registration nudge unprompted. Note: state 'default' means Microsoft-managed and in practice targets all MFA-capable users.",
+      "description": "Records whether the registration campaign (proof-up nudge) is on, which method is targeted, and how the include/exclude targeting looks. Baseline context for who gets hit by a registration nudge unprompted. Gap when the state is enabled and enforceRegistrationAfterAllowedSnoozes is false, because users can then snooze indefinitely (Learn). State 'default' means Microsoft managed: Microsoft sets method and snooze settings and the targeting is not exposed, so this is Review required and all users are assumed in scope.",
       "reliability": "high",
       "defaultSeverity": "Info",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-mfa-registration-campaign"
@@ -340,7 +340,7 @@
       "category": "Registration campaign",
       "title": "Service account within the registration campaign",
       "reviewQuestion": "Can this account complete a registration prompt?",
-      "description": "Checks whether heuristically recognized old-school service/shared accounts fall within the campaign scope. A non-interactive account cannot complete a proof-up nudge and gets stuck once the allowed snoozes run out. Exclusion must use DIRECT targeting: as an individual user in excludeTargets or as a direct member of the exclusion group, since the campaign ignores nested group members. Name heuristic, so always confirm.",
+      "description": "Checks whether heuristically recognized old-school service/shared accounts fall within the campaign scope. A non-interactive account cannot complete a proof-up nudge and gets stuck once the allowed snoozes run out. Exclude such accounts explicitly, as a user in excludeTargets or as a direct member of the exclusion group; Learn does not document whether a nested member of an exclusion group is honored. Name heuristic, so always confirm.",
       "reliability": "low",
       "defaultSeverity": "Medium"
     },
@@ -349,11 +349,11 @@
       "layer": 2,
       "domain": "6.7",
       "category": "Registration campaign",
-      "title": "Direct members of campaign-targeted groups",
+      "title": "Nested members of campaign-targeted groups",
       "reviewQuestion": "Does the campaign reach everyone you want it to reach?",
-      "description": "The registration campaign resolves group targeting on DIRECT members; nested group members don't count. This check tests every targeted group (include and exclude). Nested members of an exclusion group still get nudged (the exclusion doesn't work, so Gap). Nested members of an include group don't get nudged (possible coverage gap, so review).",
+      "description": "Microsoft Learn does not document whether the registration campaign honors nested members of a targeted group. This check finds every targeted group (include and exclude) that has nested members and reports it as Review required, never as a proven gap. Learn does state that a user in both an excluded and an included group is excluded.",
       "reliability": "high",
-      "defaultSeverity": "High"
+      "defaultSeverity": "Medium"
     },
     {
       "checkId": "Foundation-03",
@@ -610,7 +610,7 @@
       "domain": "6.18",
       "category": "Intune compliance policies",
       "title": "Compliance policy per platform",
-      "description": "Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy. If it's missing for a platform, a CA control 'require compliant device' is meaningless for that platform.",
+      "description": "Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy. If it's missing for a platform, a CA control 'require compliant device' is meaningless for that platform. An assignment that only excludes groups targets nobody and does not count as assigned.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"
@@ -624,7 +624,7 @@
       "domain": "6.18",
       "category": "Intune compliance policies",
       "title": "Compliance status of devices",
-      "description": "Counts how many Intune-managed devices are compliant. Based solely on /deviceManagement/managedDevices (literally Intune's own complianceState), so only actually managed devices count.",
+      "description": "Counts how many Intune-managed devices are compliant. Based solely on /deviceManagement/managedDevices (literally Intune's own complianceState), so only actually managed devices count. Gap when no managed device is compliant: a policy requiring a compliant device would then lock out every user.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"
@@ -908,7 +908,7 @@
       "domain": "6.13",
       "category": "Privileged Identity Management",
       "title": "PIM activation policy (MFA/justification)",
-      "description": "Reads the tenant-wide PIM role activation policy and checks whether MFA and justification are required when activating a privileged role. Without this requirement, a compromised account can activate a privileged role with no extra verification.",
+      "description": "Reads the PIM role policy (end-user activation rules) of each role Microsoft names for phishing-resistant MFA (config/admin-roles.json) and checks whether MFA or an authentication context, and a justification, are required when activating. Gap if a role has neither MFA nor an authentication context. An authentication context needs a Conditional Access policy behind it, so that case is Review required. Without these requirements, a compromised account can activate a privileged role with no extra verification.",
       "reliability": "high",
       "licenseRequirement": [
         "EntraIdP2",
