@@ -35,20 +35,21 @@ Describe 'Identity-11 PIM activation policy' {
                             [PSCustomObject]@{ id = 'sec'; displayName = 'Security Administrator' }) }
                 }
                 if ($Uri -like '*roleManagementPolicyAssignments*') {
-                    return [PSCustomObject]@{ Failed = $false; Capped = $false; Value = $script:policyAssignments }
+                    $match = @($script:policyAssignments | Where-Object { $Uri -like "*roleDefinitionId eq '$($_.roleDefinitionId)'*" })
+                    return [PSCustomObject]@{ Failed = $false; Capped = $false; Value = $match }
                 }
                 [PSCustomObject]@{ Failed = $false; Value = @(); Capped = $false; ErrorMessage = $null }
             }
         }
     }
 
-    It 'reads all role policies in a single call and is Ready when all require MFA and justification' {
+    It 'reads the policy of each recommended role and is Ready when all require MFA and justification' {
         InModuleScope CAInventory {
             $script:policyAssignments = @(
                 (New-Assignment 'ga' @('MultiFactorAuthentication', 'Justification'))
                 (New-Assignment 'sec' @('MultiFactorAuthentication', 'Justification')))
             Get-CAInvPrivilegedAccess
-            Should -Invoke Invoke-CAInvGraph -Times 1 -ParameterFilter { $Uri -like '*roleManagementPolicyAssignments*' }
+            Should -Invoke Invoke-CAInvGraph -Times 2 -ParameterFilter { $Uri -like '*roleManagementPolicyAssignments*' }
             ($script:records | Where-Object { $_.CheckId -eq 'Identity-11' }).Status | Should -Be 'Ready'
         }
     }

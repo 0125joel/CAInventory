@@ -152,18 +152,14 @@ function Get-CAInvPrivilegedAccess {
         $unreadable = [System.Collections.Generic.List[string]]::new()
         $firstError = $null
         $readable = 0
-        # One call for all directory-role policy assignments instead of one per role.
-        $pr = Invoke-CAInvGraph -Uri "policies/roleManagementPolicyAssignments?`$filter=scopeId eq '/' and scopeType eq 'DirectoryRole'&`$expand=policy(`$expand=rules)" -ApiVersion 'v1.0' -MaxPages 100
-        $assignmentByRole = @{}
-        if (-not $pr.Failed) {
-            foreach ($a in @($pr.Value)) { $assignmentByRole[[string](Get-CAInvProp $a 'roleDefinitionId' '')] = $a }
-        }
-        if ($pr.Failed) { $firstError = @($pr.ErrorMessage) }
         foreach ($tr in $targetRoles) {
-            $assignment = $assignmentByRole[$tr.Id]
+            $uri = "policies/roleManagementPolicyAssignments?`$filter=scopeId eq '/' and scopeType eq 'DirectoryRole' and roleDefinitionId eq '$($tr.Id)'&`$expand=policy(`$expand=rules)"
+            $pr = Invoke-CAInvGraph -Uri $uri -ApiVersion 'v1.0'
+            $assignment = if ($pr.Failed) { $null } else { @($pr.Value) | Select-Object -First 1 }
             $rules = @(Get-CAInvProp $assignment 'policy.rules' @())
-            if ($rules.Count -eq 0) {
+            if ($pr.Failed -or $rules.Count -eq 0) {
                 [void]$unreadable.Add($tr.Name)
+                if ($pr.Failed -and -not $firstError) { $firstError = @($pr.ErrorMessage) }
                 continue
             }
             $readable++
