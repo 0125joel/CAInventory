@@ -232,13 +232,15 @@ function Get-CAInvEmergencyAccess {
                     -ObservedValue 'Directly excluded from the campaign (user, or direct member of the exclusion group).' `
                     -Status 'Ready' -GraphSource $campSrc -RawPath $raw | Out-Null
             }
-            elseif ($scope.ExcludedNestedOnly) {
-
+            elseif ($scope.InScope -and $scope.ExcludedNestedOnly) {
+                # Learn states only that an exclusion wins over an include and that targets can be users or
+                # groups. It does not say whether nested group members are honored. This is therefore
+                # a review item, not a proven gap.
                 New-CAInvRecord -Domain $domain -CheckId 'Emergency-04' -ObjectType 'User' `
                     -ObjectId $u.id -ObjectName $u.userPrincipalName -Property 'registrationCampaignTargeting' `
-                    -ObservedValue 'Only excluded via a NESTED group; the campaign only honors direct members, so the account effectively falls within the campaign.' `
-                    -Status 'Gap' -GraphSource $campSrc -ManualReview:($scope.Certainty -ne 'high') -RawPath $raw `
-                    -Recommendation ('Exclude break-glass accounts DIRECTLY: as an individual user in excludeTargets, or as a direct member of the exclusion group. Nested exclusion doesn''t work for the campaign.') | Out-Null
+                    -ObservedValue 'Within the campaign targeting and only excluded via a NESTED group. Microsoft Learn does not say whether nested members of an exclusion group are honored.' `
+                    -Status 'Review required' -ManualReview -GraphSource $campSrc -RawPath $raw `
+                    -Recommendation ('Exclude break-glass accounts directly: as an individual user in excludeTargets, or as a direct member of the exclusion group. Whether a nested member is honored is not documented, so do not rely on it.') | Out-Null
             }
             elseif ($scope.InScope) {
 

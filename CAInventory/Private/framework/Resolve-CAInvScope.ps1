@@ -30,9 +30,9 @@ function Get-CAInvDirectMember {
     .DESCRIPTION
         Counterpart to Get-CAInvTransitiveMember. Uses /groups/{id}/members, which returns only
         the directly assigned members (nested group members are NOT expanded; a nested group
-        itself appears as a member object). This is exactly the semantics the authentication
-        methods registration campaign uses: the campaign targets only direct members of a
-        targeted group. Fails soft.
+        itself appears as a member object). Used to separate direct from nested members for the
+        registration campaign checks; Learn does not document how the campaign treats nested
+        members. Fails soft.
     .OUTPUTS
         PSCustomObject: @{ Members (array); Failed; ErrorMessage }
     #>
@@ -87,6 +87,11 @@ function Resolve-CAInvGroupReference {
     $deleted = Invoke-CAInvGraph -Uri "directory/deletedItems/microsoft.graph.group/$GroupId`?`$select=id" -ApiVersion 'v1.0'
     if (-not $deleted.Failed -and $deleted.Value) {
         return [PSCustomObject]@{ Exists = $true; State = 'deleted' }
+    }
+
+    # Only a 404 proves the group is gone. A 403 or throttling on deletedItems says nothing about the group.
+    if ($deleted.Failed -and $deleted.StatusCode -ne 404) {
+        return [PSCustomObject]@{ Exists = $true; State = 'unknown' }
     }
 
     return [PSCustomObject]@{ Exists = $false; State = 'missing' }

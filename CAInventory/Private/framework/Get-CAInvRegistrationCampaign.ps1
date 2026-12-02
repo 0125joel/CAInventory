@@ -10,10 +10,11 @@ function Get-CAInvRegistrationCampaign {
         1, Emergency-04) and the authentication layer (layer 2) use the same measurement without
         reading twice.
 
-        Important semantic difference from Conditional Access: the campaign resolves group
-        membership on DIRECT members. Nested group members fall outside the resolution. This
-        object therefore explicitly separates include/exclude groups and leaves the direct-member
-        check to Test-CAInvUserInCampaignScope.
+        Microsoft Learn does not document how the campaign treats NESTED group members, so this
+        helper does not assume either way. It separates include/exclude groups and leaves the
+        direct versus nested distinction to Test-CAInvUserInCampaignScope, which reports it as an
+        open point. What Learn does state: a user who is in both an excluded and an included group
+        is excluded, and the campaign targets one authentication method at a time.
 
         State semantics (v1.0 enum enabled|disabled|default):
           - enabled: explicitly on; targeting follows include/exclude targets.
@@ -98,14 +99,13 @@ function Get-CAInvRegistrationCampaign {
 function Test-CAInvUserInCampaignScope {
     <#
     .SYNOPSIS
-        Determines whether a user falls within the registration campaign's targeting, using the
-        campaign's direct-members semantics.
+        Determines whether a user falls within the registration campaign's targeting.
     .DESCRIPTION
-        A user is in scope when they are INCLUDED and not directly EXCLUDED. Crucially: for group
-        targeting, the campaign only honors DIRECT members. A user who is excluded only via a
-        nested (transitive, non-direct) group is therefore NOT excluded by the campaign and still
-        falls in scope. We explicitly return that distinction (ExcludedNestedOnly) so the caller
-        can build a targeted judgment on it.
+        A user is in scope when they are INCLUDED and not directly EXCLUDED (Learn: exclusion wins
+        over include). Learn does not say whether nested (transitive) group members count. A user
+        who is excluded only via a nested group is therefore reported as in scope with
+        ExcludedNestedOnly = $true, so the caller can mark the result as unproven rather than as a
+        proven gap.
 
         Group membership is fetched both directly (Get-CAInvDirectMember) and transitively
         (Get-CAInvTransitiveMember) to be able to detect the nested-only case. On a membership read
@@ -171,7 +171,7 @@ function Test-CAInvUserInCampaignScope {
     $reason =
         if (-not $included) { 'Falls outside the campaign''s include targeting.' }
         elseif ($excludedDirect) { 'Included but directly excluded (user, or direct member of the exclusion group).' }
-        elseif ($excludedNestedOnly) { 'Included and only excluded via a NESTED group; the campaign only honors direct members, so effectively in scope.' }
+        elseif ($excludedNestedOnly) { 'Included and only excluded via a NESTED group; Learn does not document whether that exclusion is honored, so treated as in scope.' }
         else { 'Included and not excluded; falls within the campaign targeting.' }
 
     return [PSCustomObject]@{
