@@ -1,0 +1,4 @@
+Checks whether there is an enabled CA policy that enforces Token Protection (sessionControls.secureSignInSession). Microsoft's own deployment guide recommends this for Exchange Online, SharePoint Online and Teams, starting with privileged users on managed Windows devices (learn.microsoft.com/entra/identity/conditional-access/deployment-guide-token-protection-windows, verified 12-09-2026); limits the impact of token theft on critical resources. The measurement prefers reading this property from the v1.0 response and only falls back to beta when v1.0 doesn't carry the field at all. If neither source carries the field, the check isn't measurable and yields Not assessed, never a Gap. A policy that carries the control but has it off doesn't count as enforced; that is named separately in the finding.
+
+<!--- Results --->
+%TestResult%

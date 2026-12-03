@@ -12,7 +12,8 @@ function Test-MpCaiCondition01 {
         $references = @(foreach ($policy in $policies) {
             @(Get-CaiProperty $policy 'conditions.locations.includeLocations' @())
             @(Get-CaiProperty $policy 'conditions.locations.excludeLocations' @())
-        } | Where-Object { $_ -and $_ -notin @('All', 'AllTrusted') })
+        })
+        $references = @($references | Where-Object { $_ -and $_ -notin @('All', 'AllTrusted') })
         $unreferenced = @($locations | Where-Object { $_.id -notin $references })
         Complete-CaiTest -Passed ($unreferenced.Count -eq 0) `
             -Summary "$($unreferenced.Count) of $($locations.Count) named locations are not referenced by any policy; all policy states are included." `

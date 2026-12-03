@@ -9,7 +9,8 @@ function Test-MpCaiCondition02 {
         $references = @(foreach ($policy in $policies) {
             @(Get-CaiProperty $policy 'conditions.locations.includeLocations' @())
             @(Get-CaiProperty $policy 'conditions.locations.excludeLocations' @())
-        } | Where-Object { $_ -and $_ -notin @('All', 'AllTrusted') })
+        })
+        $references = @($references | Where-Object { $_ -and $_ -notin @('All', 'AllTrusted') })
         $countries = @($locations | Where-Object {
             (Get-CaiProperty $_ '@odata.type' '') -match 'countryNamedLocation' -and $_.id -in $references
         })

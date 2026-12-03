@@ -15,7 +15,8 @@ function Test-MpCaiDevice08 {
                     $key -replace 'Restriction$', ''
                 }
             }
-        } | Sort-Object -Unique)
+        })
+        $blocked = @($blocked | Sort-Object -Unique)
         if ($blocked.Count -eq 0) {
             return Complete-CaiTest -Investigate -Summary 'No personal-device enrollment block was observed; deliberately assess BYOD risk.'
         }
