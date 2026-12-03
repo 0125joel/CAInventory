@@ -1,0 +1,121 @@
+function Read-CaiGraph {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $Uri,
+        [ValidateSet('v1.0', 'beta')] [string] $ApiVersion = 'v1.0'
+    )
+    if ($Uri -match '^([a-z]+:|//)' -or $Uri -match '(^|/)\.\.(/|$)') {
+        throw 'Only relative Microsoft Graph endpoints are accepted.'
+    }
+    $expectedTenant = [string](Get-MtSetting -Name 'CAInventory.TenantId' -Default '')
+    if ($expectedTenant) {
+        $context = Get-MgContext -ErrorAction Stop
+        if (-not $context -or $context.TenantId -ne $expectedTenant) {
+            throw 'The connected Graph tenant does not match CAInventory.TenantId.'
+        }
+    }
+    Invoke-MtGraphRequest -RelativeUri $Uri.TrimStart('/') -ApiVersion $ApiVersion `
+        -Method GET -DisableBatching -ErrorAction Stop
+}
+
+function Get-CaiProperty {
+    [CmdletBinding()]
+    param(
+        [AllowNull()] [object] $InputObject,
+        [Parameter(Mandatory)] [string] $Path,
+        [AllowNull()] [object] $Default = $null
+    )
+    if ($null -eq $InputObject) { return $Default }
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        if ($InputObject.Contains($Path)) {
+            $direct = $InputObject[$Path]
+            if ($null -eq $direct) { return $Default }
+            return $direct
+        }
+    }
+    else {
+        $direct = $InputObject.PSObject.Properties[$Path]
+        if ($null -ne $direct) {
+            if ($null -eq $direct.Value) { return $Default }
+            return $direct.Value
+        }
+    }
+    $value = $InputObject
+    $parts = $Path.Split('.')
+    for ($index = 0; $index -lt $parts.Count; $index++) {
+        if ($null -eq $value) { return $Default }
+        $remainder = $parts[$index..($parts.Count - 1)] -join '.'
+        if ($value -is [System.Collections.IDictionary]) {
+            if ($value.Contains($remainder)) { $value = $value[$remainder]; break }
+            if (-not $value.Contains($parts[$index])) { return $Default }
+            $value = $value[$parts[$index]]
+        }
+        else {
+            $property = $value.PSObject.Properties[$remainder]
+            if ($null -ne $property) { $value = $property.Value; break }
+            $property = $value.PSObject.Properties[$parts[$index]]
+            if ($null -eq $property) { return $Default }
+            $value = $property.Value
+        }
+    }
+    if ($null -eq $value) { return $Default }
+    return $value
+}
+
+function Read-CaiConfig {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [ValidatePattern('^[a-z0-9-]+$')]
+        [string] $Name
+    )
+    $path = Join-Path $PSScriptRoot "../config/$Name.json"
+    Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -Depth 50
+}
+
+function Get-CaiLicense {
+    [CmdletBinding()]
+    param()
+    $skus = @(Read-CaiGraph -Uri 'subscribedSkus')
+    if ($skus.Count -eq 0) { throw 'No subscribed SKUs returned; license context is unknown.' }
+    $plans = @($skus | ForEach-Object { $_.servicePlans } | ForEach-Object { $_.servicePlanName })
+    $map = Read-CaiConfig -Name 'sku-license-map'
+    $capabilities = @{}
+    foreach ($capability in $map.capabilities.PSObject.Properties) {
+        $capabilities[$capability.Name] = @(
+            $capability.Value.servicePlanNames | Where-Object { $_ -in $plans }
+        ).Count -gt 0
+    }
+    return $capabilities
+}
+
+function Read-CaiEmergencyAccount {
+    [CmdletBinding()]
+    param()
+    $identifiers = @(
+        @(Get-MtSetting -Name 'CAInventory.EmergencyAccountId' -Default @())
+        @(Get-MtSetting -Name 'CAInventory.EmergencyAccountUpn' -Default @())
+    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique
+    $accounts = @{}
+    foreach ($identifier in $identifiers) {
+        $escaped = [uri]::EscapeDataString([string]$identifier)
+        $resolved = @(Read-CaiGraph -Uri "users/$escaped")
+        if ($resolved.Count -ne 1 -or -not (Get-CaiProperty $resolved[0] 'id')) {
+            throw "The configured emergency account '$identifier' could not be resolved."
+        }
+        $user = $resolved[0]
+        $accounts[[string]$user.id] = $user
+    }
+    $accounts.Values
+}
+
+function Read-CaiSignIn {
+    [CmdletBinding()]
+    param()
+    $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
+    if ($days -lt 1 -or $days -gt 90) {
+        throw 'CAInventory.LookbackDays must be between 1 and 90.'
+    }
+    $since = [datetimeoffset]::UtcNow.AddDays(-$days).ToString('yyyy-MM-ddTHH:mm:ssZ')
+    Read-CaiGraph -Uri "auditLogs/signIns?`$filter=createdDateTime ge $since"
+}

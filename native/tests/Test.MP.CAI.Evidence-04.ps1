@@ -1,0 +1,47 @@
+function Test-MpCaiEvidence04 {
+    [MaesterTest(Id='MP.CAI.Evidence-04',Title='Diagnostic settings for Entra logs',Severity='Medium',Service='Azure',Product='entra')]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    try {
+        $response = Read-CaiArm -Path '/providers/microsoft.aadiam/diagnosticSettings' -ApiVersion '2017-04-01-preview'
+        if (-not $response.PSObject.Properties['value'] -or $null -eq $response.value) {
+            throw 'The diagnostic settings response has no value array.'
+        }
+        $settings = @($response.value)
+        if ($settings.Count -eq 0) { return Complete-CaiTest -Passed $false -Summary 'No Entra diagnostic settings were returned.' }
+        $ids = @($settings | ForEach-Object { Get-CaiProperty $_ 'properties.workspaceId' '' } | Where-Object { $_ } | Sort-Object -Unique)
+        if ($ids.Count -eq 0) { return Complete-CaiTest -Investigate -Summary 'Diagnostic settings were returned, but none specifies a Log Analytics workspace.' }
+        $workspaces = @(foreach ($id in $ids) {
+            if ($id -notmatch '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.OperationalInsights/workspaces/[^/]+$') {
+                throw "Invalid Log Analytics workspace resource ID '$id'."
+            }
+            $workspace = Read-CaiArm -Path $id -ApiVersion '2023-09-01'
+            $retention = Get-CaiProperty $workspace 'properties.retentionInDays'
+            $customerId = Get-CaiProperty $workspace 'properties.customerId'
+            if ($null -eq $retention -or -not $customerId) { throw "Workspace '$id' has no readable retention or customer ID." }
+            $table = Read-CaiArm -Path "$id/tables/SigninLogs" -ApiVersion '2022-10-01'
+            $tableRetention = Get-CaiProperty $table 'properties.retentionInDays'
+            $retentionSource = 'SignInLogs table'
+            if ($null -eq $tableRetention) {
+                $tableRetention = $retention
+                $retentionSource = 'workspace default (table inherits)'
+            }
+            $totalRetention = Get-CaiProperty $table 'properties.totalRetentionInDays'
+            $categories = @($settings | Where-Object { (Get-CaiProperty $_ 'properties.workspaceId' '') -eq $id } |
+                ForEach-Object { @(Get-CaiProperty $_ 'properties.logs' @()) } |
+                Where-Object { $_.enabled -eq $true } | ForEach-Object { $_.category } | Sort-Object -Unique)
+            [pscustomobject]@{
+                WorkspaceResourceId=$id; CustomerId=$customerId; DefaultRetentionDays=$retention
+                EffectiveSignInRetentionDays=$tableRetention; RetentionSource=$retentionSource
+                SignInTotalRetentionDays=$totalRetention
+                EnabledCategories=$categories
+            }
+        })
+        if ($workspaces.Count -gt 1) {
+            return Complete-CaiTest -Investigate -Summary 'Multiple diagnostic workspaces were found; no primary workspace was selected automatically.' -Evidence $workspaces
+        }
+        Complete-CaiTest -Passed $true -Summary 'Inventoried a diagnostic workspace and configured retention. This does not prove complete log collection or that all retained data is queryable.' -Evidence $workspaces
+    }
+    catch { Complete-CaiTest -Investigate -Summary "Entra diagnostic settings could not be completely assessed: $($_.Exception.Message)" }
+}

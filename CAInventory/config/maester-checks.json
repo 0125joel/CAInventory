@@ -1,0 +1,63 @@
+{
+  "mappingVersion": 1,
+  "groups": {
+    "Inventory": [
+      "Foundation-02", "Foundation-06", "Foundation-13",
+      "Identity-01", "Identity-15", "Identity-17", "Identity-19",
+      "Auth-01", "Auth-04", "Auth-05", "Auth-11", "Auth-14",
+      "Condition-03", "Condition-07", "Condition-11",
+      "Device-01", "Device-10",
+      "Evidence-01", "Evidence-03", "Evidence-08"
+    ],
+    "ManualReview": [
+      "Emergency-06", "Auth-15", "Govern-02"
+    ],
+    "ModuleIntegrity": [
+      "Govern-05"
+    ],
+    "Readiness": [
+      "Foundation-01", "Foundation-03", "Foundation-04", "Foundation-05",
+      "Foundation-07", "Foundation-09", "Foundation-10", "Foundation-11",
+      "Foundation-12", "Foundation-14", "Foundation-15",
+      "Identity-02", "Identity-03", "Identity-04", "Identity-05", "Identity-06",
+      "Identity-07", "Identity-08", "Identity-09", "Identity-10", "Identity-11",
+      "Identity-12", "Identity-13", "Identity-14", "Identity-16", "Identity-18", "Identity-20",
+      "Emergency-01", "Emergency-02", "Emergency-03", "Emergency-04", "Emergency-05",
+      "Emergency-07", "Emergency-08", "Emergency-09",
+      "Auth-02", "Auth-03", "Auth-06", "Auth-07", "Auth-08", "Auth-09", "Auth-10",
+      "Auth-12", "Auth-13", "Auth-16", "Auth-17", "Auth-18",
+      "Condition-01", "Condition-02", "Condition-04", "Condition-05", "Condition-06",
+      "Condition-08", "Condition-09", "Condition-10", "Condition-12",
+      "Device-02", "Device-03", "Device-04", "Device-05", "Device-06", "Device-07",
+      "Device-08", "Device-09", "Device-11",
+      "Evidence-02", "Evidence-04", "Evidence-05", "Evidence-06", "Evidence-07", "Evidence-09",
+      "Govern-01", "Govern-04"
+    ]
+  },
+  "readyDescriptions": {
+    "Foundation-03": "Security defaults are disabled for the CA migration assessed here; this is not a universal recommendation for every tenant.",
+    "Foundation-09": "The collector found All-users MFA or strength without a bypassing OR alternative; its predicate does not require All apps.",
+    "Foundation-10": "Produced managed-policy and emergency-account findings are Ready; an inventoried disabled policy is not enforcement.",
+    "Foundation-15": "Produced Terms of Use and authentication-context inventory/reference findings are Ready.",
+    "Emergency-05": "A recent sign-in is recorded; this does not prove a documented emergency-access test.",
+    "Emergency-08": "The collector's permanent-GA condition is Ready; this alone does not prove that emergency accounts were confirmed.",
+    "Identity-08": "Produced group findings are Ready; role-assignability alone is not proof of self-add permissions.",
+    "Identity-12": "At least one role-scoped access-review definition was found; periodicity and complete role coverage are not established.",
+    "Identity-19": "The collector reported the count of permanent daily-admin GAs; it does not enforce a maximum.",
+    "Auth-03": "Temporary Access Pass is enabled; the recorded targeting and lifetime still define its scope.",
+    "Auth-13": "All emitted method-minimum findings are Ready against the collector's configured threshold.",
+    "Condition-02": "A country named location is referenced; this does not prove geographic blocking.",
+    "Condition-03": "Session controls were inventoried; their presence does not establish complete enforcement.",
+    "Condition-04": "An enabled token-protection policy was found; this is not proof of benchmark-wide app, client or user coverage.",
+    "Condition-07": "Authentication-flow settings were inventoried; policy state, blocking grants and effective scope are not established by this check.",
+    "Condition-10": "The collector found its legacy-blocking predicate; it requires at least one legacy client type, not both.",
+    "Device-03": "At least one managed device is compliant; this does not mean every device is compliant.",
+    "Device-06": "The compliance validity period is at most 30 days under this collector's criterion, not the 7-day CIS criterion.",
+    "Device-07": "The collector's registration/legacy-MFA predicates are Ready; they do not independently verify an MFA grant.",
+    "Device-08": "At least one platform restriction blocks personal enrollment; full platform and target coverage is not established.",
+    "Device-10": "Connector inventory was collected; a non-empty list does not establish enabled status or a recent heartbeat.",
+    "Evidence-04": "Workspace/retention findings are Ready; all required diagnostic log categories are not independently verified.",
+    "Evidence-09": "An enabled policy uses user or sign-in risk; this check does not verify the grant or user/app scope.",
+    "Govern-04": "Produced lifecycle findings are Ready; an absent or unassessed related finding is not proof of irrelevance."
+  }
+}

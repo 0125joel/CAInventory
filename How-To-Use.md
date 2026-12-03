@@ -1,7 +1,7 @@
 # How to use
 
-This is the reference for CAInventory. It covers the two exported functions, `Connect-CAInv` and
-`Invoke-CAInventory`, and every parameter they take. Those are the only two entry points. The rest of
+This is the reference for CAInventory. It covers `Connect-CAInv`, `Invoke-CAInventory`, and the
+experimental `ConvertTo-CAInvMaesterResult` adapter. The rest of
 the module is internal. For the short version, see [README.md](README.md).
 
 ## Install and import
@@ -70,6 +70,78 @@ that layer is never skipped.
 
 If you do not call `Connect-CAInv` first, `Invoke-CAInventory` connects for you. Pass `-SkipConnect`
 when a session already exists.
+
+### Assessment export and Maester conversion
+
+With `-ExportAssessment`, a completed run additionally writes `normalized/assessment.json` and returns
+`Assessment` and `AssessmentJson`. Without the switch, these two properties are null and no assessment
+export is attempted. Existing records, reports and check thresholds are unchanged. Schema version 1
+contains module version, configuration hash, run ID, tenant, collection time, executed layers,
+effective log window, all catalog checks, all source records and the full existing `GoLive` outcome.
+`RunCompleted` means execution reached the export; it does **not** mean every check was assessed.
+Check coverage distinguishes `RecordsPresent`, `NoRecords` and `LayerNotSelected`. A check can
+produce records outside its catalog layer, and an empty check is never automatically successful.
+
+The experimental converter maps all catalog checks by default. `-CheckId` selects a subset.
+The stable instance suffixes are the source CheckIds. `config/maester-checks.json` assigns every check
+explicit inventory, readiness, manual-review or module-integrity semantics. New catalog IDs fail
+conversion until mapped; there is no automatic classification by title or severity.
+
+Inventory passes mean collection succeeded, not that a security requirement was met, and use `Info`.
+Readiness checks use catalog severity, not the `Info` severity of a source `Ready` record. Manual
+checks never automatically pass: even all-Ready input investigates. Govern-05 is module integrity,
+not a tenant security assessment. Per-check explanations retain important limitations, including
+the 30-day Device-06 threshold, the absence of connector-health proof in Device-10, and the
+absence of blocking/scope verification in Condition-07.
+
+Within each check, any Gap fails; otherwise any Review required investigates; otherwise any
+Not assessed skips with its reason; only all-Ready non-manual checks pass. All underlying records remain in
+the instance's `Data.Records`, including mixed statuses. No records skips with an explicit reason.
+The converter does not recalculate the go-live gate or claim equivalence to benchmark controls.
+`Data.HasUnassessedRecords` preserves partial assessment alongside a failure. The export also records
+the mapping version and per-check semantics, which the converter checks against its local definition.
+
+```powershell
+$run = Invoke-CAInventory -TenantId $tenantId -Layer All -ExportAssessment
+$assessment = Get-Content -LiteralPath $run.AssessmentJson -Raw | ConvertFrom-Json -Depth 50
+ConvertTo-CAInvMaesterResult -Assessment $assessment -TenantId $tenantId
+```
+
+Use the producing CAInventory module version and the same tenant identifier used by the run.
+The converter rejects unsupported schemas, unfinished runs, tenant/time mismatches, unknown
+statuses, inconsistent counts and altered catalog definitions. The configuration hash records
+provenance, not authenticity. Imports are trusted assessment artifacts, not signed evidence; use
+protected storage, check their age and use matching configuration. They can contain user identities.
+No raw files or HTML attachments are imported automatically.
+
+`examples/maester/Test.CAI.1001.ps1` is a local Maester 3.0 family adapter, not a distributable pack.
+Import CAInventory first, then configure and run it:
+
+```powershell
+Import-Module ./CAInventory/CAInventory.psd1 -Force
+Invoke-MtTest -Path ./examples/maester -Config @{
+    GlobalSettings = @{
+        'CAInventory.AssessmentPath' = $run.AssessmentJson
+        'CAInventory.TenantId' = $tenantId
+    }
+}
+```
+
+It imports an existing run; it never connects or collects. Selection of a single family instance
+still reads the assessment first. Unit tests remain Pester tests:
+`Invoke-Pester -Path ./Tests/Assessment.Tests.ps1, ./Tests/Identity-11.Tests.ps1`.
+
+In an environment with PowerShell 7.4+ and Maester 3.0 installed, exercise the actual Maester engine
+with synthetic records (no tenant connection or data collection):
+
+```powershell
+./Tests/Invoke-MaesterValidation.ps1 -MaesterManifest /path/to/Maester.psd1
+```
+
+This checks all catalog instances, Passed/Failed/Investigate/Skipped outcomes, instance severity and
+single-instance selection. It complements Pester; it is not evidence of a live collector integration.
+The adapter includes source findings and partial-assessment warnings in the report. Treat the
+resulting Maester report as sensitive assessment data.
 
 ### Interactive menu
 

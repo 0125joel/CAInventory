@@ -1,0 +1,36 @@
+function Test-MpCaiFoundation05 {
+    [MaesterTest(Id='MP.CAI.Foundation-05',Title='CA references a non-existent group',Severity='High',Service='Graph',Product='entra')]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    try {
+        $policies = @(Read-CaiGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        $active = @(Read-CaiGraph -Uri 'groups?$select=id' -ApiVersion v1.0)
+        $references = @(foreach ($policy in $policies) {
+            $ids = @(Get-CaiProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @()) +
+                @(Get-CaiProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())
+            foreach ($id in @($ids | Where-Object { $_ } | Select-Object -Unique)) {
+                [pscustomobject]@{ Policy=$policy.displayName; GroupId=$id }
+            }
+        })
+        $missing = @($references | Where-Object { $_.GroupId -notin @($active.id) })
+        if ($missing.Count -eq 0) {
+            return Complete-CaiTest -Passed $true -Summary "All $($references.Count) CA group references resolve against the fully paged active group inventory." -Evidence $references
+        }
+        $evidence = @(foreach ($reference in $missing) {
+            try {
+                $resolved = @(Read-CaiGraph -Uri "groups/$($reference.GroupId)?`$select=id" -ApiVersion v1.0)
+                if ($resolved.Count -gt 0) { continue }
+            }
+            catch {
+                $code = Get-CaiProperty -InputObject $_ -Path 'Exception.Response.StatusCode' -Default $null
+                if ([string]$code -notin @('404','NotFound')) { throw }
+            }
+            # A complete deleted-group read distinguishes a retained object from a stale reference.
+            $deleted = @(Read-CaiGraph -Uri 'directory/deletedItems/microsoft.graph.group?$select=id' -ApiVersion v1.0)
+            [pscustomobject]@{ Policy=$reference.Policy; GroupId=$reference.GroupId; SoftDeleted=($reference.GroupId -in @($deleted.id)) }
+        })
+        Complete-CaiTest -Passed ($evidence.Count -eq 0) -Summary "$($evidence.Count) CA references point to deleted or missing groups; all policy states are included." -Evidence $evidence
+    }
+    catch { Complete-CaiTest -Investigate -Summary "Could not authoritatively resolve CA group references: $($_.Exception.Message)" }
+}

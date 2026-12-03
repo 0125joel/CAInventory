@@ -1,0 +1,19 @@
+function Test-MpCaiAuth07 {
+    [MaesterTest(Id='MP.CAI.Auth-07',Title='Used but not strength-eligible',Severity='High',Service='Graph',Product='entra',LongRunning=$true)]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    try {
+        $matrix = Read-CaiMethodMatrix
+        $gaps = @($matrix.Rows | Where-Object { $_.Observed -gt 0 -and $_.StrengthEligible -eq $false })
+        $unknown = @($matrix.Rows | Where-Object { $_.Observed -gt 0 -and $null -eq $_.StrengthEligible })
+        if ($gaps.Count -gt 0) {
+            return Complete-CaiTest -Passed $false -Summary "$($gaps.Count) observed methods have no mapped mode in the available strength combinations. Migration state: $($matrix.MigrationState); this compares all returned strengths, not just enforced policies." -Evidence $gaps
+        }
+        if ($unknown.Count -gt 0 -or $matrix.UnknownMethods.Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary 'Some observed methods or strength mappings are unknown, so eligibility is not established.' -Evidence ($unknown + $matrix.UnknownMethods)
+        }
+        Complete-CaiTest -Passed $true -Summary 'Every mapped observed method matches at least one returned strength combination. This does not establish that the strength is enforced or that all usage was collected.'
+    }
+    catch { Complete-CaiTest -Investigate -Summary "Method strength eligibility could not be assessed: $($_.Exception.Message)" }
+}

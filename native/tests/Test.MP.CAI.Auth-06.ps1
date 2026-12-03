@@ -1,0 +1,18 @@
+function Test-MpCaiAuth06 {
+    [MaesterTest(Id='MP.CAI.Auth-06',Title='Phase-out candidate (method)',Severity='Low',Service='Graph',Product='entra',LongRunning=$true)]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    try {
+        $matrix = Read-CaiMethodMatrix
+        $candidates = @($matrix.Rows | Where-Object { $_.State -eq 'enabled' -and $_.RegisteredUsers -gt 0 -and $null -ne $_.Observed -and $_.Observed -eq 0 })
+        if ($candidates.Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary "Review $($candidates.Count) enabled registered methods without observed usage in the $($matrix.Window.Effective)-day window. Infrequent use, incomplete collection and migration state $($matrix.MigrationState) must be considered before phase-out." -Evidence $candidates
+        }
+        if ($matrix.UnknownMethods.Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary 'Unmapped usage prevents establishing which methods have no observed use.' -Evidence $matrix.UnknownMethods
+        }
+        Complete-CaiTest -Passed $true -Summary 'No enabled, registered method was a zero-observed-use candidate in the measured window; this is not proof of complete log collection.'
+    }
+    catch { Complete-CaiTest -Investigate -Summary "Method phase-out candidates could not be assessed: $($_.Exception.Message)" }
+}

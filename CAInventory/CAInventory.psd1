@@ -13,6 +13,7 @@
     FunctionsToExport = @(
         'Invoke-CAInventory',
         'Connect-CAInv'
+        'ConvertTo-CAInvMaesterResult'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

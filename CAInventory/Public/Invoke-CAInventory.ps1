@@ -70,6 +70,8 @@ function Invoke-CAInventory {
     .PARAMETER IncludeSensitiveMethodDetails
         Includes sensitive authentication method details (phone numbers etc., masked) — off by
         default.
+    .PARAMETER ExportAssessment
+        Also writes the versioned assessment contract for the experimental Maester import adapter.
     .PARAMETER AuthMode
         'Delegated' (default, interactive user) or 'AppOnly' (certificate-based, for
         unattended/scheduled runs).
@@ -130,6 +132,8 @@ function Invoke-CAInventory {
         [string] $OutputPath = (Join-Path (Get-Location) 'output'),
 
         [switch] $IncludeSensitiveMethodDetails,
+
+        [switch] $ExportAssessment,
 
         [ValidateSet('Delegated', 'AppOnly')]
         [string] $AuthMode = 'Delegated',
@@ -322,6 +326,14 @@ function Invoke-CAInventory {
         -RolloutPlanHtml $rolloutPlanHtml -ReferenceHtml $referenceHtml -OpenWorkHtml $openWorkHtml `
         -Brand $script:CAInvContext.Brand
 
+    $assessment = $null
+    $assessmentPath = $null
+    if ($ExportAssessment) {
+        $assessment = New-CAInvAssessmentResult
+        $assessmentPath = Join-Path $paths.Normalized 'assessment.json'
+        $assessment | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $assessmentPath -Encoding utf8
+    }
+
     Write-CAInvLog -Level 'INFO' -Message "=== Run completed. $($records.Count) records. Output: $runRoot ==="
 
     return [PSCustomObject]@{
@@ -337,6 +349,8 @@ function Invoke-CAInventory {
         Report         = $reportPath
         PrintReport    = $printReportPath
         Records        = $records
+        Assessment     = $assessment
+        AssessmentJson = $assessmentPath
     }
 }
 

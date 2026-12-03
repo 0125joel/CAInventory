@@ -1,0 +1,21 @@
+function Test-MpCaiEvidence07 {
+    [MaesterTest(Id='MP.CAI.Evidence-07',Title='Risky users',Severity='High',Service='Graph',Product='entra')]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    try {
+        $licenses = Get-CaiLicense
+        if (-not $licenses.EntraIdP2) { return Complete-CaiTest -Skipped -Summary 'Entra ID P2 capability was not detected.' }
+        $users = @(Read-CaiGraph 'identityProtection/riskyUsers')
+        $unknown = @($users | Where-Object { [string]::IsNullOrWhiteSpace([string](Get-CaiProperty $_ 'riskState' '')) })
+        if ($unknown.Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary 'One or more risky users have no risk state; the result is incomplete.'
+        }
+        $active = @($users | Where-Object { $_.riskState -notin @('none', 'dismissed', 'remediated') })
+        if ($active.Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary "$($active.Count) users have active risk; review them." -Evidence $active
+        }
+        Complete-CaiTest -Passed $true -Summary 'No active risky users were returned. This is a point-in-time observation.'
+    }
+    catch { Complete-CaiTest -Investigate -Summary "Risky users could not be assessed: $($_.Exception.Message)" }
+}

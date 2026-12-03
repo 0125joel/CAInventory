@@ -1,0 +1,15 @@
+function Test-MpCaiAuth05 {
+    [MaesterTest(Id='MP.CAI.Auth-05',Title='Method matrix per method',Severity='Info',Service='Graph',Product='entra',LongRunning=$true)]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    try {
+        $matrix = Read-CaiMethodMatrix
+        $unknownModes = @($matrix.Rows | Where-Object { $null -eq $_.StrengthEligible })
+        if ($matrix.UnknownMethods.Count -gt 0 -or $unknownModes.Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary 'Method usage or strength mappings contain unknown values; some matrix axes are incomplete.' -Evidence $matrix
+        }
+        Complete-CaiTest -Passed $true -Summary "Inventoried method policy, registration, strength and measured usage for $($matrix.Rows.Count) methods over the configured $($matrix.Window.Effective)-day window. Migration state: $($matrix.MigrationState). Retention and collection completeness are not proven." -Evidence $matrix
+    }
+    catch { Complete-CaiTest -Investigate -Summary "The method matrix could not be completely inventoried: $($_.Exception.Message)" }
+}

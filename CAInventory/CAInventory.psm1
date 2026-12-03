@@ -26,4 +26,4 @@ foreach ($folder in $folders) {
     }
 }
 
-Export-ModuleMember -Function @('Invoke-CAInventory', 'Connect-CAInv')
+Export-ModuleMember -Function @('Invoke-CAInventory', 'Connect-CAInv', 'ConvertTo-CAInvMaesterResult')

@@ -33,7 +33,7 @@ Access or Break the glass. [Details here](How-To-Use.md#invoke-cainventory).
 
 ## Parameters at a glance
 
-Both exported functions are documented in full in [How-To-Use.md](How-To-Use.md). The parameters
+The exported functions are documented in full in [How-To-Use.md](How-To-Use.md). The parameters
 fall into these groups:
 
 | Category | Parameters | Where to read more |
@@ -87,7 +87,7 @@ them, so every finding can be traced back to the response it came from. The full
 | Path | Contents |
 |---|---|
 | `CAInventory/CAInventory.psd1` / `.psm1` | Module manifest and loader. Import the `.psd1`. |
-| `CAInventory/Public/` | The two exported functions: `Connect-CAInv` and `Invoke-CAInventory`. |
+| `CAInventory/Public/` | `Connect-CAInv`, `Invoke-CAInventory`, and the experimental Maester result converter. |
 | `CAInventory/Private/` | Internal code: collectors per layer, the shared framework, report generators and integrity checks. |
 | `CAInventory/config/` | Check catalog, sections, categories, license mapping and rollout waves, as JSON. |
 | `brand.example.json` | Example brand file for the report. |
