@@ -4,7 +4,7 @@ Standalone Maester 3 checks, plus one report test (`MP.CA.Inv.Report-01`, not a 
 
 This pack runs natively inside [Maester 3](https://maester.dev/) with **read-only** permissions (`TenantWrites: []`). It does **not** require a prior CAInventory run or an exported assessment file.
 
-> **Status & validation scope:** Validated locally (`Test-MtPack` valid / `Low` risk, unit tests passing) and once end-to-end against a single test tenant (all checks cross-checked against tenant state). The report pages are not yet validated against a live tenant. Multi-tenant and long-run validation have not yet been performed. Do not treat results as a complete readiness or compliance assessment.
+> **Status & validation scope:** Validated locally (`Test-MtPack` valid / `Low` risk) and end-to-end against a single test tenant (results cross-checked against tenant state), including the report pages and measured usage through Log Analytics. Multi-tenant and long-run validation have not yet been performed. Do not treat results as a complete readiness or compliance assessment.
 
 ---
 

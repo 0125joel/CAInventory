@@ -2,15 +2,23 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
-## Unreleased
+## 0.1.0
 
-Breaking: the pack is renamed. Name `CAInventory`, code `CA.Inv` (was `CAI`), new Guid.
+First release of the pack for Maester 3.
+
+- Standalone, read-only Conditional Access rollout-readiness tests for Microsoft Entra ID, Microsoft Intune and Azure Log Analytics (`TenantWrites: []`). No earlier CAInventory run or assessment export is needed.
+- Checks that use sign-in logs (`Auth-05` to `Auth-07`, `Evidence-04` to `Evidence-06`) read Log Analytics through the Azure connection. The `CA.Inv.LogAnalytics` connector is an optional override.
+- MCSB v2 framework mapping in `tests/frameworks/mcsb-v2.json`.
+- `MP.CA.Inv.Report-01` adds two pages to the Maester report: Rollout waves and Registration & methods. It ends as `Skipped` and does not count towards the pass rate. Turn the pages off with `CAInventory.AttachReport = false`; the Registration page lists every member user, so treat the report as confidential.
+- Validated with `Test-MtPack` (valid, `Low` risk) and end-to-end against one test tenant, including the report pages and measured usage through Log Analytics. Multi-tenant and long-run validation have not been done.
+
+Pre-release builds used code `CAI`. This release uses name `CAInventory`, code `CA.Inv` and a new Guid.
 
 - Test IDs are `MP.CA.Inv.*`, the connector is `CA.Inv.LogAnalytics`, and you run the pack with `Invoke-Maester -Pack CA.Inv`.
 - Remove an installed `CAI` build first with `Uninstall-MtPack -Id 0125joel.cainventory`, and rename the `Connections` key in `maester-config.json`.
 - Internal helper and test functions use the prefix `CAInv`. The settings `CAInventory.*` and the pack Id are unchanged.
 
-Fewer `Investigate` results: a test that can measure the answer now ends as `Passed` or `Failed`, and a test that did not run ends as `Skipped`.
+Result statuses: a test that can measure the answer now ends as `Passed` or `Failed`, and a test that did not run ends as `Skipped`.
 
 - No Azure context, `CA.Inv.LogAnalytics` not connected, or no sign-in workspace for measured usage gives `Skipped` instead of `Investigate` (`Auth-05` to `Auth-07`, `Evidence-04` to `Evidence-06`). No Azure context uses Maester's `NotConnectedAzure` reason.
 - No emergency accounts configured gives `Skipped` (`Emergency-02` to `Emergency-05`, `Emergency-07` to `Emergency-09`). `Emergency-01` stays the single review signal.
@@ -27,20 +35,10 @@ Fewer `Investigate` results: a test that can measure the answer now ends as `Pas
 - `Device-03` skips when no Intune managed devices exist, instead of failing on 0 of 0.
 - `Govern-05` no longer fails on `Report-01`, which is not a control and has no catalog entry.
 
-Complete Maester 3 metadata on every test, checked per test against its logic.
+Maester 3 metadata on every test, checked per test against its logic.
 
 - `Product` is where you fix a `Failed` result: the Intune tests (`Device-01` to `Device-06`, `Device-08` to `Device-11`) are now `intune`; the rest stay `entra`. `RelatedProduct` names a second product where the fix depends on it.
 - Every test declares `Feature`, `Area`, `ResourceType` and `Tag`. Non-`Info` tests declare `UserImpact` and `ImplementationCost`. 67 tests have a Microsoft Learn `HelpUrl`.
 - Tags: the section, the rollout wave (`Wave-Emergency`, `Wave-Admins`, `Wave-Users`) and `Rollout`. The suite adds `CAInventory` and `ConditionalAccess`.
 - New strict control mappings: `Identity-12` to `cis-m365:5.3.3` and `Evidence-04` to `cisa-scuba:MS.AAD.4.1`. A control or ATT&CK technique is only mapped when the test decides on the same setting.
 - `Govern-05` accepts the products `entra`, `intune`, `azure`, `microsoft-365`, `defender` and `purview`, and fails on a test without product, feature, area or resource type.
-
-## 0.1.0
-
-First release of the pack for Maester 3.
-
-- Standalone, read-only Conditional Access rollout-readiness tests for Microsoft Entra ID, Microsoft Intune and Azure Log Analytics (`TenantWrites: []`). No earlier CAInventory run or assessment export is needed.
-- Optional `CA.Inv.LogAnalytics` connector for the checks that use sign-in logs (`Auth-05` to `Auth-07`, `Evidence-04` to `Evidence-06`).
-- MCSB v2 framework mapping in `tests/frameworks/mcsb-v2.json`.
-- `MP.CA.Inv.Report-01` adds two pages to the Maester report: Rollout waves and Registration & methods. It ends as `Skipped` and does not count towards the pass rate. Turn the pages off with `CAInventory.AttachReport = false`; the Registration page lists every member user, so treat the report as confidential.
-- Validated with `Test-MtPack` (valid, `Low` risk) and against one test tenant. Multi-tenant and long-run validation have not been done.
