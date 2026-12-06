@@ -1,5 +1,5 @@
 function Test-MpCAInvEmergency08 {
-    [MaesterTest(Id='MP.CA.Inv.Emergency-08',Title='Emergency access without dependency on PIM',Severity='High',Service='Graph',Product='entra',Control='mcsb-v2:PA-5',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Emergency-08',Title='Emergency access without dependency on PIM',Product='entra',Feature='privileged-identity-management',Area='privileged-access',ResourceType='User',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Control='mcsb-v2:PA-5',Service='Graph',Tag='Emergency',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCAInvDevice04 {
-    [MaesterTest(Id='MP.CA.Inv.Device-04',Title='CA requires a compliant device with no platform policy',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Device-04',Title='CA requires a compliant device with no platform policy',Product='intune',RelatedProduct='entra',Feature='device-compliance',Area='access-control',ResourceType='Policy',Severity='High',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag=('Device','Rollout'),Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition02 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-02',Title='Geographic access restriction',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-02',Title='Geographic access restriction',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag=('Condition','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-by-location',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

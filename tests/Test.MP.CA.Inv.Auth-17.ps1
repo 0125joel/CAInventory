@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth17 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-17',Title='Smart lockout configuration',Severity='Medium',Service='Graph',Product='entra',Control=('cis-m365:5.2.3.8','cis-m365:5.2.3.9','nist-800-53-r5:AC-7'),Mitre='T1110.001')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-17',Title='Smart lockout configuration',Product='entra',Feature='password-protection',Area='authentication',ResourceType='Policy',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='T1110.001',Control=('cis-m365:5.2.3.8','cis-m365:5.2.3.9','nist-800-53-r5:AC-7'),Service='Graph',Tag='Auth',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/howto-password-smart-lockout',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

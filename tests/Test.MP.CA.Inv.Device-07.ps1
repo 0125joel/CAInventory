@@ -1,5 +1,5 @@
 function Test-MpCAInvDevice07 {
-    [MaesterTest(Id='MP.CA.Inv.Device-07',Title='Device registration and join',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Device-07',Title='Device registration and join',Product='entra',Feature='devices',Area='devices',ResourceType='Tenant',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Device',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-device-registration',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCAInvDevice11 {
-    [MaesterTest(Id='MP.CA.Inv.Device-11',Title='App protection policy coverage across the CA target audience',Severity='High',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Device-11',Title='App protection policy coverage across the CA target audience',Product='intune',RelatedProduct='entra',Feature='app-protection',Area='access-control',ResourceType='Policy',Severity='High',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',LongRunning=$true,Tag=('Device','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-grant#require-app-protection-policy',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

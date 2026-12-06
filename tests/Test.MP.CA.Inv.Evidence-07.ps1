@@ -1,5 +1,5 @@
 function Test-MpCAInvEvidence07 {
-    [MaesterTest(Id='MP.CA.Inv.Evidence-07',Title='Risky users',Severity='High',Service='Graph',Product='entra',Mitre='T1078.004')]
+    [MaesterTest(Id='MP.CA.Inv.Evidence-07',Title='Risky users',Product='entra',Feature='identity-protection',Area='logging-and-detection',ResourceType='User',Severity='High',UserImpact='Low',ImplementationCost='Medium',Mitre='T1078.004',Service='Graph',Tag='Evidence',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity14 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-14',Title='Cross-tenant trusts external MFA or device',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-14',Title='Cross-tenant trusts external MFA or device',Product='entra',Feature='external-identities',Area='external-access',ResourceType='Tenant',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/external-id/cross-tenant-access-settings-b2b-collaboration',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

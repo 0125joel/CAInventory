@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity05 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-05',Title='Sync account excluded from CA',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-05',Title='Sync account excluded from CA',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='User',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/plan-conditional-access',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

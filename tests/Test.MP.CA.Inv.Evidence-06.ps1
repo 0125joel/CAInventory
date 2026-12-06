@@ -1,5 +1,5 @@
 function Test-MpCAInvEvidence06 {
-    [MaesterTest(Id='MP.CA.Inv.Evidence-06',Title='Evidence readiness',Severity='Medium',Service='Azure',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Evidence-06',Title='Evidence readiness',Product='entra',RelatedProduct='azure',Feature='monitoring',Area='logging-and-detection',ResourceType='Tenant',Severity='Medium',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Service='Azure',Tag='Evidence',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition01 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-01',Title='Named locations',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-01',Title='Named locations',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='Policy',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag=('Condition','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-assignment-network',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

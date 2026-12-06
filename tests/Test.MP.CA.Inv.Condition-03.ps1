@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition03 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-03',Title='Session controls',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-03',Title='Session controls',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-session',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

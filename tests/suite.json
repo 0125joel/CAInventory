@@ -3,6 +3,10 @@
   "Name": "CAInventory",
   "Source": "Custom",
   "RequiresMaester": "3.0",
+  "Tags": [
+    "CAInventory",
+    "ConditionalAccess"
+  ],
   "Frameworks": [
     {
       "Key": "mcsb-v2",

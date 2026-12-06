@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth08 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-08',Title='Registration campaign status and configuration',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-08',Title='Registration campaign status and configuration',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='Policy',Severity='Info',Mitre='None',Service='Graph',Tag=('Auth','Wave-Users','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-mfa-registration-campaign',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

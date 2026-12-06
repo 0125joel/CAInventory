@@ -1,5 +1,5 @@
 function Test-MpCAInvEvidence05 {
-    [MaesterTest(Id='MP.CA.Inv.Evidence-05',Title='Effective log window (retention)',Severity='Info',Service='Azure',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Evidence-05',Title='Effective log window (retention)',Product='entra',RelatedProduct='azure',Feature='monitoring',Area='logging-and-detection',ResourceType='Tenant',Severity='Info',Mitre='None',Service='Azure',Tag='Evidence',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

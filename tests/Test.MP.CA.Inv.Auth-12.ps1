@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth12 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-12',Title='Users needing review',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-12',Title='Users needing review',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='User',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag=('Auth','Wave-Admins','Wave-Users','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-methods-activity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

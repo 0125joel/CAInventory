@@ -1,5 +1,5 @@
 function Test-MpCAInvDevice01 {
-    [MaesterTest(Id='MP.CA.Inv.Device-01',Title='Device population',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Device-01',Title='Device population',Product='intune',RelatedProduct='entra',Feature='device-enrollment',Area='devices',ResourceType='Device',Severity='Info',Mitre='None',Service='Graph',Tag='Device',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

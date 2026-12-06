@@ -1,5 +1,5 @@
 function Test-MpCAInvFoundation01 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-01',Title='License coverage for CA controls',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-01',Title='License coverage for CA controls',Product='entra',RelatedProduct='intune',Feature='conditional-access',Area='infrastructure',ResourceType='Tenant',Severity='High',UserImpact='Low',ImplementationCost='High',Mitre='None',Service='Graph',Tag='Foundation',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

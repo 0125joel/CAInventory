@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition04 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-04',Title='Token Protection enforced',Severity='Medium',Service='Graph',Product='entra',Control=('cis-m365:5.2.2.16','nist-800-53-r5:SC-23'),Mitre='T1550.004')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-04',Title='Token Protection enforced',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='T1550.004',Control=('cis-m365:5.2.2.16','nist-800-53-r5:SC-23'),Service='Graph',Tag=('Condition','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-token-protection',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

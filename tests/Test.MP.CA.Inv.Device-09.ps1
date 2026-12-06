@@ -1,5 +1,5 @@
 function Test-MpCAInvDevice09 {
-    [MaesterTest(Id='MP.CA.Inv.Device-09',Title='App protection policy as a CA dependency',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Device-09',Title='App protection policy as a CA dependency',Product='intune',RelatedProduct='entra',Feature='app-protection',Area='access-control',ResourceType='Policy',Severity='High',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag=('Device','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/migrate-approved-client-app',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity16 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-16',Title='Guest access restriction level',Severity='Medium',Service='Graph',Product='entra',Control=('cis-m365:5.1.6.2','cisa-scuba:MS.AAD.8.1'),Mitre=('T1087.004','T1069.003'))]
+    [MaesterTest(Id='MP.CA.Inv.Identity-16',Title='Guest access restriction level',Product='entra',Feature='external-identities',Area='external-access',ResourceType='Tenant',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre=('T1087.004','T1069.003'),Control=('cis-m365:5.1.6.2','cisa-scuba:MS.AAD.8.1'),Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/users/users-restrict-guest-permissions',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

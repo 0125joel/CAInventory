@@ -1,5 +1,5 @@
 function Test-MpCAInvReport01 {
-    [MaesterTest(Id='MP.CA.Inv.Report-01',Title='Rollout waves and registration report',Severity='Info',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Report-01',Title='Rollout waves and registration report',Product='entra',Feature='monitoring',Area='logging-and-detection',ResourceType='Tenant',Severity='Info',Mitre='None',Service='Graph',LongRunning=$true,Tag='Report',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

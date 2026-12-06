@@ -1,5 +1,5 @@
 function Test-MpCAInvEvidence01 {
-    [MaesterTest(Id='MP.CA.Inv.Evidence-01',Title='Sign-in logs',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Evidence-01',Title='Sign-in logs',Product='entra',Feature='monitoring',Area='logging-and-detection',ResourceType='Tenant',Severity='Info',Mitre='None',Service='Graph',Tag='Evidence',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

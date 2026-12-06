@@ -175,6 +175,28 @@ When values are provided in both the connector and `GlobalSettings`, they must m
 
 Each test ships with a matching `.md` file (`native/tests/Test.MP.CA.Inv.<ID>.md`) explaining what is measured, why it matters, and how to remediate.
 
+### Test metadata and filtering
+
+Every test declares the Maester 3 metadata, so the report can filter and group it:
+
+- **Product** is where you fix a `Failed` result. That is `entra` for most tests and `intune` for the compliance, enrollment, connector and app protection tests (`Device-01` to `Device-06`, `Device-08` to `Device-11`). `Device-07` is fixed in Entra device settings, so it is `entra`. `RelatedProduct` names a second product the fix depends on, for example `azure` for the Log Analytics workspace.
+- **Feature**, **Area** and **ResourceType** come from Maester's taxonomy. **UserImpact** and **ImplementationCost** describe the recommended fix; `Info` tests have none.
+- **Tag** holds the section (`Foundation`, `Identity`, `Auth`, `Device`, `Condition`, `Evidence`, `Emergency`, `Govern`, `Report`), the rollout wave (`Wave-Emergency`, `Wave-Admins`, `Wave-Users`), and `Rollout` for every check in `config/rollout-waves.json`. The suite adds `CAInventory` and `ConditionalAccess`.
+- **HelpUrl** is the Microsoft Learn page of the check, where one exists.
+
+```powershell
+# Only the rollout conditions of the emergency wave
+Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Tag 'Wave-Emergency'
+
+# Only what you fix in Intune
+Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Product intune
+
+# Only Conditional Access policy checks
+Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Feature conditional-access
+```
+
+`Govern-05` fails when a test declares no product, feature, area or resource type.
+
 ### Frameworks & MITRE ATT&CK Coverage
 
 - Tests may reference **CIS Microsoft 365 Foundations Benchmark v7.0.0**, **CISA SCuBA**, **NIST SP 800-53 Rev. 5**, or **Microsoft Cloud Security Benchmark v2 (preview)** controls. The `mcsb-v2` framework is declared in `tests/suite.json` and defined in `tests/frameworks/mcsb-v2.json`.

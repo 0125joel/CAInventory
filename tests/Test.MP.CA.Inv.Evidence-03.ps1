@@ -1,5 +1,5 @@
 function Test-MpCAInvEvidence03 {
-    [MaesterTest(Id='MP.CA.Inv.Evidence-03',Title='CA change history',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Evidence-03',Title='CA change history',Product='entra',Feature='monitoring',Area='logging-and-detection',ResourceType='ConditionalAccessPolicy',Severity='Info',Mitre='None',Service='Graph',Tag='Evidence',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/troubleshoot-policy-changes-audit-log',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

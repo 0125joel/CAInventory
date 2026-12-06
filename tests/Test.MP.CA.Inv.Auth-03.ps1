@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth03 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-03',Title='Temporary Access Pass as a bootstrap path',Severity='Medium',Service='Graph',Product='entra',Control='mcsb-v2:IM-6',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-03',Title='Temporary Access Pass as a bootstrap path',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='Policy',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Control='mcsb-v2:IM-6',Service='Graph',Tag=('Auth','Wave-Admins','Wave-Users','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-temporary-access-pass',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

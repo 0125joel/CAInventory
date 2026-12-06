@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth18 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-18',Title='Federation behavior at MFA',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-18',Title='Federation behavior at MFA',Product='entra',Feature='hybrid-identity',Area='authentication',ResourceType='Domain',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Auth',HelpUrl='https://learn.microsoft.com/en-us/graph/api/resources/internaldomainfederation',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

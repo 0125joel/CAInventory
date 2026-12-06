@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition08 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-08',Title="Deprecated grant control 'approved client app'",Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-08',Title="Deprecated grant control 'approved client app'",Product='entra',RelatedProduct='intune',Feature='conditional-access',Area='access-control',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/migrate-approved-client-app',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

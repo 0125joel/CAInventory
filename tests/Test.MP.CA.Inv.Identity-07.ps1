@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity07 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-07',Title='Dynamic group with a processing error',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-07',Title='Dynamic group with a processing error',Product='entra',Feature='groups',Area='identity-lifecycle',ResourceType='Group',Severity='Medium',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

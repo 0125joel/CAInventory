@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity20 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-20',Title='Guests against a device-requiring CA policy with no trust or exclusion',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-20',Title='Guests against a device-requiring CA policy with no trust or exclusion',Product='entra',Feature='conditional-access',Area='external-access',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='High',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/external-id/b2b-fundamentals',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

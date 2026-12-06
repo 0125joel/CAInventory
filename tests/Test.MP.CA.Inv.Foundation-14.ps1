@@ -1,5 +1,5 @@
 function Test-MpCAInvFoundation14 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-14',Title='CA app exclusion without an owner (full cross-check)',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-14',Title='CA app exclusion without an owner (full cross-check)',Product='entra',Feature='applications',Area='identity-lifecycle',ResourceType='ServicePrincipal',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Foundation',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

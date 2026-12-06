@@ -1,5 +1,5 @@
 function Test-MpCAInvEmergency02 {
-    [MaesterTest(Id='MP.CA.Inv.Emergency-02',Title='Break-glass is cloud-only',Severity='High',Service='Graph',Product='entra',Control=('cis-m365:1.1.1','cisa-scuba:MS.AAD.7.3'),Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Emergency-02',Title='Break-glass is cloud-only',Product='entra',Feature='roles',Area='privileged-access',ResourceType='User',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Control=('cis-m365:1.1.1','cisa-scuba:MS.AAD.7.3'),Service='Graph',Tag=('Emergency','Wave-Emergency','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

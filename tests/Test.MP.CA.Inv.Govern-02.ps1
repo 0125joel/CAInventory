@@ -1,5 +1,5 @@
 function Test-MpCAInvGovern02 {
-    [MaesterTest(Id='MP.CA.Inv.Govern-02',Title='Governance and maintainability',Severity='Medium',Service='None',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Govern-02',Title='Governance and maintainability',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='Tenant',Severity='Medium',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Service='None',Tag='Govern',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/plan-conditional-access',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

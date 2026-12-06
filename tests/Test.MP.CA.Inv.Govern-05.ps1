@@ -1,5 +1,5 @@
 function Test-MpCAInvGovern05 {
-    [MaesterTest(Id='MP.CA.Inv.Govern-05',Title='Finding with an unknown CheckId',Severity='Medium',Service='None',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Govern-05',Title='Finding with an unknown CheckId',Product='entra',Feature='conditional-access',Area='infrastructure',ResourceType='Tenant',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='None',Tag='Govern',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -53,7 +53,10 @@ function Test-MpCAInvGovern05 {
             if ($file.Name -cne "Test.$id.ps1") { $problems.Add("$id has the wrong filename.") }
             if ($metadata.Title -cne $check.title) { $problems.Add("$id has a different title from its catalog entry.") }
             if ($metadata.Severity -cne $check.defaultSeverity) { $problems.Add("$id has a different severity from its catalog entry.") }
-            if ($metadata.Product -cne 'entra') { $problems.Add("$id has an unexpected product.") }
+            if ($metadata.Product -cnotin @('entra', 'intune', 'azure', 'microsoft-365', 'defender', 'purview')) { $problems.Add("$id has an unexpected product.") }
+            foreach ($field in 'Feature', 'Area', 'ResourceType') {
+                if (-not $metadata[$field]) { $problems.Add("$id does not declare $field.") }
+            }
             if (-not $metadata.Service) { $problems.Add("$id does not declare a service.") }
         }
         foreach ($checkId in $checks.Keys) {

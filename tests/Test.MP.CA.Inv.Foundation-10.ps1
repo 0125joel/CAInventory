@@ -1,5 +1,5 @@
 function Test-MpCAInvFoundation10 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-10',Title='Microsoft-managed CA policies',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-10',Title='Microsoft-managed CA policies',Product='entra',Feature='conditional-access',Area='privileged-access',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Foundation',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/managed-policies',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

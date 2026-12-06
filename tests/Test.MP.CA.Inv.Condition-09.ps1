@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition09 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-09',Title='Legacy authentication usage',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-09',Title='Legacy authentication usage',Product='entra',Feature='monitoring',Area='authentication',ResourceType='User',Severity='High',UserImpact='High',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/monitoring-health/workbook-legacy-authentication',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

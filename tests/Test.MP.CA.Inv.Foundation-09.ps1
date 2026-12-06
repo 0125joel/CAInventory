@@ -1,5 +1,5 @@
 function Test-MpCAInvFoundation09 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-09',Title='Baseline MFA policy for all users',Severity='High',Service='Graph',Product='entra',Control=('cis-m365:5.2.2.2','cisa-scuba:MS.AAD.3.2'),Mitre=('T1078.004','T1110'))]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-09',Title='Baseline MFA policy for all users',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='High',ImplementationCost='Medium',Mitre=('T1078.004','T1110'),Control=('cis-m365:5.2.2.2','cisa-scuba:MS.AAD.3.2'),Service='Graph',Tag='Foundation',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-mfa-strength',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

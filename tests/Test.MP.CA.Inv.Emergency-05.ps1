@@ -1,5 +1,5 @@
 function Test-MpCAInvEmergency05 {
-    [MaesterTest(Id='MP.CA.Inv.Emergency-05',Title='Recent test sign-in for break-glass',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Emergency-05',Title='Recent test sign-in for break-glass',Product='entra',Feature='monitoring',Area='privileged-access',ResourceType='User',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag=('Emergency','Wave-Emergency','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

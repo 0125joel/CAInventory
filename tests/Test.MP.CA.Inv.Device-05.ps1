@@ -1,5 +1,5 @@
 function Test-MpCAInvDevice05 {
-    [MaesterTest(Id='MP.CA.Inv.Device-05',Title='Default compliance action for unmanaged devices',Severity='High',Service='Graph',Product='entra',Control=('cis-m365:4.1','nist-800-53-r5:CM-6'),Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Device-05',Title='Default compliance action for unmanaged devices',Product='intune',Feature='device-compliance',Area='devices',ResourceType='Tenant',Severity='High',UserImpact='High',ImplementationCost='Low',Mitre='None',Control=('cis-m365:4.1','nist-800-53-r5:CM-6'),Service='Graph',Tag='Device',HelpUrl='https://learn.microsoft.com/en-us/intune/device-security/compliance/overview',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

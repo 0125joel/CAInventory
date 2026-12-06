@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity17 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-17',Title='Workload identity population',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-17',Title='Workload identity population',Product='entra',Feature='applications',Area='applications',ResourceType='ServicePrincipal',Severity='Info',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity02 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-02',Title='Possible service or shared account',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-02',Title='Possible service or shared account',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='User',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

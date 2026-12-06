@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity12 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-12',Title='Access reviews for privileged roles',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-12',Title='Access reviews for privileged roles',Product='entra',Feature='identity-governance',Area='privileged-access',ResourceType='DirectoryRole',Severity='Medium',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Control='cis-m365:5.3.3',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-create-roles-and-resource-roles-review',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

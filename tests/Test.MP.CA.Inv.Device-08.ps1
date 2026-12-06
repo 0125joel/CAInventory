@@ -1,5 +1,5 @@
 function Test-MpCAInvDevice08 {
-    [MaesterTest(Id='MP.CA.Inv.Device-08',Title='BYOD enrollment restriction',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Device-08',Title='BYOD enrollment restriction',Product='intune',Feature='device-enrollment',Area='devices',ResourceType='Policy',Severity='High',UserImpact='High',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Device',HelpUrl='https://learn.microsoft.com/en-us/intune/device-enrollment/create-platform-restrictions',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

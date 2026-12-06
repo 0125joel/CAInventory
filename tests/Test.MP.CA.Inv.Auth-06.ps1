@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth06 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-06',Title='Phase-out candidate (method)',Severity='Low',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-06',Title='Phase-out candidate (method)',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='Policy',Severity='Low',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',LongRunning=$true,Tag='Auth',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-methods-activity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

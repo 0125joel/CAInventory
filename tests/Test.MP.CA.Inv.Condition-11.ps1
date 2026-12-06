@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition11 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-11',Title='Legacy authentication drilldown (user/app/device type)',Severity='Info',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-11',Title='Legacy authentication drilldown (user/app/device type)',Product='entra',RelatedProduct='azure',Feature='monitoring',Area='authentication',ResourceType='User',Severity='Info',Mitre='None',Service='Graph',LongRunning=$true,Tag='Condition',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCAInvDevice06 {
-    [MaesterTest(Id='MP.CA.Inv.Device-06',Title='Validity period of the compliance status',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Device-06',Title='Validity period of the compliance status',Product='intune',Feature='device-compliance',Area='devices',ResourceType='Tenant',Severity='Medium',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Device',HelpUrl='https://learn.microsoft.com/en-us/intune/device-security/compliance/overview',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

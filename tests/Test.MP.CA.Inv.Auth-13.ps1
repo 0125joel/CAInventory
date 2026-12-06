@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth13 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-13',Title='Method minimum level per user',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-13',Title='Method minimum level per user',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='User',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Auth',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strengths',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

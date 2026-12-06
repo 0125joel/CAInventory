@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth16 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-16',Title='Password protection (banned password list)',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-16',Title='Password protection (banned password list)',Product='entra',Feature='password-protection',Area='authentication',ResourceType='Policy',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Auth',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/concept-password-ban-bad',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

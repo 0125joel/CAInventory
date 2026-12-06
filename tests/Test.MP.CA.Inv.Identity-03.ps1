@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity03 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-03',Title="User within 'All users' scope is not MFA-capable",Severity='High',Service='Graph',Product='entra',Control='cis-m365:5.2.3.4',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-03',Title="User within 'All users' scope is not MFA-capable",Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='User',Severity='High',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Control='cis-m365:5.2.3.4',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

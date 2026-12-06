@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition05 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-05',Title='Resilience defaults disabled',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-05',Title='Resilience defaults disabled',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/resilience-defaults',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

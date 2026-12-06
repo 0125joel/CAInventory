@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity11 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-11',Title='PIM activation policy (MFA/justification)',Severity='High',Service='Graph',Product='entra',Control='mcsb-v2:IM-6',Mitre='T1078.004')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-11',Title='PIM activation policy (MFA/justification)',Product='entra',Feature='privileged-identity-management',Area='privileged-access',ResourceType='DirectoryRole',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='T1078.004',Control='mcsb-v2:IM-6',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-change-default-settings',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

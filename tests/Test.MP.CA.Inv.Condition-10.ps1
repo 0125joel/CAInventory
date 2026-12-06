@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition10 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-10',Title='CA policy blocks legacy authentication',Severity='High',Service='Graph',Product='entra',Control=('cis-m365:5.2.2.3','cisa-scuba:MS.AAD.1.1'),Mitre=('T1078.004','T1110.003'))]
+    [MaesterTest(Id='MP.CA.Inv.Condition-10',Title='CA policy blocks legacy authentication',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre=('T1078.004','T1110.003'),Control=('cis-m365:5.2.2.3','cisa-scuba:MS.AAD.1.1'),Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-legacy-authentication',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

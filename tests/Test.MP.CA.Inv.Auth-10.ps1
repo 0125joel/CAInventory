@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth10 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-10',Title='Nested members of campaign-targeted groups',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-10',Title='Nested members of campaign-targeted groups',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='Group',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Auth',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

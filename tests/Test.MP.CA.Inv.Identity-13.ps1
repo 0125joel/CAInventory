@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity13 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-13',Title='Protected actions on CA management',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-13',Title='Protected actions on CA management',Product='entra',Feature='roles',Area='privileged-access',ResourceType='Tenant',Severity='Medium',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/protected-actions-overview',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

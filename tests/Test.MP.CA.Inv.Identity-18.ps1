@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity18 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-18',Title='Risky service principals',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-18',Title='Risky service principals',Product='entra',Feature='identity-protection',Area='applications',ResourceType='ServicePrincipal',Severity='High',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/workload-identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

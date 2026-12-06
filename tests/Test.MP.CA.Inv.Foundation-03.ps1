@@ -1,5 +1,5 @@
 function Test-MpCAInvFoundation03 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-03',Title='Security defaults status',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-03',Title='Security defaults status',Product='entra',Feature='user-settings',Area='authentication',ResourceType='Tenant',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Foundation',HelpUrl='https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

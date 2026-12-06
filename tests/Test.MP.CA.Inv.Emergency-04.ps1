@@ -1,5 +1,5 @@
 function Test-MpCAInvEmergency04 {
-    [MaesterTest(Id='MP.CA.Inv.Emergency-04',Title='Break-glass and registration campaign',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Emergency-04',Title='Break-glass and registration campaign',Product='entra',Feature='authentication-methods',Area='privileged-access',ResourceType='User',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Emergency',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

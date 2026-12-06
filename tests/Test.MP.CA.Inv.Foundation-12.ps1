@@ -1,5 +1,5 @@
 function Test-MpCAInvFoundation12 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-12',Title='App exclusion in a CA policy',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-12',Title='App exclusion in a CA policy',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Foundation',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/service-dependencies',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

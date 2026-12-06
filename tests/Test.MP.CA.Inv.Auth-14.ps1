@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth14 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-14',Title='Individual authentication methods',Severity='Info',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-14',Title='Individual authentication methods',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='User',Severity='Info',Mitre='None',Service='Graph',LongRunning=$true,Tag='Auth',HelpUrl='https://learn.microsoft.com/en-us/graph/api/resources/authenticationmethods-overview?view=graph-rest-1.0',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

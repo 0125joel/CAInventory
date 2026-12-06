@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity06 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-06',Title='CA exclusion group without an owner',Severity='High',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-06',Title='CA exclusion group without an owner',Product='entra',Feature='groups',Area='identity-lifecycle',ResourceType='Group',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

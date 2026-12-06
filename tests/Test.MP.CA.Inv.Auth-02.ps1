@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth02 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-02',Title='Authentication methods policy migration status',Severity='High',Service='Graph',Product='entra',Control='cisa-scuba:MS.AAD.3.4',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-02',Title='Authentication methods policy migration status',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='Policy',Severity='High',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Control='cisa-scuba:MS.AAD.3.4',Service='Graph',Tag='Auth',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-methods-manage',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

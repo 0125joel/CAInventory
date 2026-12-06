@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition12 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-12',Title='Global Secure Access and compliant network',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-12',Title='Global Secure Access and compliant network',Product='entra',Feature='global-secure-access',Area='access-control',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='High',Mitre='None',Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/global-secure-access/how-to-compliant-network',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

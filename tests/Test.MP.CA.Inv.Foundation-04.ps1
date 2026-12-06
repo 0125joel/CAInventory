@@ -1,5 +1,5 @@
 function Test-MpCAInvFoundation04 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-04',Title='Legacy per-user MFA',Severity='Medium',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-04',Title='Legacy per-user MFA',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='User',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',LongRunning=$true,Tag='Foundation',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/monitoring-health/recommendation-turn-off-per-user-mfa',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

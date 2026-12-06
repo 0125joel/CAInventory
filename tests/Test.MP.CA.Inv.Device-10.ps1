@@ -1,5 +1,5 @@
 function Test-MpCAInvDevice10 {
-    [MaesterTest(Id='MP.CA.Inv.Device-10',Title='Defender connector',Severity='Low',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Device-10',Title='Defender connector',Product='intune',Feature='tenant-administration',Area='devices',ResourceType='Connector',Severity='Low',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Device',HelpUrl='https://learn.microsoft.com/en-us/intune/device-security/mobile-threat-defense/enable-connector',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

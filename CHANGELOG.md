@@ -23,6 +23,14 @@ Fewer `Investigate` results: a test that can measure the answer now ends as `Pas
 - `Device-11` skips when every app-protection policy targets only platforms other than iOS and Android. `Condition-06` ignores disabled policies.
 - `Govern-05` no longer fails on `Report-01`, which is not a control and has no catalog entry.
 
+Complete Maester 3 metadata on every test, checked per test against its logic.
+
+- `Product` is where you fix a `Failed` result: the Intune tests (`Device-01` to `Device-06`, `Device-08` to `Device-11`) are now `intune`; the rest stay `entra`. `RelatedProduct` names a second product where the fix depends on it.
+- Every test declares `Feature`, `Area`, `ResourceType` and `Tag`. Non-`Info` tests declare `UserImpact` and `ImplementationCost`. 67 tests have a Microsoft Learn `HelpUrl`.
+- Tags: the section, the rollout wave (`Wave-Emergency`, `Wave-Admins`, `Wave-Users`) and `Rollout`. The suite adds `CAInventory` and `ConditionalAccess`.
+- New strict control mappings: `Identity-12` to `cis-m365:5.3.3` and `Evidence-04` to `cisa-scuba:MS.AAD.4.1`. A control or ATT&CK technique is only mapped when the test decides on the same setting.
+- `Govern-05` accepts the products `entra`, `intune`, `azure`, `microsoft-365`, `defender` and `purview`, and fails on a test without product, feature, area or resource type.
+
 ## 0.1.0
 
 First release of the pack for Maester 3.

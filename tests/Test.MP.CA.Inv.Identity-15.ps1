@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity15 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-15',Title='External identities and guests',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-15',Title='External identities and guests',Product='entra',Feature='external-identities',Area='external-access',ResourceType='Tenant',Severity='Info',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/external-id/external-identities-overview',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

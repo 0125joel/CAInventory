@@ -1,5 +1,5 @@
 function Test-MpCAInvGovern04 {
-    [MaesterTest(Id='MP.CA.Inv.Govern-04',Title='Expiring Microsoft functionality',Severity='Medium',Service='None',Product='entra',Mitre='None')]
+    [MaesterTest(Id='MP.CA.Inv.Govern-04',Title='Expiring Microsoft functionality',Product='entra',Feature='conditional-access',Area='infrastructure',ResourceType='Tenant',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='None',Tag='Govern',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
