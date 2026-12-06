@@ -16,6 +16,6 @@ function Read-CAInvRegistrationCampaign {
         State = $state
         Include = $include
         Exclude = $exclude
-        AllUsers = $state -eq 'default' -or @($include | Where-Object { $_.id -eq 'all_users' }).Count -gt 0
+        AllUsers = ($state -eq 'default' -and $include.Count -eq 0) -or @($include | Where-Object { $_.id -eq 'all_users' }).Count -gt 0
     }
 }

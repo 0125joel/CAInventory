@@ -48,9 +48,12 @@ function Get-CAInvReportStyle {
     [CmdletBinding()]
     [OutputType([string])]
     param()
+    $dark = '--mt-paper:#09090b;--mt-canvas:#111113;--mt-subtle:#18181b;--mt-line:#27272a;--mt-line-2:#1f1f22;--mt-ink:#fafafa;--mt-ink-2:#d4d4d8;--mt-ink-3:#a1a1aa;--mt-pass:#22c55e;--mt-pass-bg:#22c55e24;--mt-pass-ink:#4ade80;--mt-fail:#ef4444;--mt-fail-bg:#ef444429;--mt-fail-ink:#f87171;--mt-skip:#52525b;--mt-skip-bg:#27272a;--mt-skip-ink:#a1a1aa;--mt-inv:#a78bfa;--mt-inv-bg:#a78bfa26;--mt-inv-ink:#c4b5fd;color-scheme:dark'
     @'
 :root{--mt-paper:#fff;--mt-canvas:#fafafa;--mt-subtle:#f4f4f5;--mt-line:#e4e4e7;--mt-line-2:#f0f0f1;--mt-ink:#18181b;--mt-ink-2:#3f3f46;--mt-ink-3:#71717a;--mt-pass:#16a34a;--mt-pass-bg:#dcfce7;--mt-pass-ink:#15803d;--mt-fail:#dc2626;--mt-fail-bg:#fee2e2;--mt-fail-ink:#b91c1c;--mt-skip:#a1a1aa;--mt-skip-bg:#f4f4f5;--mt-skip-ink:#52525b;--mt-inv:#7c3aed;--mt-inv-bg:#f3e8ff;--mt-inv-ink:#6d28d9;--mt-font:ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;--mt-mono:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace}
-@media (prefers-color-scheme: dark){:root{--mt-paper:#09090b;--mt-canvas:#111113;--mt-subtle:#18181b;--mt-line:#27272a;--mt-line-2:#1f1f22;--mt-ink:#fafafa;--mt-ink-2:#d4d4d8;--mt-ink-3:#a1a1aa;--mt-pass:#22c55e;--mt-pass-bg:#22c55e24;--mt-pass-ink:#4ade80;--mt-fail:#ef4444;--mt-fail-bg:#ef444429;--mt-fail-ink:#f87171;--mt-skip:#52525b;--mt-skip-bg:#27272a;--mt-skip-ink:#a1a1aa;--mt-inv:#a78bfa;--mt-inv-bg:#a78bfa26;--mt-inv-ink:#c4b5fd;color-scheme:dark}}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){@@DARK@@}}
+:root[data-theme=dark]{@@DARK@@}
+:root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--mt-paper);color:var(--mt-ink);font:14px/1.5 var(--mt-font);-webkit-font-smoothing:antialiased}
@@ -155,8 +158,10 @@ th.num.sortable button{justify-content:flex-end}
 .facts b{color:var(--mt-ink-2);font-weight:600}
 .foot{font-size:12px;color:var(--mt-ink-3);max-width:96ch;margin:0}
 .hide{display:none}
-@media print{.btn,.bar,.pager{display:none}}
-'@
+@media print{.btn,.bar,.pager,.themebtn{display:none}}
+.page{position:relative}
+.themebtn{position:absolute;top:20px;right:32px}
+'@.Replace('@@DARK@@', $dark)
 }
 
 function New-CAInvReportPage {
@@ -184,9 +189,27 @@ $style
 </head>
 <body>
 <main class="page">
+<button type="button" class="btn themebtn" id="cainv-theme" title="This page follows the system theme by default. Maester does not pass its own theme to attached pages.">Theme: system</button>
 $Body
 </main>
 <script type="application/json" id="cainventory-data">$DataJson</script>
+<script>
+(function () {
+  var root = document.documentElement, btn = document.getElementById('cainv-theme');
+  var modes = ['system', 'light', 'dark'], mode = 'system';
+  try { var saved = localStorage.getItem('cainv-theme'); if (modes.indexOf(saved) > 0) mode = saved; } catch (e) { }
+  function apply() {
+    if (mode === 'system') { root.removeAttribute('data-theme'); } else { root.setAttribute('data-theme', mode); }
+    btn.textContent = 'Theme: ' + mode;
+  }
+  btn.addEventListener('click', function () {
+    mode = modes[(modes.indexOf(mode) + 1) % modes.length];
+    try { localStorage.setItem('cainv-theme', mode); } catch (e) { }
+    apply();
+  });
+  apply();
+})();
+</script>
 <script>
 $Script
 </script>

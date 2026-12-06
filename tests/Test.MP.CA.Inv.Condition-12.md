@@ -7,7 +7,7 @@ Checks whether the compliant network condition (Global Secure Access) is enabled
 - **Skipped:** no compliant-network named location exists.
 - **Investigate:** a compliant-network location exists (review its use and scope in CA policies), including when Global Secure Access settings return no data, or the data could not be read.
 
-**Needs:** Graph `identity/conditionalAccess/namedLocations` and `networkAccess/settings` (beta); `CAInventory.TenantId` (optional, checked against the connected tenant).
+**Needs:** Graph `identity/conditionalAccess/namedLocations` and `networkAccess/settings/conditionalAccess` (beta, `signalingStatus`); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
 **Not proven:** the test does not check compliant-network use in CA policies; that stays a review item.
 

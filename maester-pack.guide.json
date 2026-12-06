@@ -1,32 +1,43 @@
 {
   "$schema": "https://maester.dev/schemas/maester-pack-guide-1.0.json",
-  "Summary": "Read-only checks for Conditional Access rollout readiness in Microsoft Entra ID, Intune and Log Analytics, plus a rollout waves and registration report.",
+  "Summary": "See what needs attention before you roll out Conditional Access. CAInventory checks your tenant and adds two report pages: rollout readiness by wave, and user registration and authentication methods.",
   "Prerequisites": [
     { "Text": "PowerShell 7 and Maester 3.0 or later", "Command": "Install-Module Maester -MinimumVersion 3.0.0" },
-    { "Text": "Optional, for the sign-in log checks: Az.Accounts 2.2.0 or later and read access to the Log Analytics workspace" }
+    { "Text": "For Azure and Log Analytics checks: Az.Accounts 2.2.0 or later, and read access to Entra diagnostic settings and the Log Analytics workspace." }
   ],
   "Connect": {
     "Steps": [
-      { "Text": "Connect Maester to Microsoft Graph", "Command": "Connect-Maester" },
-      { "Text": "Optional: connect Azure for Log Analytics", "Command": "Connect-Maester -Service Azure" }
+      { "Text": "For Graph checks, connect to Microsoft Graph:", "Command": "Connect-Maester -Service Graph" },
+      { "Text": "Or, to include Azure and Log Analytics checks, connect both services:", "Command": "Connect-Maester -Service Graph, Azure" }
     ],
     "Notes": [
-      "The pack only reads. It declares no tenant writes."
+      "Choose one connection option. Without Azure, checks that need Azure or Log Analytics are skipped.",
+      "With Azure connected, the pack discovers the workspace receiving both Entra sign-in log categories. Select a workspace in settings if discovery finds more than one.",
+      "The pack is read-only and declares no tenant writes."
     ]
   },
   "Run": {
     "Commands": [
-      { "Text": "Only this pack", "Command": "Invoke-Maester -Pack CA.Inv -SkipBuiltIn" }
+      { "Text": "Run only CAInventory:", "Command": "Invoke-Maester -Pack CA.Inv -SkipBuiltIn" },
+      { "Text": "Run CAInventory alongside the built-in Maester tests:", "Command": "Invoke-Maester -Pack CA.Inv" }
     ],
     "Options": [
-      { "Name": "CAInventory.TenantId", "Text": "Expected tenant GUID. Required for Azure and Log Analytics." },
-      { "Name": "CAInventory.WorkspaceId", "Text": "Log Analytics workspace customer ID." },
-      { "Name": "CAInventory.LookbackDays", "Default": "90", "Text": "Requested log lookback." },
+      { "Name": "CAInventory.EmergencyAccountUpn", "Text": "Confirmed emergency-access account UPNs. Set these or EmergencyAccountId to assess the accounts." },
+      { "Name": "CAInventory.EmergencyAccountId", "Text": "Confirmed emergency-access user object IDs, as an alternative to UPNs." },
+      { "Name": "CAInventory.ManualConfirmations", "Text": "Completed manual reviews as TestId=yyyy-MM-dd. Confirmations are valid for 365 days." },
+      { "Name": "CAInventory.TenantId", "Text": "Optional expected tenant GUID. When unset, Azure reads use the Graph connection's tenant." },
+      { "Name": "CAInventory.WorkspaceId", "Text": "Optional Log Analytics workspace customer ID (GUID); otherwise the pack attempts discovery." },
+      { "Name": "CAInventory.LookbackDays", "Default": "90", "Text": "Requested log lookback in days; available retention may be shorter." },
+      { "Name": "CAInventory.IncludeSensitiveMethodDetails", "Default": "false", "Text": "Opt in to reading individual user authentication methods." },
       { "Name": "CAInventory.AttachReport", "Default": "true", "Text": "Add the Rollout waves and Registration & methods pages to the report." }
     ],
     "Notes": [
-      "The Registration & methods page lists every member user with admin status and methods. Treat the report as confidential, or turn the page off."
-    ]
+      "Rollout waves shows readiness and gaps for emergency accounts, admins and end users. Registration & methods shows user registration and observed method usage.",
+      "Without Log Analytics, observed method usage is shown as Not measured. The report test takes extra time and must be included explicitly when selecting individual tests.",
+      "The Registration & methods page lists users and authentication details. Treat the report as confidential, or turn the pages off with CAInventory.AttachReport.",
+      "Validated end-to-end in one test tenant. Multi-tenant and long-run validation have not yet been performed."
+    ],
+    "More": "https://packs.maester.cloud/p/ca.inv/#readme"
   },
   "Support": { "Pack": "https://github.com/0125joel/CAInventory/issues" }
 }

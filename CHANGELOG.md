@@ -2,6 +2,15 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## Unreleased
+
+- Add a Theme button (system, light, dark) to the report pages, because Maester does not pass its theme to attached pages.
+- Make the pack page easier to scan, clarify connection options and report privacy, and document all pack settings.
+- Correct the `Auth-07` no-usage status and test documentation path in the README.
+- Fix `Evidence-02` and the other sign-in checks: send `Prefer: include-unknown-enum-members` so report-only results are no longer returned as `unknownFutureValue` and counted as enforced.
+- Fix `Condition-12`: read `networkAccess/settings/conditionalAccess` (`signalingStatus`) instead of the property-less `networkAccess/settings`.
+- Fix `Auth-09`: a Microsoft-managed (`default`) registration campaign only counts as all users when it has no include targets.
+
 ## 0.1.0
 
 First release of the pack for Maester 3.

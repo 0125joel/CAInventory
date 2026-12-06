@@ -12,7 +12,7 @@ function Test-MpCAInvEvidence02 {
         })
         $unknownEvaluations = @($signins | ForEach-Object {
             @(Get-CAInvProperty $_ 'appliedConditionalAccessPolicies' @()) | Where-Object {
-                [string]::IsNullOrWhiteSpace([string](Get-CAInvProperty $_ 'result' ''))
+                [string](Get-CAInvProperty $_ 'result' '') -in @('', 'unknown', 'unknownFutureValue')
             }
         })
         if ($unknownStatuses.Count -gt 0 -or $unknownEvaluations.Count -gt 0) {

@@ -12,11 +12,15 @@ function Test-MpCAInvCondition12 {
         if ($compliant.Count -eq 0) {
             return Complete-CAInvTest -Skipped -Summary 'No compliant-network named location was found; this check does not apply.'
         }
-        $settings = @(Read-CAInvGraph -Uri 'networkAccess/settings' -ApiVersion beta)
-        if ($settings.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'A compliant-network location exists, but Global Secure Access settings returned no data.'
+        $settings = @(Read-CAInvGraph -Uri 'networkAccess/settings/conditionalAccess' -ApiVersion beta)
+        $signaling = [string](Get-CAInvProperty $settings[0] 'signalingStatus' '')
+        if ($settings.Count -eq 0 -or -not $signaling) {
+            return Complete-CAInvTest -Investigate -Summary 'A compliant-network location exists, but the Global Secure Access Conditional Access signaling status was not returned.'
         }
-        Complete-CAInvTest -Investigate -Summary 'Global Secure Access settings are present. Review compliant-network use and scope in CA policies.' -Evidence $compliant
+        if ($signaling -eq 'disabled') {
+            return Complete-CAInvTest -Passed $false -Summary 'A compliant-network location exists, but Global Secure Access Conditional Access signaling is disabled, so policies that use it cannot evaluate correctly.' -Evidence $settings
+        }
+        Complete-CAInvTest -Investigate -Summary "Global Secure Access Conditional Access signaling is $signaling. Review compliant-network use and scope in CA policies." -Evidence $compliant
     }
     catch { Complete-CAInvTest -Investigate -Summary "Global Secure Access could not be assessed: $($_.Exception.Message)" }
 }

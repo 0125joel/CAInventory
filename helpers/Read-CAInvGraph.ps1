@@ -4,7 +4,8 @@ function Read-CAInvGraph {
         [Parameter(Mandatory)] [string] $Uri,
         [ValidateSet('v1.0', 'beta')] [string] $ApiVersion = 'v1.0',
         [string] $Filter,
-        [hashtable] $QueryParameters
+        [hashtable] $QueryParameters,
+        [hashtable] $Headers
     )
     if ($Uri -match '^([a-z]+:|//)' -or $Uri -match '(^|/)\.\.(/|$)') {
         throw 'Only relative Microsoft Graph endpoints are accepted.'
@@ -25,11 +26,24 @@ function Read-CAInvGraph {
             ($QueryParameters.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '&'
         }
         else { '' }
-        $cacheKey = 'graph|' + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query
+        $cacheKey = 'graph|' + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query + '|' + $(if ($Headers) { ($Headers.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';' })
         if ($script:CAInvReadCache.ContainsKey($cacheKey)) { return $script:CAInvReadCache[$cacheKey] }
     }
     $result = @(
-        if ($Filter -and $QueryParameters) {
+        if ($Headers) {
+            # Invoke-MtGraphRequest has no header parameter; page manually so required Prefer headers are sent.
+            $base = if ($ApiVersion -eq 'beta') { 'https://graph.microsoft.com/beta/' } else { 'https://graph.microsoft.com/v1.0/' }
+            $pairs = @()
+            if ($Filter) { $pairs += '$filter=' + [uri]::EscapeDataString($Filter) }
+            if ($QueryParameters) { $pairs += @($QueryParameters.GetEnumerator() | ForEach-Object { [uri]::EscapeDataString([string]$_.Key).Replace('%24', '$') + '=' + [uri]::EscapeDataString([string]$_.Value) }) }
+            $next = $base + $relative + $(if ($pairs.Count -gt 0) { '?' + ($pairs -join '&') })
+            while ($next) {
+                $page = Invoke-MgGraphRequest -Method GET -Uri $next -Headers $Headers -OutputType PSObject -ErrorAction Stop
+                if ($null -ne $page.PSObject.Properties['value']) { $page.value } else { $page }
+                $next = if ($null -ne $page.PSObject.Properties['@odata.nextLink']) { [string]$page.'@odata.nextLink' } else { $null }
+            }
+        }
+        elseif ($Filter -and $QueryParameters) {
             Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
         }
         elseif ($Filter) {
@@ -154,5 +168,6 @@ function Read-CAInvSignIn {
         throw 'CAInventory.LookbackDays must be between 1 and 90.'
     }
     $since = [datetimeoffset]::UtcNow.AddDays(-$days).ToString('yyyy-MM-ddTHH:mm:ssZ')
-    Read-CAInvGraph -Uri "auditLogs/signIns?`$filter=createdDateTime ge $since"
+    # Without this header Graph returns reportOnly* results as unknownFutureValue.
+    Read-CAInvGraph -Uri 'auditLogs/signIns' -Filter "createdDateTime ge $since" -Headers @{ Prefer = 'include-unknown-enum-members' }
 }

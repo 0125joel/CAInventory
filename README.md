@@ -1,8 +1,14 @@
 # CAInventory Maester Pack (`CA.Inv`)
 
-Standalone Maester 3 checks, plus one report test (`MP.CA.Inv.Report-01`, not a control), for **Conditional Access rollout readiness** across Microsoft Entra ID, Microsoft Intune, and Azure Log Analytics.
+See what needs attention **before rolling out Conditional Access**. CAInventory checks Microsoft Entra ID and Intune, with optional Azure Log Analytics evidence, and puts the results in your Maester report.
 
-This pack runs natively inside [Maester 3](https://maester.dev/) with **read-only** permissions (`TenantWrites: []`). It does **not** require a prior CAInventory run or an exported assessment file.
+The pack is read-only and runs directly in [Maester 3](https://maester.dev/). It does not need a previous CAInventory run or an assessment export.
+
+- **Checks:** 97 checks covering policies, identities, authentication, devices, emergency access, evidence and governance.
+- **Rollout waves:** readiness and gaps for emergency accounts, admins and end users.
+- **Registration & methods:** user registration and authentication methods, with observed usage when Log Analytics is available.
+
+The two pages are attached by a separate report test (`MP.CA.Inv.Report-01`); it is not a security control.
 
 > **Status & validation scope:** Validated locally (`Test-MtPack` valid / `Low` risk) and end-to-end against a single test tenant (results cross-checked against tenant state), including the report pages and measured usage through Log Analytics. Multi-tenant and long-run validation have not yet been performed. Do not treat results as a complete readiness or compliance assessment.
 
@@ -21,7 +27,13 @@ This pack runs natively inside [Maester 3](https://maester.dev/) with **read-onl
 
 ### 1. Install the pack
 
-From a local checkout of this repository:
+Install the published pack from GitHub:
+
+```powershell
+Install-MtPack 0125joel/CAInventory
+```
+
+Or, from a local checkout:
 
 ```powershell
 Install-MtPack -Source . -Scope User
@@ -82,7 +94,7 @@ Invoke-Maester -Pack CA.Inv -SkipBuiltIn -TestId @('MP.CA.Inv.Auth-05', 'MP.CA.I
   - For the conditions about phishing-resistant admins and MFA registration, the user list decides the status. One unregistered end user therefore does not hold back the admin wave.
 - **Registration & methods**: every member user with admin status, MFA registration, phishing-resistant method, method minimum, strongest and preferred method, last successful sign-in and registered methods. The page has filters, sorting and CSV export. It also shows the method matrix with observed sign-ins from Log Analytics. Without Log Analytics (no Azure connection or no sign-in workspace) that matrix shows `Not measured`, never `0`.
 - **Last sign-in** needs Microsoft Entra ID P1 and `AuditLog.Read.All`. Without them the column shows `Unknown`.
-- **Theme**: the pages follow the system light or dark setting. A theme chosen manually inside Maester is not followed.
+- **Theme**: the pages follow the system light or dark setting. Maester 3.0 does not pass its own theme to attached pages, so a theme chosen manually inside Maester is not followed. Use the **Theme** button on the page to switch between system, light and dark.
 - **Runtime**: `Report-01` evaluates the 22 checks the waves depend on again, using the same functions as their own rows, within one read cache. This includes the long-running `Auth-07` and `Device-11`, so the run takes longer.
 
 To turn the pages off, set `CAInventory.AttachReport` to `false` in `GlobalSettings`:
@@ -176,7 +188,7 @@ Without the connector, the pack uses the Azure connection with `CAInventory.Work
 | **Govern** | `MP.CA.Inv.Govern-01`, `02`, `04`, `05` | 4 | Policy change governance, lifecycle/deprecation dates, review hygiene | Graph |
 | **Report** *(not a control)* | `MP.CA.Inv.Report-01` | 1 | Rollout waves and Registration & methods pages in the Maester report | Graph; LongRunning. Method matrix needs Log Analytics (Azure) |
 
-Each test ships with a matching `.md` file (`native/tests/Test.MP.CA.Inv.<ID>.md`) explaining what is measured, why it matters, and how to remediate.
+Each test ships with a matching `.md` file (`tests/Test.MP.CA.Inv.<ID>.md`) explaining what is measured, why it matters, and how to remediate.
 
 ### Test metadata and filtering
 
@@ -219,7 +231,7 @@ Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-te
 
 Important design and measurement caveats:
 
-- **Method matrix (`Auth-05`, `Auth-06`, `Auth-07`)**: Maps Graph `methodsRegistered` and `userPreferredMethodForSecondaryAuthentication` values explicitly via `config/policy-method-mode-map.json`. A missing preferred-method field is kept distinct from an empty value (`Auth-05` investigates when users lack the field). Known non-method sign-in values (mapped to `""` in `config/kql-auth-method-map.json`, such as `"Previously satisfied"`) are ignored; unknown values or unmatched usage trigger `Investigate`. If zero mapped authentication methods are observed in the window, `Auth-07` returns `Investigate` rather than vacuously passing.
+- **Method matrix (`Auth-05`, `Auth-06`, `Auth-07`)**: Maps Graph `methodsRegistered` and `userPreferredMethodForSecondaryAuthentication` values explicitly via `config/policy-method-mode-map.json`. A missing preferred-method field is kept distinct from an empty value (`Auth-05` investigates when users lack the field). Known non-method sign-in values (mapped to `""` in `config/kql-auth-method-map.json`, such as `"Previously satisfied"`) are ignored; unknown values or unmatched usage trigger `Investigate`. If no method use is observed and no mappings need review, `Auth-07` is `Skipped` rather than vacuously passing.
 - **Registration readiness (`Auth-12` et al.)**: Investigates unresolved role assignments and accounts for group and agent principals.
 - **App Protection coverage (`Device-11`)**: Follows CAInventory semantics — report-only policies count, disabled policies are skipped, deleted groups are treated as empty, and uncovered users who may be excluded by `GuestsOrExternalUsers` are reported as `Investigate` rather than a hard failure. Assignment filters on app protection policies are not evaluated.
 - **Log window & retention (`Evidence-04..06`)**: Uses the `SigninLogs` table's configured total retention (or the workspace default when the table inherits it) fails when the retention is shorter than requested or no diagnostic workspace streams sign-in logs, and investigates when the table or workspace cannot be read. Configured retention and diagnostics do not prove complete log collection or that archived data is directly queryable.

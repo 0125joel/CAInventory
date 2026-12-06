@@ -3,7 +3,7 @@
   "Id": "0125joel.cainventory",
   "Guid": "33ff9682-fb51-4c32-8e9e-a8e67c1fb8ba",
   "Name": "CAInventory",
-  "Description": "Standalone, read-only Conditional Access rollout-readiness checks for Microsoft Entra ID, Intune, and Log Analytics, plus a rollout waves and registration report in the Maester report.",
+  "Description": "Check your tenant's readiness for Conditional Access and see rollout gaps, user registration and authentication methods in one Maester report.",
   "Version": "0.1.0",
   "Publisher": "0125joel",
   "License": "MIT",
