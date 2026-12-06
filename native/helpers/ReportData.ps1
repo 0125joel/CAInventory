@@ -1,0 +1,138 @@
+function Measure-CaiUserMethodMinimum {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] $User,
+        [Parameter(Mandatory)] $Map
+    )
+    $best = 0
+    $strongest = $null
+    $hasMfaMethod = $false
+    $unresolved = $false
+    foreach ($method in $User.Methods) {
+        $entry = $Map.methods.PSObject.Properties[$method]
+        if (-not $entry) { $unresolved = $true; continue }
+        $weight = [int]$entry.Value.weight
+        if ($weight -gt $best) { $best = $weight }
+        if ($null -eq $strongest -or $weight -gt $strongestWeight -or ($weight -eq $strongestWeight -and [string]::CompareOrdinal([string]$method, $strongest) -lt 0)) {
+            $strongest = [string]$method
+            $strongestWeight = $weight
+        }
+        if ((Get-CaiProperty $entry.Value 'mfaStrength') -eq $true) { $hasMfaMethod = $true }
+        elseif ($null -eq (Get-CaiProperty $entry.Value 'mfaStrength')) { $unresolved = $true }
+    }
+    $meets = $true
+    if ($null -ne $Map.defaultMinimumWeight) {
+        if ($best -lt [int]$Map.defaultMinimumWeight) { $meets = if ($unresolved) { $null } else { $false } }
+    }
+    elseif (-not $hasMfaMethod) {
+        $meets = if ($unresolved -and $User.MfaRegistered) { $null } else { $false }
+    }
+    @{ StrongestMethod = $strongest; BestWeight = $best; Unresolved = $unresolved; MeetsMinimum = $meets }
+}
+
+function Get-CaiMethodReport {
+    [CmdletBinding()]
+    param()
+    $usage = Read-CaiMethodUsage
+    $window = Get-CaiProperty $usage.Window 'Effective'
+    $report = [ordered]@{
+        Rows = @(); UnknownMethods = @($usage.Unknown); UnmatchedUsage = @()
+        UsersWithoutPreferredMethodField = $null; MigrationState = $null; Error = $null
+        Usage = @{ Measured = [bool]$usage.Measured; Reason = [string]$usage.Reason; WindowDays = $(if ($null -ne $window) { [int]$window } else { $null }) }
+    }
+    try { $registration = Get-CaiMethodRegistrationMatrix }
+    catch {
+        $report.Error = $_.Exception.Message
+        return $report
+    }
+    $totals = $usage.Totals
+    $report.Rows = @(foreach ($row in $registration.Rows) {
+        $observed = if (-not $usage.Measured) { $null }
+            elseif ($totals.ContainsKey($row.Method)) { $totals[$row.Method] }
+            elseif (@($usage.Unknown).Count -eq 0) { 0 }
+            else { $null }
+        [pscustomobject]@{
+            Method = $row.Method; State = $row.State; RegisteredUsers = $row.RegisteredUsers
+            DefaultUsers = $row.DefaultUsers; StrengthEligible = $row.StrengthEligible; Observed = $observed
+        }
+    })
+    if ($usage.Measured) {
+        $configIds = @($report.Rows | ForEach-Object { $_.Method })
+        $report.UnmatchedUsage = @($totals.Keys | Where-Object { $_ -notin $configIds } | Sort-Object |
+            ForEach-Object { [pscustomobject]@{ Method = $_; Observed = $totals[$_] } })
+    }
+    $report.UsersWithoutPreferredMethodField = $registration.UsersWithoutPreferredMethodField
+    $report.MigrationState = $registration.MigrationState
+    $report
+}
+
+function Get-CaiRegistrationReport {
+    [CmdletBinding()]
+    param()
+    $readiness = $null
+    $usersError = $null
+    try { $readiness = @(Read-CaiRegistrationReadiness) }
+    catch { $usersError = $_.Exception.Message }
+
+    $signInRead = $true
+    $signInReason = $null
+    $identity = @{}
+    try {
+        foreach ($identityUser in @(Read-CaiIdentityUser)) { $identity[[string]$identityUser.id] = $identityUser }
+    }
+    catch {
+        $signInRead = $false
+        $signInReason = $_.Exception.Message
+    }
+
+    $map = $null
+    try { $map = Read-CaiConfig 'method-strength-map' } catch { $map = $null }
+
+    $users = @(foreach ($user in $(if ($null -ne $readiness) { $readiness } else { @() })) {
+        $id = [string]$user.Id
+        $displayName = $null
+        $lastSignIn = $null
+        if ($signInRead -and $identity.ContainsKey($id)) {
+            $displayName = Get-CaiProperty $identity[$id] 'displayName' $null
+            $value = Get-CaiProperty -InputObject $identity[$id] -Path 'signInActivity.lastSuccessfulSignInDateTime' -Default $null
+            if (-not [string]::IsNullOrWhiteSpace([string]$value)) {
+                $parsed = [datetimeoffset]::MinValue
+                if ($value -is [datetimeoffset]) { $parsed = $value }
+                elseif ($value -is [datetime]) { $parsed = [datetimeoffset]::new($value.ToUniversalTime()) }
+                elseif (-not [datetimeoffset]::TryParse([string]$value, [cultureinfo]::InvariantCulture,
+                        [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) {
+                    $parsed = $null
+                }
+                if ($null -ne $parsed) { $lastSignIn = $parsed.UtcDateTime }
+            }
+        }
+        $minimum = if ($map) { Measure-CaiUserMethodMinimum -User $user -Map $map }
+            else { @{ StrongestMethod = $null; MeetsMinimum = $null } }
+        [pscustomobject]@{
+            Id = $id; UserPrincipalName = $user.UserPrincipalName; DisplayName = $displayName
+            IsAdmin = $user.IsAdmin; MfaRegistered = $user.MfaRegistered; PhishingResistant = $user.PhishingResistant
+            Methods = [string[]]@($user.Methods); DefaultMethod = $user.DefaultMethod; DefaultMethodKnown = $user.DefaultMethodKnown
+            StrongestMethod = $minimum.StrongestMethod; MeetsMinimum = $minimum.MeetsMinimum
+            LastSuccessfulSignIn = $lastSignIn; LastSuccessfulSignInKnown = ($null -ne $lastSignIn)
+        }
+    })
+
+    [pscustomobject]@{
+        Users = $users
+        Readiness = $readiness
+        UsersError = $usersError
+        SignIn = @{ Read = $signInRead; Reason = $signInReason }
+        Matrix = Get-CaiMethodReport
+    }
+}
+
+function Get-CaiPackVersion {
+    [CmdletBinding()]
+    param()
+    try {
+        $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../maester-pack.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+        $version = [string]$manifest.Version
+        if ([string]::IsNullOrWhiteSpace($version)) { 'unknown' } else { $version }
+    }
+    catch { 'unknown' }
+}

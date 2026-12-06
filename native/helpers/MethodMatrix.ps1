@@ -1,4 +1,57 @@
-function Read-CaiMethodMatrix {
+function Read-CaiMethodUsage {
+    [CmdletBinding()]
+    param()
+    $window = $null
+    try {
+        $mapping = Read-CaiConfig 'kql-auth-method-map'
+        if (-not $mapping.map) { throw 'The method translation maps are incomplete.' }
+        $window = Read-CaiLogWindow
+        if ($window.Source -ne 'Log Analytics' -or
+            'SignInLogs' -notin @($window.Categories) -or
+            'NonInteractiveUserSignInLogs' -notin @($window.Categories)) {
+            throw 'A selected diagnostic workspace with interactive and noninteractive sign-in categories is required for measured usage.'
+        }
+        if (-not (Get-CaiTarget).WorkspaceId) {
+            throw 'The workspace must be selected explicitly (CAInventory.WorkspaceId or the CAI.LogAnalytics connection) for the usage query.'
+        }
+        $days = [int]$window.Effective
+        $query = @"
+let win = ${days}d;
+union
+  (SigninLogs | where TimeGenerated >= ago(win) | where ResultType == "0" and UserType =~ "member" | project TimeGenerated, AuthenticationDetails),
+  (AADNonInteractiveUserSignInLogs | where TimeGenerated >= ago(win) | where ResultType == "0" and UserType =~ "member" | project TimeGenerated, AuthenticationDetails)
+| mv-expand parsed = todynamic(AuthenticationDetails)
+| where tostring(parsed.succeeded) == "true"
+| extend AuthMethod = tostring(parsed.authenticationMethod)
+| where isnotempty(AuthMethod)
+| summarize Count = count(), LastUse = max(TimeGenerated) by AuthMethod
+"@
+        $usage = @(Read-CaiLogAnalytics -Query $query)
+        if ($usage.Count -eq 0) { throw 'No authentication method usage rows were returned; zero use cannot be inferred.' }
+        $totals = @{}
+        $unknown = [System.Collections.Generic.List[string]]::new()
+        foreach ($row in $usage) {
+            $name = [string](Get-CaiProperty $row 'AuthMethod' '')
+            $count = 0
+            if (-not $name -or -not [int]::TryParse([string](Get-CaiProperty $row 'Count'), [ref]$count) -or $count -lt 1) {
+                throw 'A method usage row has no valid name or count.'
+            }
+            $entry = $mapping.map.PSObject.Properties[$name]
+            if (-not $entry) { $unknown.Add($name); continue }
+            $key = [string]$entry.Value
+            # An empty mapping marks a known non-method value (for example "Previously satisfied").
+            if (-not $key) { continue }
+            if (-not $totals.ContainsKey($key)) { $totals[$key] = 0 }
+            $totals[$key] += $count
+        }
+        @{ Measured = $true; Reason = ''; Window = $window; Totals = $totals; Unknown = $unknown.ToArray() }
+    }
+    catch {
+        @{ Measured = $false; Reason = $_.Exception.Message; Window = $window; Totals = @{}; Unknown = @() }
+    }
+}
+
+function Get-CaiMethodRegistrationMatrix {
     [CmdletBinding()]
     param()
     $policies = @(Read-CaiGraph 'policies/authenticationMethodsPolicy')
@@ -13,45 +66,6 @@ function Read-CaiMethodMatrix {
     $modes = Read-CaiConfig 'policy-method-mode-map'
     $mapping = Read-CaiConfig 'kql-auth-method-map'
     if (-not $modes.methodModes -or -not $mapping.map) { throw 'The method translation maps are incomplete.' }
-    $window = Read-CaiLogWindow
-    if ($window.Source -ne 'Log Analytics' -or
-        'SignInLogs' -notin @($window.Categories) -or
-        'NonInteractiveUserSignInLogs' -notin @($window.Categories)) {
-        throw 'A selected diagnostic workspace with interactive and noninteractive sign-in categories is required for measured usage.'
-    }
-    if (-not (Get-CaiTarget).WorkspaceId) {
-        throw 'The workspace must be selected explicitly (CAInventory.WorkspaceId or the CAI.LogAnalytics connection) for the usage query.'
-    }
-    $days = [int]$window.Effective
-    $query = @"
-let win = ${days}d;
-union
-  (SigninLogs | where TimeGenerated >= ago(win) | where ResultType == "0" and UserType =~ "member" | project TimeGenerated, AuthenticationDetails),
-  (AADNonInteractiveUserSignInLogs | where TimeGenerated >= ago(win) | where ResultType == "0" and UserType =~ "member" | project TimeGenerated, AuthenticationDetails)
-| mv-expand parsed = todynamic(AuthenticationDetails)
-| where tostring(parsed.succeeded) == "true"
-| extend AuthMethod = tostring(parsed.authenticationMethod)
-| where isnotempty(AuthMethod)
-| summarize Count = count(), LastUse = max(TimeGenerated) by AuthMethod
-"@
-    $usage = @(Read-CaiLogAnalytics -Query $query)
-    if ($usage.Count -eq 0) { throw 'No authentication method usage rows were returned; zero use cannot be inferred.' }
-    $totals = @{}
-    $unknown = [System.Collections.Generic.List[string]]::new()
-    foreach ($row in $usage) {
-        $name = [string](Get-CaiProperty $row 'AuthMethod' '')
-        $count = 0
-        if (-not $name -or -not [int]::TryParse([string](Get-CaiProperty $row 'Count'), [ref]$count) -or $count -lt 1) {
-            throw 'A method usage row has no valid name or count.'
-        }
-        $entry = $mapping.map.PSObject.Properties[$name]
-        if (-not $entry) { $unknown.Add($name); continue }
-        $key = [string]$entry.Value
-        # An empty mapping marks a known non-method value (for example "Previously satisfied").
-        if (-not $key) { continue }
-        if (-not $totals.ContainsKey($key)) { $totals[$key] = 0 }
-        $totals[$key] += $count
-    }
     $combinations = @(foreach ($strength in $strengths) {
         Get-CaiProperty $strength 'allowedCombinations' @()
     })
@@ -161,19 +175,39 @@ union
 
     $rows = @(for ($i = 0; $i -lt $configEntries.Count; $i++) {
         $entry = $configEntries[$i]
-        $id = $entry.Id
         [pscustomobject]@{
-            Method=$id; State=$entry.State; RegisteredUsers=$registeredCounts[$i]; DefaultUsers=$defaultCounts[$i]
+            Method=$entry.Id; State=$entry.State; RegisteredUsers=$registeredCounts[$i]; DefaultUsers=$defaultCounts[$i]
             StrengthEligible=$entry.Eligible
-            Observed=$(if ($totals.ContainsKey($id)) { $totals[$id] } elseif ($unknown.Count -eq 0) { 0 } else { $null })
+        }
+    })
+    [pscustomobject]@{
+        Policy=$policy; Rows=$rows
+        UsersWithoutPreferredMethodField=$usersWithoutPreferred
+        MigrationState=[string](Get-CaiProperty $policy 'policyMigrationState' '')
+    }
+}
+
+function Read-CaiMethodMatrix {
+    [CmdletBinding()]
+    param()
+    $registration = Get-CaiMethodRegistrationMatrix
+    $usage = Read-CaiMethodUsage
+    if (-not $usage.Measured) { throw $usage.Reason }
+    $totals = $usage.Totals
+    $unknown = @($usage.Unknown)
+    $rows = @(foreach ($row in $registration.Rows) {
+        [pscustomobject]@{
+            Method=$row.Method; State=$row.State; RegisteredUsers=$row.RegisteredUsers; DefaultUsers=$row.DefaultUsers
+            StrengthEligible=$row.StrengthEligible
+            Observed=$(if ($totals.ContainsKey($row.Method)) { $totals[$row.Method] } elseif ($unknown.Count -eq 0) { 0 } else { $null })
         }
     })
     $configIds = @($rows | ForEach-Object { $_.Method })
     $unmatched = @($totals.Keys | Where-Object { $_ -notin $configIds } | Sort-Object)
     [pscustomobject]@{
-        Rows=$rows; UnknownMethods=$unknown.ToArray(); Window=$window
+        Rows=$rows; UnknownMethods=$unknown; Window=$usage.Window
         UnmatchedUsage=@($unmatched | ForEach-Object { [pscustomobject]@{ Method=$_; Observed=$totals[$_] } })
-        UsersWithoutPreferredMethodField=$usersWithoutPreferred
-        MigrationState=[string](Get-CaiProperty $policy 'policyMigrationState' '')
+        UsersWithoutPreferredMethodField=$registration.UsersWithoutPreferredMethodField
+        MigrationState=$registration.MigrationState
     }
 }

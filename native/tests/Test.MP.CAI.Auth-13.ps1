@@ -11,26 +11,9 @@ function Test-MpCaiAuth13 {
         $below = [System.Collections.Generic.List[object]]::new()
         $unknown = [System.Collections.Generic.List[object]]::new()
         foreach ($user in $users) {
-            $best = 0
-            $hasMfaMethod = $false
-            $unresolved = $false
-            foreach ($method in $user.Methods) {
-                $entry = $map.methods.PSObject.Properties[$method]
-                if (-not $entry) { $unresolved = $true; continue }
-                $weight = [int]$entry.Value.weight
-                if ($weight -gt $best) { $best = $weight }
-                if ((Get-CaiProperty $entry.Value 'mfaStrength') -eq $true) { $hasMfaMethod = $true }
-                elseif ($null -eq (Get-CaiProperty $entry.Value 'mfaStrength')) { $unresolved = $true }
-            }
-            if ($null -ne $map.defaultMinimumWeight) {
-                if ($best -lt [int]$map.defaultMinimumWeight) {
-                    if ($unresolved) { $unknown.Add($user) } else { $below.Add($user) }
-                }
-            }
-            elseif (-not $hasMfaMethod) {
-                if ($unresolved -and $user.MfaRegistered) { $unknown.Add($user) }
-                else { $below.Add($user) }
-            }
+            $measure = Measure-CaiUserMethodMinimum -User $user -Map $map
+            if ($null -eq $measure.MeetsMinimum) { $unknown.Add($user) }
+            elseif ($measure.MeetsMinimum -eq $false) { $below.Add($user) }
         }
         if ($below.Count -gt 0) {
             return Complete-CaiTest -Passed $false -Summary "$($below.Count) users are below the configured method minimum; $($unknown.Count) further users have unresolved methods." -Evidence ($below.ToArray() + $unknown.ToArray())
