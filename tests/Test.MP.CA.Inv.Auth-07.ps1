@@ -15,7 +15,7 @@ function Test-MpCAInvAuth07 {
         }
         $observed = @($matrix.Rows | Where-Object { $_.Observed -gt 0 })
         if ($observed.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'No mapped authentication methods were observed in the measured window; strength eligibility cannot be established from zero observed method sign-ins.' -Evidence $matrix.Rows
+            return Complete-CAInvTest -Skipped -SkipReason 'No authentication method use was observed in the measured window' -Summary 'No mapped authentication methods were observed in the measured window, so there is no usage to compare with the authentication strengths.'
         }
         Complete-CAInvTest -Passed $true -Summary 'Every mapped observed method matches at least one returned strength combination. This does not establish that the strength is enforced or that all usage was collected.'
     }

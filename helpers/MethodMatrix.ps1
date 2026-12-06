@@ -19,15 +19,19 @@ function Read-CAInvMethodUsage {
                 'CAInvNoUsageSource', 'ResourceUnavailable', $null)
         }
         $days = [int]$window.Effective
+        # A succeeded step counts whatever the sign-in's final ResultType: fresh MFA usually sits in a record that
+        # ends in an interrupt (50097, 50199, 65001), and the record with ResultType 0 only says "Previously satisfied".
+        # A step repeated across the records of one flow counts once.
         $query = @"
 let win = ${days}d;
 union
-  (SigninLogs | where TimeGenerated >= ago(win) | where ResultType == "0" and UserType =~ "member" | project TimeGenerated, AuthenticationDetails),
-  (AADNonInteractiveUserSignInLogs | where TimeGenerated >= ago(win) | where ResultType == "0" and UserType =~ "member" | project TimeGenerated, AuthenticationDetails)
+  (SigninLogs | where TimeGenerated >= ago(win) | where UserType =~ "member" | project TimeGenerated, CorrelationId, AuthenticationDetails),
+  (AADNonInteractiveUserSignInLogs | where TimeGenerated >= ago(win) | where UserType =~ "member" | project TimeGenerated, CorrelationId, AuthenticationDetails)
 | mv-expand parsed = todynamic(AuthenticationDetails)
 | where tostring(parsed.succeeded) == "true"
-| extend AuthMethod = tostring(parsed.authenticationMethod)
+| extend AuthMethod = tostring(parsed.authenticationMethod), StepTime = tostring(parsed.authenticationStepDateTime)
 | where isnotempty(AuthMethod)
+| summarize TimeGenerated = min(TimeGenerated) by CorrelationId, StepTime, AuthMethod
 | summarize Count = count(), LastUse = max(TimeGenerated) by AuthMethod
 "@
         $usage = @(Read-CAInvLogAnalytics -Query $query)
