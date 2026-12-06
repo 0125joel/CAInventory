@@ -236,4 +236,22 @@ Describe 'HTML builders' {
         $js | Should -Match 'text/csv;charset=utf-8'
         $html | Should -Match 'Turn the page off with CAInventory\.AttachReport = false'
     }
+    It 'HB-14 lets the rollout page filter conditions by status' {
+        $html = New-CaiRolloutHtml -Plan (New-FxPlan) -Meta $script:Meta
+        @([regex]::Matches($html, '<tr data-status="(\w+)"') | ForEach-Object { $_.Groups[1].Value }) |
+            Should -Be @('ready', 'manual', 'review', 'ready', 'ready')
+        $counts = @{}
+        foreach ($m in [regex]::Matches($html, 'data-filter="(\w+)" aria-pressed="false">[^<]+<span class="fc">(\d+)</span>')) { $counts[$m.Groups[1].Value] = [int]$m.Groups[2].Value }
+        $counts.Keys.Count | Should -Be 5
+        $counts['ready'] | Should -Be 3
+        $counts['manual'] | Should -Be 1
+        $counts['review'] | Should -Be 1
+        $counts['gap'] | Should -Be 0
+        $counts['na'] | Should -Be 0
+        @([regex]::Matches($html, '<p class="none" hidden>')).Count | Should -Be 4
+        $html | Should -Match '<button type="button" class="btn freset" hidden>Show all</button>'
+        $js = Get-FxScript $html
+        $js | Should -Match 'aria-pressed'
+        $js | Should -Not -Match 'innerHTML'
+    }
 }

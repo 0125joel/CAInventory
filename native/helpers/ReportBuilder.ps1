@@ -57,6 +57,7 @@ body{background:var(--mt-paper);color:var(--mt-ink);font:14px/1.5 var(--mt-font)
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--mt-ink-3);outline-offset:2px;border-radius:6px}
+[hidden]{display:none!important}
 a{color:inherit;text-decoration:none}
 code,.mono{font-family:var(--mt-mono)}
 .page{padding:28px 32px 40px}
@@ -82,7 +83,16 @@ h2{font-size:18px;font-weight:650;letter-spacing:-.015em;color:var(--mt-ink);mar
 .waves a{flex:1 1 220px;border:1px solid var(--mt-line);border-radius:14px;padding:14px 18px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .waves a:hover{background:var(--mt-subtle)}
 .waves .t{font-size:14px;font-weight:650}
-.legend{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 20px}
+.legend{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 20px}
+.flabel{font:600 11px var(--mt-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mt-ink-3);margin-right:2px}
+.fbtn{font-family:inherit;border:0;cursor:pointer}
+.fbtn.out{border:1px solid var(--mt-skip)}
+.fbtn .fc{font-variant-numeric:tabular-nums;opacity:.75;margin-left:2px}
+.fbtn:focus-visible{outline:2px solid var(--mt-ink-3);outline-offset:2px}
+.legend.active .fbtn[aria-pressed=false]{opacity:.4}
+.fbtn[aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px}
+.freset{padding:3px 10px;font-size:12px}
+.none{font-size:13px;color:var(--mt-ink-3);margin:4px 0 0}
 .callout{border:1px solid var(--mt-line);background:var(--mt-canvas);border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.55;margin:0 0 14px;max-width:96ch;color:var(--mt-ink-2)}
 .callout.fail{background:var(--mt-fail-bg);border-color:var(--mt-fail-bg);color:var(--mt-fail-ink)}
 .tablewrap{border:1px solid var(--mt-line);border-radius:14px;overflow-x:auto}
@@ -258,6 +268,37 @@ function Get-CaiRolloutScript {
     a.click();
     a.remove();
   }
+  var legend = document.querySelector('.legend');
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('.fbtn'));
+  var reset = document.querySelector('.freset');
+  function applyFilter() {
+    var chosen = buttons.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; })
+      .map(function (b) { return b.getAttribute('data-filter'); });
+    var active = chosen.length > 0;
+    legend.classList.toggle('active', active);
+    reset.hidden = !active;
+    Array.prototype.forEach.call(document.querySelectorAll('.tablewrap'), function (wrap) {
+      var shown = 0;
+      Array.prototype.forEach.call(wrap.querySelectorAll('tbody tr[data-status]'), function (tr) {
+        var show = !active || chosen.indexOf(tr.getAttribute('data-status')) >= 0;
+        tr.hidden = !show;
+        if (show) { shown++; }
+      });
+      wrap.hidden = shown === 0;
+      var none = wrap.nextElementSibling;
+      if (none && none.classList.contains('none')) { none.hidden = shown !== 0; }
+    });
+  }
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () {
+      b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+      applyFilter();
+    });
+  });
+  reset.addEventListener('click', function () {
+    buttons.forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+    applyFilter();
+  });
   Array.prototype.forEach.call(document.querySelectorAll('details[data-key]'), function (d) {
     var item = data.drill[d.getAttribute('data-key')];
     if (!item) { return; }
@@ -364,9 +405,11 @@ function ConvertTo-CaiRolloutTableHtml {
             }
         }
 
-        [void]$sb.AppendLine('<tr><td><div class="cond">' + (ConvertTo-CaiHtmlText (Get-CaiReportValue $cond 'Label' '')) + '</div><div class="why">' + (ConvertTo-CaiHtmlText (Get-CaiReportValue $cond 'Why' '')) + '</div></td><td class="c-status">' + $pill + '</td><td>' + $ckHtml.ToString() + '</td><td class="obs">' + $obs.ToString() + '</td></tr>')
+        $token = if ($manual) { 'manual' } else { switch ($status) { 'Ready' { 'ready' } 'Gap' { 'gap' } 'Review required' { 'review' } default { 'na' } } }
+        [void]$sb.AppendLine('<tr data-status="' + $token + '"><td><div class="cond">' + (ConvertTo-CaiHtmlText (Get-CaiReportValue $cond 'Label' '')) + '</div><div class="why">' + (ConvertTo-CaiHtmlText (Get-CaiReportValue $cond 'Why' '')) + '</div></td><td class="c-status">' + $pill + '</td><td>' + $ckHtml.ToString() + '</td><td class="obs">' + $obs.ToString() + '</td></tr>')
     }
     [void]$sb.AppendLine('</tbody></table></div>')
+    [void]$sb.AppendLine('<p class="none" hidden>No conditions with the selected status here.</p>')
     $sb.ToString()
 }
 
@@ -403,7 +446,23 @@ function New-CaiRolloutHtml {
     }
     [void]$summary.AppendLine('</nav>')
 
-    $legend = '<div class="legend" aria-label="Status legend"><span class="pill s-pass">Ready</span><span class="pill s-fail">Gap</span><span class="pill s-inv">Review required</span><span class="pill s-skip">Not assessed</span><span class="pill s-skip out">Manual confirmation needed</span></div>'
+    $allConds = @(foreach ($wave in $waves) { Get-CaiReportValue $wave 'Conditions' @() })
+    $ns = Get-CaiReportValue $Plan 'NonSequential'
+    if ($ns) { $allConds += @(Get-CaiReportValue $ns 'Conditions' @()) }
+    $counts = @{ ready = 0; gap = 0; review = 0; na = 0; manual = 0 }
+    foreach ($cond in $allConds) {
+        if ($null -eq $cond) { continue }
+        $st = [string](Get-CaiReportValue $cond 'Status' 'Not assessed')
+        $tk = if ([bool](Get-CaiReportValue $cond 'Manual' $false)) { 'manual' } else { switch ($st) { 'Ready' { 'ready' } 'Gap' { 'gap' } 'Review required' { 'review' } default { 'na' } } }
+        $counts[$tk]++
+    }
+    $legend = [System.Text.StringBuilder]::new()
+    [void]$legend.Append('<div class="legend" role="group" aria-label="Filter conditions by status"><span class="flabel">Show</span>')
+    foreach ($f in @(@('gap', 's-fail', 'Gap'), @('review', 's-inv', 'Review required'), @('na', 's-skip', 'Not assessed'), @('manual', 's-skip out', 'Manual confirmation needed'), @('ready', 's-pass', 'Ready'))) {
+        [void]$legend.Append('<button type="button" class="pill fbtn ' + $f[1] + '" data-filter="' + $f[0] + '" aria-pressed="false">' + $f[2] + '<span class="fc">' + $counts[$f[0]] + '</span></button>')
+    }
+    [void]$legend.Append('<button type="button" class="btn freset" hidden>Show all</button></div>')
+    $legend = $legend.ToString()
 
     $nonSeq = Get-CaiReportValue $Plan 'NonSequential'
     $nonSeqHtml = ''
