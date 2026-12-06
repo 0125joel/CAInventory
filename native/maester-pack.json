@@ -3,8 +3,8 @@
   "Id": "0125joel.cainventory",
   "Guid": "7af14cf1-d656-4f40-b6a2-2125c7fe51b2",
   "Name": "CAInventory native tests",
-  "Description": "97 standalone Conditional Access rollout-readiness checks for Microsoft Entra ID, Intune, and Log Analytics.",
-  "Version": "0.0.1",
+  "Description": "97 standalone Conditional Access rollout-readiness checks for Microsoft Entra ID, Intune, and Log Analytics, plus a rollout waves and registration report in the Maester report.",
+  "Version": "0.1.0",
   "Publisher": "0125joel",
   "License": "MIT",
   "Homepage": "https://github.com/0125joel/CAInventory",
@@ -72,6 +72,25 @@
       "Type": "string[]",
       "Default": [],
       "Description": "Confirmed emergency-access user principal names."
+    },
+    "CAInventory.AttachReport": {
+      "Type": "bool",
+      "Default": true,
+      "Description": "Attach the Rollout waves and Registration & methods pages to the Maester report. The Registration page lists every member user with admin status and authentication methods."
     }
+  },
+  "Report": {
+    "Navigation": [
+      { "Title": "Overview", "View": "pack" },
+      { "Section": "Results", "Items": [
+        { "Title": "All results", "Id": "results", "View": "tests" },
+        { "Title": "Not met", "Id": "not-met", "View": "tests", "Result": "Failed" }
+      ] },
+      { "Section": "Reports", "Items": [
+        { "Title": "Rollout waves", "Id": "rollout-waves", "View": "attachment", "Attachment": "CAI Rollout waves" },
+        { "Title": "Registration & methods", "Id": "registration", "View": "attachment", "Attachment": "CAI Registration & methods" }
+      ] },
+      { "Title": "About this pack", "Id": "about", "View": "about" }
+    ]
   }
 }

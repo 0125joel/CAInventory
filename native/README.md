@@ -1,10 +1,10 @@
 # CAInventory Native Maester Pack (`CAI`)
 
-97 standalone Maester 3 tests for **Conditional Access rollout readiness** across Microsoft Entra ID, Microsoft Intune, and Azure Log Analytics.
+97 checks plus 1 report test (`MP.CAI.Report-01`, not a control) as standalone Maester 3 tests for **Conditional Access rollout readiness** across Microsoft Entra ID, Microsoft Intune, and Azure Log Analytics.
 
 This pack runs natively inside [Maester 3](https://maester.dev/) with **read-only** permissions (`TenantWrites: []`). It does **not** require a prior CAInventory run or an exported assessment file.
 
-> **Status & validation scope:** Validated locally (`Test-MtPack` valid / `Low` risk, 60 Pester unit tests passing) and once end-to-end against a single test tenant (all 97 tests cross-checked against tenant state). Multi-tenant and long-run validation have not yet been performed. Do not treat results as a complete readiness or compliance assessment.
+> **Status & validation scope:** Validated locally (`Test-MtPack` valid / `Low` risk, 147 Pester unit tests passing) and once end-to-end against a single test tenant (all 97 checks cross-checked against tenant state). The report pages are not yet validated against a live tenant. Multi-tenant and long-run validation have not yet been performed. Do not treat results as a complete readiness or compliance assessment.
 
 ---
 
@@ -31,13 +31,13 @@ Use `-Scope Project` to install into the current project directory instead of yo
 
 ### 2. Connect
 
-**Graph-only run** (91 of 97 tests; the 6 Azure/Log Analytics tests will skip or investigate cleanly):
+**Graph-only run** (92 of 98 tests; the 6 Azure/Log Analytics tests will skip or investigate cleanly):
 
 ```powershell
 Connect-Maester -Service Graph -TenantId '<tenant-guid>'
 ```
 
-**Full run including Azure & Log Analytics** (all 97 tests):
+**Full run including Azure & Log Analytics** (all 98 tests):
 
 ```powershell
 Connect-Maester -Service Graph, Azure, CAI.LogAnalytics `
@@ -67,6 +67,40 @@ Invoke-Maester -Pack CAI -SkipBuiltIn -TestId 'MP.CAI.Emergency-*'
 Invoke-Maester -Pack CAI -SkipBuiltIn -TestId @('MP.CAI.Auth-05', 'MP.CAI.Auth-06', 'MP.CAI.Auth-07')
 ```
 
+`MP.CAI.Report-01` is a long-running test. A named pack (`-Pack CAI`) runs it; with `-TestId` you must name it explicitly.
+
+### Report pages in the Maester report
+
+`MP.CAI.Report-01` attaches two pages to the Maester report. They appear in the CAI pack menu under **Reports**, and as buttons on the `MP.CAI.Report-01` result. They are on by default and require Maester 3.0 (stable); no preview is needed.
+
+> **Privacy warning:** The **Registration & methods** page lists every member user with UPN, admin status, registered methods and last sign-in. It also lists admins without a phishing-resistant method. The Maester report is a shareable file, so treat it as confidential.
+
+- **Rollout waves**: per wave (Emergency accounts, Admins, End users) and per policy type, the conditions, their status (`Ready`, `Gap`, `Review required`, `Not assessed`) and whether the wave may open. Each check shows its `MP.CAI` test and the Maester outcome.
+  - `Emergency-06` (manual procedure) needs manual confirmation and does not block a wave on its own.
+  - For the conditions about phishing-resistant admins and MFA registration, the user list decides the status. One unregistered end user therefore does not hold back the admin wave.
+- **Registration & methods**: every member user with admin status, MFA registration, phishing-resistant method, method minimum, strongest and preferred method, last successful sign-in and registered methods. The page has filters, sorting and CSV export. It also shows the method matrix with observed sign-ins from Log Analytics. Without the `CAI.LogAnalytics` connection that matrix shows `Not measured`, never `0`.
+- **Last sign-in** needs Microsoft Entra ID P1 and `AuditLog.Read.All`. Without them the column shows `Unknown`.
+- **Theme**: the pages follow the system light or dark setting. A theme chosen manually inside Maester is not followed.
+- **Runtime**: `Report-01` evaluates the 22 checks the waves depend on again, using the same functions as their own rows, within one read cache. This includes the long-running `Auth-07` and `Device-11`, so the run takes longer.
+
+To turn the pages off, set `CAInventory.AttachReport` to `false` in `GlobalSettings`:
+
+```json
+{
+  "GlobalSettings": {
+    "CAInventory.AttachReport": false
+  }
+}
+```
+
+**Partial runs:** with `-TestId` and without `MP.CAI.Report-01`, no pages are produced. Add the ID to get them:
+
+```powershell
+Invoke-Maester -Pack CAI -SkipBuiltIn -TestId @('MP.CAI.Emergency-*', 'MP.CAI.Report-01')
+```
+
+**Redaction:** with `-RedactUserIdentity`, Maester leaves both pages out.
+
 ---
 
 ## Configuration & Settings
@@ -81,6 +115,7 @@ All pack settings are declared in `maester-pack.json` and configured under `Glob
 | `CAInventory.IncludeSensitiveMethodDetails` | `bool` | `false` | Opt-in to read individual user authentication methods (e.g. `Auth-16`, `Identity-17`). Output contains user identifiers and must be treated as sensitive. |
 | `CAInventory.EmergencyAccountId` | `string[]` | `[]` | Confirmed emergency-access (break-glass) user object IDs for `Emergency-01..09`. |
 | `CAInventory.EmergencyAccountUpn` | `string[]` | `[]` | Confirmed emergency-access user principal names for `Emergency-01..09`. |
+| `CAInventory.AttachReport` | `bool` | `true` | Attach the Rollout waves and Registration & methods pages to the Maester report (`MP.CAI.Report-01`). Set to `false` to turn them off. |
 
 ### Example `maester-config.json`
 
@@ -118,7 +153,7 @@ When values are provided in both the connector and `GlobalSettings`, they must m
 
 ---
 
-## Test Families & Coverage (97 Tests)
+## Test Families & Coverage (98 Tests: 97 Checks + 1 Report)
 
 | Family | Test IDs | Count | Focus | Optional prerequisites |
 | --- | --- | ---: | --- | --- |
@@ -130,6 +165,7 @@ When values are provided in both the connector and `GlobalSettings`, they must m
 | **Emergency** | `MP.CAI.Emergency-01`..`09` | 9 | Break-glass account count, exclusions, MFA/phishing-resistant auth, recent sign-in activity | Graph + `EmergencyAccountId` or `EmergencyAccountUpn` |
 | **Evidence** | `MP.CAI.Evidence-01`..`09` | 9 | CA evaluation coverage, sign-in log retention, diagnostic settings, risk policy evidence | Graph; Azure + `CAI.LogAnalytics` for `Evidence-04..06` |
 | **Govern** | `MP.CAI.Govern-01`, `02`, `04`, `05` | 4 | Policy change governance, lifecycle/deprecation dates, review hygiene | Graph |
+| **Report** *(not a control)* | `MP.CAI.Report-01` | 1 | Rollout waves and Registration & methods pages in the Maester report | Graph; LongRunning. Method matrix needs `CAI.LogAnalytics` |
 
 Each test ships with a matching `.md` file (`native/tests/Test.MP.CAI.<ID>.md`) explaining what is measured, why it matters, and how to remediate.
 
@@ -168,6 +204,7 @@ Important design and measurement caveats:
 | `'CAI.LogAnalytics' is not a service Maester knows` | Install the pack first (`Install-MtPack -Source ./native -Scope User`) before calling `Connect-Maester -Service CAI.LogAnalytics`. |
 | `Maester 2.3.0 is also installed` warning | Remove older 2.x versions with `Uninstall-Module Maester -MaximumVersion 2.99.99 -AllVersions` and restart PowerShell. |
 | `Emergency-01..09` are all `Skipped` | Configure `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` in `GlobalSettings`. |
+| No report pages in the Maester report | Run with `-Pack CAI`, or add `MP.CAI.Report-01` to `-TestId`. Pages are omitted with `-RedactUserIdentity` and when `CAInventory.AttachReport` is `false`. |
 | Tenant mismatch error on Azure/Log Analytics tests | Ensure `Connect-Maester -Service Graph` and `-Service Azure` are connected to the same tenant as `CAInventory.TenantId` / `CAI.LogAnalytics`. |
 | `Evidence-04..06` or `Auth-05..07` fail to find workspace | Verify `CAInventory.WorkspaceId` is the workspace **customer GUID** (from Workspace Overview → *Workspace ID*), not the `/subscriptions/...` ARM resource ID. |
 
@@ -181,8 +218,8 @@ native/
 ├── README.md                    # This guide
 ├── config/                      # Static method, strength, KQL and lifecycle maps
 ├── connector/                   # Opt-in CAI.LogAnalytics Maester connector
-├── helpers/                     # Shared Graph, ARM, KQL and evaluation helpers
-└── tests/                       # 97 Test.MP.CAI.*.ps1 files + matching .md docs
+├── helpers/                     # Shared Graph, ARM, KQL and evaluation helpers, plus RolloutEngine.ps1, ReportData.ps1 and ReportBuilder.ps1 for the report pages
+└── tests/                       # 98 Test.MP.CAI.*.ps1 files + matching .md docs
     ├── suite.json               # Suite manifest declaring the mcsb-v2 framework
     └── frameworks/
         └── mcsb-v2.json         # Microsoft Cloud Security Benchmark v2 controls + NIST mappings
