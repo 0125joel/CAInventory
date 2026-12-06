@@ -18,18 +18,32 @@ function Read-CaiGraph {
     }
     # Filter and query values travel as parameters: a nested $expand value contains '=' and breaks when embedded in the URI.
     $relative = $Uri.TrimStart('/')
-    if ($Filter -and $QueryParameters) {
-        Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
+    # The cache is only set while MP.CAI.Report-01 runs; the pack module lives for the whole session.
+    $cacheKey = $null
+    if ($script:CaiReadCache) {
+        $query = if ($QueryParameters) {
+            ($QueryParameters.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '&'
+        }
+        else { '' }
+        $cacheKey = 'graph|' + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query
+        if ($script:CaiReadCache.ContainsKey($cacheKey)) { return $script:CaiReadCache[$cacheKey] }
     }
-    elseif ($Filter) {
-        Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -Method GET -DisableBatching -ErrorAction Stop
-    }
-    elseif ($QueryParameters) {
-        Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
-    }
-    else {
-        Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Method GET -DisableBatching -ErrorAction Stop
-    }
+    $result = @(
+        if ($Filter -and $QueryParameters) {
+            Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
+        }
+        elseif ($Filter) {
+            Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -Method GET -DisableBatching -ErrorAction Stop
+        }
+        elseif ($QueryParameters) {
+            Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
+        }
+        else {
+            Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Method GET -DisableBatching -ErrorAction Stop
+        }
+    )
+    if ($cacheKey) { $script:CaiReadCache[$cacheKey] = $result }
+    $result
 }
 
 function Test-CaiGraphNotFound {
