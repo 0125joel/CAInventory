@@ -14,6 +14,20 @@ function Complete-CaiTest {
         [object[]] $Evidence
     )
 
+    # Skipping throws. When a test skips from inside its try block, its catch must not turn that skip into an
+    # Investigate result, so re-raise a skip record that the calling catch block is handling.
+    if ($PSCmdlet.ParameterSetName -eq 'Investigate') {
+        $caught = Get-Variable -Name '_' -Scope 1 -ValueOnly -ErrorAction SilentlyContinue
+        if ($caught -is [System.Management.Automation.ErrorRecord]) {
+            $skipId = $caught.FullyQualifiedErrorId
+            $engineSkipId = try { [string][Maester.Engine.MtSession]::SkipErrorId } catch { $null }
+            if ($skipId -in @('PesterTestSkipped', 'PesterTestInconclusive', 'PesterTestPending') -or
+                ($engineSkipId -and $skipId -like "$engineSkipId*")) {
+                throw $caught
+            }
+        }
+    }
+
     $detail = $Summary
     if ($null -ne $Evidence -and $Evidence.Count -gt 0) {
         $json = ConvertTo-Json -InputObject @($Evidence) -Depth 30

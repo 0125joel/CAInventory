@@ -2,5 +2,14 @@ An emergency account should be cloud-only and not synced. That way an outage in 
 
 **Review question:** Is this emergency account genuinely cloud-only and decoupled from on-prem?
 
+**How to read the result**
+- **Passed:** every configured emergency account is not synchronized, is enabled and has a permanent active Global Administrator assignment.
+- **Investigate:** no emergency account is configured; a configured account is disabled or lacks a permanent active Global Administrator assignment; a Graph read fails.
+- **Failed:** at least one configured account is synchronized.
+
+**Needs:** Graph (`users/{id}`, directory role definitions and role assignment schedule instances). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+
+**Not proven:** only the configured accounts are assessed, and only for synchronization, enabled state and permanent Global Administrator assignment.
+
 <!--- Results --->
 %TestResult%

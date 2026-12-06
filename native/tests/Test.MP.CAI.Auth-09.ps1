@@ -14,8 +14,10 @@ function Test-MpCaiAuth09 {
         })
         $includeGroups = @($campaign.Include | Where-Object { $_.targetType -eq 'group' -and $_.id -ne 'all_users' } | ForEach-Object { $_.id })
         $excludeGroups = @($campaign.Exclude | Where-Object { $_.targetType -eq 'group' } | ForEach-Object { $_.id })
-        $direct = Read-CaiIdentityMembership -GroupIds @($includeGroups + $excludeGroups) -Direct
+        $missingGroups = @()
+        $direct = Read-CaiIdentityMembership -GroupIds @($includeGroups + $excludeGroups) -Direct -MissingGroupIds ([ref]$missingGroups)
         $transitive = Read-CaiIdentityMembership -GroupIds @($includeGroups + $excludeGroups)
+        $missingNote = if ($missingGroups.Count -gt 0) { " $($missingGroups.Count) targeted group(s) no longer exist and contribute no members: $($missingGroups -join ', ')." } else { '' }
         $includeUsers = @($campaign.Include | Where-Object { $_.targetType -eq 'user' } | ForEach-Object { $_.id })
         $excludeUsers = @($campaign.Exclude | Where-Object { $_.targetType -eq 'user' } | ForEach-Object { $_.id })
         $inScope = @(foreach ($user in $candidates) {
@@ -37,9 +39,12 @@ function Test-MpCaiAuth09 {
             }
         })
         if ($inScope.Count -gt 0) {
-            return Complete-CaiTest -Investigate -Summary "$($inScope.Count) name-heuristic service/shared candidates are in or potentially in campaign scope. Account purpose and nested targeting require review." -Evidence $inScope
+            return Complete-CaiTest -Investigate -Summary "$($inScope.Count) name-heuristic service/shared candidates are in or potentially in campaign scope. Account purpose and nested targeting require review.$missingNote" -Evidence $inScope
         }
-        Complete-CaiTest -Passed $true -Summary "No recognized service/shared account candidates were found in direct campaign scope among $($candidates.Count) name-heuristic candidates; the heuristic is not exhaustive."
+        if ($missingGroups.Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary "No candidates were found in campaign scope, but the campaign targets deleted groups, so its real scope is uncertain.$missingNote"
+        }
+        Complete-CaiTest -Passed $true -Summary "No recognized service/shared account candidates were found in campaign scope (direct or via nested groups) among $($candidates.Count) name-heuristic candidates; the heuristic is not exhaustive."
     }
     catch { Complete-CaiTest -Investigate -Summary "Service-account campaign scope could not be assessed: $($_.Exception.Message)" }
 }

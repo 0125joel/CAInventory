@@ -1,4 +1,12 @@
 Counts members, guests, synced and cloud-only accounts, plus the number of groups. This determines the size and nature of your target audience for CA scoping.
 
+**How to read the result**
+- **Passed:** The users and groups could be read; they are only counted.
+- **Investigate:** Either list cannot be read.
+
+**Needs:** Graph `users` (including `signInActivity`) and `groups` (Read-CaiGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+
+**Not proven:** Any security or account-purpose assurance.
+
 <!--- Results --->
 %TestResult%

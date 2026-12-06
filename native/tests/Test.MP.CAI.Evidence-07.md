@@ -2,5 +2,13 @@ Counts the users with active risk (Identity Protection, requires P2). Risk-based
 
 **Review question:** Have these risk signals been handled?
 
+**How to read the result**
+- **Passed:** no returned risky user has an active risk state (anything other than none, dismissed or remediated).
+- **Investigate:** one or more users have active risk; a risky user has no risk state; a Graph read fails. The test is skipped when Entra ID P2 is not detected.
+
+**Needs:** Graph (`subscribedSkus`, `identityProtection/riskyUsers`); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
+
+**Not proven:** the result is a point-in-time observation.
+
 <!--- Results --->
 %TestResult%

@@ -1,6 +1,14 @@
-A protected action ties an authentication context to a permission, so someone must first satisfy a Conditional Access policy before they can perform the action. Microsoft recommends this for the management of Conditional Access itself: whoever can change CA can turn off every other control, and that permission isn't tied to a role but to whoever holds it through whatever path. The check looks at whether the three management actions create, update, and delete are tied to a context.
+A protected action ties an authentication context to a permission, so someone must first satisfy a Conditional Access policy before they can perform the action. Microsoft recommends this for the management of Conditional Access itself: whoever can change CA can turn off every other control, and that permission isn't tied to a role but to whoever holds it through whatever path. The check looks at whether every CA management action that can take an authentication context (create, update, delete) is tied to one.
 
 **Review question:** Do you want to require extra verification before someone changes CA policy?
+
+**How to read the result**
+- **Passed:** Every attachable CA-management action has an authentication context.
+- **Investigate:** Some attachable actions have none, no attachable CA actions are returned, or the licenses or actions cannot be read. Skipped without Entra ID P1.
+
+**Needs:** Graph `subscribedSkus` and beta `roleManagement/directory/resourceNamespaces/microsoft.directory/resourceActions` (Read-CaiGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+
+**Not proven:** Only links are verified; confirm the backing CA policy is enabled, satisfiable and excludes emergency accounts.
 
 <!--- Results --->
 %TestResult%

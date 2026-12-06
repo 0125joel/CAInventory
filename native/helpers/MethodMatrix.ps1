@@ -19,8 +19,8 @@ function Read-CaiMethodMatrix {
         'NonInteractiveUserSignInLogs' -notin @($window.Categories)) {
         throw 'A selected diagnostic workspace with interactive and noninteractive sign-in categories is required for measured usage.'
     }
-    if (-not (Get-MtSetting -Name 'CAInventory.WorkspaceId' -Default '')) {
-        throw 'CAInventory.WorkspaceId must explicitly select the diagnostic workspace for the usage query.'
+    if (-not (Get-CaiTarget).WorkspaceId) {
+        throw 'The workspace must be selected explicitly (CAInventory.WorkspaceId or the CAI.LogAnalytics connection) for the usage query.'
     }
     $days = [int]$window.Effective
     $query = @"
@@ -45,8 +45,10 @@ union
             throw 'A method usage row has no valid name or count.'
         }
         $entry = $mapping.map.PSObject.Properties[$name]
-        if (-not $entry -or -not $entry.Value) { $unknown.Add($name); continue }
+        if (-not $entry) { $unknown.Add($name); continue }
         $key = [string]$entry.Value
+        # An empty mapping marks a known non-method value (for example "Previously satisfied").
+        if (-not $key) { continue }
         if (-not $totals.ContainsKey($key)) { $totals[$key] = 0 }
         $totals[$key] += $count
     }
@@ -72,15 +74,19 @@ union
         $registered = @($users | Where-Object {
             @($_.Methods | Where-Object { "$_" -match [regex]::Escape($id) }).Count -gt 0
         }).Count
-        $defaults = @($users | Where-Object { "$($_.DefaultMethod)" -match [regex]::Escape($id) }).Count
+        $defaults = @($users | Where-Object { $_.DefaultMethodKnown -and "$($_.DefaultMethod)" -match [regex]::Escape($id) }).Count
         [pscustomobject]@{
             Method=$id; State=$state; RegisteredUsers=$registered; DefaultUsers=$defaults
             StrengthEligible=$eligible
             Observed=$(if ($totals.ContainsKey($id)) { $totals[$id] } elseif ($unknown.Count -eq 0) { 0 } else { $null })
         }
     })
+    $configIds = @($rows | ForEach-Object { $_.Method })
+    $unmatched = @($totals.Keys | Where-Object { $_ -notin $configIds } | Sort-Object)
     [pscustomobject]@{
         Rows=$rows; UnknownMethods=$unknown.ToArray(); Window=$window
+        UnmatchedUsage=@($unmatched | ForEach-Object { [pscustomobject]@{ Method=$_; Observed=$totals[$_] } })
+        UsersWithoutPreferredMethodField=@($users | Where-Object { -not $_.DefaultMethodKnown }).Count
         MigrationState=[string](Get-CaiProperty $policy 'policyMigrationState' '')
     }
 }

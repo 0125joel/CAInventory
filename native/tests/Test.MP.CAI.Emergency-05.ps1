@@ -7,14 +7,14 @@ function Test-MpCaiEmergency05 {
         $accounts = @(Read-CaiEmergencyAccount)
         if ($accounts.Count -eq 0) { return Complete-CaiTest -Investigate -Summary 'Configure the emergency-account set before assessing recent sign-ins.' }
         $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
-        if ($days -lt 1) { throw 'LookbackDays must be positive.' }
+        if ($days -lt 1 -or $days -gt 90) { throw 'CAInventory.LookbackDays must be between 1 and 90.' }
         $cutoff = [datetimeoffset]::UtcNow.AddDays(-$days)
         $evidence = @(foreach ($account in $accounts) {
             $users = @(Read-CaiGraph -Uri "users/$($account.id)?`$select=id,userPrincipalName,signInActivity" -ApiVersion v1.0)
             if ($users.Count -ne 1) { throw "Emergency user $($account.id) did not resolve." }
             $activity = Get-CaiProperty -InputObject $users[0] -Path 'signInActivity' -Default $null
-            if ($null -eq $activity) { throw "Sign-in activity was not returned for $($account.id); missing data is not proof of no sign-in." }
-            $last = Get-CaiProperty -InputObject $activity -Path 'lastSignInDateTime' -Default $null
+            # With the property selected, Graph omits signInActivity for an account that never signed in; a licensing or permission problem returns an error instead.
+            $last = if ($null -eq $activity) { $null } else { Get-CaiProperty -InputObject $activity -Path 'lastSignInDateTime' -Default $null }
             $recent = $false
             if ($last) {
                 $parsed = [datetimeoffset]::MinValue

@@ -44,7 +44,8 @@ function Test-MpCaiEvidence02 {
             if (-not $reportOnly -and -not $enabled) { $group.OnlyDisabled++ }
         }
         if ($groups.Count -eq 0) {
-            return Complete-CaiTest -Investigate -Summary 'No uncovered traffic was found in the returned interactive sign-ins; complete coverage and retention are not proven.'
+            $oldest = @($signins | ForEach-Object { [string](Get-CaiProperty $_ 'createdDateTime' '') } | Where-Object { $_ } | Sort-Object | Select-Object -First 1)
+            return Complete-CaiTest -Passed $true -Summary "All $($signins.Count) returned interactive sign-ins (oldest: $oldest) had Conditional Access applied. Only interactive sign-ins within the Graph sign-in log retention are covered."
         }
         $gap = $false
         foreach ($group in $groups.Values) {

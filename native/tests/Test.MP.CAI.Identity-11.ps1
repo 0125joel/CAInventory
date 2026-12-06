@@ -11,11 +11,24 @@ function Test-MpCaiIdentity11 {
         $definitions = @(Read-CaiGraph -Uri 'roleManagement/directory/roleDefinitions?$select=id,displayName,templateId' -ApiVersion v1.0)
         $targets = @($definitions | Where-Object { $_.displayName -in $names })
         if ($targets.Count -eq 0) { $targets = @([pscustomobject]@{ id='62e90394-69f5-4237-9190-012177145e10'; displayName='Global Administrator' }) }
+        $unreadable = [System.Collections.Generic.List[string]]::new()
+        $firstError = $null
         $evidence = @(foreach ($target in $targets) {
-            $uri = "policies/roleManagementPolicyAssignments?`$filter=scopeId eq '/' and scopeType eq 'DirectoryRole' and roleDefinitionId eq '$($target.id)'&`$expand=policy(`$expand=rules)"
-            $assignments = @(Read-CaiGraph -Uri $uri -ApiVersion v1.0)
+            $filter = "scopeId eq '/' and scopeType eq 'DirectoryRole' and roleDefinitionId eq '$($target.id)'"
+            try {
+                $assignments = @(Read-CaiGraph -Uri 'policies/roleManagementPolicyAssignments' -ApiVersion v1.0 -Filter $filter `
+                        -QueryParameters @{ '$expand' = 'policy($expand=rules)' })
+            }
+            catch {
+                $unreadable.Add([string]$target.displayName)
+                if (-not $firstError) { $firstError = $_.Exception.Message }
+                continue
+            }
             $rules = @(Get-CaiProperty -InputObject ($assignments | Select-Object -First 1) -Path 'policy.rules' -Default @())
-            if ($rules.Count -eq 0) { throw "No activation policy rules for $($target.displayName)." }
+            if ($rules.Count -eq 0) {
+                $unreadable.Add([string]$target.displayName)
+                continue
+            }
             $enablement = $rules | Where-Object id -eq 'Enablement_EndUser_Assignment' | Select-Object -First 1
             $context = $rules | Where-Object id -eq 'AuthenticationContext_EndUser_Assignment' | Select-Object -First 1
             $enabled = @(Get-CaiProperty -InputObject $enablement -Path 'enabledRules' -Default @())
@@ -25,11 +38,15 @@ function Test-MpCaiIdentity11 {
                 Justification=($enabled -contains 'Justification')
             }
         })
-        if (@($evidence | Where-Object { -not $_.Mfa -and -not $_.AuthenticationContext }).Count -gt 0) {
-            return Complete-CaiTest -Passed $false -Summary 'At least one recommended privileged role requires neither MFA nor an authentication context on PIM activation.' -Evidence $evidence
+        $unreadableNote = if ($unreadable.Count -gt 0) { " $($unreadable.Count) of $($targets.Count) role policies could not be read ($($unreadable -join ', ')); first error: $firstError" } else { '' }
+        if ($evidence.Count -eq 0) {
+            return Complete-CaiTest -Investigate -Summary "No role activation policy could be read.$unreadableNote"
         }
-        if (@($evidence | Where-Object { -not $_.Mfa -or -not $_.Justification }).Count -gt 0) {
-            return Complete-CaiTest -Investigate -Summary 'Confirm authentication-context enforcement behind context-only activations and review missing justification requirements.' -Evidence $evidence
+        if (@($evidence | Where-Object { -not $_.Mfa -and -not $_.AuthenticationContext }).Count -gt 0) {
+            return Complete-CaiTest -Passed $false -Summary "At least one recommended privileged role requires neither MFA nor an authentication context on PIM activation.$unreadableNote" -Evidence $evidence
+        }
+        if ($unreadable.Count -gt 0 -or @($evidence | Where-Object { -not $_.Mfa -or -not $_.Justification }).Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary "Confirm authentication-context enforcement behind context-only activations, review missing justification requirements and any unreadable role policies.$unreadableNote" -Evidence $evidence
         }
         Complete-CaiTest -Passed $true -Summary 'Every assessed recommended privileged role requires MFA and justification on activation.' -Evidence $evidence
     }

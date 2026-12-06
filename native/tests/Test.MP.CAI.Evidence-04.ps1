@@ -19,11 +19,12 @@ function Test-MpCaiEvidence04 {
             $workspace = Read-CaiArm -Path $id -ApiVersion '2023-09-01'
             $retention = Get-CaiProperty $workspace 'properties.retentionInDays'
             $customerId = Get-CaiProperty $workspace 'properties.customerId'
-            if ($null -eq $retention -or -not $customerId) { throw "Workspace '$id' has no readable retention or customer ID." }
+            if (-not $customerId) { throw "Workspace '$id' has no readable customer ID." }
             $table = Read-CaiArm -Path "$id/tables/SigninLogs" -ApiVersion '2022-10-01'
             $tableRetention = Get-CaiProperty $table 'properties.retentionInDays'
             $retentionSource = 'SignInLogs table'
             if ($null -eq $tableRetention) {
+                if ($null -eq $retention) { throw "Neither the SigninLogs table nor workspace '$id' has a readable retention." }
                 $tableRetention = $retention
                 $retentionSource = 'workspace default (table inherits)'
             }

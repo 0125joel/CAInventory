@@ -2,5 +2,15 @@ Checks whether the lockout threshold is at most 10 attempts and the lockout dura
 
 **Review question:** Does this smart lockout setting match your risk?
 
+**How to read the result**
+- **Passed:** Lockout threshold is at most 10 attempts and duration is at least 60 seconds.
+- **Investigate:** No explicit Password Rule Settings object exists, or it could not be read.
+- **Failed:** The threshold is above 10 or the duration is below 60 seconds.
+- **Skipped:** The setting lacks exactly one threshold and one duration.
+
+**Needs:** Graph beta `settings` (Password Rule Settings template); optional setting `CAInventory.TenantId`.
+
+**Not proven:** Only the stated criterion is checked (at most 10 attempts, at least 60 seconds).
+
 <!--- Results --->
 %TestResult%

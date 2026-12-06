@@ -1,4 +1,13 @@
 Checks whether the emergency account was tested recently, within the log window. An emergency account that is never tested often turns out not to work in a crisis: an expired credential, a missing method. Microsoft states a cadence: validate that it works at least every ninety days, and again after changes to IT staff or subscriptions. Testing is the only way to avoid finding that out at the worst possible moment.
 
+**How to read the result**
+- **Passed:** every configured emergency account has a last interactive sign-in within the lookback window.
+- **Investigate:** no emergency account is configured; a last sign-in timestamp is invalid; the lookback setting is invalid; a Graph read fails.
+- **Failed:** at least one configured account has no interactive sign-in within the window, including an account that never signed in (Graph then omits `signInActivity`, as in the CAInventory source).
+
+**Needs:** Graph (`users/{id}` with `signInActivity`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; `CAInventory.LookbackDays` (default 90, between 1 and 90); optionally `CAInventory.TenantId`.
+
+**Not proven:** a timestamp does not prove a successful or documented emergency test, nor any log-retention period.
+
 <!--- Results --->
 %TestResult%

@@ -2,5 +2,14 @@ Microsoft creates Conditional Access policies in the tenant itself, in report-on
 
 **Review question:** Do you want to leave this Microsoft-managed policy as is?
 
+**How to read the result**
+- **Passed:** No policy matches the Microsoft-managed name prefix or Baseline security mode names, or every enabled sign-in-restricting match excludes the configured emergency accounts and none is report-only.
+- **Investigate:** A match is report-only, an exclusion depends on roles, no emergency accounts are configured, or data cannot be read.
+- **Failed:** A configured emergency account lacks a user or group exclusion from an enabled restricting match that has no role exclusions (a policy with role exclusions gives Investigate, since role membership is not resolved).
+
+**Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}/transitiveMembers`, `users/{id}` (Read-CaiGraph). Settings `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn`, `CAInventory.TenantId`.
+
+**Not proven:** Origin is classified by name, not authoritatively.
+
 <!--- Results --->
 %TestResult%

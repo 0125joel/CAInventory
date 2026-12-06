@@ -15,6 +15,10 @@ function Test-MpCaiDevice08 {
                     $key -replace 'Restriction$', ''
                 }
             }
+            # Single-platform restrictions expose one platformRestriction plus platformType instead of the per-platform blocks.
+            if ((Get-CaiProperty $config 'platformRestriction.personalDeviceEnrollmentBlocked' $false) -eq $true) {
+                [string](Get-CaiProperty $config 'platformType' 'unknown platform')
+            }
         })
         $blocked = @($blocked | Sort-Object -Unique)
         if ($blocked.Count -eq 0) {

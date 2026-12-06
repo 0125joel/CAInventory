@@ -33,7 +33,7 @@ BeforeAll {
         if (-not $Investigate -and -not $Skipped) { return $Passed }
     }
     . "$PSScriptRoot/../native/helpers/IdentityData.ps1"
-    foreach ($id in @('Foundation-09','Foundation-11','Foundation-14','Identity-11','Emergency-03','Emergency-04','Emergency-07')) {
+    foreach ($id in @('Foundation-09','Foundation-11','Foundation-14','Identity-11','Emergency-03','Emergency-04','Emergency-05','Emergency-07')) {
         . "$PSScriptRoot/../native/tests/Test.MP.CAI.$id.ps1"
     }
 }
@@ -184,5 +184,11 @@ Describe 'Native identity predicates' {
         }
         Test-MpCaiIdentity11 | Should -BeNullOrEmpty
         $script:completion.Investigate | Should -BeTrue
+    }
+
+    It 'fails Emergency-05 for an account that never signed in' {
+        Mock Read-CaiEmergencyAccount { [pscustomobject]@{ id='bg'; userPrincipalName='bg@tenant.onmicrosoft.com' } }
+        Mock Read-CaiGraph { [pscustomobject]@{ id='bg'; userPrincipalName='bg@tenant.onmicrosoft.com' } }
+        Test-MpCaiEmergency05 | Should -BeFalse
     }
 }

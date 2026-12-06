@@ -2,5 +2,15 @@ Inventories the named locations (IP ranges, countries), whether they are trusted
 
 **Review question:** Do these named locations still match where people actually work?
 
+**How to read the result**
+- **Passed:** every named location is referenced in a policy's include or exclude locations (`All` and `AllTrusted` do not count).
+- **Failed:** at least one named location is not referenced by any policy.
+- **Skipped:** no named locations exist.
+- **Investigate:** the named locations or policies could not be read.
+
+**Needs:** Graph `identity/conditionalAccess/namedLocations` and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
+
+**Not proven:** policies in any state count as references, so a location used only by a disabled policy still passes.
+
 <!--- Results --->
 %TestResult%

@@ -1,6 +1,15 @@
-Checks whether there are at least two emergency access accounts. Those prevent you from locking yourself out if a CA migration goes wrong. Microsoft recommends two, cloud-only, each with a phishing-resistant method that differs from what regular admins use: a passkey (FIDO2) is the recommended choice, certificate-based authentication the alternative if a PKI is already in place. An emergency account is therefore not exempt from verification; it must be able to sign in itself once mandatory MFA enforcement applies (Emergency-07 checks that registration itself). Note: break-glass cannot be reliably auto-detected, so only accounts you explicitly name (via -EmergencyAccountUpn or -EmergencyAccountId) or that match a break-glass name pattern get a hard verdict. A cloud-only admin is shown at most as a candidate, not labeled as break-glass.
+Checks whether there are at least two emergency access accounts. Those prevent you from locking yourself out if a CA migration goes wrong. Microsoft recommends two, cloud-only, each with a phishing-resistant method that differs from what regular admins use: a passkey (FIDO2) is the recommended choice, certificate-based authentication the alternative if a PKI is already in place. An emergency account is therefore not exempt from verification; it must be able to sign in itself once mandatory MFA enforcement applies (Emergency-07 checks that registration itself). Note: break-glass cannot be reliably auto-detected, so only accounts you explicitly name (via the settings `CAInventory.EmergencyAccountUpn` or `CAInventory.EmergencyAccountId`) get a hard verdict; names are never pattern-matched. A cloud-only admin is shown at most as a candidate, not labeled as break-glass.
 
 **Review question:** Are these all the emergency accounts, or is one missing?
+
+**How to read the result**
+- **Passed:** at least two distinct configured emergency accounts resolve to users, and no other cloud-only permanent or expiring Global Administrator accounts are found.
+- **Investigate:** no emergency account is configured; other cloud-only permanent or expiring Global Administrator accounts need confirmation; a Graph read fails or a configured account cannot be resolved (this is Investigate, not Failed).
+- **Failed:** fewer than two distinct accounts are configured and resolved.
+
+**Needs:** Graph (`users`, `users/{id}`, directory role definitions and role assignment schedule instances). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+
+**Not proven:** the count does not establish the readiness of the accounts.
 
 <!--- Results --->
 %TestResult%

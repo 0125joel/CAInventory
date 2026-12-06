@@ -11,7 +11,7 @@ function Test-MpCaiDevice10 {
             $available = @($connectors | Where-Object { $_.partnerState -eq 'available' })
             return Complete-CaiTest -Passed $true -Summary "Inventoried $($connectors.Count) connectors, of which $($available.Count) are available. Inventory does not establish connector health or a recent heartbeat." -Evidence $connectors
         }
-        $policies = @(Read-CaiGraph 'deviceManagement/deviceCompliancePolicies?$expand=assignments')
+        $policies = @(Read-CaiGraph 'deviceManagement/deviceCompliancePolicies')
         $usesThreatProtection = @($policies | Where-Object {
             Get-CaiProperty $_ 'deviceThreatProtectionEnabled' $false
         })

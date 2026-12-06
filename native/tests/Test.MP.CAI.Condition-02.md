@@ -2,5 +2,13 @@ Checks whether there is a country-based named location used by a CA policy to re
 
 **Review question:** Do you want to restrict access to these countries?
 
+**How to read the result**
+- **Passed:** at least one country-based named location is referenced by a policy's include or exclude locations, in any policy state.
+- **Investigate:** no country-based location is referenced, or the data could not be read.
+
+**Needs:** Graph `identity/conditionalAccess/namedLocations` and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
+
+**Not proven:** geographic blocking or effective scope.
+
 <!--- Results --->
 %TestResult%

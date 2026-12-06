@@ -2,20 +2,42 @@ function Read-CaiGraph {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [string] $Uri,
-        [ValidateSet('v1.0', 'beta')] [string] $ApiVersion = 'v1.0'
+        [ValidateSet('v1.0', 'beta')] [string] $ApiVersion = 'v1.0',
+        [string] $Filter,
+        [hashtable] $QueryParameters
     )
     if ($Uri -match '^([a-z]+:|//)' -or $Uri -match '(^|/)\.\.(/|$)') {
         throw 'Only relative Microsoft Graph endpoints are accepted.'
     }
-    $expectedTenant = [string](Get-MtSetting -Name 'CAInventory.TenantId' -Default '')
+    $expectedTenant = [string](Get-CaiTarget).TenantId
     if ($expectedTenant) {
         $context = Get-MgContext -ErrorAction Stop
         if (-not $context -or $context.TenantId -ne $expectedTenant) {
             throw 'The connected Graph tenant does not match CAInventory.TenantId.'
         }
     }
-    Invoke-MtGraphRequest -RelativeUri $Uri.TrimStart('/') -ApiVersion $ApiVersion `
-        -Method GET -DisableBatching -ErrorAction Stop
+    # Filter and query values travel as parameters: a nested $expand value contains '=' and breaks when embedded in the URI.
+    $relative = $Uri.TrimStart('/')
+    if ($Filter -and $QueryParameters) {
+        Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
+    }
+    elseif ($Filter) {
+        Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -Method GET -DisableBatching -ErrorAction Stop
+    }
+    elseif ($QueryParameters) {
+        Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
+    }
+    else {
+        Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Method GET -DisableBatching -ErrorAction Stop
+    }
+}
+
+function Test-CaiGraphNotFound {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)] [System.Management.Automation.ErrorRecord] $ErrorRecord)
+    $code = [string](Get-CaiProperty -InputObject $ErrorRecord -Path 'Exception.Response.StatusCode' -Default '')
+    return $code -in @('404', 'NotFound')
 }
 
 function Get-CaiProperty {
@@ -99,7 +121,8 @@ function Read-CaiEmergencyAccount {
     $accounts = @{}
     foreach ($identifier in $identifiers) {
         $escaped = [uri]::EscapeDataString([string]$identifier)
-        $resolved = @(Read-CaiGraph -Uri "users/$escaped")
+        # The default user projection omits accountEnabled and onPremisesSyncEnabled.
+        $resolved = @(Read-CaiGraph -Uri "users/$escaped" -QueryParameters @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled' })
         if ($resolved.Count -ne 1 -or -not (Get-CaiProperty $resolved[0] 'id')) {
             throw "The configured emergency account '$identifier' could not be resolved."
         }

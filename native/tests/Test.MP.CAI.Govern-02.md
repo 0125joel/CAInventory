@@ -2,5 +2,13 @@ The governance questions (design owner, change process, naming/documentation, te
 
 **Review question:** Is this governance point assigned and documented?
 
+**How to read the result**
+- **Passed:** not returned by this test.
+- **Investigate:** always. Ownership, change and review process, naming and documentation, and test, rollback and emergency procedures must be confirmed manually.
+
+**Needs:** nothing is read from the tenant or from settings.
+
+**Not proven:** the test reads no data; the governance points must be confirmed from the manual governance register.
+
 <!--- Results --->
 %TestResult%

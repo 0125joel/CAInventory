@@ -45,6 +45,7 @@ function Test-MpCaiDevice11 {
         $findings = [System.Collections.Generic.List[object]]::new()
         $uncertain = [System.Collections.Generic.List[string]]::new()
         $checked = [System.Collections.Generic.List[string]]::new()
+        $notes = [System.Collections.Generic.List[string]]::new()
         foreach ($item in $relevant) {
             $policy = $item.Policy
             $platforms = @(Get-CaiCaMobilePlatforms -Policy $policy)
@@ -54,8 +55,6 @@ function Test-MpCaiDevice11 {
             }
             foreach ($platform in $platforms) {
                 $protection = @($byPlatform[$platform])
-                $unknownTarget = @($protection | Where-Object { $_.UnknownTargets.Count -gt 0 })
-                if ($unknownTarget.Count -gt 0) { throw "App protection assignment target for $platform is unrecognized." }
                 $label = "$($policy.displayName) ($platform)"
                 if ($protection.Count -eq 0) {
                     if ($item.Mode -eq 'migration') { $uncertain.Add("$label has no assigned app protection policy while approvedApplication remains an alternative.") }
@@ -63,6 +62,9 @@ function Test-MpCaiDevice11 {
                     continue
                 }
                 $coverage = Test-CaiAppProtectionAudience -Policy $policy -Protections $protection -TenantUsers $tenantUsers
+                if ($coverage.MissingGroups.Count -gt 0) {
+                    $notes.Add("$label references group(s) that no longer exist and contribute no members: $($coverage.MissingGroups -join ', ').")
+                }
                 if ($coverage.Uncovered.Count -gt 0) {
                     if ($coverage.HasRoleTarget) {
                         $uncertain.Add("$label has uncovered measured users and an unexpanded role target.")
@@ -78,6 +80,9 @@ function Test-MpCaiDevice11 {
                         })
                     }
                 }
+                elseif ($coverage.GuestAmbiguousCount -gt 0) {
+                    $uncertain.Add("$label has $($coverage.GuestAmbiguousCount) uncovered user(s) that the guest/external-user exclusion may remove; userType alone cannot decide that.")
+                }
                 elseif ($coverage.HasRoleTarget) {
                     $uncertain.Add("$label appeared covered for resolved users, but a role target was not expanded.")
                 }
@@ -85,12 +90,12 @@ function Test-MpCaiDevice11 {
             }
         }
         if ($findings.Count -gt 0) {
-            return Complete-CaiTest -Passed $false -Summary "$($findings.Count) mandatory app-protection policy/platform combinations have an uncovered target audience. $($uncertain.Count) other combination(s) remain unresolved." -Evidence @($findings.ToArray() + $uncertain.ToArray())
+            return Complete-CaiTest -Passed $false -Summary "$($findings.Count) mandatory app-protection policy/platform combinations have an uncovered target audience. $($uncertain.Count) other combination(s) remain unresolved." -Evidence @($findings.ToArray() + $uncertain.ToArray() + $notes.ToArray())
         }
         if ($uncertain.Count -gt 0) {
-            return Complete-CaiTest -Investigate -Summary "$($uncertain.Count) relevant policy/platform combinations need review; role expansion and Windows coverage are not inferred." -Evidence $uncertain.ToArray()
+            return Complete-CaiTest -Investigate -Summary "$($uncertain.Count) relevant policy/platform combinations need review; role expansion and Windows coverage are not inferred." -Evidence @($uncertain.ToArray() + $notes.ToArray())
         }
-        Complete-CaiTest -Passed $true -Summary "Measured audience containment for $($checked.Count) mandatory app-protection policy/platform combinations. Nested group interpretation and collection completeness remain limitations." -Evidence $checked.ToArray()
+        Complete-CaiTest -Passed $true -Summary "Measured audience containment for $($checked.Count) mandatory app-protection policy/platform combinations. Nested group interpretation and collection completeness remain limitations." -Evidence @($checked.ToArray() + $notes.ToArray())
     }
     catch { Complete-CaiTest -Investigate -Summary "App protection audience coverage could not be completely assessed: $($_.Exception.Message)" }
 }

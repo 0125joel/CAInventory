@@ -2,5 +2,13 @@ For a federated domain, federatedIdpMfaBehavior determines whether Entra trusts 
 
 **Review question:** Do you trust the MFA claim this federated domain delivers?
 
+**How to read the result**
+- **Passed:** There are no federated domains, or every federation configuration has `federatedIdpMfaBehavior` set to `rejectMfaByFederatedIdp`.
+- **Investigate:** No domains were returned, a federated domain has another or unrecognized behavior, or federation data could not be read.
+
+**Needs:** Graph `domains` and `domains/{id}/federationConfiguration`; optional setting `CAInventory.TenantId`.
+
+**Not proven:** This is not a full CA policy assessment.
+
 <!--- Results --->
 %TestResult%

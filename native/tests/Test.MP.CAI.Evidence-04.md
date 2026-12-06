@@ -2,5 +2,14 @@ Checks whether Entra sign-in and audit logs flow to a Log Analytics workspace vi
 
 **Review question:** Are the logs being written to where you need them?
 
+**How to read the result**
+- **Passed:** the Entra diagnostic settings name exactly one Log Analytics workspace whose retention can be read.
+- **Investigate:** the settings name no workspace; more than one workspace is found; a workspace ID, retention or customer ID is invalid or unreadable; an ARM read fails.
+- **Failed:** no Entra diagnostic settings are returned.
+
+**Needs:** Azure ARM via Read-CaiArm (Entra diagnostic settings, the workspace and its SigninLogs table). The Azure context must match `CAInventory.TenantId`. The SigninLogs table retention is used when set, otherwise the workspace default. No Log Analytics query.
+
+**Not proven:** complete log collection, or that all retained data is queryable. Passed does not require the SignInLogs category to be enabled in the diagnostic setting (Evidence-06 checks that).
+
 <!--- Results --->
 %TestResult%

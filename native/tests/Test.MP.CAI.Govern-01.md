@@ -1,6 +1,14 @@
-Aggregates the exclusions the earlier layers already found: CA policies with exclusions and open exclusion-related findings. The technical scope is readable, the legitimacy usually isn't. Record owner, reason, end date, and approval per exclusion; without that metadata an exclusion is a finding.
+Aggregates the exclusions in the CA policies: user, group, role and application exclusions, and enabled all-users policies without exclusions. The technical scope is readable, the legitimacy usually isn't. Record owner, reason, end date, and approval per exclusion; without that metadata an exclusion is a finding.
 
 **Review question:** Is this exclusion documented with an owner, reason, and end date?
+
+**How to read the result**
+- **Passed:** no policy has a user, group, role or non-Office365 application exclusion, and no enabled all-users policy lacks exclusions.
+- **Investigate:** one or more policies show such signals; a policy has an unknown state or incomplete conditions; a Graph read fails.
+
+**Needs:** Graph (`identity/conditionalAccess/policies`); optionally `CAInventory.TenantId`.
+
+**Not proven:** exception owner, reason, expiry and approval are not assessed; the inventory does not establish legitimacy.
 
 <!--- Results --->
 %TestResult%

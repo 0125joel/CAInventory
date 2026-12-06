@@ -2,5 +2,13 @@ A method that is on and registered, but shows no observable usage within the win
 
 **Review question:** Can this method be turned off, or is someone still using it?
 
+**How to read the result**
+- **Passed:** No enabled method with registered users has zero observed use, and no usage is unmapped.
+- **Investigate:** One or more enabled, registered methods have zero observed use in the window; usage is unmapped; or the matrix inputs could not be read.
+
+**Needs:** The same inputs as the method matrix: Graph (authentication methods policy, authentication strengths, `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups); Azure ARM (`Read-CaiArm`); Log Analytics (`CAI.LogAnalytics` connection); settings `CAInventory.LookbackDays`, `CAInventory.WorkspaceId`, optional `CAInventory.TenantId`.
+
+**Not proven:** This is not proof of complete log collection.
+
 <!--- Results --->
 %TestResult%

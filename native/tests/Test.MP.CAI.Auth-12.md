@@ -2,5 +2,14 @@ Counts users who are MFA-capable but not registered, or an admin without a phish
 
 **Review question:** Which of these users do we help before the wave opens?
 
+**How to read the result**
+- **Passed:** No user is MFA-capable but not registered, or an administrator without a recognized phishing-resistant method.
+- **Investigate:** One or more users meet those conditions, or the report, role or group data could not be read (including a deleted role-assigned group).
+- **Skipped:** No report rows remain after guest and synchronization-account filtering.
+
+**Needs:** Graph `reports/authenticationMethods/userRegistrationDetails`, `roleManagement/directory` role definitions and assignment and eligibility schedule instances, `groups/{id}/transitiveMembers`; optional setting `CAInventory.TenantId`.
+
+**Not proven:** Report latency and certificate method interpretation remain limitations.
+
 <!--- Results --->
 %TestResult%

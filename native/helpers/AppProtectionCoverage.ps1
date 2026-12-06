@@ -8,7 +8,8 @@ function Get-CaiUserIdSet {
         [string[]] $ExcludeGroups = @(),
         [string[]] $IncludeRoles = @(),
         [string[]] $ExcludeRoles = @(),
-        [switch] $AllUsers
+        [switch] $AllUsers,
+        [System.Collections.Generic.List[string]] $MissingGroups
     )
     if ($IncludeRoles.Count -gt 0 -or $ExcludeRoles.Count -gt 0) {
         throw 'Role-based targeting cannot be expanded to user IDs.'
@@ -34,7 +35,9 @@ function Get-CaiUserIdSet {
         [void]$target.Add($id)
     }
     if ($IncludeGroups.Count -gt 0) {
-        $members = Read-CaiIdentityMembership -GroupIds $IncludeGroups
+        $gone = @()
+        $members = Read-CaiIdentityMembership -GroupIds $IncludeGroups -MissingGroupIds ([ref]$gone)
+        foreach ($id in $gone) { if ($null -ne $MissingGroups -and $id -notin $MissingGroups) { $MissingGroups.Add($id) } }
         foreach ($groupId in $IncludeGroups) {
             if (-not $members.ContainsKey($groupId)) { throw "Included group '$groupId' was not measured." }
             foreach ($id in @($members[$groupId])) {
@@ -42,10 +45,13 @@ function Get-CaiUserIdSet {
             }
         }
     }
-    if ($target.Count -eq 0) { throw 'The included user audience could not be resolved.' }
+    $includedAnything = $AllUsers -or $IncludeUsers.Count -gt 0 -or $IncludeGroups.Count -gt 0
+    if ($target.Count -eq 0 -and -not $includedAnything) { throw 'The included user audience could not be resolved.' }
     foreach ($id in $ExcludeUsers) { [void]$target.Remove([string]$id) }
     if ($ExcludeGroups.Count -gt 0) {
-        $members = Read-CaiIdentityMembership -GroupIds $ExcludeGroups
+        $gone = @()
+        $members = Read-CaiIdentityMembership -GroupIds $ExcludeGroups -MissingGroupIds ([ref]$gone)
+        foreach ($id in $gone) { if ($null -ne $MissingGroups -and $id -notin $MissingGroups) { $MissingGroups.Add($id) } }
         foreach ($groupId in $ExcludeGroups) {
             if (-not $members.ContainsKey($groupId)) { throw "Excluded group '$groupId' was not measured." }
             foreach ($id in @($members[$groupId])) { [void]$target.Remove([string]$id) }
@@ -129,14 +135,17 @@ function Test-CaiAppProtectionAudience {
     $users = @(Get-CaiProperty $Policy 'conditions.users.includeUsers' @())
     $rolesIn = @(Get-CaiProperty $Policy 'conditions.users.includeRoles' @())
     $rolesOut = @(Get-CaiProperty $Policy 'conditions.users.excludeRoles' @())
-    $guestExclude = [string](Get-CaiProperty $Policy 'conditions.users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes' 'none')
-    if (-not [string]::IsNullOrWhiteSpace($guestExclude) -and $guestExclude -ne 'none') {
-        throw 'Guest/external-user exclusions cannot be expanded to the measured user population.'
+    $guestTypes = @(([string](Get-CaiProperty $Policy 'conditions.users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes' '')) -split ',' |
+        ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' })
+    $guestKnown = @('internalGuest', 'b2bCollaborationGuest', 'b2bCollaborationMember', 'b2bDirectConnectUser', 'otherExternalUser', 'serviceProvider')
+    if ($guestTypes | Where-Object { $_ -notin $guestKnown }) {
+        throw "Unknown guest/external-user exclusion type in '$($guestTypes -join ',')'."
     }
+    $missingGroups = [System.Collections.Generic.List[string]]::new()
     $target = Get-CaiUserIdSet -TenantUsers $TenantUsers -IncludeUsers $users -IncludeGroups $groups `
         -ExcludeUsers @(Get-CaiProperty $Policy 'conditions.users.excludeUsers' @()) `
         -ExcludeGroups @(Get-CaiProperty $Policy 'conditions.users.excludeGroups' @()) `
-        -IncludeRoles $rolesIn -ExcludeRoles $rolesOut
+        -IncludeRoles $rolesIn -ExcludeRoles $rolesOut -MissingGroups $missingGroups
 
     $covered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($protection in $Protections) {
@@ -149,7 +158,9 @@ function Test-CaiAppProtectionAudience {
             }
         }
         if ($protection.IncludeGroups.Count -gt 0) {
-            $members = Read-CaiIdentityMembership -GroupIds $protection.IncludeGroups
+            $gone = @()
+            $members = Read-CaiIdentityMembership -GroupIds $protection.IncludeGroups -MissingGroupIds ([ref]$gone)
+            foreach ($id in $gone) { if ($id -notin $missingGroups) { $missingGroups.Add($id) } }
             foreach ($groupId in $protection.IncludeGroups) {
                 if (-not $members.ContainsKey($groupId)) { throw "App protection include group '$groupId' was not measured." }
                 foreach ($id in @($members[$groupId])) {
@@ -158,7 +169,9 @@ function Test-CaiAppProtectionAudience {
             }
         }
         if ($protection.ExcludeGroups.Count -gt 0) {
-            $members = Read-CaiIdentityMembership -GroupIds $protection.ExcludeGroups
+            $gone = @()
+            $members = Read-CaiIdentityMembership -GroupIds $protection.ExcludeGroups -MissingGroupIds ([ref]$gone)
+            foreach ($id in $gone) { if ($id -notin $missingGroups) { $missingGroups.Add($id) } }
             foreach ($groupId in $protection.ExcludeGroups) {
                 if (-not $members.ContainsKey($groupId)) { throw "App protection exclusion group '$groupId' was not measured." }
                 foreach ($id in @($members[$groupId])) { [void]$usersForPolicy.Remove([string]$id) }
@@ -167,8 +180,18 @@ function Test-CaiAppProtectionAudience {
         foreach ($id in $usersForPolicy) { [void]$covered.Add($id) }
     }
     $uncovered = @($target | Where-Object { -not $covered.Contains($_) })
+    # The guest/external exclusion removes users the user list cannot always classify (userType Guest vs Member), so those are reported apart.
+    $guestAmbiguous = @()
+    if ($guestTypes.Count -gt 0 -and $uncovered.Count -gt 0) {
+        $typeById = @{}
+        foreach ($user in $TenantUsers) { $typeById[[string]$user.id] = [string](Get-CaiProperty $user 'userType' '') }
+        $memberExternal = ($guestTypes | Where-Object { $_ -in @('b2bCollaborationMember', 'b2bDirectConnectUser') }).Count -gt 0
+        $guestAmbiguous = @($uncovered | Where-Object { $typeById[$_] -eq 'Guest' -or $memberExternal -or -not $typeById[$_] })
+        $uncovered = @($uncovered | Where-Object { $_ -notin $guestAmbiguous })
+    }
     [pscustomobject]@{
         Uncovered=$uncovered; TargetCount=$target.Count
+        GuestAmbiguousCount=$guestAmbiguous.Count; MissingGroups=@($missingGroups)
         HasRoleTarget=($rolesIn.Count -gt 0 -or $rolesOut.Count -gt 0)
     }
 }

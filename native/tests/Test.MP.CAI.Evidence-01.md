@@ -1,4 +1,12 @@
 Summarizes the sign-ins within the window: total, failed, and with CA applied. The sign-ins feed the method matrix and the legacy auth check. Not measured within the window is not proof of non-use.
 
+**How to read the result**
+- **Passed:** interactive sign-ins were returned for the window and every one has a status code.
+- **Investigate:** no sign-ins were returned; some sign-ins lack a status code; the lookback setting is outside 1 to 90 or a Graph read fails.
+
+**Needs:** Graph (`auditLogs/signIns`). Maester setting `CAInventory.LookbackDays` (default 90); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
+
+**Not proven:** a Passed result does not prove complete retention.
+
 <!--- Results --->
 %TestResult%

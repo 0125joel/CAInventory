@@ -7,6 +7,7 @@ BeforeAll {
     . (Join-Path $PSScriptRoot '../native/helpers/RegistrationReadiness.ps1')
     . (Join-Path $PSScriptRoot '../native/helpers/LegacyTraffic.ps1')
     . (Join-Path $PSScriptRoot '../native/helpers/Read-CaiArm.ps1')
+    . (Join-Path $PSScriptRoot '../native/helpers/CaiTarget.ps1')
     . (Join-Path $PSScriptRoot '../native/helpers/Read-CaiLogAnalytics.ps1')
     . (Join-Path $PSScriptRoot '../native/helpers/ComplianceData.ps1')
     . (Join-Path $PSScriptRoot '../native/helpers/LogWindow.ps1')
@@ -135,6 +136,51 @@ Describe 'Native policy checks' {
         Should -Invoke Add-MtTestResultDetail -ParameterFilter { $Investigate } -Times 1
     }
 
+    It 'passes Evidence-02 when every sign-in had Conditional Access applied' {
+        Mock Read-CaiSignIn { [pscustomobject]@{ conditionalAccessStatus='success'; createdDateTime='2026-12-01T10:00:00Z'; appliedConditionalAccessPolicies=@(@{ result='success' }) } }
+        Mock Read-CaiGraph { [pscustomobject]@{ state='enabled' } }
+        Test-MpCaiEvidence02 | Should -BeTrue
+    }
+
+    It 'investigates observed usage that has no policy row' {
+        Mock Read-CaiMethodMatrix {
+            [pscustomobject]@{
+                Rows=@([pscustomobject]@{ Method='fido2'; Observed=0; StrengthEligible=$true; RegisteredUsers=1 })
+                UnknownMethods=@(); MigrationState='migrationComplete'; Window=[pscustomobject]@{ Effective=30 }
+                UnmatchedUsage=@([pscustomobject]@{ Method='sms'; Observed=4 }); UsersWithoutPreferredMethodField=0
+            }
+        }
+        Test-MpCaiAuth05 | Should -BeNullOrEmpty
+        Test-MpCaiAuth07 | Should -BeNullOrEmpty
+        Should -Invoke Add-MtTestResultDetail -ParameterFilter { $Investigate } -Times 2
+    }
+
+    It 'investigates the matrix when users lack the preferred-method field' {
+        Mock Read-CaiMethodMatrix {
+            [pscustomobject]@{
+                Rows=@([pscustomobject]@{ Method='fido2'; Observed=1; StrengthEligible=$true; RegisteredUsers=1 })
+                UnknownMethods=@(); MigrationState='migrationComplete'; Window=[pscustomobject]@{ Effective=30 }
+                UnmatchedUsage=@(); UsersWithoutPreferredMethodField=2
+            }
+        }
+        Test-MpCaiAuth05 | Should -BeNullOrEmpty
+        Should -Invoke Add-MtTestResultDetail -ParameterFilter { $Investigate } -Times 1
+    }
+
+    It 'keeps a missing preferred-method field distinct from an empty one' {
+        Mock Read-CaiIdentityRole { [pscustomobject]@{ principalId='admin'; principalType='#microsoft.graph.user' } }
+        Mock Read-CaiGraph {
+            @(
+                [pscustomobject]@{ id='a'; userType='member'; methodsRegistered=@('fido2'); isMfaCapable=$true; isMfaRegistered=$true; isPasswordlessCapable=$true; userPreferredMethodForSecondaryAuthentication='' },
+                [pscustomobject]@{ id='b'; userType='member'; methodsRegistered=@('fido2'); isMfaCapable=$true; isMfaRegistered=$true; isPasswordlessCapable=$true }
+            )
+        }
+        $rows = @(Read-CaiRegistrationReadiness)
+        ($rows | Where-Object Id -eq 'a').DefaultMethodKnown | Should -BeTrue
+        ($rows | Where-Object Id -eq 'b').DefaultMethodKnown | Should -BeFalse
+        ($rows | Where-Object Id -eq 'b').DefaultMethod | Should -BeNullOrEmpty
+    }
+
     It 'investigates mapped strength uncertainty for observed usage' {
         Mock Read-CaiMethodMatrix {
             [pscustomobject]@{
@@ -229,6 +275,7 @@ Describe 'Native policy checks' {
             return $Default
         }
         Mock Read-CaiArm { [pscustomobject]@{ value=@() } }
+        Mock Get-MtConnectionState { $null }
         { Read-CaiLogWindow } | Should -Throw '*configured workspace*'
         Should -Invoke Get-CaiLicense -Times 0
     }

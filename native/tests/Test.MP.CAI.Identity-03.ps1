@@ -41,7 +41,7 @@ function Test-MpCaiIdentity03 {
             }
         })
         if ($evidence.Count -gt 0 -or $unknown.Count -gt 0) {
-            return Complete-CaiTest -Investigate -Summary "Review non-MFA-capable in-scope members, allowing for report latency; dormant accounts remain cleanup items. Activity window is 90 days. $($unknown -join ' ')" -Evidence $evidence
+            return Complete-CaiTest -Investigate -Summary "Review non-MFA-capable in-scope members, allowing for report latency; dormant accounts remain cleanup items. Activity window is 90 days. $(@($unknown | Select-Object -Unique) -join ' ')" -Evidence $evidence
         }
         Complete-CaiTest -Passed $true -Summary 'Every measured enabled member in all-users CA scope, excluding sync identities and confirmed direct/transitive exclusions, is MFA-capable. Registration capability is not enforcement assurance.' -Evidence ([pscustomobject]@{ Members=$users.Count; Policies=$policies.Count })
     }

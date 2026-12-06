@@ -11,7 +11,7 @@ function Test-MpCaiAuth18 {
         }
         $federated = @($domains | Where-Object { $_.authenticationType -eq 'Federated' })
         if ($federated.Count -eq 0) {
-            return Complete-CaiTest -Skipped -Summary 'No federated domains were found; federation behavior at MFA does not apply.'
+            return Complete-CaiTest -Passed $true -Summary 'No federated domains were found; federation behavior at MFA does not apply.' -Evidence $domains
         }
         $evidence = foreach ($domain in $federated) {
             if (-not $domain.id) { throw 'A federated domain has no ID.' }

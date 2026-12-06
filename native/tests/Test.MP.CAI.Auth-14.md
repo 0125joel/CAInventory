@@ -1,4 +1,13 @@
-Counts the registered method types per user. Sensitive in nature: phone numbers are always masked and the details are only fetched with -IncludeSensitiveMethodDetails. Microsoft's own API overview advises against this per-user call for tenant-wide audit/reporting (it's meant for user-management scenarios); that's why userRegistrationDetails (6.8/URD) without the flag remains authoritative for readiness.
+Lists the registered method types per member user. Sensitive in nature: the per-user calls only run when the setting `CAInventory.IncludeSensitiveMethodDetails` is true, and only method types are kept (no phone numbers or other method data). Microsoft's own API overview advises against this per-user call for tenant-wide audit/reporting (it's meant for user-management scenarios); that's why userRegistrationDetails without the opt-in remains authoritative for readiness.
+
+**How to read the result**
+- **Passed:** Method types were listed for every member user.
+- **Investigate:** The setting is not a boolean, or a user's methods could not be read.
+- **Skipped:** `CAInventory.IncludeSensitiveMethodDetails` is not true (default false), or no member users were returned.
+
+**Needs:** Graph `users` and `users/{id}/authentication/methods`; settings `CAInventory.IncludeSensitiveMethodDetails`, optional `CAInventory.TenantId`.
+
+**Not proven:** Only method types are listed; phone numbers and other method data are not included.
 
 <!--- Results --->
 %TestResult%

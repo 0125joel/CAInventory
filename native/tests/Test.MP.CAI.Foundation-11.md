@@ -2,5 +2,14 @@ A tenant can hold at most 240 Conditional Access policies. Report-only and disab
 
 **Review question:** Is there room for the policies you still need to create?
 
+**How to read the result**
+- **Passed:** Fewer than 192 CA policies; all states count.
+- **Investigate:** 192 to 239 policies, or the policies cannot be read.
+- **Failed:** 240 or more policies.
+
+**Needs:** Graph `identity/conditionalAccess/policies` (Read-CaiGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+
+**Not proven:** The 192-policy threshold is CAInventory's 80% judgment, not a Microsoft requirement.
+
 <!--- Results --->
 %TestResult%

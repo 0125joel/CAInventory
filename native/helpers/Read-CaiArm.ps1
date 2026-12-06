@@ -5,7 +5,7 @@ function Read-CaiArm {
         [Parameter(Mandatory)] [ValidatePattern('^\d{4}-\d{2}-\d{2}(-preview)?$')] [string] $ApiVersion
     )
     $context = Get-AzContext -ErrorAction Stop
-    $tenant = [string](Get-MtSetting -Name 'CAInventory.TenantId' -Default '')
+    $tenant = [string](Get-CaiTarget).TenantId
     if (-not $context -or -not $tenant -or $context.Tenant.Id -ne $tenant) {
         throw 'ARM reads require an Azure context matching CAInventory.TenantId.'
     }

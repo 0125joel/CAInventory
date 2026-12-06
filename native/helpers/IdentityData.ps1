@@ -41,12 +41,22 @@ function Read-CaiIdentityRole {
 
 function Read-CaiIdentityMembership {
     [CmdletBinding()]
-    param([string[]] $GroupIds, [switch] $Direct)
+    param([string[]] $GroupIds, [switch] $Direct, [ref] $MissingGroupIds)
     $members = @{}
+    $missing = [System.Collections.Generic.List[string]]::new()
     $relationship = if ($Direct) { 'members' } else { 'transitiveMembers' }
     foreach ($id in @($GroupIds | Where-Object { $_ } | Select-Object -Unique)) {
-        $members[$id] = @(Read-CaiGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0 | ForEach-Object { $_.id })
+        try {
+            $members[$id] = @(Read-CaiGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0 | ForEach-Object { $_.id })
+        }
+        catch {
+            # A group that no longer exists has no members; other failures still abort the caller.
+            if (-not (Test-CaiGraphNotFound $_)) { throw }
+            $members[$id] = @()
+            $missing.Add($id)
+        }
     }
+    if ($PSBoundParameters.ContainsKey('MissingGroupIds')) { $MissingGroupIds.Value = $missing.ToArray() }
     return $members
 }
 
@@ -61,7 +71,12 @@ function Get-CaiIdentityActivity {
             if ([string]::IsNullOrWhiteSpace([string]$value)) { continue }
             $anyActivity = $true
             $parsed = [datetimeoffset]::MinValue
-            if (-not [datetimeoffset]::TryParse([string]$value, [ref]$parsed)) { throw "Invalid sign-in activity timestamp for $($user.id)." }
+            if ($value -is [datetimeoffset]) { $parsed = $value }
+            elseif ($value -is [datetime]) { $parsed = [datetimeoffset]::new($value.ToUniversalTime()) }
+            elseif (-not [datetimeoffset]::TryParse([string]$value, [cultureinfo]::InvariantCulture,
+                    [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) {
+                throw "Invalid sign-in activity timestamp for $($user.id)."
+            }
             if ($null -eq $last -or $parsed -gt $last) { $last = $parsed }
         }
         [pscustomobject]@{ User = $user; LastSignIn = $last }

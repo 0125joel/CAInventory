@@ -19,6 +19,7 @@
       "Connect": "Connect-CaiLogAnalytics",
       "Test": "Test-CaiLogAnalyticsConnection",
       "Disconnect": "Disconnect-CaiLogAnalytics",
+      "Renew": "Update-CaiLogAnalyticsToken",
       "OptIn": true
     }
   ],
@@ -31,6 +32,7 @@
       "Reports.Read.All", "Agreement.Read.All", "UserAuthenticationMethod.Read.All",
       "Device.Read.All", "DeviceManagementManagedDevices.Read.All",
       "DeviceManagementConfiguration.Read.All", "DeviceManagementApps.Read.All",
+      "DeviceManagementServiceConfig.Read.All",
       "IdentityRiskyUser.Read.All", "IdentityRiskEvent.Read.All",
       "IdentityRiskyServicePrincipal.Read.All", "IdentityProvider.Read.All",
       "AccessReview.Read.All", "Domain.Read.All", "NetworkAccess.Read.All"
@@ -43,7 +45,7 @@
     "CAInventory.TenantId": {
       "Type": "string",
       "Default": "",
-      "Description": "Expected tenant GUID; required for Azure and Log Analytics."
+      "Description": "Expected tenant GUID. Optional for Graph-only tests; when set here or through the CAI.LogAnalytics connection, the Graph and Az contexts must match it. Required for Azure and Log Analytics (also via the connection)."
     },
     "CAInventory.WorkspaceId": {
       "Type": "string",

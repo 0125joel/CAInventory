@@ -2,5 +2,13 @@ Flags CA policies that use the 'approved client app' grant control. From June 30
 
 **Review question:** Can this deprecated grant control be removed?
 
+**How to read the result**
+- **Passed:** no non-disabled policy uses the approved client app grant control.
+- **Investigate:** at least one non-disabled policy uses it (review migration), or the policies could not be read.
+
+**Needs:** Graph `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
+
+**Not proven:** disabled policies are not checked.
+
 <!--- Results --->
 %TestResult%

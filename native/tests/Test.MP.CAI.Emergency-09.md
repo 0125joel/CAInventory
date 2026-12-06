@@ -2,5 +2,14 @@ Microsoft recommends the .onmicrosoft.com domain for an emergency account's UPN,
 
 **Review question:** Does this emergency account have a UPN on the .onmicrosoft.com domain?
 
+**How to read the result**
+- **Passed:** every configured emergency account has a user principal name ending in `.onmicrosoft.com`.
+- **Investigate:** no emergency account is configured; a Graph read fails.
+- **Failed:** at least one configured account uses another UPN domain.
+
+**Needs:** Graph (`users/{id}`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+
+**Not proven:** only the UPN domain suffix is checked; the rationale is avoiding custom-domain federation and DNS dependencies.
+
 <!--- Results --->
 %TestResult%

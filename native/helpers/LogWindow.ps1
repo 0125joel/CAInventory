@@ -9,7 +9,7 @@ function Read-CaiLogWindow {
     }
     $settings = @($diagnostics.value)
     $ids = @($settings | ForEach-Object { Get-CaiProperty $_ 'properties.workspaceId' '' } | Where-Object { $_ } | Sort-Object -Unique)
-    $configured = [string](Get-MtSetting -Name 'CAInventory.WorkspaceId' -Default '')
+    $configured = [string](Get-CaiTarget).WorkspaceId
     if ($ids.Count -eq 0) {
         if ($configured) { throw 'The configured workspace is not present in the diagnostic settings.' }
         $license = Get-CaiLicense

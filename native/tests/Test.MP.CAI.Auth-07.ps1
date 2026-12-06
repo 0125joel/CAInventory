@@ -10,8 +10,8 @@ function Test-MpCaiAuth07 {
         if ($gaps.Count -gt 0) {
             return Complete-CaiTest -Passed $false -Summary "$($gaps.Count) observed methods have no mapped mode in the available strength combinations. Migration state: $($matrix.MigrationState); this compares all returned strengths, not just enforced policies." -Evidence $gaps
         }
-        if ($unknown.Count -gt 0 -or $matrix.UnknownMethods.Count -gt 0) {
-            return Complete-CaiTest -Investigate -Summary 'Some observed methods or strength mappings are unknown, so eligibility is not established.' -Evidence ($unknown + $matrix.UnknownMethods)
+        if ($unknown.Count -gt 0 -or $matrix.UnknownMethods.Count -gt 0 -or $matrix.UnmatchedUsage.Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary 'Some observed methods or strength mappings are unknown, so eligibility is not established.' -Evidence (@($unknown) + @($matrix.UnknownMethods) + @($matrix.UnmatchedUsage))
         }
         Complete-CaiTest -Passed $true -Summary 'Every mapped observed method matches at least one returned strength combination. This does not establish that the strength is enforced or that all usage was collected.'
     }

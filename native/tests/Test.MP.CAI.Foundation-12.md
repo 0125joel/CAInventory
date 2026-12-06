@@ -2,5 +2,13 @@ Lists the applications excluded from a CA policy, by name and not just their app
 
 **Review question:** Is this app exclusion still deliberate and justified?
 
+**How to read the result**
+- **Passed:** No CA policy excludes an application other than Office365.
+- **Investigate:** At least one such exclusion exists and needs review, or the data cannot be read.
+
+**Needs:** Graph `identity/conditionalAccess/policies` and `servicePrincipals` filtered by appId (Read-CaiGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+
+**Not proven:** Office365 exclusions are not examined; app exclusion presence is not automatically a failure.
+
 <!--- Results --->
 %TestResult%
