@@ -72,7 +72,7 @@
     "CAInventory.TenantId": {
       "Type": "string",
       "Default": "",
-      "Description": "Expected tenant GUID. Optional for Graph-only tests; when set here or through the CA.Inv.LogAnalytics connection, the Graph and Az contexts must match it. Required for Azure and Log Analytics (also via the connection)."
+      "Description": "Expected tenant GUID. Optional for Graph-only tests; when set here or through the CA.Inv.LogAnalytics connection, the Graph and Az contexts must match it. When not set, Azure reads use the tenant of the Graph connection; the CA.Inv.LogAnalytics connection still needs it (here or in the connection)."
     },
     "CAInventory.WorkspaceId": {
       "Type": "string",
