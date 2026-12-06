@@ -8,6 +8,8 @@
   "Publisher": "0125joel",
   "License": "MIT",
   "Homepage": "https://github.com/0125joel/CAInventory",
+  "Banner": "assets/banner.png",
+  "Guide": "maester-pack.guide.json",
   "RequiresMaester": ">=3.0",
   "Code": "CAI",
   "Suites": ["tests"],
@@ -89,6 +91,11 @@
       { "Section": "Reports", "Items": [
         { "Title": "Rollout waves", "Id": "rollout-waves", "View": "attachment", "Attachment": "CAI Rollout waves" },
         { "Title": "Registration & methods", "Id": "registration", "View": "attachment", "Attachment": "CAI Registration & methods" }
+      ] },
+      { "Section": "Set up", "Items": [
+        { "Title": "Get started", "Id": "start", "View": "guide", "Page": "start" },
+        { "Title": "Connect", "Id": "connect", "View": "guide", "Page": "connect" },
+        { "Title": "Run", "Id": "run", "View": "guide", "Page": "run" }
       ] },
       { "Title": "About this pack", "Id": "about", "View": "about" }
     ]

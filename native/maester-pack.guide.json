@@ -1,0 +1,32 @@
+{
+  "$schema": "https://maester.dev/schemas/maester-pack-guide-1.0.json",
+  "Summary": "97 read-only checks for Conditional Access rollout readiness in Microsoft Entra ID, Intune and Log Analytics, plus a rollout waves and registration report.",
+  "Prerequisites": [
+    { "Text": "PowerShell 7 and Maester 3.0 or later", "Command": "Install-Module Maester -MinimumVersion 3.0.0" },
+    { "Text": "Optional, for the sign-in log checks: Az.Accounts 2.2.0 or later and read access to the Log Analytics workspace" }
+  ],
+  "Connect": {
+    "Steps": [
+      { "Text": "Connect Maester to Microsoft Graph", "Command": "Connect-Maester" },
+      { "Text": "Optional: connect Azure for Log Analytics", "Command": "Connect-Maester -Service Azure" }
+    ],
+    "Notes": [
+      "The pack only reads. It declares no tenant writes."
+    ]
+  },
+  "Run": {
+    "Commands": [
+      { "Text": "Only this pack", "Command": "Invoke-Maester -Pack CAI -SkipBuiltIn" }
+    ],
+    "Options": [
+      { "Name": "CAInventory.TenantId", "Text": "Expected tenant GUID. Required for Azure and Log Analytics." },
+      { "Name": "CAInventory.WorkspaceId", "Text": "Log Analytics workspace customer ID." },
+      { "Name": "CAInventory.LookbackDays", "Default": "90", "Text": "Requested log lookback." },
+      { "Name": "CAInventory.AttachReport", "Default": "true", "Text": "Add the Rollout waves and Registration & methods pages to the report." }
+    ],
+    "Notes": [
+      "The Registration & methods page lists every member user with admin status and methods. Treat the report as confidential, or turn the page off."
+    ]
+  },
+  "Support": { "Pack": "https://github.com/0125joel/CAInventory/issues" }
+}
