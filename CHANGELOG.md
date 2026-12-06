@@ -7,9 +7,33 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 - Add a Theme button (system, light, dark) to the report pages, because Maester does not pass its theme to attached pages.
 - Make the pack page easier to scan, clarify connection options and report privacy, and document all pack settings.
 - Correct the `Auth-07` no-usage status and test documentation path in the README.
-- Fix `Evidence-02` and the other sign-in checks: send `Prefer: include-unknown-enum-members` so report-only results are no longer returned as `unknownFutureValue` and counted as enforced.
-- Fix `Condition-12`: read `networkAccess/settings/conditionalAccess` (`signalingStatus`) instead of the property-less `networkAccess/settings`.
-- Fix `Auth-09`: a Microsoft-managed (`default`) registration campaign only counts as all users when it has no include targets.
+
+### Added
+
+Six checks that pass or fail on an explicit Microsoft recommendation. They read only the Conditional Access policies, so no new permission is needed. Report-only and disabled policies never count. The pack now has 103 checks.
+
+- `Auth-19` Phishing-resistant MFA enforced for administrators: every one of the 14 roles Microsoft names is targeted by an enabled policy with a phishing-resistant authentication strength on all resources. `config/admin-roles.json` now lists their role template ids. Maps to CIS 5.2.2.5.
+- `Foundation-16` MFA for Azure management: an enabled all-users policy requires MFA or an authentication strength for the Windows Azure Service Management API.
+- `Foundation-17` MFA for Microsoft Admin Portals: each of the 14 admin roles is covered by an enabled policy that requires MFA or an authentication strength for Microsoft Admin Portals. The Microsoft-managed policy counts only once it is on.
+- `Identity-21` MFA for guests and external users: an enabled policy requires MFA, an authentication strength or a block for both B2B collaboration types on all resources.
+- `Identity-22` Security info registration protected: an enabled all-users policy protects the Register security information user action with MFA, an authentication strength, a compliant device or a block.
+- `Device-12` Unknown device platforms blocked: an enabled all-users block policy includes any platform and excludes the supported ones.
+- `helpers/PolicyGrant.ps1`: shared checks for enabled state, MFA without an OR bypass, block, role coverage and application targeting.
+
+### Changed
+
+- `Evidence-09` now passes only when an enabled user risk policy requires remediation or a password change at high user risk and an enabled sign-in risk policy requires MFA, an authentication strength or a block at high sign-in risk, without combining both conditions in one policy. Before, any risk condition passed. Maps to CIS 5.2.2.6 and 5.2.2.7.
+- `Condition-07` now passes only when an enabled all-users policy blocks device code flow on all resources. Before, any use of the authentication flows condition passed. Maps to CIS 5.2.2.12 and ATT&CK T1528.
+- `Foundation-16` and `Foundation-17` are linked to the mandatory Azure MFA dates in `config/lifecycle-dates.json`.
+
+### Fixed
+
+- `Evidence-02` and the other sign-in checks: send `Prefer: include-unknown-enum-members` so report-only results are no longer returned as `unknownFutureValue` and counted as enforced.
+- `Condition-12`: read `networkAccess/settings/conditionalAccess` (`signalingStatus`) instead of the property-less `networkAccess/settings`.
+- `Auth-09`: a Microsoft-managed (`default`) registration campaign only counts as all users when it has no include targets.
+- `Auth-11` and `Auth-12`: the phishing-resistant method list is now derived from `config/method-strength-map.json` (weight 5), so it also recognizes synced passkeys, the hardware passkey, the Windows Hello passkey and the macOS platform credential.
+- `config/method-strength-map.json`: add `builtInStrengths` per method from Microsoft's built-in authentication strength table, add the QR code PIN method, and record sources, verification date and which parts are Microsoft-documented versus this module's judgment.
+- `config/ca-policy-known-properties.json`: drop `partialEnablementStrategy` and the v1.0 `description`, which the Graph documentation does not list.
 
 ## 0.1.0
 

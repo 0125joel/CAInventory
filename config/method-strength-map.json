@@ -1,13 +1,25 @@
 {
+  "basis": {
+    "verifiedOn": "2026-12-06",
+    "derivedFromDocs": "mfaStrength, builtInStrengths, weight 0 and 5, and modes follow the built-in authentication strength table and the authenticationMethodModes enum.",
+    "moduleJudgment": "The relative order of weights 1 to 4 is this module's own choice; Microsoft treats those methods as equivalent MFA methods.",
+    "notPublishedByMicrosoft": "Microsoft documents methodsRegistered only by example (mobilePhone, email, passKeyDeviceBound) and lists no complete set of values. Registered-method names other than those examples come from observed userRegistrationDetails output and are not documented; methods not listed here are reported as unresolved, never as strong.",
+    "sources": [
+      "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strengths",
+      "https://learn.microsoft.com/en-us/graph/api/resources/authenticationmethodmodes?view=graph-rest-1.0",
+      "https://learn.microsoft.com/en-us/graph/api/resources/userregistrationdetails?view=graph-rest-1.0",
+      "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-passkeys-fido2"
+    ]
+  },
   "defaultMinimumWeight": null,
   "unknownWeight": 0,
   "tiers": {
-    "0": "No MFA method / SSPR-like only (email)",
-    "1": "SMS/voice",
-    "2": "Temporary Access Pass",
-    "3": "OTP (software/hardware)",
-    "4": "Authenticator push",
-    "5": "Phishing-resistant (FIDO2/Windows Hello/passkey/certificate)"
+    "0": "Not in any built-in authentication strength as an MFA method (email, single-factor certificate, QR code PIN)",
+    "1": "MFA strength only: SMS/voice (with password)",
+    "2": "MFA strength only: Temporary Access Pass",
+    "3": "MFA strength only: OATH token (with password)",
+    "4": "MFA strength; Authenticator push, or passwordless phone sign-in (also in Passwordless MFA strength)",
+    "5": "Phishing-resistant MFA strength: FIDO2/passkey, Windows Hello for Business or platform credential, certificate-based (multifactor)"
   },
   "methods": {
     "email": {
@@ -16,7 +28,8 @@
       "mfaStrength": false,
       "modes": [
         "email"
-      ]
+      ],
+      "builtInStrengths": []
     },
     "mobilePhone": {
       "label": "Mobile phone (SMS/call)",
@@ -25,6 +38,9 @@
       "modes": [
         "sms",
         "voice"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "alternateMobilePhone": {
@@ -33,6 +49,9 @@
       "mfaStrength": true,
       "modes": [
         "voice"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "officePhone": {
@@ -41,6 +60,9 @@
       "mfaStrength": true,
       "modes": [
         "voice"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "voiceMobile": {
@@ -49,6 +71,9 @@
       "mfaStrength": true,
       "modes": [
         "voice"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "voiceAlternateMobile": {
@@ -57,6 +82,9 @@
       "mfaStrength": true,
       "modes": [
         "voice"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "voiceOffice": {
@@ -65,6 +93,9 @@
       "mfaStrength": true,
       "modes": [
         "voice"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "sms": {
@@ -73,6 +104,9 @@
       "mfaStrength": true,
       "modes": [
         "sms"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "temporaryAccessPass": {
@@ -82,6 +116,9 @@
       "modes": [
         "temporaryAccessPassOneTime",
         "temporaryAccessPassMultiUse"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "softwareOneTimePasscode": {
@@ -90,6 +127,9 @@
       "mfaStrength": true,
       "modes": [
         "softwareOath"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "hardwareOneTimePasscode": {
@@ -98,6 +138,9 @@
       "mfaStrength": true,
       "modes": [
         "hardwareOath"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "microsoftAuthenticatorPush": {
@@ -106,6 +149,9 @@
       "mfaStrength": true,
       "modes": [
         "microsoftAuthenticatorPush"
+      ],
+      "builtInStrengths": [
+        "mfa"
       ]
     },
     "microsoftAuthenticatorPasswordless": {
@@ -114,6 +160,10 @@
       "mfaStrength": true,
       "modes": [
         "deviceBasedPush"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless"
       ]
     },
     "fido2SecurityKey": {
@@ -122,6 +172,11 @@
       "mfaStrength": true,
       "modes": [
         "fido2"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless",
+        "phishingResistant"
       ]
     },
     "windowsHelloForBusiness": {
@@ -130,6 +185,11 @@
       "mfaStrength": true,
       "modes": [
         "windowsHelloForBusiness"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless",
+        "phishingResistant"
       ]
     },
     "passKeyDeviceBound": {
@@ -138,6 +198,11 @@
       "mfaStrength": true,
       "modes": [
         "fido2"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless",
+        "phishingResistant"
       ]
     },
     "passKeyDeviceBoundAuthenticator": {
@@ -146,6 +211,11 @@
       "mfaStrength": true,
       "modes": [
         "fido2"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless",
+        "phishingResistant"
       ]
     },
     "passKeyDeviceBoundAuthenticatorHardware": {
@@ -154,13 +224,19 @@
       "mfaStrength": true,
       "modes": [
         "fido2"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless",
+        "phishingResistant"
       ]
     },
     "certificateBasedAuthentication": {
       "label": "Certificate (single- or multifactor unknown)",
       "weight": 5,
       "mfaStrength": null,
-      "modes": null
+      "modes": null,
+      "builtInStrengths": null
     },
     "x509CertificateSingleFactor": {
       "label": "Certificate (single-factor)",
@@ -168,7 +244,8 @@
       "mfaStrength": false,
       "modes": [
         "x509CertificateSingleFactor"
-      ]
+      ],
+      "builtInStrengths": []
     },
     "x509CertificateMultiFactor": {
       "label": "Certificate (multifactor)",
@@ -176,6 +253,11 @@
       "mfaStrength": true,
       "modes": [
         "x509CertificateMultiFactor"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless",
+        "phishingResistant"
       ]
     },
     "passKeySynced": {
@@ -184,6 +266,11 @@
       "mfaStrength": true,
       "modes": [
         "fido2"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless",
+        "phishingResistant"
       ]
     },
     "macOsSecureEnclaveKey": {
@@ -192,6 +279,11 @@
       "mfaStrength": true,
       "modes": [
         "windowsHelloForBusiness"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless",
+        "phishingResistant"
       ]
     },
     "passKeyDeviceBoundWindowsHello": {
@@ -200,7 +292,21 @@
       "mfaStrength": true,
       "modes": [
         "fido2"
+      ],
+      "builtInStrengths": [
+        "mfa",
+        "passwordless",
+        "phishingResistant"
       ]
+    },
+    "qrCodePin": {
+      "label": "QR code PIN",
+      "weight": 0,
+      "mfaStrength": false,
+      "modes": [
+        "qrCodePin"
+      ],
+      "builtInStrengths": []
     }
   }
 }

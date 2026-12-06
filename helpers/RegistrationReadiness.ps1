@@ -35,8 +35,8 @@ function Read-CAInvRegistrationReadiness {
             $_.roleName -eq 'Directory Synchronization Accounts'
     } | ForEach-Object { $_.principalId })
     $admins = @($roles | ForEach-Object { $_.principalId } | Where-Object { $_ } | Sort-Object -Unique)
-    $phish = @('fido2SecurityKey', 'windowsHelloForBusiness', 'passKeyDeviceBound',
-        'passKeyDeviceBoundAuthenticator', 'certificateBasedAuthentication', 'x509CertificateMultiFactor')
+    $strengthMap = Read-CAInvConfig 'method-strength-map'
+    $phish = @($strengthMap.methods.PSObject.Properties | Where-Object { [int]$_.Value.weight -eq 5 } | ForEach-Object { $_.Name })
     foreach ($detail in $details) {
         $type = [string](Get-CAInvProperty $detail 'userType' '')
         if ($type -and $type -ne 'Member') { continue }

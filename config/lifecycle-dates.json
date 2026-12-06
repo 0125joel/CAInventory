@@ -19,7 +19,9 @@
       "date": "2025-09-30",
       "relatedCheckIds": [
         "Emergency-07",
-        "Auth-12"
+        "Auth-12",
+        "Foundation-16",
+        "Foundation-17"
       ],
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-mandatory-multifactor-authentication"
     },
@@ -31,7 +33,8 @@
       "relatedCheckIds": [
         "Identity-04",
         "Identity-05",
-        "Identity-17"
+        "Identity-17",
+        "Foundation-16"
       ],
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-mandatory-multifactor-authentication"
     },

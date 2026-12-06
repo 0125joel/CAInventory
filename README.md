@@ -4,7 +4,7 @@ See what needs attention **before rolling out Conditional Access**. CAInventory 
 
 The pack is read-only and runs directly in [Maester 3](https://maester.dev/). It does not need a previous CAInventory run or an assessment export.
 
-- **Checks:** 97 checks covering policies, identities, authentication, devices, emergency access, evidence and governance.
+- **Checks:** 103 checks covering policies, identities, authentication, devices, emergency access, evidence and governance.
 - **Rollout waves:** readiness and gaps for emergency accounts, admins and end users.
 - **Registration & methods:** user registration and authentication methods, with observed usage when Log Analytics is available.
 
@@ -178,11 +178,11 @@ Without the connector, the pack uses the Azure connection with `CAInventory.Work
 
 | Family | Test IDs | Count | Focus | Optional prerequisites |
 | --- | --- | ---: | --- | --- |
-| **Foundation** | `MP.CA.Inv.Foundation-01`..`15` *(excl. 08)* | 14 | Licensing, Security Defaults, CA policy inventory, exclusions, report-only baseline | Graph |
-| **Identity** | `MP.CA.Inv.Identity-01`..`20` | 20 | Privileged roles, PIM activation, synced/guest/workload accounts, service principals | Graph (`IncludeSensitiveMethodDetails` for `Identity-17`) |
-| **Auth** | `MP.CA.Inv.Auth-01`..`18` | 18 | Auth methods migration, strengths, registration campaign/readiness, method usage matrix | Graph; Azure (Log Analytics through the Azure connection) for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-16` |
-| **Device** | `MP.CA.Inv.Device-01`..`11` | 11 | Intune enrollment, compliance policies, grace/validity windows, MAM / App Protection | Graph (Intune license/scopes) |
-| **Condition** | `MP.CA.Inv.Condition-01`..`12` | 12 | Named locations, legacy auth, authentication flows, client apps, risk & session controls | Graph |
+| **Foundation** | `MP.CA.Inv.Foundation-01`..`17` *(excl. 08)* | 16 | Licensing, Security Defaults, CA policy inventory, exclusions, report-only baseline, MFA for Azure management and admin portals | Graph |
+| **Identity** | `MP.CA.Inv.Identity-01`..`22` | 22 | Privileged roles, PIM activation, synced/guest/workload accounts, service principals, guest MFA, security info registration | Graph (`IncludeSensitiveMethodDetails` for `Identity-17`) |
+| **Auth** | `MP.CA.Inv.Auth-01`..`19` | 19 | Auth methods migration, strengths, registration campaign/readiness, method usage matrix, phishing-resistant MFA for admins | Graph; Azure (Log Analytics through the Azure connection) for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-16` |
+| **Device** | `MP.CA.Inv.Device-01`..`12` | 12 | Intune enrollment, compliance policies, grace/validity windows, MAM / App Protection, unknown platforms blocked | Graph (Intune license/scopes) |
+| **Condition** | `MP.CA.Inv.Condition-01`..`12` | 12 | Named locations, legacy auth, device code flow block, client apps, risk & session controls | Graph |
 | **Emergency** | `MP.CA.Inv.Emergency-01`..`09` | 9 | Break-glass account count, exclusions, MFA/phishing-resistant auth, recent sign-in activity | Graph + `EmergencyAccountId` or `EmergencyAccountUpn` |
 | **Evidence** | `MP.CA.Inv.Evidence-01`..`09` | 9 | CA evaluation coverage, sign-in log retention, diagnostic settings, risk policy evidence | Graph; Azure (Log Analytics through the Azure connection) for `Evidence-04..06` |
 | **Govern** | `MP.CA.Inv.Govern-01`, `02`, `04`, `05` | 4 | Policy change governance, lifecycle/deprecation dates, review hygiene | Graph |
@@ -194,7 +194,7 @@ Each test ships with a matching `.md` file (`tests/Test.MP.CA.Inv.<ID>.md`) expl
 
 Every test declares the Maester 3 metadata, so the report can filter and group it:
 
-- **Product** is where you fix a `Failed` result. That is `entra` for most tests and `intune` for the compliance, enrollment, connector and app protection tests (`Device-01` to `Device-06`, `Device-08` to `Device-11`). `Device-07` is fixed in Entra device settings, so it is `entra`. `RelatedProduct` names a second product the fix depends on, for example `azure` for the Log Analytics workspace.
+- **Product** is where you fix a `Failed` result. That is `entra` for most tests and `intune` for the compliance, enrollment, connector and app protection tests (`Device-01` to `Device-06`, `Device-08` to `Device-11`). `Device-07` is fixed in Entra device settings and `Device-12` in Conditional Access, so both are `entra`. `RelatedProduct` names a second product the fix depends on, for example `azure` for the Log Analytics workspace.
 - **Feature**, **Area** and **ResourceType** come from Maester's taxonomy. **UserImpact** and **ImplementationCost** describe the recommended fix; `Info` tests have none.
 - **Tag** holds the section (`Foundation`, `Identity`, `Auth`, `Device`, `Condition`, `Evidence`, `Emergency`, `Govern`, `Report`), the rollout wave (`Wave-Emergency`, `Wave-Admins`, `Wave-Users`), and `Rollout` for every check in `config/rollout-waves.json`. The suite adds `CAInventory` and `ConditionalAccess`.
 - **HelpUrl** is the Microsoft Learn page of the check, where one exists.
@@ -218,7 +218,7 @@ Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Feature conditional-access
 - A control reference identifies relevant test evidence, not proof that the entire control is satisfied. Maester also expands framework-level related controls, including Microsoft's MCSB-to-NIST crosswalk; those references do not imply that each individual test assesses every related NIST control.
 - MITRE ATT&CK references identify relevant adversary techniques, not evidence that an attack occurred. Tests without an established technique use `Mitre='None'`.
 
-Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric): a passing result must provide evidence for at least part of the referenced requirement, and an ATT&CK technique must be addressed by the check. For example, `Condition-10` checks an enabled block for at least one legacy client type, not every client and application; `Foundation-09` does not evaluate exclusions. Neither result proves full benchmark coverage. `Auth-03` supports the [MCSB IM-6](https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-identity-management#im-6) bootstrap step, but TAP is not itself phishing-resistant.
+Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric): a passing result must provide evidence for at least part of the referenced requirement, and an ATT&CK technique must be addressed by the check. For example, `Condition-10` checks an enabled block for at least one legacy client type, not every client and application; `Foundation-09` does not evaluate exclusions; `Condition-07` checks one enabled all-users block of device code flow, not its exclusions or other conditions. None of these results proves full benchmark coverage. `Auth-03` supports the [MCSB IM-6](https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-identity-management#im-6) bootstrap step, but TAP is not itself phishing-resistant.
 
 ---
 

@@ -1,13 +1,13 @@
-Checks whether an enabled CA policy responds to sign-in risk and/or user risk. Readable independent of a P2 license (it's the CA configuration, not the risk data itself); risk detection with no policy responding to it changes nothing about the actual risk.
+Checks the Conditional Access side of Microsoft's recommended risk policies: a user risk policy that requires risk remediation (or a password change) at high user risk, and a sign-in risk policy that requires MFA or an authentication strength (or blocks) at high sign-in risk, kept as two separate policies. Legacy Identity Protection risk policies were retired on 1 October 2026, so Conditional Access is the only place left for them. The configuration is readable without a P2 license.
 
 **How to read the result**
-- **Passed:** at least one enabled Conditional Access policy has sign-in risk or user risk levels.
+- **Passed:** an enabled policy has user risk level `high` and requires risk remediation or a password change, an enabled policy has sign-in risk level `high` and requires MFA, an authentication strength or a block, and no enabled policy combines both risk conditions.
 - **Investigate:** the policies cannot be read.
-- **Failed:** no enabled policy references sign-in or user risk.
+- **Failed:** one of those parts is missing. The summary says which. Report-only and disabled policies do not count, and an OR grant that offers another control next to MFA or remediation does not count.
 
 **Needs:** Graph (`identity/conditionalAccess/policies`); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
 
-**Not proven:** grants and audience coverage are not assessed.
+**Not proven:** which users and applications the policies cover, exclusions, and whether the policy also sets sign-in frequency to every time. The sign-in policy is accepted at `high` only; Microsoft recommends `medium` and `high`. Without Entra ID P2 the risk conditions do not fire, so a passing result there protects nothing. A user risk policy that blocks instead of remediating is not counted.
 
 <!--- Results --->
 %TestResult%

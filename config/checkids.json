@@ -589,10 +589,10 @@
       "category": "Conditional Access",
       "title": "Authentication flows",
       "reviewQuestion": "Should these authentication flows be allowed?",
-      "description": "Checks whether CA uses the authenticationFlows condition (device code flow, authentication transfer). Device code flow is a known phishing vector and should be explicitly restricted in a modern baseline.",
+      "description": "Checks whether an enabled CA policy blocks device code flow for all users on all resources. Device code flow is used in phishing attacks, and Microsoft recommends blocking it wherever possible. Authentication transfer is reported as information only.",
       "reliability": "high",
       "defaultSeverity": "Medium",
-      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-authentication-flows"
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-authentication-flows"
     },
     {
       "checkId": "Device-01",
@@ -1142,10 +1142,79 @@
       "domain": "6.22",
       "category": "Conditional Access",
       "title": "Risk-based CA policy present",
-      "description": "Checks whether an enabled CA policy responds to sign-in risk and/or user risk. Readable independent of a P2 license (it's the CA configuration, not the risk data itself); risk detection with no policy responding to it changes nothing about the actual risk.",
+      "description": "Checks the Conditional Access side of Microsoft's recommended risk policies: an enabled user risk policy that requires risk remediation or a password change at high user risk, and an enabled sign-in risk policy that requires MFA, an authentication strength or a block at high sign-in risk, kept as separate policies. Fails when one is missing or an enabled policy combines both risk conditions. Readable without a P2 license, but the risk conditions only fire with Microsoft Entra ID P2.",
       "reliability": "high",
       "defaultSeverity": "High",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-policies"
+    },
+    {
+      "checkId": "Foundation-16",
+      "layer": 0,
+      "domain": "6.2",
+      "category": "Conditional Access",
+      "title": "MFA for Azure management",
+      "description": "Checks whether an enabled CA policy requires MFA or an authentication strength from all users for the Windows Azure Service Management API (Azure portal, Microsoft Entra admin center, Azure Resource Manager, Azure PowerShell and CLI). Microsoft recommends MFA for every user who reaches Azure management. Microsoft's mandatory Azure MFA enforcement applies separately from Conditional Access and ignores its exclusions.",
+      "reliability": "high",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-old-require-mfa-azure-mgmt"
+    },
+    {
+      "checkId": "Foundation-17",
+      "layer": 0,
+      "domain": "6.2",
+      "category": "Conditional Access",
+      "title": "MFA for Microsoft Admin Portals",
+      "description": "Checks whether an enabled CA policy requires MFA or an authentication strength for the Microsoft Admin Portals resource, for every one of the 14 admin roles Microsoft names (through All users or the role). This is the setting of the Microsoft-managed policy for admins accessing Microsoft Admin Portals; that policy starts in report-only and does not count until it is enabled.",
+      "reliability": "high",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-old-require-mfa-admin-portals"
+    },
+    {
+      "checkId": "Auth-19",
+      "layer": 2,
+      "domain": "6.6",
+      "category": "Conditional Access",
+      "title": "Phishing-resistant MFA enforced for administrators",
+      "description": "Checks that every directory role Microsoft recommends for phishing-resistant MFA is targeted by an enabled CA policy that requires a phishing-resistant authentication strength for all resources. Auth-12 looks at the methods administrators registered; this check looks at the policy that enforces them.",
+      "reliability": "high",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-admin-phish-resistant-mfa"
+    },
+    {
+      "checkId": "Identity-21",
+      "layer": 1,
+      "domain": "6.21",
+      "category": "Conditional Access",
+      "title": "MFA for guests and external users",
+      "reviewQuestion": "Does every guest have to do MFA before reaching your resources?",
+      "description": "Checks whether an enabled CA policy requires MFA, an authentication strength or a block for guests and external users on all resources. Guests are covered when the policy includes All users, the Guest or external users keyword, or both B2B collaboration types (guests and members) for all tenants, and does not exclude them. A policy that only reaches some guest types, specific tenants, or certain apps, locations or risk levels does not count. Whether the guest's home-tenant MFA is accepted depends on cross-tenant MFA trust (Identity-14).",
+      "reliability": "high",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-guests-mfa-strength"
+    },
+    {
+      "checkId": "Identity-22",
+      "layer": 1,
+      "domain": "6.21",
+      "category": "Conditional Access",
+      "title": "Security info registration protected",
+      "reviewQuestion": "Who can add a sign-in method to an account, and from where?",
+      "description": "Checks whether an enabled CA policy targets the user action Register security information for all users with MFA or an authentication strength, a block (usually with a trusted-location exclusion) or a compliant device. Without it, someone with a stolen password can register their own MFA method. A Temporary Access Pass (Auth-03) satisfies an MFA requirement for bootstrap, but not for guests.",
+      "reliability": "high",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-security-info-registration"
+    },
+    {
+      "checkId": "Device-12",
+      "layer": 4,
+      "domain": "6.27",
+      "category": "Conditional Access",
+      "title": "Unknown device platforms blocked",
+      "reviewQuestion": "Should access from unsupported device platforms be blocked?",
+      "description": "Checks whether an enabled CA policy for all users and all resources includes any device platform, excludes the platforms the organization supports, and blocks access. Microsoft recommends this policy for unsupported platforms. The platform condition is based on the user agent and can be spoofed, so it complements device compliance or app protection and does not replace them.",
+      "reliability": "high",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-device-unknown-unsupported"
     }
   ]
 }
