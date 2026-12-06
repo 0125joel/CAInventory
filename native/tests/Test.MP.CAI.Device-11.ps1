@@ -1,5 +1,5 @@
 function Test-MpCaiDevice11 {
-    [MaesterTest(Id='MP.CAI.Device-11',Title='App protection policy coverage across the CA target audience',Severity='High',Service='Graph',Product='entra',LongRunning=$true)]
+    [MaesterTest(Id='MP.CAI.Device-11',Title='App protection policy coverage across the CA target audience',Severity='High',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

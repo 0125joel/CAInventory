@@ -1,5 +1,5 @@
 function Test-MpCaiAuth07 {
-    [MaesterTest(Id='MP.CAI.Auth-07',Title='Used but not strength-eligible',Severity='High',Service='Graph',Product='entra',LongRunning=$true)]
+    [MaesterTest(Id='MP.CAI.Auth-07',Title='Used but not strength-eligible',Severity='High',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -12,6 +12,10 @@ function Test-MpCaiAuth07 {
         }
         if ($unknown.Count -gt 0 -or $matrix.UnknownMethods.Count -gt 0 -or $matrix.UnmatchedUsage.Count -gt 0) {
             return Complete-CaiTest -Investigate -Summary 'Some observed methods or strength mappings are unknown, so eligibility is not established.' -Evidence (@($unknown) + @($matrix.UnknownMethods) + @($matrix.UnmatchedUsage))
+        }
+        $observed = @($matrix.Rows | Where-Object { $_.Observed -gt 0 })
+        if ($observed.Count -eq 0) {
+            return Complete-CaiTest -Investigate -Summary 'No mapped authentication methods were observed in the measured window; strength eligibility cannot be established from zero observed method sign-ins.' -Evidence $matrix.Rows
         }
         Complete-CaiTest -Passed $true -Summary 'Every mapped observed method matches at least one returned strength combination. This does not establish that the strength is enforced or that all usage was collected.'
     }

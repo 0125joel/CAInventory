@@ -1,5 +1,5 @@
 function Test-MpCaiFoundation14 {
-    [MaesterTest(Id='MP.CAI.Foundation-14',Title='CA app exclusion without an owner (full cross-check)',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Foundation-14',Title='CA app exclusion without an owner (full cross-check)',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

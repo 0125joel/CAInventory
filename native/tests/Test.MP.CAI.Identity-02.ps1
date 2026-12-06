@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity02 {
-    [MaesterTest(Id='MP.CAI.Identity-02',Title='Possible service or shared account',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-02',Title='Possible service or shared account',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -15,7 +15,7 @@ function Test-MpCaiIdentity02 {
         $evidence = @(foreach ($row in $activity.Rows) {
             [pscustomobject]@{
                 User=$row.User.userPrincipalName; Id=$row.User.id; LastSignIn=$row.LastSignIn
-                ActivityClassification=$(if (-not $activity.HasActivityData) { 'unknown' } elseif ($null -ne $row.LastSignIn -and $row.LastSignIn -ge [datetimeoffset]::UtcNow.AddDays(-90)) { 'active' } else { 'dormant/cleanup' })
+                ActivityClassification=(Get-CaiUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn)
             }
         })
         Complete-CaiTest -Investigate -Summary 'Confirm the purpose of these name-heuristic candidates. Activity uses the latest interactive, non-interactive or successful sign-in over 90 days; absent activity across the set is unknown, not dormancy.' -Evidence $evidence

@@ -1,5 +1,5 @@
 function Test-MpCaiFoundation15 {
-    [MaesterTest(Id='MP.CAI.Foundation-15',Title='Terms of Use and authentication context',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Foundation-15',Title='Terms of Use and authentication context',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -7,12 +7,20 @@ function Test-MpCaiFoundation15 {
         $agreements = @(Read-CaiGraph -Uri 'identityGovernance/termsOfUse/agreements' -ApiVersion v1.0)
         $contexts = @(Read-CaiGraph -Uri 'identity/conditionalAccess/authenticationContextClassReferences' -ApiVersion v1.0)
         $policies = @(Read-CaiGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        $agreementIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($agreement in $agreements) {
+            if ($null -ne $agreement -and $null -ne $agreement.id) { [void]$agreementIds.Add([string]$agreement.id) }
+        }
+        $contextIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($context in $contexts) {
+            if ($null -ne $context -and $null -ne $context.id) { [void]$contextIds.Add([string]$context.id) }
+        }
         $missing = @(foreach ($policy in $policies) {
             foreach ($id in @(Get-CaiProperty -InputObject $policy -Path 'grantControls.termsOfUse' -Default @())) {
-                if ($id -and $id -notin @($agreements.id)) { [pscustomobject]@{ Policy=$policy.displayName; Reference=$id; Type='TermsOfUse' } }
+                if ($id -and -not $agreementIds.Contains([string]$id)) { [pscustomobject]@{ Policy=$policy.displayName; Reference=$id; Type='TermsOfUse' } }
             }
             foreach ($id in @(Get-CaiProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @())) {
-                if ($id -and $id -notin @($contexts.id)) { [pscustomobject]@{ Policy=$policy.displayName; Reference=$id; Type='AuthenticationContext' } }
+                if ($id -and -not $contextIds.Contains([string]$id)) { [pscustomobject]@{ Policy=$policy.displayName; Reference=$id; Type='AuthenticationContext' } }
             }
         })
         $evidence = @([pscustomobject]@{ Agreements=$agreements; AuthenticationContexts=$contexts; MissingReferences=$missing })

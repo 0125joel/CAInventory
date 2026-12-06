@@ -1,5 +1,5 @@
 function Test-MpCaiEvidence02 {
-    [MaesterTest(Id='MP.CAI.Evidence-02',Title='CA coverage gap: traffic without Conditional Access',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Evidence-02',Title='CA coverage gap: traffic without Conditional Access',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -44,7 +44,18 @@ function Test-MpCaiEvidence02 {
             if (-not $reportOnly -and -not $enabled) { $group.OnlyDisabled++ }
         }
         if ($groups.Count -eq 0) {
-            $oldest = @($signins | ForEach-Object { [string](Get-CaiProperty $_ 'createdDateTime' '') } | Where-Object { $_ } | Sort-Object | Select-Object -First 1)
+            $dates = @(foreach ($signin in $signins) {
+                $raw = Get-CaiProperty $signin 'createdDateTime' $null
+                if ($null -eq $raw -or [string]::IsNullOrWhiteSpace([string]$raw)) { continue }
+                $parsed = [datetimeoffset]::MinValue
+                if ($raw -is [datetimeoffset]) { $raw.ToUniversalTime() }
+                elseif ($raw -is [datetime]) { [datetimeoffset]::new($raw.ToUniversalTime()) }
+                elseif ([datetimeoffset]::TryParse([string]$raw, [cultureinfo]::InvariantCulture,
+                        [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) { $parsed.ToUniversalTime() }
+            })
+            $oldest = if ($dates.Count -gt 0) {
+                ($dates | Sort-Object | Select-Object -First 1).ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)
+            } else { '' }
             return Complete-CaiTest -Passed $true -Summary "All $($signins.Count) returned interactive sign-ins (oldest: $oldest) had Conditional Access applied. Only interactive sign-ins within the Graph sign-in log retention are covered."
         }
         $gap = $false

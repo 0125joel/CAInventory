@@ -1,5 +1,5 @@
 function Test-MpCaiCondition03 {
-    [MaesterTest(Id='MP.CAI.Condition-03',Title='Session controls',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Condition-03',Title='Session controls',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity11 {
-    [MaesterTest(Id='MP.CAI.Identity-11',Title='PIM activation policy (MFA/justification)',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-11',Title='PIM activation policy (MFA/justification)',Severity='High',Service='Graph',Product='entra',Control='mcsb-v2:IM-6',Mitre='T1078.004')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCaiFoundation04 {
-    [MaesterTest(Id='MP.CAI.Foundation-04',Title='Legacy per-user MFA',Severity='Medium',Service='Graph',Product='entra',LongRunning=$true)]
+    [MaesterTest(Id='MP.CAI.Foundation-04',Title='Legacy per-user MFA',Severity='Medium',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

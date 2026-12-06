@@ -1,5 +1,5 @@
 function Test-MpCaiDevice09 {
-    [MaesterTest(Id='MP.CAI.Device-09',Title='App protection policy as a CA dependency',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Device-09',Title='App protection policy as a CA dependency',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

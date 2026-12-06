@@ -1,5 +1,5 @@
 function Test-MpCaiAuth06 {
-    [MaesterTest(Id='MP.CAI.Auth-06',Title='Phase-out candidate (method)',Severity='Low',Service='Graph',Product='entra',LongRunning=$true)]
+    [MaesterTest(Id='MP.CAI.Auth-06',Title='Phase-out candidate (method)',Severity='Low',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

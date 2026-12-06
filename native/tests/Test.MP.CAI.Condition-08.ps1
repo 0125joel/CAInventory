@@ -1,5 +1,5 @@
 function Test-MpCaiCondition08 {
-    [MaesterTest(Id='MP.CAI.Condition-08',Title="Deprecated grant control 'approved client app'",Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Condition-08',Title="Deprecated grant control 'approved client app'",Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

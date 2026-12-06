@@ -1,5 +1,5 @@
 function Test-MpCaiEmergency08 {
-    [MaesterTest(Id='MP.CAI.Emergency-08',Title='Emergency access without dependency on PIM',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Emergency-08',Title='Emergency access without dependency on PIM',Severity='High',Service='Graph',Product='entra',Control='mcsb-v2:PA-5',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity14 {
-    [MaesterTest(Id='MP.CAI.Identity-14',Title='Cross-tenant trusts external MFA or device',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-14',Title='Cross-tenant trusts external MFA or device',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

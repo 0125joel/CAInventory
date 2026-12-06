@@ -1,5 +1,5 @@
 function Test-MpCaiAuth02 {
-    [MaesterTest(Id='MP.CAI.Auth-02',Title='Authentication methods policy migration status',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Auth-02',Title='Authentication methods policy migration status',Severity='High',Service='Graph',Product='entra',Control='cisa-scuba:MS.AAD.3.4',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

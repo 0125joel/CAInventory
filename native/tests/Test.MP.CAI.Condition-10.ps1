@@ -1,5 +1,5 @@
 function Test-MpCaiCondition10 {
-    [MaesterTest(Id='MP.CAI.Condition-10',Title='CA policy blocks legacy authentication',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Condition-10',Title='CA policy blocks legacy authentication',Severity='High',Service='Graph',Product='entra',Control=('cis-m365:5.2.2.3','cisa-scuba:MS.AAD.1.1'),Mitre=('T1078.004','T1110.003'))]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

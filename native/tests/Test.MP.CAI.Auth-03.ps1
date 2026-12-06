@@ -1,5 +1,5 @@
 function Test-MpCaiAuth03 {
-    [MaesterTest(Id='MP.CAI.Auth-03',Title='Temporary Access Pass as a bootstrap path',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Auth-03',Title='Temporary Access Pass as a bootstrap path',Severity='Medium',Service='Graph',Product='entra',Control='mcsb-v2:IM-6',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity20 {
-    [MaesterTest(Id='MP.CAI.Identity-20',Title='Guests against a device-requiring CA policy with no trust or exclusion',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-20',Title='Guests against a device-requiring CA policy with no trust or exclusion',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -19,7 +19,7 @@ function Test-MpCaiIdentity20 {
             if ($exclude -contains 'GuestsOrExternalUsers' -or (-not [string]::IsNullOrWhiteSpace($types) -and $types -ne 'none')) { continue }
             $policy
         })
-        if ($exposed.Count -eq 0) { return Complete-CaiTest -Passed $true -Summary 'No enabled all-users compliant-device requirement without an explicit guest-category exclusion was found among $($policies.Count) policies.' }
+        if ($exposed.Count -eq 0) { return Complete-CaiTest -Passed $true -Summary "No enabled all-users compliant-device requirement without an explicit guest-category exclusion was found among $($policies.Count) policies." }
         $partners = @(Read-CaiGraph -Uri 'policies/crossTenantAccessPolicy/partners' -ApiVersion v1.0)
         $trusting = @($partners | Where-Object {
             (Get-CaiProperty -InputObject $_ -Path 'inboundTrust.isMfaAccepted' -Default $false) -eq $true -or

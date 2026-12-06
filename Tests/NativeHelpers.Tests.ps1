@@ -41,6 +41,52 @@ Describe 'Skip handling in test catch blocks' {
     }
 }
 
+Describe 'Native framework and ATT&CK mappings' {
+    BeforeAll {
+        $root = (Resolve-Path "$PSScriptRoot/../native/tests").Path
+        $inventory = @(& (Get-Module Maester) {
+            param($Path)
+            Get-MtNativeTestInventory -Path $Path -Root $Path
+        } $root)
+    }
+
+    It 'does not claim a control or technique from incomplete evidence for <Id>' -TestCases @(
+        @{ Id = 'MP.CAI.Auth-13' }
+        @{ Id = 'MP.CAI.Auth-16' }
+        @{ Id = 'MP.CAI.Condition-07' }
+        @{ Id = 'MP.CAI.Device-08' }
+        @{ Id = 'MP.CAI.Evidence-09' }
+        @{ Id = 'MP.CAI.Foundation-03' }
+        @{ Id = 'MP.CAI.Identity-10' }
+        @{ Id = 'MP.CAI.Identity-12' }
+    ) {
+        param($Id)
+        $row = $inventory | Where-Object Id -eq $Id
+        @($row.Control).Count | Should -Be 0
+        @($row.Mitre) | Should -Be @('None')
+    }
+
+    It 'retains the direct migration benchmark and its framework crosswalk' {
+        $row = $inventory | Where-Object Id -eq 'MP.CAI.Auth-02'
+        $row.Benchmark.Requirement | Should -Be 'MS.AAD.3.4'
+        $row.Control | Should -Contain 'nist-800-53-r5:CM-7'
+        @($row.Mitre) | Should -Be @('None')
+    }
+
+    It 'does not treat emergency method registration as enforced MFA' {
+        $row = $inventory | Where-Object Id -eq 'MP.CAI.Emergency-07'
+        $row.Control | Should -Contain 'mcsb-v2:PA-5'
+        $row.Control | Should -Not -Contain 'mcsb-v2:IM-6'
+        @($row.Mitre) | Should -Be @('None')
+    }
+
+    It 'does not infer attack prevention from cloud-only emergency access' {
+        $row = $inventory | Where-Object Id -eq 'MP.CAI.Emergency-02'
+        $row.Control | Should -Contain 'cisa-scuba:MS.AAD.7.3'
+        @($row.Mitre) | Should -Be @('None')
+    }
+}
+
 Describe 'Group membership reads' {
     It 'treats a deleted group as empty and reports it' {
         Mock Read-CaiGraph {

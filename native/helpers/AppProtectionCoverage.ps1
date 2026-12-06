@@ -9,7 +9,8 @@ function Get-CaiUserIdSet {
         [string[]] $IncludeRoles = @(),
         [string[]] $ExcludeRoles = @(),
         [switch] $AllUsers,
-        [System.Collections.Generic.List[string]] $MissingGroups
+        [System.Collections.Generic.List[string]] $MissingGroups,
+        [System.Collections.Generic.HashSet[string]] $KnownUserIds
     )
     if ($IncludeRoles.Count -gt 0 -or $ExcludeRoles.Count -gt 0) {
         throw 'Role-based targeting cannot be expanded to user IDs.'
@@ -19,19 +20,26 @@ function Get-CaiUserIdSet {
     }
     if ($IncludeUsers -contains 'None') { throw 'A Conditional Access include scope uses the None marker.' }
     if ($TenantUsers.Count -eq 0) { throw 'The tenant user population is empty or unavailable.' }
-    $knownUsers = @{}
-    foreach ($user in $TenantUsers) {
-        $id = [string](Get-CaiProperty $user 'id' '')
-        if (-not $id) { throw 'The tenant user population contains a row without an ID.' }
-        $knownUsers[$id] = $true
+    if ($null -ne $KnownUserIds) {
+        $knownUsers = $KnownUserIds
+    }
+    else {
+        $knownUsers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    }
+    if ($knownUsers.Count -eq 0) {
+        foreach ($user in $TenantUsers) {
+            $id = [string](Get-CaiProperty $user 'id' '')
+            if (-not $id) { throw 'The tenant user population contains a row without an ID.' }
+            [void]$knownUsers.Add($id)
+        }
     }
     $target = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     if ($AllUsers -or $IncludeUsers -contains 'All') {
-        foreach ($id in $knownUsers.Keys) { [void]$target.Add($id) }
+        foreach ($id in $knownUsers) { [void]$target.Add($id) }
     }
     foreach ($id in $IncludeUsers) {
         if ($id -in @('All', 'None', 'GuestsOrExternalUsers')) { continue }
-        if (-not $knownUsers.ContainsKey($id)) { throw "Included user '$id' did not resolve in the tenant population." }
+        if (-not $knownUsers.Contains($id)) { throw "Included user '$id' did not resolve in the tenant population." }
         [void]$target.Add($id)
     }
     if ($IncludeGroups.Count -gt 0) {
@@ -41,7 +49,7 @@ function Get-CaiUserIdSet {
         foreach ($groupId in $IncludeGroups) {
             if (-not $members.ContainsKey($groupId)) { throw "Included group '$groupId' was not measured." }
             foreach ($id in @($members[$groupId])) {
-                if ($knownUsers.ContainsKey([string]$id)) { [void]$target.Add([string]$id) }
+                if ($knownUsers.Contains([string]$id)) { [void]$target.Add([string]$id) }
             }
         }
     }
@@ -142,10 +150,11 @@ function Test-CaiAppProtectionAudience {
         throw "Unknown guest/external-user exclusion type in '$($guestTypes -join ',')'."
     }
     $missingGroups = [System.Collections.Generic.List[string]]::new()
+    $knownUsers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $target = Get-CaiUserIdSet -TenantUsers $TenantUsers -IncludeUsers $users -IncludeGroups $groups `
         -ExcludeUsers @(Get-CaiProperty $Policy 'conditions.users.excludeUsers' @()) `
         -ExcludeGroups @(Get-CaiProperty $Policy 'conditions.users.excludeGroups' @()) `
-        -IncludeRoles $rolesIn -ExcludeRoles $rolesOut -MissingGroups $missingGroups
+        -IncludeRoles $rolesIn -ExcludeRoles $rolesOut -MissingGroups $missingGroups -KnownUserIds $knownUsers
 
     $covered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($protection in $Protections) {
@@ -164,7 +173,7 @@ function Test-CaiAppProtectionAudience {
             foreach ($groupId in $protection.IncludeGroups) {
                 if (-not $members.ContainsKey($groupId)) { throw "App protection include group '$groupId' was not measured." }
                 foreach ($id in @($members[$groupId])) {
-                    if ($id -in @($TenantUsers | ForEach-Object { $_.id })) { [void]$usersForPolicy.Add([string]$id) }
+                    if ($knownUsers.Contains([string]$id)) { [void]$usersForPolicy.Add([string]$id) }
                 }
             }
         }

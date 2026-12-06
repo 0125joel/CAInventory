@@ -1,5 +1,5 @@
 function Test-MpCaiAuth15 {
-    [MaesterTest(Id='MP.CAI.Auth-15',Title='Self-service password reset',Severity='Medium',Service='None',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Auth-15',Title='Self-service password reset',Severity='Medium',Service='None',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

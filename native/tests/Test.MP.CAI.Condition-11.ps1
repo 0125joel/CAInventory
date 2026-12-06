@@ -1,5 +1,5 @@
 function Test-MpCaiCondition11 {
-    [MaesterTest(Id='MP.CAI.Condition-11',Title='Legacy authentication drilldown (user/app/device type)',Severity='Info',Service='Graph',Product='entra',LongRunning=$true)]
+    [MaesterTest(Id='MP.CAI.Condition-11',Title='Legacy authentication drilldown (user/app/device type)',Severity='Info',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

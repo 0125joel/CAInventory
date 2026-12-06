@@ -1,5 +1,5 @@
 function Test-MpCaiAuth16 {
-    [MaesterTest(Id='MP.CAI.Auth-16',Title='Password protection (banned password list)',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Auth-16',Title='Password protection (banned password list)',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

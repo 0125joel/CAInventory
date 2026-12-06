@@ -1,0 +1,111 @@
+{
+  "Framework": "mcsb-v2",
+  "Name": "Microsoft Cloud Security Benchmark v2 (preview)",
+  "Version": "2.0",
+  "Url": "https://learn.microsoft.com/security/benchmark/azure/overview",
+  "Note": "Related NIST references are Microsoft's framework-level crosswalk, not a claim that each mapped test independently assesses every related NIST control.",
+  "Requirements": [
+    {
+      "Id": "IM-3",
+      "Title": "Manage application identities securely and automatically",
+      "Url": "https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-identity-management#im-3",
+      "Related": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:AC-3",
+        "nist-800-53-r5:IA-2",
+        "nist-800-53-r5:IA-4",
+        "nist-800-53-r5:IA-5",
+        "nist-800-53-r5:IA-9",
+        "nist-800-53-r5:SC-12",
+        "nist-800-53-r5:SC-13"
+      ]
+    },
+    {
+      "Id": "IM-6",
+      "Title": "Use strong authentication controls",
+      "Url": "https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-identity-management#im-6",
+      "Related": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:AC-3",
+        "nist-800-53-r5:IA-2",
+        "nist-800-53-r5:IA-5",
+        "nist-800-53-r5:IA-8",
+        "nist-800-53-r5:IA-11"
+      ]
+    },
+    {
+      "Id": "IM-7",
+      "Title": "Restrict resource access based on conditions",
+      "Url": "https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-identity-management#im-7",
+      "Related": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:AC-3",
+        "nist-800-53-r5:AC-6",
+        "nist-800-53-r5:AC-16"
+      ]
+    },
+    {
+      "Id": "PA-1",
+      "Title": "Separate and limit highly privileged/administrative users",
+      "Url": "https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-privileged-access#pa-1",
+      "Related": [
+        "nist-800-53-r5:AC-2(1)",
+        "nist-800-53-r5:AC-2(7)",
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6(1)",
+        "nist-800-53-r5:AC-6(5)"
+      ]
+    },
+    {
+      "Id": "PA-2",
+      "Title": "Avoid standing access for user accounts and permissions",
+      "Url": "https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-privileged-access#pa-2",
+      "Related": [
+        "nist-800-53-r5:AC-2(1)",
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6(2)",
+        "nist-800-53-r5:AC-6(5)",
+        "nist-800-53-r5:AC-16"
+      ]
+    },
+    {
+      "Id": "PA-5",
+      "Title": "Set up emergency access",
+      "Url": "https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-privileged-access#pa-5",
+      "Related": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:CP-2",
+        "nist-800-53-r5:CP-9",
+        "nist-800-53-r5:IR-4",
+        "nist-800-53-r5:IA-4"
+      ]
+    },
+    {
+      "Id": "PA-7",
+      "Title": "Follow just enough administration (least privilege) principle",
+      "Url": "https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-privileged-access#pa-7",
+      "Related": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:AC-3",
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6",
+        "nist-800-53-r5:AC-6(1)",
+        "nist-800-53-r5:AC-6(2)"
+      ]
+    },
+    {
+      "Id": "ES-1",
+      "Title": "Use Endpoint Detection and Response (EDR)",
+      "Url": "https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-endpoint-security#es-1",
+      "Related": [
+        "nist-800-53-r5:SI-4(1)",
+        "nist-800-53-r5:SI-4(2)",
+        "nist-800-53-r5:SI-4(5)",
+        "nist-800-53-r5:SI-4(12)",
+        "nist-800-53-r5:SI-4(16)",
+        "nist-800-53-r5:IR-4(1)",
+        "nist-800-53-r5:IR-4(4)"
+      ]
+    }
+  ]
+}

@@ -1,60 +1,197 @@
-# Native Maester rewrite: work in progress
+# CAInventory Native Maester Pack (`CAI`)
 
-This directory is an incomplete rewrite, not a validated or releasable pack.
-It does not require a CAInventory run or an exported assessment. The existing
-adapter prototype elsewhere in this branch is separate.
+97 standalone Maester 3 tests for **Conditional Access rollout readiness** across Microsoft Entra ID, Microsoft Intune, and Azure Log Analytics.
 
-Validation so far: parser, 57 Pester tests and `Test-MtPack` pass locally. All 97
-tests were run once against one test tenant and each outcome was compared with
-tenant data; this is not a multi-tenant or long-run validation.
+This pack runs natively inside [Maester 3](https://maester.dev/) with **read-only** permissions (`TenantWrites: []`). It does **not** require a prior CAInventory run or an exported assessment file.
 
-Registration readiness investigates unresolved role assignments and accepts
-group and agent principals. Govern-04 validates the lifecycle catalog and
-surfaces elapsed/upcoming dates for review; unlike the CAInventory collector,
-it does not evaluate each related check's tenant-specific applicability.
-A missing preferred-method field is kept apart from an empty one: Auth-05 investigates
-when users lack the field or when observed usage has no policy row (Auth-07 likewise
-for unmatched usage). Known non-method sign-in values (an empty entry in
-`kql-auth-method-map.json`, such as "Previously satisfied") are ignored, as in
-CAInventory; values that are not in the map make the usage axis uncertain.
-Device-11 follows CAInventory: report-only policies count, only disabled ones
-are skipped, and groups that no longer exist are treated as empty. Users left
-uncovered who the `GuestsOrExternalUsers` exclusion may remove are reported as
-uncertain rather than as a gap. Assignment filters on app protection policies
-are not evaluated, in this check or in CAInventory.
-Emergency-* tests need `CAInventory.EmergencyAccountId` or `...Upn`; they were measured
-with one non-break-glass test account (so Emergency-01, 03, 07 and 08 fail as expected).
-Emergency-05 treats an account without `signInActivity` as never signed in, as the source does.
-Do not treat results as a complete readiness or compliance assessment.
+> **Status & validation scope:** Validated locally (`Test-MtPack` valid / `Low` risk, 60 Pester unit tests passing) and once end-to-end against a single test tenant (all 97 tests cross-checked against tenant state). Multi-tenant and long-run validation have not yet been performed. Do not treat results as a complete readiness or compliance assessment.
 
-The Log Analytics connector is opt-in and currently supports commercial Azure
-only. `CAInventory.WorkspaceId` is the workspace customer GUID, not its ARM
-resource ID; it also selects a diagnostic workspace for the log-window checks.
-Those checks require Azure access, use the SigninLogs table's configured total
-retention or the workspace default when the table inherits it, and investigate
-when the table or workspace cannot be read. Total retention and configured
-diagnostics do not prove complete log collection or that archived data is
-directly queryable. Individual authentication-method reads require the
-separate `CAInventory.IncludeSensitiveMethodDetails` opt-in; resulting
-inventory contains user identifiers and must be treated as sensitive.
+---
 
-## Requirements and settings
+## Quickstart
 
-- Microsoft Graph connection with the scopes in `maester-pack.json`.
-- `Az.Accounts` 2.2.0 or newer (the release that introduced `Get-AzAccessToken`) and
-  `Connect-AzAccount` / `Connect-Maester -Service Azure` to the same tenant, for ARM
-  and Log Analytics reads. `Az.Accounts` is provided through the built-in `Azure`
-  service session rather than declared in `Uses.Modules`.
-- Connect the Log Analytics service with the tenant and workspace:
+### Prerequisites
 
-  ```powershell
-  Connect-Maester -Service CAI.LogAnalytics -ServiceSetting @{
-      TenantId = '<tenant GUID>'; WorkspaceId = '<workspace customer GUID>' }
-  ```
+- **PowerShell 7+** and **Maester `>= 3.0.0`** (`Install-Module Maester -MinimumVersion 3.0.0`)
+  - If Maester 2.x is also installed side-by-side, remove it (`Uninstall-Module Maester -MaximumVersion 2.99.99 -AllVersions`) so PowerShell does not load 2.x commands.
+- **Microsoft Graph** permissions: read-only scopes declared in `maester-pack.json` (requested automatically by `Connect-Maester`).
+- **Azure / Log Analytics** *(optional, required for `Auth-05..07` and `Evidence-04..06`)*:
+  - `Az.Accounts >= 2.2.0` (the release that introduced `Get-AzAccessToken`) via the built-in `Azure` service (`Connect-Maester -Service Azure` / `Connect-AzAccount`). `Az.Accounts` is intentionally not declared in `Uses.Modules`.
+  - Read access to the Log Analytics workspace (e.g. *Log Analytics Reader*) and Entra diagnostic settings.
 
-  The same values can come from `MAESTER_CAI_LOGANALYTICS_TENANTID` and
-  `MAESTER_CAI_LOGANALYTICS_WORKSPACEID`, or from `Connections.CAI.LogAnalytics` in
-  `maester-config.json`. The `CAInventory.TenantId` and `CAInventory.WorkspaceId`
-  settings are an alternative; when both are set they must agree. The connector renews
-  its token before it expires (checked once: the renew call ran, but Az returned the
-  cached token, so a real refresh is not proven).
+### 1. Install the pack
+
+From a local checkout of this repository:
+
+```powershell
+Install-MtPack -Source ./native -Scope User
+```
+
+Use `-Scope Project` to install into the current project directory instead of your user profile.
+
+### 2. Connect
+
+**Graph-only run** (91 of 97 tests; the 6 Azure/Log Analytics tests will skip or investigate cleanly):
+
+```powershell
+Connect-Maester -Service Graph -TenantId '<tenant-guid>'
+```
+
+**Full run including Azure & Log Analytics** (all 97 tests):
+
+```powershell
+Connect-Maester -Service Graph, Azure, CAI.LogAnalytics `
+    -TenantId '<tenant-guid>' `
+    -ServiceSetting @{
+        'CAI.LogAnalytics' = @{
+            TenantId    = '<tenant-guid>'
+            WorkspaceId = '<workspace-customer-guid>'
+        }
+    }
+```
+
+### 3. Run the tests
+
+```powershell
+# Run only the CAInventory pack
+Invoke-Maester -Pack CAI -SkipBuiltIn
+
+# Run alongside built-in Maester tests
+Invoke-Maester -Pack CAI
+
+# Run with an explicit configuration object or file
+Invoke-Maester -Pack CAI -SkipBuiltIn -Config (Get-Content ./maester-config.json -Raw | ConvertFrom-Json -AsHashtable)
+
+# Run a single family or specific test IDs
+Invoke-Maester -Pack CAI -SkipBuiltIn -TestId 'MP.CAI.Emergency-*'
+Invoke-Maester -Pack CAI -SkipBuiltIn -TestId @('MP.CAI.Auth-05', 'MP.CAI.Auth-06', 'MP.CAI.Auth-07')
+```
+
+---
+
+## Configuration & Settings
+
+All pack settings are declared in `maester-pack.json` and configured under `GlobalSettings` in `maester-config.json` (or passed via `-Config`):
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `CAInventory.TenantId` | `string` | `""` | Expected Entra tenant GUID. Optional for Graph-only tests; when set (here or via `CAI.LogAnalytics`), both Graph and Azure contexts must match it. Required for Azure and Log Analytics tests. |
+| `CAInventory.WorkspaceId` | `string` | `""` | Log Analytics workspace **customer ID (GUID)** — not the ARM resource ID. Also selects the diagnostic workspace for log-window checks. |
+| `CAInventory.LookbackDays` | `int` | `90` | Requested lookback window in days for sign-in and method-usage checks. Effective window may be shorter if workspace/table retention is shorter. |
+| `CAInventory.IncludeSensitiveMethodDetails` | `bool` | `false` | Opt-in to read individual user authentication methods (e.g. `Auth-16`, `Identity-17`). Output contains user identifiers and must be treated as sensitive. |
+| `CAInventory.EmergencyAccountId` | `string[]` | `[]` | Confirmed emergency-access (break-glass) user object IDs for `Emergency-01..09`. |
+| `CAInventory.EmergencyAccountUpn` | `string[]` | `[]` | Confirmed emergency-access user principal names for `Emergency-01..09`. |
+
+### Example `maester-config.json`
+
+```json
+{
+  "GlobalSettings": {
+    "CAInventory.TenantId": "00000000-0000-0000-0000-000000000000",
+    "CAInventory.WorkspaceId": "11111111-1111-1111-1111-111111111111",
+    "CAInventory.LookbackDays": 90,
+    "CAInventory.IncludeSensitiveMethodDetails": false,
+    "CAInventory.EmergencyAccountUpn": [
+      "breakglass1@contoso.onmicrosoft.com",
+      "breakglass2@contoso.onmicrosoft.com"
+    ]
+  },
+  "Connections": {
+    "CAI.LogAnalytics": {
+      "TenantId": "00000000-0000-0000-0000-000000000000",
+      "WorkspaceId": "11111111-1111-1111-1111-111111111111"
+    }
+  }
+}
+```
+
+### `CAI.LogAnalytics` connector configuration precedence
+
+The opt-in `CAI.LogAnalytics` connector (commercial Azure only, `api.loganalytics.io`) accepts `TenantId` and `WorkspaceId` from:
+
+1. `-ServiceSetting @{ 'CAI.LogAnalytics' = @{ TenantId = '...'; WorkspaceId = '...' } }`
+2. `Connections.CAI.LogAnalytics` in `maester-config.json`
+3. Environment variables `MAESTER_CAI_LOGANALYTICS_TENANTID` and `MAESTER_CAI_LOGANALYTICS_WORKSPACEID`
+4. `GlobalSettings` (`CAInventory.TenantId` and `CAInventory.WorkspaceId`)
+
+When values are provided in both the connector and `GlobalSettings`, they must match. The connector declares a `Renew` handler (`Update-CaiLogAnalyticsToken`) to refresh tokens before expiry (invoked once during validation; Az returned the cached token, so an end-to-end expired-token refresh is not yet independently proven).
+
+---
+
+## Test Families & Coverage (97 Tests)
+
+| Family | Test IDs | Count | Focus | Optional prerequisites |
+| --- | --- | ---: | --- | --- |
+| **Foundation** | `MP.CAI.Foundation-01`..`15` *(excl. 08)* | 14 | Licensing, Security Defaults, CA policy inventory, exclusions, report-only baseline | Graph |
+| **Identity** | `MP.CAI.Identity-01`..`20` | 20 | Privileged roles, PIM activation, synced/guest/workload accounts, service principals | Graph (`IncludeSensitiveMethodDetails` for `Identity-17`) |
+| **Auth** | `MP.CAI.Auth-01`..`18` | 18 | Auth methods migration, strengths, registration campaign/readiness, method usage matrix | Graph; Azure + `CAI.LogAnalytics` for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-16` |
+| **Device** | `MP.CAI.Device-01`..`11` | 11 | Intune enrollment, compliance policies, grace/validity windows, MAM / App Protection | Graph (Intune license/scopes) |
+| **Condition** | `MP.CAI.Condition-01`..`12` | 12 | Named locations, legacy auth, authentication flows, client apps, risk & session controls | Graph |
+| **Emergency** | `MP.CAI.Emergency-01`..`09` | 9 | Break-glass account count, exclusions, MFA/phishing-resistant auth, recent sign-in activity | Graph + `EmergencyAccountId` or `EmergencyAccountUpn` |
+| **Evidence** | `MP.CAI.Evidence-01`..`09` | 9 | CA evaluation coverage, sign-in log retention, diagnostic settings, risk policy evidence | Graph; Azure + `CAI.LogAnalytics` for `Evidence-04..06` |
+| **Govern** | `MP.CAI.Govern-01`, `02`, `04`, `05` | 4 | Policy change governance, lifecycle/deprecation dates, review hygiene | Graph |
+
+Each test ships with a matching `.md` file (`native/tests/Test.MP.CAI.<ID>.md`) explaining what is measured, why it matters, and how to remediate.
+
+### Frameworks & MITRE ATT&CK Coverage
+
+- Tests may reference **CIS Microsoft 365 Foundations Benchmark v7.0.0**, **CISA SCuBA**, **NIST SP 800-53 Rev. 5**, or **Microsoft Cloud Security Benchmark v2 (preview)** controls. The `mcsb-v2` framework is declared in `tests/suite.json` and defined in `tests/frameworks/mcsb-v2.json`.
+- A control reference identifies relevant test evidence, not proof that the entire control is satisfied. Maester also expands framework-level related controls, including Microsoft's MCSB-to-NIST crosswalk; those references do not imply that each individual test assesses every related NIST control.
+- MITRE ATT&CK references identify relevant adversary techniques, not evidence that an attack occurred. Tests without an established technique use `Mitre='None'`.
+
+Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric): a passing result must provide evidence for at least part of the referenced requirement, and an ATT&CK technique must be addressed by the check. For example, `Condition-10` checks an enabled block for at least one legacy client type, not every client and application; `Foundation-09` does not evaluate exclusions. Neither result proves full benchmark coverage. `Auth-03` supports the [MCSB IM-6](https://learn.microsoft.com/security/benchmark/azure/mcsb-v2-identity-management#im-6) bootstrap step, but TAP is not itself phishing-resistant.
+
+---
+
+## How Results Map & Key Semantics
+
+- **Passed** — The measured condition is satisfied with no uncertainty in the collected data.
+- **Failed** — A concrete gap or misconfiguration was observed.
+- **Investigate** — Manual review is required, or input data was incomplete/ambiguous (the pack fails closed rather than silently passing).
+- **Skipped** — A required license, opt-in setting (e.g. `EmergencyAccountUpn` or `IncludeSensitiveMethodDetails`), or optional connector is not configured.
+
+Important design and measurement caveats:
+
+- **Method matrix (`Auth-05`, `Auth-06`, `Auth-07`)**: Maps Graph `methodsRegistered` and `userPreferredMethodForSecondaryAuthentication` values explicitly via `config/policy-method-mode-map.json`. A missing preferred-method field is kept distinct from an empty value (`Auth-05` investigates when users lack the field). Known non-method sign-in values (mapped to `""` in `config/kql-auth-method-map.json`, such as `"Previously satisfied"`) are ignored; unknown values or unmatched usage trigger `Investigate`. If zero mapped authentication methods are observed in the window, `Auth-07` returns `Investigate` rather than vacuously passing.
+- **Registration readiness (`Auth-12` et al.)**: Investigates unresolved role assignments and accounts for group and agent principals.
+- **App Protection coverage (`Device-11`)**: Follows CAInventory semantics — report-only policies count, disabled policies are skipped, deleted groups are treated as empty, and uncovered users who may be excluded by `GuestsOrExternalUsers` are reported as `Investigate` rather than a hard failure. Assignment filters on app protection policies are not evaluated.
+- **Log window & retention (`Evidence-04..06`)**: Uses the `SigninLogs` table's configured total retention (or the workspace default when the table inherits it) and investigates when the table or workspace cannot be read. Configured retention and diagnostics do not prove complete log collection or that archived data is directly queryable.
+- **Emergency accounts (`Emergency-01..09`)**: Require `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. `Emergency-05` treats accounts without `signInActivity` as never signed in and parses timestamps culture-independently in UTC.
+- **Lifecycle catalog (`Govern-04`)**: Surfaces elapsed and upcoming Microsoft Entra lifecycle dates for review; unlike the CAInventory collector, it does not evaluate each related check's tenant-specific applicability.
+
+---
+
+## Troubleshooting
+
+| Symptom | Likely cause & fix |
+| --- | --- |
+| `'CAI.LogAnalytics' is not a service Maester knows` | Install the pack first (`Install-MtPack -Source ./native -Scope User`) before calling `Connect-Maester -Service CAI.LogAnalytics`. |
+| `Maester 2.3.0 is also installed` warning | Remove older 2.x versions with `Uninstall-Module Maester -MaximumVersion 2.99.99 -AllVersions` and restart PowerShell. |
+| `Emergency-01..09` are all `Skipped` | Configure `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` in `GlobalSettings`. |
+| Tenant mismatch error on Azure/Log Analytics tests | Ensure `Connect-Maester -Service Graph` and `-Service Azure` are connected to the same tenant as `CAInventory.TenantId` / `CAI.LogAnalytics`. |
+| `Evidence-04..06` or `Auth-05..07` fail to find workspace | Verify `CAInventory.WorkspaceId` is the workspace **customer GUID** (from Workspace Overview → *Workspace ID*), not the `/subscriptions/...` ARM resource ID. |
+
+---
+
+## Pack Layout & Local Validation
+
+```text
+native/
+├── maester-pack.json            # Pack manifest, scopes, connector & settings schema
+├── README.md                    # This guide
+├── config/                      # Static method, strength, KQL and lifecycle maps
+├── connector/                   # Opt-in CAI.LogAnalytics Maester connector
+├── helpers/                     # Shared Graph, ARM, KQL and evaluation helpers
+└── tests/                       # 97 Test.MP.CAI.*.ps1 files + matching .md docs
+    ├── suite.json               # Suite manifest declaring the mcsb-v2 framework
+    └── frameworks/
+        └── mcsb-v2.json         # Microsoft Cloud Security Benchmark v2 controls + NIST mappings
+```
+
+To validate the pack and run the native Pester test suite locally:
+
+```powershell
+Import-Module Maester -MinimumVersion 3.0.0 -Force
+Test-MtPack -Path ./native
+Invoke-Pester -Path ./Tests/Native*.Tests.ps1
+```

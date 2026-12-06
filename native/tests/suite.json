@@ -1,0 +1,12 @@
+{
+  "Id": "CAI",
+  "Name": "CAInventory",
+  "Source": "Custom",
+  "RequiresMaester": "3.0",
+  "Frameworks": [
+    {
+      "Key": "mcsb-v2",
+      "Version": "2.0"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 function Test-MpCaiDevice03 {
-    [MaesterTest(Id='MP.CAI.Device-03',Title='Compliance status of devices',Severity='Info',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Device-03',Title='Compliance status of devices',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

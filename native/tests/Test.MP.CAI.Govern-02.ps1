@@ -1,5 +1,5 @@
 function Test-MpCaiGovern02 {
-    [MaesterTest(Id='MP.CAI.Govern-02',Title='Governance and maintainability',Severity='Medium',Service='None',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Govern-02',Title='Governance and maintainability',Severity='Medium',Service='None',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

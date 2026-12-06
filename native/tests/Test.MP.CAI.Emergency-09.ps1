@@ -1,5 +1,5 @@
 function Test-MpCaiEmergency09 {
-    [MaesterTest(Id='MP.CAI.Emergency-09',Title='Break-glass uses the .onmicrosoft.com domain',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Emergency-09',Title='Break-glass uses the .onmicrosoft.com domain',Severity='High',Service='Graph',Product='entra',Control='mcsb-v2:PA-5',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

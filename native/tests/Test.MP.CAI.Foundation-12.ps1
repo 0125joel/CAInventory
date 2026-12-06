@@ -1,16 +1,21 @@
 function Test-MpCaiFoundation12 {
-    [MaesterTest(Id='MP.CAI.Foundation-12',Title='App exclusion in a CA policy',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Foundation-12',Title='App exclusion in a CA policy',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
     try {
         $policies = @(Read-CaiGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        $spCache = @{}
         $exclusions = @(foreach ($policy in $policies) {
             foreach ($appId in @(Get-CaiProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @())) {
                 if (-not $appId -or $appId -eq 'Office365') { continue }
-                $safeId = ([string]$appId).Replace("'", "''")
-                $sp = @(Read-CaiGraph -Uri "servicePrincipals?`$filter=appId eq '$safeId'&`$select=id,appId,displayName" -ApiVersion v1.0)
-                [pscustomobject]@{ Policy=$policy.displayName; State=$policy.state; AppId=$appId; Application=@($sp.displayName) }
+                $appKey = [string]$appId
+                if (-not $spCache.ContainsKey($appKey)) {
+                    $safeId = $appKey.Replace("'", "''")
+                    $sp = @(Read-CaiGraph -Uri "servicePrincipals?`$filter=appId eq '$safeId'&`$select=id,appId,displayName" -ApiVersion v1.0)
+                    $spCache[$appKey] = @($sp.displayName)
+                }
+                [pscustomobject]@{ Policy=$policy.displayName; State=$policy.state; AppId=$appId; Application=@($spCache[$appKey]) }
             }
         })
         if ($exclusions.Count -gt 0) {

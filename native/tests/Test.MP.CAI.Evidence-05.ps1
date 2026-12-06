@@ -1,5 +1,5 @@
 function Test-MpCaiEvidence05 {
-    [MaesterTest(Id='MP.CAI.Evidence-05',Title='Effective log window (retention)',Severity='Info',Service='Azure',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Evidence-05',Title='Effective log window (retention)',Severity='Info',Service='Azure',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

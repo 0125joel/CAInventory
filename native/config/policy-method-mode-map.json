@@ -10,5 +10,36 @@
     "x509Certificate": ["x509CertificateSingleFactor", "x509CertificateMultiFactor"],
     "qrCodePin": ["qrCodePin"],
     "verifiableCredentials": []
+  },
+  "registeredMethods": {
+    "email": ["email"],
+    "fido2": [
+      "fido2SecurityKey",
+      "passKeyDeviceBound",
+      "passKeyDeviceBoundAuthenticator",
+      "passKeyDeviceBoundAuthenticatorHardware",
+      "passKeyDeviceBoundWindowsHello",
+      "passKeySynced"
+    ],
+    "microsoftAuthenticator": ["microsoftAuthenticatorPush", "microsoftAuthenticatorPasswordless"],
+    "voice": ["voiceMobile", "voiceAlternateMobile", "voiceOffice", "mobilePhone", "alternateMobilePhone", "officePhone"],
+    "sms": ["sms", "mobilePhone"],
+    "softwareOath": ["softwareOneTimePasscode"],
+    "temporaryAccessPass": ["temporaryAccessPass"],
+    "x509Certificate": ["certificateBasedAuthentication", "x509CertificateSingleFactor", "x509CertificateMultiFactor"],
+    "qrCodePin": ["qrCodePin"],
+    "verifiableCredentials": ["verifiableCredentials"]
+  },
+  "preferredMethods": {
+    "email": ["email"],
+    "fido2": ["fido2"],
+    "microsoftAuthenticator": ["push"],
+    "voice": ["voiceMobile", "voiceAlternateMobile", "voiceOffice"],
+    "sms": ["sms"],
+    "softwareOath": ["oath"],
+    "temporaryAccessPass": [],
+    "x509Certificate": [],
+    "qrCodePin": [],
+    "verifiableCredentials": []
   }
 }

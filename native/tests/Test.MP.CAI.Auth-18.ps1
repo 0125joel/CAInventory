@@ -1,5 +1,5 @@
 function Test-MpCaiAuth18 {
-    [MaesterTest(Id='MP.CAI.Auth-18',Title='Federation behavior at MFA',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Auth-18',Title='Federation behavior at MFA',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

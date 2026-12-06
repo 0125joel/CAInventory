@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity05 {
-    [MaesterTest(Id='MP.CAI.Identity-05',Title='Sync account excluded from CA',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-05',Title='Sync account excluded from CA',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

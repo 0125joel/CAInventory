@@ -1,5 +1,5 @@
 function Test-MpCaiEmergency05 {
-    [MaesterTest(Id='MP.CAI.Emergency-05',Title='Recent test sign-in for break-glass',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Emergency-05',Title='Recent test sign-in for break-glass',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -16,9 +16,14 @@ function Test-MpCaiEmergency05 {
             # With the property selected, Graph omits signInActivity for an account that never signed in; a licensing or permission problem returns an error instead.
             $last = if ($null -eq $activity) { $null } else { Get-CaiProperty -InputObject $activity -Path 'lastSignInDateTime' -Default $null }
             $recent = $false
-            if ($last) {
+            if ($null -ne $last -and -not [string]::IsNullOrWhiteSpace([string]$last)) {
                 $parsed = [datetimeoffset]::MinValue
-                if (-not [datetimeoffset]::TryParse([string]$last, [ref]$parsed)) { throw "Invalid last sign-in timestamp for $($account.id)." }
+                if ($last -is [datetimeoffset]) { $parsed = $last }
+                elseif ($last -is [datetime]) { $parsed = [datetimeoffset]::new($last.ToUniversalTime()) }
+                elseif (-not [datetimeoffset]::TryParse([string]$last, [cultureinfo]::InvariantCulture,
+                        [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) {
+                    throw "Invalid last sign-in timestamp for $($account.id)."
+                }
                 $recent = $parsed -ge $cutoff
             }
             [pscustomobject]@{ User=$account.userPrincipalName; LastInteractiveSignIn=$last; Recent=$recent }

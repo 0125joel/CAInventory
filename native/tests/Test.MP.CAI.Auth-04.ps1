@@ -1,5 +1,5 @@
 function Test-MpCaiAuth04 {
-    [MaesterTest(Id='MP.CAI.Auth-04',Title='Authentication strengths',Severity='Info',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Auth-04',Title='Authentication strengths',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

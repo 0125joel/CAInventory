@@ -1,5 +1,5 @@
 function Test-MpCaiCondition05 {
-    [MaesterTest(Id='MP.CAI.Condition-05',Title='Resilience defaults disabled',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Condition-05',Title='Resilience defaults disabled',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

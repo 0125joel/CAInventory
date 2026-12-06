@@ -1,5 +1,5 @@
 function Test-MpCaiFoundation10 {
-    [MaesterTest(Id='MP.CAI.Foundation-10',Title='Microsoft-managed CA policies',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Foundation-10',Title='Microsoft-managed CA policies',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

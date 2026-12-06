@@ -1,5 +1,5 @@
 function Test-MpCaiEmergency06 {
-    [MaesterTest(Id='MP.CAI.Emergency-06',Title='Break-glass procedure (manual)',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Emergency-06',Title='Break-glass procedure (manual)',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

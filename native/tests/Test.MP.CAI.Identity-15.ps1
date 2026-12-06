@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity15 {
-    [MaesterTest(Id='MP.CAI.Identity-15',Title='External identities and guests',Severity='Info',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-15',Title='External identities and guests',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

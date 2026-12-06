@@ -1,5 +1,5 @@
 function Test-MpCaiGovern05 {
-    [MaesterTest(Id='MP.CAI.Govern-05',Title='Finding with an unknown CheckId',Severity='Medium',Service='None',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Govern-05',Title='Finding with an unknown CheckId',Severity='Medium',Service='None',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

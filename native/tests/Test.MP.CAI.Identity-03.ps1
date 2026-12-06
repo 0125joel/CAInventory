@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity03 {
-    [MaesterTest(Id='MP.CAI.Identity-03',Title="User within 'All users' scope is not MFA-capable",Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-03',Title="User within 'All users' scope is not MFA-capable",Severity='High',Service='Graph',Product='entra',Control='cis-m365:5.2.3.4',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -10,26 +10,44 @@ function Test-MpCaiIdentity03 {
         if ($policies.Count -eq 0) { return Complete-CaiTest -Skipped -Summary 'No enabled all-users CA policies apply to this cross-check.' }
         $users = @(Read-CaiIdentityUser | Where-Object { $_.userType -eq 'Member' -and $_.accountEnabled })
         $roles = @(Read-CaiIdentityRole -IncludeEligible)
-        $syncIds = @($roles | Where-Object { $_.roleTemplate -eq 'd29b2b05-8046-44ba-8758-1e26182fcf32' -or $_.roleName -eq 'Directory Synchronization Accounts' } | ForEach-Object principalId)
+        $syncIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($role in $roles) {
+            if ($role.roleTemplate -eq 'd29b2b05-8046-44ba-8758-1e26182fcf32' -or $role.roleName -eq 'Directory Synchronization Accounts') {
+                if (-not [string]::IsNullOrEmpty([string]$role.principalId)) { [void]$syncIds.Add([string]$role.principalId) }
+            }
+        }
         $registration = @(Read-CaiGraph -Uri 'reports/authenticationMethods/userRegistrationDetails' -ApiVersion v1.0)
         $regById = @{}
         foreach ($row in $registration) { $regById[[string]$row.id] = $row }
         $groupIds = @(foreach ($policy in $policies) { Get-CaiProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @() })
         $members = Read-CaiIdentityMembership -GroupIds $groupIds
-        $unknown = @()
-        $candidates = @(foreach ($user in $users) {
-            if ($user.id -in $syncIds) { continue }
-            foreach ($policy in $policies) {
-                if ($user.id -in @(Get-CaiProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @())) { continue }
-                $excluded = $false
-                foreach ($id in @(Get-CaiProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())) {
-                    if ($user.id -in $members[$id]) { $excluded = $true; break }
+        $policyScopes = @(foreach ($policy in $policies) {
+            $excludedIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($uid in @(Get-CaiProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @())) {
+                if (-not [string]::IsNullOrEmpty([string]$uid)) { [void]$excludedIds.Add([string]$uid) }
+            }
+            foreach ($gid in @(Get-CaiProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())) {
+                if ($gid -and $members.ContainsKey($gid)) {
+                    foreach ($mid in @($members[$gid])) {
+                        if (-not [string]::IsNullOrEmpty([string]$mid)) { [void]$excludedIds.Add([string]$mid) }
+                    }
                 }
-                if ($excluded) { continue }
-                $excludedRoles = @(Get-CaiProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @())
-                if ($excludedRoles.Count -gt 0) { $unknown += "Role exclusions unresolved for $($user.id) in $($policy.id)." }
-                $detail = $regById[[string]$user.id]
-                if (-not $detail -or $null -eq $detail.isMfaCapable) { $unknown += "Registration missing for $($user.id)."; continue }
+            }
+            [pscustomobject]@{
+                Id = $policy.id
+                ExcludedIds = $excludedIds
+                HasExcludedRoles = (@(Get-CaiProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @()).Count -gt 0)
+            }
+        })
+        $unknown = [System.Collections.Generic.List[object]]::new()
+        $candidates = @(foreach ($user in $users) {
+            $userId = [string]$user.id
+            if ($syncIds.Contains($userId)) { continue }
+            foreach ($scope in $policyScopes) {
+                if ($scope.ExcludedIds.Contains($userId)) { continue }
+                if ($scope.HasExcludedRoles) { $unknown.Add("Role exclusions unresolved for $($user.id) in $($scope.Id).") }
+                $detail = $regById[$userId]
+                if (-not $detail -or $null -eq $detail.isMfaCapable) { $unknown.Add("Registration missing for $($user.id)."); continue }
                 if (-not $detail.isMfaCapable) { $user; break }
             }
         })
@@ -37,7 +55,7 @@ function Test-MpCaiIdentity03 {
         $evidence = @(foreach ($row in $activity.Rows) {
             [pscustomobject]@{
                 Id=$row.User.id; User=$row.User.userPrincipalName; LastSignIn=$row.LastSignIn
-                ActivityClassification=$(if (-not $activity.HasActivityData) { 'unknown' } elseif ($null -ne $row.LastSignIn -and $row.LastSignIn -ge [datetimeoffset]::UtcNow.AddDays(-90)) { 'active' } else { 'dormant/cleanup' })
+                ActivityClassification=(Get-CaiUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn)
             }
         })
         if ($evidence.Count -gt 0 -or $unknown.Count -gt 0) {

@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity16 {
-    [MaesterTest(Id='MP.CAI.Identity-16',Title='Guest access restriction level',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-16',Title='Guest access restriction level',Severity='Medium',Service='Graph',Product='entra',Control=('cis-m365:5.1.6.2','cisa-scuba:MS.AAD.8.1'),Mitre=('T1087.004','T1069.003'))]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

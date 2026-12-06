@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity07 {
-    [MaesterTest(Id='MP.CAI.Identity-07',Title='Dynamic group with a processing error',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-07',Title='Dynamic group with a processing error',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

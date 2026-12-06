@@ -137,9 +137,64 @@ Describe 'Native policy checks' {
     }
 
     It 'passes Evidence-02 when every sign-in had Conditional Access applied' {
-        Mock Read-CaiSignIn { [pscustomobject]@{ conditionalAccessStatus='success'; createdDateTime='2026-12-01T10:00:00Z'; appliedConditionalAccessPolicies=@(@{ result='success' }) } }
+        Mock Read-CaiSignIn {
+            @(
+                [pscustomobject]@{ conditionalAccessStatus='success'; createdDateTime=[datetime]::SpecifyKind([datetime]'2026-10-05T10:00:00', [System.DateTimeKind]::Utc); appliedConditionalAccessPolicies=@(@{ result='success' }) },
+                [pscustomobject]@{ conditionalAccessStatus='success'; createdDateTime=[datetime]::SpecifyKind([datetime]'2026-09-20T08:00:00', [System.DateTimeKind]::Utc); appliedConditionalAccessPolicies=@(@{ result='success' }) }
+            )
+        }
         Mock Read-CaiGraph { [pscustomobject]@{ state='enabled' } }
         Test-MpCaiEvidence02 | Should -BeTrue
+        Should -Invoke Add-MtTestResultDetail -ParameterFilter { $Result -match 'oldest: 2026-09-20T08:00:00Z' } -Times 1
+    }
+
+    It 'maps Graph registration and preferred-method names accurately in MethodMatrix' {
+        Mock Get-CaiTarget { [pscustomobject]@{ WorkspaceId='ws-1'; TenantId='t-1' } }
+        Mock Read-CaiLogWindow { [pscustomobject]@{ Source='Log Analytics'; Categories=@('SignInLogs', 'NonInteractiveUserSignInLogs'); Effective=30 } }
+        Mock Read-CaiGraph {
+            if ($Uri -eq 'policies/authenticationMethodsPolicy') {
+                return [pscustomobject]@{
+                    policyMigrationState = 'migrationComplete'
+                    authenticationMethodConfigurations = @(
+                        [pscustomobject]@{ id='fido2'; state='enabled' }
+                        [pscustomobject]@{ id='sms'; state='enabled' }
+                        [pscustomobject]@{ id='softwareOath'; state='enabled' }
+                        [pscustomobject]@{ id='microsoftAuthenticator'; state='enabled' }
+                    )
+                }
+            }
+            if ($Uri -eq 'identity/conditionalAccess/authenticationStrength/policies') {
+                return @([pscustomobject]@{ allowedCombinations=@('fido2', 'microsoftAuthenticatorPush', 'softwareOath', 'sms') })
+            }
+            @()
+        }
+        Mock Read-CaiRegistrationReadiness {
+            @(
+                [pscustomobject]@{ Id='u1'; Methods=@('passKeyDeviceBound', 'mobilePhone', 'softwareOneTimePasscode'); DefaultMethod='oath'; DefaultMethodKnown=$true }
+                [pscustomobject]@{ Id='u2'; Methods=@('passKeySynced', 'microsoftAuthenticatorPush'); DefaultMethod='push'; DefaultMethodKnown=$true }
+            )
+        }
+        Mock Read-CaiLogAnalytics {
+            @([pscustomobject]@{ AuthMethod='FIDO2 security key'; Count=2; LastUse='2026-12-01T10:00:00Z' })
+        }
+        $matrix = Read-CaiMethodMatrix
+        ($matrix.Rows | Where-Object Method -eq 'fido2').RegisteredUsers | Should -Be 2
+        ($matrix.Rows | Where-Object Method -eq 'sms').RegisteredUsers | Should -Be 1
+        ($matrix.Rows | Where-Object Method -eq 'softwareOath').RegisteredUsers | Should -Be 1
+        ($matrix.Rows | Where-Object Method -eq 'softwareOath').DefaultUsers | Should -Be 1
+        ($matrix.Rows | Where-Object Method -eq 'microsoftAuthenticator').RegisteredUsers | Should -Be 1
+        ($matrix.Rows | Where-Object Method -eq 'microsoftAuthenticator').DefaultUsers | Should -Be 1
+    }
+
+    It 'investigates Auth-07 when zero mapped authentication methods were observed' {
+        Mock Read-CaiMethodMatrix {
+            [pscustomobject]@{
+                Rows=@([pscustomobject]@{ Method='fido2'; Observed=0; StrengthEligible=$true; RegisteredUsers=1 })
+                UnknownMethods=@(); MigrationState='migrationComplete'; UnmatchedUsage=@()
+            }
+        }
+        Test-MpCaiAuth07 | Should -BeNullOrEmpty
+        Should -Invoke Add-MtTestResultDetail -ParameterFilter { $Investigate } -Times 1
     }
 
     It 'investigates observed usage that has no policy row' {

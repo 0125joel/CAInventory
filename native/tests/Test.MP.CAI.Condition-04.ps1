@@ -1,5 +1,5 @@
 function Test-MpCaiCondition04 {
-    [MaesterTest(Id='MP.CAI.Condition-04',Title='Token Protection enforced',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Condition-04',Title='Token Protection enforced',Severity='Medium',Service='Graph',Product='entra',Control=('cis-m365:5.2.2.16','nist-800-53-r5:SC-23'),Mitre='T1550.004')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

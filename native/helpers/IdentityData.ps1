@@ -11,16 +11,19 @@ function Read-CaiIdentityRole {
     foreach ($definition in @(Read-CaiGraph -Uri 'roleManagement/directory/roleDefinitions?$select=id,displayName,templateId' -ApiVersion v1.0)) {
         $definitions[[string]$definition.id] = $definition
     }
-    $instances = @(Read-CaiGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal' -ApiVersion v1.0)
+    $instances = [System.Collections.Generic.List[object]]::new()
+    foreach ($instance in @(Read-CaiGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
+        $instances.Add($instance)
+    }
     if ($IncludeEligible) {
         foreach ($instance in @(Read-CaiGraph -Uri 'roleManagement/directory/roleEligibilityScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
-            $instances += [pscustomobject]@{
+            $instances.Add([pscustomobject]@{
                 principal = $instance.principal
                 principalId = $instance.principalId
                 roleDefinitionId = $instance.roleDefinitionId
                 assignmentType = 'Eligible'
                 endDateTime = $instance.endDateTime
-            }
+            })
         }
     }
     foreach ($instance in $instances) {
@@ -82,4 +85,47 @@ function Get-CaiIdentityActivity {
         [pscustomobject]@{ User = $user; LastSignIn = $last }
     })
     [pscustomobject]@{ HasActivityData = $anyActivity; Rows = $rows }
+}
+
+function Get-CaiPermanentGlobalAdminId {
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [AllowEmptyCollection()] [object[]] $Roles,
+        [switch] $UsersOnly
+    )
+    $source = if ($PSBoundParameters.ContainsKey('Roles')) { @($Roles) } else { @(Read-CaiIdentityRole) }
+    $ids = [System.Collections.Generic.List[string]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($role in $source) {
+        if ($role.roleTemplate -ne '62e90394-69f5-4237-9190-012177145e10' -and $role.roleName -ne 'Global Administrator') { continue }
+        if ($role.assignmentType -ne 'Assigned') { continue }
+        if (-not [string]::IsNullOrEmpty([string]$role.endDateTime)) { continue }
+        if ($UsersOnly -and $role.principalType -notlike '*user*') { continue }
+        $id = [string]$role.principalId
+        if ($id -and $seen.Add($id)) { $ids.Add($id) }
+    }
+    return [string[]]$ids.ToArray()
+}
+
+function Get-CaiUserActivityBucket {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)] [bool] $HasActivityData,
+        [AllowNull()] $LastSignIn,
+        [int] $WindowDays = 90,
+        [datetimeoffset] $ReferenceTime = [datetimeoffset]::UtcNow
+    )
+    if (-not $HasActivityData) { return 'unknown' }
+    if ($null -eq $LastSignIn) { return 'dormant/cleanup' }
+    $parsed = [datetimeoffset]::MinValue
+    if ($LastSignIn -is [datetimeoffset]) { $parsed = $LastSignIn }
+    elseif ($LastSignIn -is [datetime]) { $parsed = [datetimeoffset]::new($LastSignIn.ToUniversalTime()) }
+    elseif ([string]::IsNullOrWhiteSpace([string]$LastSignIn) -or -not [datetimeoffset]::TryParse([string]$LastSignIn, [cultureinfo]::InvariantCulture,
+            [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) {
+        return 'dormant/cleanup'
+    }
+    if ($parsed -ge $ReferenceTime.AddDays(-$WindowDays)) { return 'active' }
+    return 'dormant/cleanup'
 }

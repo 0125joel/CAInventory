@@ -1,30 +1,7 @@
 BeforeAll {
     if (-not (Get-Module Maester)) { throw 'Import Maester 3 before running these tests.' }
-    function Read-CaiGraph { param($Uri, $ApiVersion) throw "Unexpected Graph request: $Uri" }
-    function Read-CaiEmergencyAccount { throw 'Mock required' }
-    function Get-CaiLicense { throw 'Mock required' }
-    function Read-CaiConfig { param($Name) throw 'Mock required' }
     function Get-MtSetting { param($Name, $Default) $Default }
-    function Get-CaiProperty {
-        param($InputObject, $Path, $Default)
-        $value = $InputObject
-        if ($value -is [System.Collections.IDictionary] -and $value.Contains($Path)) { return $value[$Path] }
-        if ($null -ne $value -and $value.PSObject.Properties[$Path]) { return $value.PSObject.Properties[$Path].Value }
-        foreach ($part in $Path.Split('.')) {
-            if ($null -eq $value) { return $Default }
-            if ($value -is [System.Collections.IDictionary]) {
-                if (-not $value.Contains($part)) { return $Default }
-                $value = $value[$part]
-            }
-            else {
-                $property = $value.PSObject.Properties[$part]
-                if (-not $property) { return $Default }
-                $value = $property.Value
-            }
-        }
-        if ($null -eq $value) { return $Default }
-        return $value
-    }
+    . "$PSScriptRoot/../native/helpers/Read-CaiGraph.ps1"
     function Complete-CaiTest {
         param([bool]$Passed, [switch]$Investigate, [switch]$Skipped, $Summary, $Evidence)
         $script:completion = [pscustomobject]@{
@@ -33,7 +10,7 @@ BeforeAll {
         if (-not $Investigate -and -not $Skipped) { return $Passed }
     }
     . "$PSScriptRoot/../native/helpers/IdentityData.ps1"
-    foreach ($id in @('Foundation-09','Foundation-11','Foundation-14','Identity-11','Emergency-03','Emergency-04','Emergency-05','Emergency-07')) {
+    foreach ($id in @('Foundation-09','Foundation-11','Foundation-14','Identity-10','Identity-11','Emergency-03','Emergency-04','Emergency-05','Emergency-07')) {
         . "$PSScriptRoot/../native/tests/Test.MP.CAI.$id.ps1"
     }
 }
@@ -190,5 +167,69 @@ Describe 'Native identity predicates' {
         Mock Read-CaiEmergencyAccount { [pscustomobject]@{ id='bg'; userPrincipalName='bg@tenant.onmicrosoft.com' } }
         Mock Read-CaiGraph { [pscustomobject]@{ id='bg'; userPrincipalName='bg@tenant.onmicrosoft.com' } }
         Test-MpCaiEmergency05 | Should -BeFalse
+    }
+
+    It 'passes Emergency-05 for a recent DateTime sign-in regardless of current culture' {
+        $recentDate = [datetime]::UtcNow.AddDays(-5)
+        $prevCulture = [System.Threading.Thread]::CurrentThread.CurrentCulture
+        try {
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = [cultureinfo]::GetCultureInfo('nl-NL')
+            Mock Read-CaiEmergencyAccount { [pscustomobject]@{ id='bg'; userPrincipalName='bg@tenant.onmicrosoft.com' } }
+            Mock Read-CaiGraph {
+                [pscustomobject]@{
+                    id='bg'; userPrincipalName='bg@tenant.onmicrosoft.com'
+                    signInActivity=[pscustomobject]@{ lastSignInDateTime=$recentDate }
+                }
+            }
+            Test-MpCaiEmergency05 | Should -BeTrue
+        }
+        finally {
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = $prevCulture
+        }
+    }
+
+    It 'flags privileged principals in exclusion groups case-insensitively while preserving order' {
+        Mock Read-CaiGraph {
+            if ($Uri -eq 'identity/conditionalAccess/policies') {
+                return [pscustomobject]@{
+                    state='enabled'; conditions=@{ users=@{ excludeGroups=@('grp-1','grp-2') } }
+                }
+            }
+            if ($Uri -like '*roleDefinitions*') {
+                return @(
+                    [pscustomobject]@{ id='r1'; displayName='Global Administrator'; templateId='t1' }
+                    [pscustomobject]@{ id='r2'; displayName='Security Administrator'; templateId='t2' }
+                )
+            }
+            if ($Uri -like '*roleAssignmentScheduleInstances*') {
+                return @(
+                    [pscustomobject]@{ roleDefinitionId='r1'; principalId='User-A'; assignmentType='Assigned'; principal=[pscustomobject]@{ id='User-A'; displayName='A'; '@odata.type'='#microsoft.graph.user' } }
+                    [pscustomobject]@{ roleDefinitionId='r2'; principalId='User-B'; assignmentType='Assigned'; principal=[pscustomobject]@{ id='User-B'; displayName='B'; '@odata.type'='#microsoft.graph.user' } }
+                )
+            }
+            if ($Uri -like '*roleEligibilityScheduleInstances*') {
+                return [pscustomobject]@{ roleDefinitionId='r2'; principalId='User-A'; principal=[pscustomobject]@{ id='User-A'; displayName='A'; '@odata.type'='#microsoft.graph.user' } }
+            }
+            if ($Uri -eq 'groups/grp-1/transitiveMembers?$select=id') {
+                return @(
+                    [pscustomobject]@{ id='user-b' }
+                    [pscustomobject]@{ id='USER-A' }
+                    [pscustomobject]@{ id='user-a' }
+                )
+            }
+            if ($Uri -eq 'groups/grp-2/transitiveMembers?$select=id') { return @() }
+            throw "Unexpected request $Uri"
+        }
+        Test-MpCaiIdentity10 | Should -BeNullOrEmpty
+        $script:completion.Investigate | Should -BeTrue
+        $script:completion.Evidence.Count | Should -Be 3
+        $script:completion.Evidence[0].ExclusionGroup | Should -Be 'grp-1'
+        $script:completion.Evidence[0].Principal | Should -Be 'User-A'
+        $script:completion.Evidence[0].Role | Should -Be 'Global Administrator'
+        $script:completion.Evidence[0].Assignment | Should -Be 'Assigned'
+        $script:completion.Evidence[1].Principal | Should -Be 'User-B'
+        $script:completion.Evidence[1].Role | Should -Be 'Security Administrator'
+        $script:completion.Evidence[2].Principal | Should -Be 'User-A'
+        $script:completion.Evidence[2].Assignment | Should -Be 'Eligible'
     }
 }

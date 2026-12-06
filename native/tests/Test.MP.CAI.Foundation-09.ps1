@@ -1,5 +1,5 @@
 function Test-MpCaiFoundation09 {
-    [MaesterTest(Id='MP.CAI.Foundation-09',Title='Baseline MFA policy for all users',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Foundation-09',Title='Baseline MFA policy for all users',Severity='High',Service='Graph',Product='entra',Control=('cis-m365:5.2.2.2','cisa-scuba:MS.AAD.3.2'),Mitre=('T1078.004','T1110'))]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

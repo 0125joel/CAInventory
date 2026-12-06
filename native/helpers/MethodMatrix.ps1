@@ -56,7 +56,16 @@ union
         Get-CaiProperty $strength 'allowedCombinations' @()
     })
     if ($combinations.Count -eq 0) { throw 'The authentication strengths have no readable combinations.' }
-    $rows = @(foreach ($config in $configs) {
+    $configEntries = [System.Collections.Generic.List[object]]::new()
+    $regTokenToIndices = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.List[int]]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $prefTokenToIndices = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.List[int]]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $fallbackReg = [System.Collections.Generic.List[object]]::new()
+    $fallbackPref = [System.Collections.Generic.List[object]]::new()
+    $hasRegMap = $null -ne $modes.PSObject.Properties['registeredMethods']
+    $hasPrefMap = $null -ne $modes.PSObject.Properties['preferredMethods']
+
+    for ($i = 0; $i -lt $configs.Count; $i++) {
+        $config = $configs[$i]
         $type = [string](Get-CaiProperty $config '@odata.type' '')
         $id = if ($type) { $type -replace '^#microsoft\.graph\.', '' -replace 'AuthenticationMethodConfiguration$', '' }
             else { [string](Get-CaiProperty $config 'id' '') }
@@ -71,13 +80,91 @@ union
                 if (@($atoms | Where-Object { $_ -in @($mode.Value) }).Count -gt 0) { $eligible = $true; break }
             }
         }
-        $registered = @($users | Where-Object {
-            @($_.Methods | Where-Object { "$_" -match [regex]::Escape($id) }).Count -gt 0
-        }).Count
-        $defaults = @($users | Where-Object { $_.DefaultMethodKnown -and "$($_.DefaultMethod)" -match [regex]::Escape($id) }).Count
+        $regMap = if ($hasRegMap) { $modes.registeredMethods.PSObject.Properties[$id] } else { $null }
+        $prefMap = if ($hasPrefMap) { $modes.preferredMethods.PSObject.Properties[$id] } else { $null }
+        if ($regMap) {
+            $seenTokens = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($token in @($regMap.Value)) {
+                $key = "$token"
+                if (-not $seenTokens.Add($key)) { continue }
+                $list = $null
+                if (-not $regTokenToIndices.TryGetValue($key, [ref]$list)) {
+                    $list = [System.Collections.Generic.List[int]]::new()
+                    $regTokenToIndices[$key] = $list
+                }
+                $list.Add($i)
+            }
+        }
+        else {
+            $fallbackReg.Add([pscustomobject]@{ Index = $i; Pattern = [regex]::Escape($id) })
+        }
+        if ($prefMap) {
+            $seenTokens = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($token in @($prefMap.Value)) {
+                $key = "$token"
+                if (-not $seenTokens.Add($key)) { continue }
+                $list = $null
+                if (-not $prefTokenToIndices.TryGetValue($key, [ref]$list)) {
+                    $list = [System.Collections.Generic.List[int]]::new()
+                    $prefTokenToIndices[$key] = $list
+                }
+                $list.Add($i)
+            }
+        }
+        else {
+            $fallbackPref.Add([pscustomobject]@{ Index = $i; Pattern = [regex]::Escape($id) })
+        }
+        $configEntries.Add([pscustomobject]@{ Id = $id; State = $state; Eligible = $eligible })
+    }
+
+    $registeredCounts = [int[]]::new($configEntries.Count)
+    $defaultCounts = [int[]]::new($configEntries.Count)
+    $regSeenAt = [int[]]::new($configEntries.Count)
+    for ($i = 0; $i -lt $regSeenAt.Count; $i++) { $regSeenAt[$i] = -1 }
+    $usersWithoutPreferred = 0
+
+    for ($u = 0; $u -lt $users.Count; $u++) {
+        $user = $users[$u]
+        $methods = @($user.Methods)
+        foreach ($method in $methods) {
+            $list = $null
+            if ($regTokenToIndices.TryGetValue("$method", [ref]$list)) {
+                foreach ($idx in $list) {
+                    if ($regSeenAt[$idx] -ne $u) {
+                        $regSeenAt[$idx] = $u
+                        $registeredCounts[$idx]++
+                    }
+                }
+            }
+        }
+        foreach ($fb in $fallbackReg) {
+            foreach ($method in $methods) {
+                if ("$method" -match $fb.Pattern) {
+                    $registeredCounts[$fb.Index]++
+                    break
+                }
+            }
+        }
+        if (-not $user.DefaultMethodKnown) {
+            $usersWithoutPreferred++
+            continue
+        }
+        $def = "$($user.DefaultMethod)"
+        $prefList = $null
+        if ($prefTokenToIndices.TryGetValue($def, [ref]$prefList)) {
+            foreach ($idx in $prefList) { $defaultCounts[$idx]++ }
+        }
+        foreach ($fb in $fallbackPref) {
+            if ($def -match $fb.Pattern) { $defaultCounts[$fb.Index]++ }
+        }
+    }
+
+    $rows = @(for ($i = 0; $i -lt $configEntries.Count; $i++) {
+        $entry = $configEntries[$i]
+        $id = $entry.Id
         [pscustomobject]@{
-            Method=$id; State=$state; RegisteredUsers=$registered; DefaultUsers=$defaults
-            StrengthEligible=$eligible
+            Method=$id; State=$entry.State; RegisteredUsers=$registeredCounts[$i]; DefaultUsers=$defaultCounts[$i]
+            StrengthEligible=$entry.Eligible
             Observed=$(if ($totals.ContainsKey($id)) { $totals[$id] } elseif ($unknown.Count -eq 0) { 0 } else { $null })
         }
     })
@@ -86,7 +173,7 @@ union
     [pscustomobject]@{
         Rows=$rows; UnknownMethods=$unknown.ToArray(); Window=$window
         UnmatchedUsage=@($unmatched | ForEach-Object { [pscustomobject]@{ Method=$_; Observed=$totals[$_] } })
-        UsersWithoutPreferredMethodField=@($users | Where-Object { -not $_.DefaultMethodKnown }).Count
+        UsersWithoutPreferredMethodField=$usersWithoutPreferred
         MigrationState=[string](Get-CaiProperty $policy 'policyMigrationState' '')
     }
 }

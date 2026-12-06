@@ -1,5 +1,5 @@
 function Test-MpCaiAuth17 {
-    [MaesterTest(Id='MP.CAI.Auth-17',Title='Smart lockout configuration',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Auth-17',Title='Smart lockout configuration',Severity='Medium',Service='Graph',Product='entra',Control=('cis-m365:5.2.3.8','cis-m365:5.2.3.9','nist-800-53-r5:AC-7'),Mitre='T1110.001')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

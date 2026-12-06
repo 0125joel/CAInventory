@@ -1,5 +1,5 @@
 function Test-MpCaiDevice05 {
-    [MaesterTest(Id='MP.CAI.Device-05',Title='Default compliance action for unmanaged devices',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Device-05',Title='Default compliance action for unmanaged devices',Severity='High',Service='Graph',Product='entra',Control=('cis-m365:4.1','nist-800-53-r5:CM-6'),Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

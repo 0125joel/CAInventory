@@ -1,5 +1,5 @@
 function Test-MpCaiEvidence08 {
-    [MaesterTest(Id='MP.CAI.Evidence-08',Title='Risk detections',Severity='Info',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Evidence-08',Title='Risk detections',Severity='Info',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

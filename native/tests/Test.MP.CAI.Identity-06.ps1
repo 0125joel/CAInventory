@@ -1,5 +1,5 @@
 function Test-MpCaiIdentity06 {
-    [MaesterTest(Id='MP.CAI.Identity-06',Title='CA exclusion group without an owner',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Identity-06',Title='CA exclusion group without an owner',Severity='High',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

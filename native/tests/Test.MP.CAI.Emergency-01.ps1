@@ -1,5 +1,5 @@
 function Test-MpCaiEmergency01 {
-    [MaesterTest(Id='MP.CAI.Emergency-01',Title='Number of break-glass accounts',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Emergency-01',Title='Number of break-glass accounts',Severity='High',Service='Graph',Product='entra',Control='mcsb-v2:PA-5',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -9,7 +9,7 @@ function Test-MpCaiEmergency01 {
         $roles = @(Read-CaiIdentityRole)
         $ga = @($roles | Where-Object { $_.roleTemplate -eq '62e90394-69f5-4237-9190-012177145e10' -or $_.roleName -eq 'Global Administrator' })
         $timeBound = @($ga | Where-Object { $_.assignmentType -eq 'Assigned' -and -not [string]::IsNullOrEmpty([string]$_.endDateTime) })
-        $permanentIds = @($ga | Where-Object { $_.assignmentType -eq 'Assigned' -and [string]::IsNullOrEmpty([string]$_.endDateTime) } | ForEach-Object principalId)
+        $permanentIds = @(Get-CaiPermanentGlobalAdminId -Roles $roles)
         $users = @(Read-CaiIdentityUser)
         $shortlist = @($users | Where-Object {
             $_.onPremisesSyncEnabled -ne $true -and $_.id -in $permanentIds -and $_.id -notin @($accounts.id)

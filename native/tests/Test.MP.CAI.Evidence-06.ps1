@@ -1,5 +1,5 @@
 function Test-MpCaiEvidence06 {
-    [MaesterTest(Id='MP.CAI.Evidence-06',Title='Evidence readiness',Severity='Medium',Service='Azure',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Evidence-06',Title='Evidence readiness',Severity='Medium',Service='Azure',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

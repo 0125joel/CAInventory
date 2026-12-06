@@ -1,5 +1,5 @@
 function Test-MpCaiEvidence04 {
-    [MaesterTest(Id='MP.CAI.Evidence-04',Title='Diagnostic settings for Entra logs',Severity='Medium',Service='Azure',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Evidence-04',Title='Diagnostic settings for Entra logs',Severity='Medium',Service='Azure',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -10,8 +10,18 @@ function Test-MpCaiEvidence04 {
         }
         $settings = @($response.value)
         if ($settings.Count -eq 0) { return Complete-CaiTest -Passed $false -Summary 'No Entra diagnostic settings were returned.' }
-        $ids = @($settings | ForEach-Object { Get-CaiProperty $_ 'properties.workspaceId' '' } | Where-Object { $_ } | Sort-Object -Unique)
-        if ($ids.Count -eq 0) { return Complete-CaiTest -Investigate -Summary 'Diagnostic settings were returned, but none specifies a Log Analytics workspace.' }
+        $settingsByWorkspace = @{}
+        foreach ($setting in $settings) {
+            $workspaceId = Get-CaiProperty $setting 'properties.workspaceId' ''
+            if (-not $workspaceId) { continue }
+            $key = [string]$workspaceId
+            if (-not $settingsByWorkspace.ContainsKey($key)) {
+                $settingsByWorkspace[$key] = [System.Collections.Generic.List[object]]::new()
+            }
+            $settingsByWorkspace[$key].Add($setting)
+        }
+        if ($settingsByWorkspace.Count -eq 0) { return Complete-CaiTest -Investigate -Summary 'Diagnostic settings were returned, but none specifies a Log Analytics workspace.' }
+        $ids = @($settingsByWorkspace.Keys | Sort-Object)
         $workspaces = @(foreach ($id in $ids) {
             if ($id -notmatch '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.OperationalInsights/workspaces/[^/]+$') {
                 throw "Invalid Log Analytics workspace resource ID '$id'."
@@ -29,7 +39,7 @@ function Test-MpCaiEvidence04 {
                 $retentionSource = 'workspace default (table inherits)'
             }
             $totalRetention = Get-CaiProperty $table 'properties.totalRetentionInDays'
-            $categories = @($settings | Where-Object { (Get-CaiProperty $_ 'properties.workspaceId' '') -eq $id } |
+            $categories = @($settingsByWorkspace[$id] |
                 ForEach-Object { @(Get-CaiProperty $_ 'properties.logs' @()) } |
                 Where-Object { $_.enabled -eq $true } | ForEach-Object { $_.category } | Sort-Object -Unique)
             [pscustomobject]@{

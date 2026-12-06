@@ -1,5 +1,5 @@
 function Test-MpCaiAuth13 {
-    [MaesterTest(Id='MP.CAI.Auth-13',Title='Method minimum level per user',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Auth-13',Title='Method minimum level per user',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

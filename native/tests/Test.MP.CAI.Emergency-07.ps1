@@ -1,5 +1,5 @@
 function Test-MpCaiEmergency07 {
-    [MaesterTest(Id='MP.CAI.Emergency-07',Title='Break-glass has a phishing-resistant method',Severity='High',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Emergency-07',Title='Break-glass has a phishing-resistant method',Severity='High',Service='Graph',Product='entra',Control='mcsb-v2:PA-5',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

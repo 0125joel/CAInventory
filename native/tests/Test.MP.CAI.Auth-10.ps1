@@ -1,5 +1,5 @@
 function Test-MpCaiAuth10 {
-    [MaesterTest(Id='MP.CAI.Auth-10',Title='Nested members of campaign-targeted groups',Severity='Medium',Service='Graph',Product='entra')]
+    [MaesterTest(Id='MP.CAI.Auth-10',Title='Nested members of campaign-targeted groups',Severity='Medium',Service='Graph',Product='entra',Mitre='None')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
