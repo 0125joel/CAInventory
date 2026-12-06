@@ -9,7 +9,7 @@ function Read-CAInvArm {
     if (-not $context -or -not $tenant -or $context.Tenant.Id -ne $tenant) {
         # Typed so Complete-CAInvTest reports the test as Skipped (NotConnectedAzure) instead of Investigate.
         throw [System.Management.Automation.ErrorRecord]::new(
-            [System.InvalidOperationException]::new('ARM reads require an Azure context matching CAInventory.TenantId.'),
+            [System.InvalidOperationException]::new('ARM reads require an Azure context matching CAInventory.TenantId, or the Graph tenant when it is not set.'),
             'CAInvNotConnectedAzure', 'ConnectionError', $null)
     }
     if ($context.Environment.Name -ne 'AzureCloud') {

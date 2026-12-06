@@ -18,9 +18,11 @@ Fewer `Investigate` results: a test that can measure the answer now ends as `Pas
 - Microsoft defaults count as measured: no Password Rule Settings gives `Passed` (`Auth-16`, `Auth-17`).
 - New `Failed` paths: retention shorter than requested or only Graph retention (`Evidence-05`, `Evidence-06`), all-users policy without exclusions (`Foundation-07`, legacy-only policies ignored), administrators without a phishing-resistant method (`Auth-12`), device registration without MFA (`Device-07`), traffic covered only by report-only policies (`Evidence-02`), CA management actions without a protected action (`Identity-13`), PIM activation without MFA, enforced authentication context or justification (`Identity-11`).
 - `Identity-11` now checks that an authentication context is backed by an enabled CA policy that requires MFA or an authentication strength.
-- Only deleted groups referenced gives `Skipped` (`Identity-06`, `Identity-08`, `Auth-10`); `Auth-09` and `Auth-10` no longer review because of deleted groups. Foundation-05 reports the deleted references.
+- Only deleted groups referenced gives `Skipped` (`Identity-06`, `Identity-08`, `Identity-10`, `Auth-10`); `Auth-09` and `Auth-10` no longer review because of deleted groups. Foundation-05 reports the deleted references.
 - New setting `CAInventory.ManualConfirmations` (`TestId=yyyy-MM-dd`): a recorded manual review turns `Auth-15`, `Emergency-06` and `Govern-02` into `Passed` for 365 days.
 - `Device-11` skips when every app-protection policy targets only platforms other than iOS and Android. `Condition-06` ignores disabled policies.
+- Without `CAInventory.TenantId` or a `CA.Inv.LogAnalytics` tenant, ARM reads use the tenant of the Graph connection. Before, `Auth-05` to `Auth-07` and `Evidence-04` to `Evidence-06` skipped as not connected to Azure even when Azure was connected to the same tenant.
+- `Device-03` skips when no Intune managed devices exist, instead of failing on 0 of 0.
 - `Govern-05` no longer fails on `Report-01`, which is not a control and has no catalog entry.
 
 Complete Maester 3 metadata on every test, checked per test against its logic.

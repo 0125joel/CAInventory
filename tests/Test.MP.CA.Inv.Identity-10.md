@@ -4,11 +4,11 @@ A user with an admin role is in a group excluded from CA. Sometimes deliberate, 
 
 **How to read the result**
 - **Passed:** No active or eligible holder of any directory role is among the transitive members of groups excluded from enabled CA policies.
-- **Investigate:** A directory role holder is in an exclusion group, or data cannot be read. Skipped when no enabled policy excludes groups.
+- **Investigate:** A directory role holder is in an exclusion group, or data cannot be read. Skipped when no enabled policy excludes groups, or when every excluded group no longer exists.
 
 **Needs:** Graph `identity/conditionalAccess/policies`, directory role definitions, active and eligible role schedule instances, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Only successfully read transitive members are covered; groups that no longer exist count as empty.
+**Not proven:** Only successfully read transitive members are covered; groups that no longer exist are listed but not checked.
 
 <!--- Results --->
 %TestResult%

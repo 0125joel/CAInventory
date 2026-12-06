@@ -10,7 +10,12 @@ function Test-MpCAInvIdentity10 {
         }) | Where-Object { $_ } | Select-Object -Unique)
         if ($ids.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled CA policies exclude groups.' }
         $privileged = @(Read-CAInvIdentityRole -IncludeEligible)
-        $members = Read-CAInvIdentityMembership -GroupIds $ids
+        $missing = @()
+        $members = Read-CAInvIdentityMembership -GroupIds $ids -MissingGroupIds ([ref]$missing)
+        $note = if ($missing.Count -gt 0) { " $($missing.Count) excluded group(s) no longer exist and were not checked: $($missing -join ', ')." } else { '' }
+        if ($missing.Count -eq $ids.Count) {
+            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "None of the excluded groups still exist, so privileged membership could not be assessed.$note Deleted references are reported by MP.CA.Inv.Foundation-05."
+        }
         $exposed = @(foreach ($id in $ids) {
             $memberSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($memberId in @($members[$id])) {
@@ -24,7 +29,7 @@ function Test-MpCAInvIdentity10 {
             }
         })
         if ($exposed.Count -gt 0) { return Complete-CAInvTest -Investigate -Summary 'Privileged principals, including PIM-eligible and currently activated principals, occur transitively in enabled-policy exclusion groups. Confirm each exception is legitimate.' -Evidence $exposed }
-        Complete-CAInvTest -Passed $true -Summary 'No active or eligible privileged principal was found among the successfully read transitive members of enabled-policy exclusion groups.' -Evidence $ids
+        Complete-CAInvTest -Passed $true -Summary "No active or eligible privileged principal was found among the successfully read transitive members of enabled-policy exclusion groups.$note" -Evidence @($ids | Where-Object { $_ -notin $missing })
     }
     catch { Complete-CAInvTest -Investigate -Summary "Privileged exclusion cross-check incomplete: $($_.Exception.Message)" }
 }

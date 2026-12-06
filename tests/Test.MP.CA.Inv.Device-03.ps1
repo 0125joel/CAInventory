@@ -7,6 +7,7 @@ function Test-MpCAInvDevice03 {
         $license = Get-CAInvLicense
         if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' }
         $devices = @(Read-CAInvGraph 'deviceManagement/managedDevices?$select=id,deviceName,complianceState')
+        if ($devices.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No managed devices' -Summary 'No Intune managed devices exist, so device compliance could not be assessed.' }
         $compliant = @($devices | Where-Object { $_.complianceState -eq 'compliant' })
         Complete-CAInvTest -Passed ($compliant.Count -gt 0) -Summary "$($compliant.Count) of $($devices.Count) managed devices are compliant. This criterion does not require every device to be compliant."
     }

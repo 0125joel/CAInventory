@@ -6,9 +6,9 @@ The window you can actually use for usage analysis. If there's a readable Log An
 - **Passed:** the effective retention is at least the requested `CAInventory.LookbackDays`. Without a diagnostic workspace the Graph retention (7 or 30 days) applies, so a longer lookback gives Failed.
 - **Failed:** the retention is shorter than requested.
 - **Investigate:** the window cannot be determined (invalid lookback or retention, several diagnostic workspaces without a selected one, a configured workspace not found, an ARM read fails).
-- **Skipped:** no Azure context matching `CAInventory.TenantId` (Maester reason NotConnectedAzure).
+- **Skipped:** no Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset) (Maester reason NotConnectedAzure).
 
-**Needs:** Azure ARM via Read-CAInvArm (Entra diagnostic settings, workspace, SigninLogs table), with an Azure context matching `CAInventory.TenantId`. Maester settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId` (or the `CA.Inv.LogAnalytics` connection) to select a workspace. SigninLogs table retention is used when set, otherwise the workspace default. Without diagnostic workspace: Graph `subscribedSkus` (30 days with Entra ID P1, else 7).
+**Needs:** Azure ARM via Read-CAInvArm (Entra diagnostic settings, workspace, SigninLogs table), with an Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset). Maester settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId` (or the `CA.Inv.LogAnalytics` connection) to select a workspace. SigninLogs table retention is used when set, otherwise the workspace default. Without diagnostic workspace: Graph `subscribedSkus` (30 days with Entra ID P1, else 7).
 
 **Not proven:** retention does not establish log collection or queryable history.
 

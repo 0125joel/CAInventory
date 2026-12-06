@@ -111,7 +111,7 @@ All pack settings are declared in `maester-pack.json` and configured under `Glob
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `CAInventory.TenantId` | `string` | `""` | Expected Entra tenant GUID. Optional for Graph-only tests; when set (here or via `CA.Inv.LogAnalytics`), both Graph and Azure contexts must match it. Required for Azure and Log Analytics tests. |
+| `CAInventory.TenantId` | `string` | `""` | Expected Entra tenant GUID. Optional for Graph-only tests; when set (here or via `CA.Inv.LogAnalytics`), both Graph and Azure contexts must match it. When not set, Azure tests use the tenant of the Graph connection. |
 | `CAInventory.WorkspaceId` | `string` | `""` | Log Analytics workspace **customer ID (GUID)** — not the ARM resource ID. Also selects the diagnostic workspace for log-window checks. |
 | `CAInventory.LookbackDays` | `int` | `90` | Requested lookback window in days for sign-in and method-usage checks. Effective window may be shorter if workspace/table retention is shorter. |
 | `CAInventory.IncludeSensitiveMethodDetails` | `bool` | `false` | Opt-in to read individual user authentication methods (e.g. `Auth-16`, `Identity-17`). Output contains user identifiers and must be treated as sensitive. |
@@ -233,7 +233,7 @@ Important design and measurement caveats:
 | `Maester 2.3.0 is also installed` warning | Remove older 2.x versions with `Uninstall-Module Maester -MaximumVersion 2.99.99 -AllVersions` and restart PowerShell. |
 | `Emergency-02..09` are `Skipped` and `Emergency-01` asks for review | Configure `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` in `GlobalSettings`. |
 | No report pages in the Maester report | Run with `-Pack CA.Inv`, or add `MP.CA.Inv.Report-01` to `-TestId`. Pages are omitted with `-RedactUserIdentity` and when `CAInventory.AttachReport` is `false`. |
-| Tenant mismatch error on Azure/Log Analytics tests | Ensure `Connect-Maester -Service Graph` and `-Service Azure` are connected to the same tenant as `CAInventory.TenantId` / `CA.Inv.LogAnalytics`. |
+| Tenant mismatch error on Azure/Log Analytics tests | Ensure `Connect-Maester -Service Graph` and `-Service Azure` are connected to the same tenant as `CAInventory.TenantId` / `CA.Inv.LogAnalytics`, or to the same tenant as each other when neither is set. |
 | `Evidence-04..06` or `Auth-05..07` fail to find workspace | Verify `CAInventory.WorkspaceId` is the workspace **customer GUID** (from Workspace Overview → *Workspace ID*), not the `/subscriptions/...` ARM resource ID. |
 
 ---
