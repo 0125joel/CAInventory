@@ -1,6 +1,6 @@
 {
   "$schema": "https://maester.dev/schemas/maester-pack-guide-1.0.json",
-  "Summary": "97 read-only checks for Conditional Access rollout readiness in Microsoft Entra ID, Intune and Log Analytics, plus a rollout waves and registration report.",
+  "Summary": "Read-only checks for Conditional Access rollout readiness in Microsoft Entra ID, Intune and Log Analytics, plus a rollout waves and registration report.",
   "Prerequisites": [
     { "Text": "PowerShell 7 and Maester 3.0 or later", "Command": "Install-Module Maester -MinimumVersion 3.0.0" },
     { "Text": "Optional, for the sign-in log checks: Az.Accounts 2.2.0 or later and read access to the Log Analytics workspace" }

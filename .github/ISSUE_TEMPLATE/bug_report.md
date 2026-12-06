@@ -15,9 +15,9 @@ labels: bug
 
 **Environment**
 
-- CAInventory version (from `CAInventory/CAInventory.psd1`):
+- Pack version (`Version` in `maester-pack.json`):
 - PowerShell version (`$PSVersionTable.PSVersion`):
-- Microsoft.Graph version:
+- Maester version:
 - Az.Accounts version (if used):
 - Command you ran (remove tenant IDs and names):
 
