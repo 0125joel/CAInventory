@@ -1,0 +1,175 @@
+function Get-CaiRolloutEngineRule {
+    [CmdletBinding()]
+    param()
+    [pscustomobject]@{
+        # Emergency-06 is a manual procedure and always Investigate; it must not keep the Emergency wave closed (B6).
+        ManualByDesign   = @('Emergency-06')
+        # Auth-12 counts unregistered users and admins without a phishing-resistant method together; the user list is more precise (B7).
+        DrilldownReplaces = @{ adminsWithoutPhishingResistant = 'Auth-12'; notMfaRegistered = 'Auth-12' }
+        DrilldownTitle   = @{
+            adminsWithoutPhishingResistant = 'admins without a phishing-resistant method'
+            notMfaRegistered               = 'users not MFA registered'
+        }
+        Rank             = @{ 'Gap' = 0; 'Review required' = 1; 'Not assessed' = 2; 'Ready' = 3 }
+        RequiresSetting  = 'Set CAInventory.EmergencyAccountUpn or CAInventory.EmergencyAccountId.'
+        ManualNote       = 'Not measurable from the tenant. Confirm it yourself before this wave opens; it does not block the gate on its own.'
+        ReplacedNote     = 'Status of this condition comes from the user list'
+    }
+}
+
+function Get-CaiRolloutCheckId {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] $Config)
+
+    $ids = [System.Collections.Generic.List[string]]::new()
+    $conditions = @()
+    foreach ($wave in @($Config.waves)) { $conditions += @($wave.conditions) }
+    if ($Config.nonSequentialConditions) { $conditions += @($Config.nonSequentialConditions.conditions) }
+    foreach ($condition in $conditions) {
+        foreach ($id in @($condition.checkIds)) { if ($id) { $ids.Add([string]$id) } }
+    }
+    return @($ids | Sort-Object -Unique)
+}
+
+function Get-CaiRolloutDrilldown {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $Key,
+        [AllowNull()] [object[]] $Users,
+        [string] $UsersError
+    )
+
+    $rule = Get-CaiRolloutEngineRule
+    if (-not $rule.DrilldownTitle.ContainsKey($Key)) {
+        throw "Unknown userDrilldown key '$Key' in rollout-waves.json."
+    }
+    $title = $rule.DrilldownTitle[$Key]
+    if ($null -eq $Users) {
+        return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = $UsersError }
+    }
+    $matched = switch ($Key) {
+        'adminsWithoutPhishingResistant' { @($Users | Where-Object { $_.IsAdmin -and -not $_.PhishingResistant }) }
+        'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered }) }
+    }
+    $upns = [string[]]@($matched | ForEach-Object { $_.UserPrincipalName } | Where-Object { $_ } | Sort-Object -Unique)
+    return [pscustomobject]@{ Key = $Key; Title = $title; Users = $upns; Error = $null }
+}
+
+function Get-CaiConditionStatus {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] $Condition,
+        [Parameter(Mandatory)] [hashtable] $Verdicts,
+        [AllowNull()] [object[]] $Users,
+        [string] $UsersError
+    )
+
+    $rule = Get-CaiRolloutEngineRule
+    $checkIds = @($Condition.checkIds | Where-Object { $_ })
+    $drilldown = $null
+    $drilldownKey = $Condition.userDrilldown
+    if ($drilldownKey) { $drilldown = Get-CaiRolloutDrilldown -Key $drilldownKey -Users $Users -UsersError $UsersError }
+    $replaced = if ($drilldown -and $null -eq $drilldown.Error) { $rule.DrilldownReplaces[$drilldownKey] } else { $null }
+
+    $checks = foreach ($id in $checkIds) {
+        $verdict = $Verdicts[$id]
+        $status = if ($verdict) { [string]$verdict.Status } else { 'Not assessed' }
+        $summary = if ($verdict) { [string]$verdict.Summary } else { 'Not evaluated' }
+        $check = [ordered]@{ CheckId = $id; TestId = "MP.CAI.$id"; Status = $status; Summary = $summary }
+        if ($id -eq $replaced) {
+            $check.StatusReplaced = $true
+            $check.Note = $rule.ReplacedNote
+        }
+        [pscustomobject]$check
+    }
+    $checks = @($checks)
+
+    $contributors = @($checks | Where-Object { $_.CheckId -notin $rule.ManualByDesign -and $_.CheckId -ne $replaced } |
+            ForEach-Object { [pscustomobject]@{ Status = $_.Status; Summary = $_.Summary } })
+    if ($drilldown -and $null -eq $drilldown.Error) {
+        $count = @($drilldown.Users).Count
+        $contributors += [pscustomobject]@{
+            Status  = if ($count -eq 0) { 'Ready' } else { 'Review required' }
+            Summary = "$count $($drilldown.Title)"
+        }
+    }
+
+    $manual = $false
+    if ($contributors.Count -eq 0) {
+        $manual = $true
+        $status = 'Not assessed'
+        $observation = @($checks | ForEach-Object { $_.Summary } | Where-Object { $_ }) -join ' '
+        $detail = (@($observation, $rule.ManualNote) | Where-Object { $_ }) -join ' '
+    }
+    else {
+        $worst = $contributors | Sort-Object { $rule.Rank[$_.Status] } | Select-Object -First 1
+        $status = $worst.Status
+        $detail = $worst.Summary
+    }
+
+    $requiresSetting = $null
+    if ($Condition.requiresParameter -and $status -eq 'Not assessed') { $requiresSetting = $rule.RequiresSetting }
+
+    [pscustomobject]@{
+        Label           = [string]$Condition.label
+        Why             = [string]$Condition.why
+        Status          = $status
+        Manual          = $manual
+        Detail          = $detail
+        Checks          = $checks
+        RequiresSetting = $requiresSetting
+        Drilldown       = $drilldown
+    }
+}
+
+function Get-CaiWaveGate {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [object[]] $Conditions)
+
+    if (@($Conditions | Where-Object { $_.Status -ne 'Ready' -and -not $_.Manual }).Count -gt 0) { return 'Closed' }
+    if (@($Conditions | Where-Object { $_.Manual }).Count -gt 0) { return 'OpenPendingManual' }
+    return 'Open'
+}
+
+function Resolve-CaiRolloutPlan {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] $Config,
+        [Parameter(Mandatory)] [hashtable] $Verdicts,
+        [AllowNull()] [object[]] $Users,
+        [string] $UsersError
+    )
+
+    $waves = foreach ($wave in @($Config.waves | Sort-Object { [int]$_.order })) {
+        $conditions = @(foreach ($condition in @($wave.conditions)) {
+                Get-CaiConditionStatus -Condition $condition -Verdicts $Verdicts -Users $Users -UsersError $UsersError
+            })
+        [pscustomobject]@{
+            Id         = [string]$wave.id
+            Order      = [int]$wave.order
+            Name       = [string]$wave.name
+            Intro      = [string]$wave.intro
+            Gate       = Get-CaiWaveGate -Conditions $conditions
+            OutOfOrder = $false
+            Conditions = $conditions
+        }
+    }
+    $waves = @($waves)
+    foreach ($wave in $waves) {
+        if ($wave.Gate -ne 'Closed' -and @($waves | Where-Object { $_.Order -lt $wave.Order -and $_.Gate -eq 'Closed' }).Count -gt 0) {
+            $wave.OutOfOrder = $true
+        }
+    }
+
+    $nonSequential = $Config.nonSequentialConditions
+    [pscustomobject]@{
+        Waves         = $waves
+        NonSequential = [pscustomobject]@{
+            Name       = [string]$nonSequential.name
+            Intro      = [string]$nonSequential.intro
+            Conditions = @(foreach ($condition in @($nonSequential.conditions)) {
+                    Get-CaiConditionStatus -Condition $condition -Verdicts $Verdicts -Users $Users -UsersError $UsersError
+                })
+        }
+    }
+}
