@@ -1,0 +1,23 @@
+function Test-MpCAInvAuth07 {
+    [MaesterTest(Id='MP.CA.Inv.Auth-07',Title='Used but not strength-eligible',Severity='High',Service='Graph',Product='entra',LongRunning=$true,Mitre='None')]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    try {
+        $matrix = Read-CAInvMethodMatrix
+        $gaps = @($matrix.Rows | Where-Object { $_.Observed -gt 0 -and $_.StrengthEligible -eq $false })
+        $unknown = @($matrix.Rows | Where-Object { $_.Observed -gt 0 -and $null -eq $_.StrengthEligible })
+        if ($gaps.Count -gt 0) {
+            return Complete-CAInvTest -Passed $false -Summary "$($gaps.Count) observed methods have no mapped mode in the available strength combinations. Migration state: $($matrix.MigrationState); this compares all returned strengths, not just enforced policies." -Evidence $gaps
+        }
+        if ($unknown.Count -gt 0 -or $matrix.UnknownMethods.Count -gt 0 -or $matrix.UnmatchedUsage.Count -gt 0) {
+            return Complete-CAInvTest -Investigate -Summary 'Some observed methods or strength mappings are unknown, so eligibility is not established.' -Evidence (@($unknown) + @($matrix.UnknownMethods) + @($matrix.UnmatchedUsage))
+        }
+        $observed = @($matrix.Rows | Where-Object { $_.Observed -gt 0 })
+        if ($observed.Count -eq 0) {
+            return Complete-CAInvTest -Investigate -Summary 'No mapped authentication methods were observed in the measured window; strength eligibility cannot be established from zero observed method sign-ins.' -Evidence $matrix.Rows
+        }
+        Complete-CAInvTest -Passed $true -Summary 'Every mapped observed method matches at least one returned strength combination. This does not establish that the strength is enforced or that all usage was collected.'
+    }
+    catch { Complete-CAInvTest -Investigate -Summary "Method strength eligibility could not be assessed: $($_.Exception.Message)" }
+}

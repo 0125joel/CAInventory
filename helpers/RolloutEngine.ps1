@@ -1,4 +1,4 @@
-function Get-CaiRolloutEngineRule {
+function Get-CAInvRolloutEngineRule {
     [CmdletBinding()]
     param()
     [pscustomobject]@{
@@ -17,7 +17,7 @@ function Get-CaiRolloutEngineRule {
     }
 }
 
-function Get-CaiRolloutCheckId {
+function Get-CAInvRolloutCheckId {
     [CmdletBinding()]
     param([Parameter(Mandatory)] $Config)
 
@@ -31,7 +31,7 @@ function Get-CaiRolloutCheckId {
     return @($ids | Sort-Object -Unique)
 }
 
-function Get-CaiRolloutDrilldown {
+function Get-CAInvRolloutDrilldown {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [string] $Key,
@@ -39,7 +39,7 @@ function Get-CaiRolloutDrilldown {
         [string] $UsersError
     )
 
-    $rule = Get-CaiRolloutEngineRule
+    $rule = Get-CAInvRolloutEngineRule
     if (-not $rule.DrilldownTitle.ContainsKey($Key)) {
         throw "Unknown userDrilldown key '$Key' in rollout-waves.json."
     }
@@ -55,7 +55,7 @@ function Get-CaiRolloutDrilldown {
     return [pscustomobject]@{ Key = $Key; Title = $title; Users = $upns; Error = $null }
 }
 
-function Get-CaiConditionStatus {
+function Get-CAInvConditionStatus {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] $Condition,
@@ -64,18 +64,18 @@ function Get-CaiConditionStatus {
         [string] $UsersError
     )
 
-    $rule = Get-CaiRolloutEngineRule
+    $rule = Get-CAInvRolloutEngineRule
     $checkIds = @($Condition.checkIds | Where-Object { $_ })
     $drilldown = $null
     $drilldownKey = $Condition.userDrilldown
-    if ($drilldownKey) { $drilldown = Get-CaiRolloutDrilldown -Key $drilldownKey -Users $Users -UsersError $UsersError }
+    if ($drilldownKey) { $drilldown = Get-CAInvRolloutDrilldown -Key $drilldownKey -Users $Users -UsersError $UsersError }
     $replaced = if ($drilldown -and $null -eq $drilldown.Error) { $rule.DrilldownReplaces[$drilldownKey] } else { $null }
 
     $checks = foreach ($id in $checkIds) {
         $verdict = $Verdicts[$id]
         $status = if ($verdict) { [string]$verdict.Status } else { 'Not assessed' }
         $summary = if ($verdict) { [string]$verdict.Summary } else { 'Not evaluated' }
-        $check = [ordered]@{ CheckId = $id; TestId = "MP.CAI.$id"; Status = $status; Summary = $summary }
+        $check = [ordered]@{ CheckId = $id; TestId = "MP.CA.Inv.$id"; Status = $status; Summary = $summary }
         if ($id -eq $replaced) {
             $check.StatusReplaced = $true
             $check.Note = $rule.ReplacedNote
@@ -122,7 +122,7 @@ function Get-CaiConditionStatus {
     }
 }
 
-function Get-CaiWaveGate {
+function Get-CAInvWaveGate {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [object[]] $Conditions)
 
@@ -131,7 +131,7 @@ function Get-CaiWaveGate {
     return 'Open'
 }
 
-function Resolve-CaiRolloutPlan {
+function Resolve-CAInvRolloutPlan {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] $Config,
@@ -142,14 +142,14 @@ function Resolve-CaiRolloutPlan {
 
     $waves = foreach ($wave in @($Config.waves | Sort-Object { [int]$_.order })) {
         $conditions = @(foreach ($condition in @($wave.conditions)) {
-                Get-CaiConditionStatus -Condition $condition -Verdicts $Verdicts -Users $Users -UsersError $UsersError
+                Get-CAInvConditionStatus -Condition $condition -Verdicts $Verdicts -Users $Users -UsersError $UsersError
             })
         [pscustomobject]@{
             Id         = [string]$wave.id
             Order      = [int]$wave.order
             Name       = [string]$wave.name
             Intro      = [string]$wave.intro
-            Gate       = Get-CaiWaveGate -Conditions $conditions
+            Gate       = Get-CAInvWaveGate -Conditions $conditions
             OutOfOrder = $false
             Conditions = $conditions
         }
@@ -168,7 +168,7 @@ function Resolve-CaiRolloutPlan {
             Name       = [string]$nonSequential.name
             Intro      = [string]$nonSequential.intro
             Conditions = @(foreach ($condition in @($nonSequential.conditions)) {
-                    Get-CaiConditionStatus -Condition $condition -Verdicts $Verdicts -Users $Users -UsersError $UsersError
+                    Get-CAInvConditionStatus -Condition $condition -Verdicts $Verdicts -Users $Users -UsersError $UsersError
                 })
         }
     }

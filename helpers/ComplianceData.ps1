@@ -1,10 +1,10 @@
-function Read-CaiComplianceByPlatform {
+function Read-CAInvComplianceByPlatform {
     [CmdletBinding()]
     param()
-    $policies = @(Read-CaiGraph 'deviceManagement/deviceCompliancePolicies?$expand=assignments')
+    $policies = @(Read-CAInvGraph 'deviceManagement/deviceCompliancePolicies?$expand=assignments')
     $coverage = @{ Windows=$false; iOS=$false; Android=$false; macOS=$false }
     foreach ($policy in $policies) {
-        $type = [string](Get-CaiProperty $policy '@odata.type' '')
+        $type = [string](Get-CAInvProperty $policy '@odata.type' '')
         if (-not $type) { throw 'A compliance policy has no platform type.' }
         $platform = switch -Regex ($type) {
             'windows' { 'Windows'; break }
@@ -22,8 +22,8 @@ function Read-CaiComplianceByPlatform {
             $null -ne $property -and $null -ne $property.Value
         }
         if (-not $hasAssignments) { throw 'A compliance policy has no assignments field.' }
-        foreach ($assignment in @(Get-CaiProperty $policy 'assignments' @())) {
-            $target = [string](Get-CaiProperty $assignment 'target.@odata.type' '')
+        foreach ($assignment in @(Get-CAInvProperty $policy 'assignments' @())) {
+            $target = [string](Get-CAInvProperty $assignment 'target.@odata.type' '')
             if ($target -eq '#microsoft.graph.exclusionGroupAssignmentTarget') { continue }
             if ($target -notin @('#microsoft.graph.groupAssignmentTarget', '#microsoft.graph.allDevicesAssignmentTarget',
                     '#microsoft.graph.allLicensedUsersAssignmentTarget')) {

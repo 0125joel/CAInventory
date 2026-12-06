@@ -1,4 +1,4 @@
-function Get-CaiLegacyClientApp {
+function Get-CAInvLegacyClientApp {
     [CmdletBinding()]
     param()
     @(
@@ -10,14 +10,14 @@ function Get-CaiLegacyClientApp {
     )
 }
 
-function Get-CaiSuccessfulLegacySignIn {
+function Get-CAInvSuccessfulLegacySignIn {
     [CmdletBinding()]
     param([AllowEmptyCollection()] [object[]] $SignIn)
-    $allowlist = @(Get-CaiLegacyClientApp)
+    $allowlist = @(Get-CAInvLegacyClientApp)
     foreach ($event in $SignIn) {
-        $client = [string](Get-CaiProperty $event 'clientAppUsed' '')
+        $client = [string](Get-CAInvProperty $event 'clientAppUsed' '')
         if ($client.Trim() -notin $allowlist) { continue }
-        $errorCode = Get-CaiProperty $event 'status.errorCode'
+        $errorCode = Get-CAInvProperty $event 'status.errorCode'
         if ($null -eq $errorCode) { throw 'A legacy-client sign-in has no status error code.' }
         if ([int]$errorCode -eq 0) { $event }
     }

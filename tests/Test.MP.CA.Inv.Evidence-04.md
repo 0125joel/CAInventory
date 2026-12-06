@@ -1,0 +1,16 @@
+Checks whether Entra sign-in and audit logs flow to a Log Analytics workspace via diagnostic settings. Without that pipeline you're stuck with Graph retention, and that is license-dependent: seven days on Entra ID Free, thirty days on P1 and P2. With a workspace you can look back over a much longer window.
+
+**Review question:** Are the logs being written to where you need them?
+
+**How to read the result**
+- **Passed:** the Entra diagnostic settings name exactly one Log Analytics workspace whose retention can be read.
+- **Investigate:** the settings name no workspace; more than one workspace is found; a workspace ID, retention or customer ID is invalid or unreadable; an ARM read fails.
+- **Skipped:** no Azure context matching `CAInventory.TenantId` (Maester reason NotConnectedAzure).
+- **Failed:** no Entra diagnostic settings are returned.
+
+**Needs:** Azure ARM via Read-CAInvArm (Entra diagnostic settings, the workspace and its SigninLogs table). The Azure context must match `CAInventory.TenantId`. The SigninLogs table retention is used when set, otherwise the workspace default. No Log Analytics query.
+
+**Not proven:** complete log collection, or that all retained data is queryable. Passed does not require the SignInLogs category to be enabled in the diagnostic setting (Evidence-06 checks that).
+
+<!--- Results --->
+%TestResult%

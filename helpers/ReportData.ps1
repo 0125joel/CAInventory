@@ -1,4 +1,4 @@
-function Measure-CaiUserMethodMinimum {
+function Measure-CAInvUserMethodMinimum {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] $User,
@@ -17,8 +17,8 @@ function Measure-CaiUserMethodMinimum {
             $strongest = [string]$method
             $strongestWeight = $weight
         }
-        if ((Get-CaiProperty $entry.Value 'mfaStrength') -eq $true) { $hasMfaMethod = $true }
-        elseif ($null -eq (Get-CaiProperty $entry.Value 'mfaStrength')) { $unresolved = $true }
+        if ((Get-CAInvProperty $entry.Value 'mfaStrength') -eq $true) { $hasMfaMethod = $true }
+        elseif ($null -eq (Get-CAInvProperty $entry.Value 'mfaStrength')) { $unresolved = $true }
     }
     $meets = $true
     if ($null -ne $Map.defaultMinimumWeight) {
@@ -30,17 +30,17 @@ function Measure-CaiUserMethodMinimum {
     @{ StrongestMethod = $strongest; BestWeight = $best; Unresolved = $unresolved; MeetsMinimum = $meets }
 }
 
-function Get-CaiMethodReport {
+function Get-CAInvMethodReport {
     [CmdletBinding()]
     param()
-    $usage = Read-CaiMethodUsage
-    $window = Get-CaiProperty $usage.Window 'Effective'
+    $usage = Read-CAInvMethodUsage
+    $window = Get-CAInvProperty $usage.Window 'Effective'
     $report = [ordered]@{
         Rows = @(); UnknownMethods = @($usage.Unknown); UnmatchedUsage = @()
         UsersWithoutPreferredMethodField = $null; MigrationState = $null; Error = $null
         Usage = @{ Measured = [bool]$usage.Measured; Reason = [string]$usage.Reason; WindowDays = $(if ($null -ne $window) { [int]$window } else { $null }) }
     }
-    try { $registration = Get-CaiMethodRegistrationMatrix }
+    try { $registration = Get-CAInvMethodRegistrationMatrix }
     catch {
         $report.Error = $_.Exception.Message
         return $report
@@ -66,19 +66,19 @@ function Get-CaiMethodReport {
     $report
 }
 
-function Get-CaiRegistrationReport {
+function Get-CAInvRegistrationReport {
     [CmdletBinding()]
     param()
     $readiness = $null
     $usersError = $null
-    try { $readiness = @(Read-CaiRegistrationReadiness) }
+    try { $readiness = @(Read-CAInvRegistrationReadiness) }
     catch { $usersError = $_.Exception.Message }
 
     $signInRead = $true
     $signInReason = $null
     $identity = @{}
     try {
-        foreach ($identityUser in @(Read-CaiIdentityUser)) { $identity[[string]$identityUser.id] = $identityUser }
+        foreach ($identityUser in @(Read-CAInvIdentityUser)) { $identity[[string]$identityUser.id] = $identityUser }
     }
     catch {
         $signInRead = $false
@@ -86,15 +86,15 @@ function Get-CaiRegistrationReport {
     }
 
     $map = $null
-    try { $map = Read-CaiConfig 'method-strength-map' } catch { $map = $null }
+    try { $map = Read-CAInvConfig 'method-strength-map' } catch { $map = $null }
 
     $users = @(foreach ($user in $(if ($null -ne $readiness) { $readiness } else { @() })) {
         $id = [string]$user.Id
         $displayName = $null
         $lastSignIn = $null
         if ($signInRead -and $identity.ContainsKey($id)) {
-            $displayName = Get-CaiProperty $identity[$id] 'displayName' $null
-            $value = Get-CaiProperty -InputObject $identity[$id] -Path 'signInActivity.lastSuccessfulSignInDateTime' -Default $null
+            $displayName = Get-CAInvProperty $identity[$id] 'displayName' $null
+            $value = Get-CAInvProperty -InputObject $identity[$id] -Path 'signInActivity.lastSuccessfulSignInDateTime' -Default $null
             if (-not [string]::IsNullOrWhiteSpace([string]$value)) {
                 $parsed = [datetimeoffset]::MinValue
                 if ($value -is [datetimeoffset]) { $parsed = $value }
@@ -106,7 +106,7 @@ function Get-CaiRegistrationReport {
                 if ($null -ne $parsed) { $lastSignIn = $parsed.UtcDateTime }
             }
         }
-        $minimum = if ($map) { Measure-CaiUserMethodMinimum -User $user -Map $map }
+        $minimum = if ($map) { Measure-CAInvUserMethodMinimum -User $user -Map $map }
             else { @{ StrongestMethod = $null; MeetsMinimum = $null } }
         [pscustomobject]@{
             Id = $id; UserPrincipalName = $user.UserPrincipalName; DisplayName = $displayName
@@ -122,11 +122,11 @@ function Get-CaiRegistrationReport {
         Readiness = $readiness
         UsersError = $usersError
         SignIn = @{ Read = $signInRead; Reason = $signInReason }
-        Matrix = Get-CaiMethodReport
+        Matrix = Get-CAInvMethodReport
     }
 }
 
-function Get-CaiPackVersion {
+function Get-CAInvPackVersion {
     [CmdletBinding()]
     param()
     try {

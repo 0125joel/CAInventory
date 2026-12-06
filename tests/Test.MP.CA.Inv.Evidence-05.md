@@ -1,0 +1,16 @@
+The window you can actually use for usage analysis. If there's a readable Log Analytics workspace, the desired window extends up to the workspace retention, capped by `CAInventory.LookbackDays`. If there isn't, Graph retention applies and that is license-dependent: seven days on Entra ID Free, thirty on P1 and P2. If the window is shorter than requested, we say so honestly, because not measured is not the same as not used. Note that security signals have their own table (risky sign-ins seven, thirty, or ninety days depending on license; risky users with no limit); this window concerns the audit and sign-in logs.
+
+**Review question:** Is this lookback window enough to be able to demonstrate the rollout?
+
+**How to read the result**
+- **Passed:** the effective retention is at least the requested `CAInventory.LookbackDays`. Without a diagnostic workspace the Graph retention (7 or 30 days) applies, so a longer lookback gives Failed.
+- **Failed:** the retention is shorter than requested.
+- **Investigate:** the window cannot be determined (invalid lookback or retention, several diagnostic workspaces without a selected one, a configured workspace not found, an ARM read fails).
+- **Skipped:** no Azure context matching `CAInventory.TenantId` (Maester reason NotConnectedAzure).
+
+**Needs:** Azure ARM via Read-CAInvArm (Entra diagnostic settings, workspace, SigninLogs table), with an Azure context matching `CAInventory.TenantId`. Maester settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId` (or the `CA.Inv.LogAnalytics` connection) to select a workspace. SigninLogs table retention is used when set, otherwise the workspace default. Without diagnostic workspace: Graph `subscribedSkus` (30 days with Entra ID P1, else 7).
+
+**Not proven:** retention does not establish log collection or queryable history.
+
+<!--- Results --->
+%TestResult%

@@ -19,7 +19,7 @@ Thanks for looking at CAInventory. Bug reports, questions and pull requests are 
 
   It must stay valid with `Low` risk and no errors or warnings.
 
-- Keep test IDs (`MP.CAI.*`) stable. Never reuse an ID.
+- Keep test IDs (`MP.CA.Inv.*`) stable. Never reuse an ID.
 - If you change behavior that users see, update `README.md` in the same pull request.
 - Do not include tenant data, real tenant IDs, user names or output folders in a pull request.
 

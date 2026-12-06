@@ -1,8 +1,8 @@
 {
   "$schema": "https://maester.dev/schemas/maester-pack-1.0.json",
   "Id": "0125joel.cainventory",
-  "Guid": "7af14cf1-d656-4f40-b6a2-2125c7fe51b2",
-  "Name": "CAInventory native tests",
+  "Guid": "33ff9682-fb51-4c32-8e9e-a8e67c1fb8ba",
+  "Name": "CAInventory",
   "Description": "Standalone, read-only Conditional Access rollout-readiness checks for Microsoft Entra ID, Intune, and Log Analytics, plus a rollout waves and registration report in the Maester report.",
   "Version": "0.1.0",
   "Publisher": "0125joel",
@@ -11,44 +11,68 @@
   "Banner": "assets/banner.png",
   "Guide": "maester-pack.guide.json",
   "RequiresMaester": ">=3.0",
-  "Code": "CAI",
-  "Suites": ["tests"],
-  "Helpers": ["helpers"],
+  "Code": "CA.Inv",
+  "Suites": [
+    "tests"
+  ],
+  "Helpers": [
+    "helpers"
+  ],
   "Connectors": [
     {
-      "Service": "CAI.LogAnalytics",
+      "Service": "CA.Inv.LogAnalytics",
       "DisplayName": "CAInventory Log Analytics",
-      "File": "connector/Connect-CaiLogAnalytics.ps1",
-      "Connect": "Connect-CaiLogAnalytics",
-      "Test": "Test-CaiLogAnalyticsConnection",
-      "Disconnect": "Disconnect-CaiLogAnalytics",
-      "Renew": "Update-CaiLogAnalyticsToken",
+      "File": "connector/Connect-CAInvLogAnalytics.ps1",
+      "Connect": "Connect-CAInvLogAnalytics",
+      "Test": "Test-CAInvLogAnalyticsConnection",
+      "Disconnect": "Disconnect-CAInvLogAnalytics",
+      "Renew": "Update-CAInvLogAnalyticsToken",
       "OptIn": true
     }
   ],
   "Uses": {
-    "Services": ["Graph", "Azure", "CAI.LogAnalytics"],
+    "Services": [
+      "Graph",
+      "Azure",
+      "CA.Inv.LogAnalytics"
+    ],
     "GraphScopes": [
-      "Organization.Read.All", "Directory.Read.All", "Policy.Read.All",
-      "Policy.Read.AuthenticationMethod", "User.Read.All", "Group.Read.All",
-      "RoleManagement.Read.Directory", "Application.Read.All", "AuditLog.Read.All",
-      "Reports.Read.All", "Agreement.Read.All", "UserAuthenticationMethod.Read.All",
-      "Device.Read.All", "DeviceManagementManagedDevices.Read.All",
-      "DeviceManagementConfiguration.Read.All", "DeviceManagementApps.Read.All",
+      "Organization.Read.All",
+      "Directory.Read.All",
+      "Policy.Read.All",
+      "Policy.Read.AuthenticationMethod",
+      "User.Read.All",
+      "Group.Read.All",
+      "RoleManagement.Read.Directory",
+      "Application.Read.All",
+      "AuditLog.Read.All",
+      "Reports.Read.All",
+      "Agreement.Read.All",
+      "UserAuthenticationMethod.Read.All",
+      "Device.Read.All",
+      "DeviceManagementManagedDevices.Read.All",
+      "DeviceManagementConfiguration.Read.All",
+      "DeviceManagementApps.Read.All",
       "DeviceManagementServiceConfig.Read.All",
-      "IdentityRiskyUser.Read.All", "IdentityRiskEvent.Read.All",
-      "IdentityRiskyServicePrincipal.Read.All", "IdentityProvider.Read.All",
-      "AccessReview.Read.All", "Domain.Read.All", "NetworkAccess.Read.All"
+      "IdentityRiskyUser.Read.All",
+      "IdentityRiskEvent.Read.All",
+      "IdentityRiskyServicePrincipal.Read.All",
+      "IdentityProvider.Read.All",
+      "AccessReview.Read.All",
+      "Domain.Read.All",
+      "NetworkAccess.Read.All"
     ],
     "TenantWrites": [],
-    "Network": ["api.loganalytics.io"],
+    "Network": [
+      "api.loganalytics.io"
+    ],
     "Modules": []
   },
   "Settings": {
     "CAInventory.TenantId": {
       "Type": "string",
       "Default": "",
-      "Description": "Expected tenant GUID. Optional for Graph-only tests; when set here or through the CAI.LogAnalytics connection, the Graph and Az contexts must match it. Required for Azure and Log Analytics (also via the connection)."
+      "Description": "Expected tenant GUID. Optional for Graph-only tests; when set here or through the CA.Inv.LogAnalytics connection, the Graph and Az contexts must match it. Required for Azure and Log Analytics (also via the connection)."
     },
     "CAInventory.WorkspaceId": {
       "Type": "string",
@@ -78,7 +102,7 @@
     "CAInventory.ManualConfirmations": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CAI.Auth-15=2026-12-06'). Applies to Auth-15, Emergency-06 and Govern-02; a confirmation is valid for 365 days."
+      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-15, Emergency-06 and Govern-02; a confirmation is valid for 365 days."
     },
     "CAInventory.AttachReport": {
       "Type": "bool",
@@ -88,21 +112,71 @@
   },
   "Report": {
     "Navigation": [
-      { "Title": "Overview", "View": "pack" },
-      { "Section": "Results", "Items": [
-        { "Title": "All results", "Id": "results", "View": "tests" },
-        { "Title": "Not met", "Id": "not-met", "View": "tests", "Result": "Failed" }
-      ] },
-      { "Section": "Reports", "Items": [
-        { "Title": "Rollout waves", "Id": "rollout-waves", "View": "attachment", "Attachment": "CAI Rollout waves" },
-        { "Title": "Registration & methods", "Id": "registration", "View": "attachment", "Attachment": "CAI Registration & methods" }
-      ] },
-      { "Section": "Set up", "Items": [
-        { "Title": "Get started", "Id": "start", "View": "guide", "Page": "start" },
-        { "Title": "Connect", "Id": "connect", "View": "guide", "Page": "connect" },
-        { "Title": "Run", "Id": "run", "View": "guide", "Page": "run" }
-      ] },
-      { "Title": "About this pack", "Id": "about", "View": "about" }
+      {
+        "Title": "Overview",
+        "View": "pack"
+      },
+      {
+        "Section": "Results",
+        "Items": [
+          {
+            "Title": "All results",
+            "Id": "results",
+            "View": "tests"
+          },
+          {
+            "Title": "Not met",
+            "Id": "not-met",
+            "View": "tests",
+            "Result": "Failed"
+          }
+        ]
+      },
+      {
+        "Section": "Reports",
+        "Items": [
+          {
+            "Title": "Rollout waves",
+            "Id": "rollout-waves",
+            "View": "attachment",
+            "Attachment": "CAInventory Rollout waves"
+          },
+          {
+            "Title": "Registration & methods",
+            "Id": "registration",
+            "View": "attachment",
+            "Attachment": "CAInventory Registration & methods"
+          }
+        ]
+      },
+      {
+        "Section": "Set up",
+        "Items": [
+          {
+            "Title": "Get started",
+            "Id": "start",
+            "View": "guide",
+            "Page": "start"
+          },
+          {
+            "Title": "Connect",
+            "Id": "connect",
+            "View": "guide",
+            "Page": "connect"
+          },
+          {
+            "Title": "Run",
+            "Id": "run",
+            "View": "guide",
+            "Page": "run"
+          }
+        ]
+      },
+      {
+        "Title": "About this pack",
+        "Id": "about",
+        "View": "about"
+      }
     ]
   }
 }

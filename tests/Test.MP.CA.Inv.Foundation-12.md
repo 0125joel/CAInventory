@@ -1,0 +1,14 @@
+Lists the applications excluded from a CA policy, by name and not just their appId. Every exclusion is a deliberate gap in the policy and should be confirmed as such. Factor in service dependencies: cloud apps rely on each other, so a policy on one app carries through to another. Anyone using Microsoft Teams also falls under the policy on SharePoint Online and Exchange Online, because Teams calls those resources. That is not visible from the policy configuration itself and is a known source of surprises with app-targeted policies. The ownership check per excluded app runs via Foundation-14.
+
+**Review question:** Is this app exclusion still deliberate and justified?
+
+**How to read the result**
+- **Passed:** No CA policy excludes an application other than Office365.
+- **Investigate:** At least one such exclusion exists and needs review, or the data cannot be read.
+
+**Needs:** Graph `identity/conditionalAccess/policies` and `servicePrincipals` filtered by appId (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+
+**Not proven:** Office365 exclusions are not examined; app exclusion presence is not automatically a failure.
+
+<!--- Results --->
+%TestResult%

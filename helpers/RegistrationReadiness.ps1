@@ -1,9 +1,9 @@
-function Read-CaiRegistrationReadiness {
+function Read-CAInvRegistrationReadiness {
     [CmdletBinding()]
     param()
-    $details = @(Read-CaiGraph 'reports/authenticationMethods/userRegistrationDetails')
+    $details = @(Read-CAInvGraph 'reports/authenticationMethods/userRegistrationDetails')
     if ($details.Count -eq 0) { throw 'Registration details returned no users.' }
-    $roles = @(Read-CaiIdentityRole -IncludeEligible)
+    $roles = @(Read-CAInvIdentityRole -IncludeEligible)
     if ($roles.Count -eq 0) { throw 'Role assignments returned no principals; administrator classification is unknown.' }
     $nonUserTypes = @('#microsoft.graph.servicePrincipal', '#microsoft.graph.agentIdentity',
         '#microsoft.graph.agentIdentityBlueprintPrincipal')
@@ -16,7 +16,7 @@ function Read-CaiRegistrationReadiness {
     $groupRoles = @($roles | Where-Object { $_.principalType -eq '#microsoft.graph.group' })
     if ($groupRoles.Count -gt 0) {
         $missingGroups = @()
-        $groupMembers = Read-CaiIdentityMembership -GroupIds @($groupRoles | ForEach-Object { $_.principalId }) `
+        $groupMembers = Read-CAInvIdentityMembership -GroupIds @($groupRoles | ForEach-Object { $_.principalId }) `
             -MissingGroupIds ([ref]$missingGroups)
         if ($missingGroups.Count -gt 0) { throw 'A role-assigned group could not be resolved; administrator classification is incomplete.' }
         $expanded = foreach ($groupRole in $groupRoles) {
@@ -38,9 +38,9 @@ function Read-CaiRegistrationReadiness {
     $phish = @('fido2SecurityKey', 'windowsHelloForBusiness', 'passKeyDeviceBound',
         'passKeyDeviceBoundAuthenticator', 'certificateBasedAuthentication', 'x509CertificateMultiFactor')
     foreach ($detail in $details) {
-        $type = [string](Get-CaiProperty $detail 'userType' '')
+        $type = [string](Get-CAInvProperty $detail 'userType' '')
         if ($type -and $type -ne 'Member') { continue }
-        $id = [string](Get-CaiProperty $detail 'id' '')
+        $id = [string](Get-CAInvProperty $detail 'id' '')
         if (-not $id) { throw 'A registration report row has no user ID.' }
         if ($id -in $sync) { continue }
         $methodsKnown = if ($detail -is [System.Collections.IDictionary]) {
@@ -51,11 +51,11 @@ function Read-CaiRegistrationReadiness {
             $null -ne $property -and $null -ne $property.Value
         }
         if (-not $methodsKnown) { throw "Registration methods are missing for user '$id'." }
-        $methods = @(Get-CaiProperty $detail 'methodsRegistered' @())
+        $methods = @(Get-CAInvProperty $detail 'methodsRegistered' @())
         $isAdmin = $id -in $admins
-        $capable = Get-CaiProperty $detail 'isMfaCapable'
-        $registered = Get-CaiProperty $detail 'isMfaRegistered'
-        $passwordless = Get-CaiProperty $detail 'isPasswordlessCapable'
+        $capable = Get-CAInvProperty $detail 'isMfaCapable'
+        $registered = Get-CAInvProperty $detail 'isMfaRegistered'
+        $passwordless = Get-CAInvProperty $detail 'isPasswordlessCapable'
         if ($capable -isnot [bool] -or $registered -isnot [bool] -or $passwordless -isnot [bool]) {
             throw "Registration capability fields are missing for user '$id'."
         }
@@ -67,9 +67,9 @@ function Read-CaiRegistrationReadiness {
         $phishCapable = @($methods | Where-Object { $_ -in $phish }).Count -gt 0
         [pscustomobject]@{
             Id = $id
-            UserPrincipalName = Get-CaiProperty $detail 'userPrincipalName' ''
+            UserPrincipalName = Get-CAInvProperty $detail 'userPrincipalName' ''
             Methods = $methods
-            DefaultMethod = if ($preferredKnown) { [string](Get-CaiProperty $detail 'userPreferredMethodForSecondaryAuthentication' '') } else { $null }
+            DefaultMethod = if ($preferredKnown) { [string](Get-CAInvProperty $detail 'userPreferredMethodForSecondaryAuthentication' '') } else { $null }
             DefaultMethodKnown = $preferredKnown
             IsAdmin = $isAdmin
             MfaCapable = $capable

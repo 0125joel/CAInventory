@@ -1,22 +1,22 @@
-function Read-CaiIdentityUser {
+function Read-CAInvIdentityUser {
     [CmdletBinding()]
     param()
-    Read-CaiGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity' -ApiVersion v1.0
+    Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity' -ApiVersion v1.0
 }
 
-function Read-CaiIdentityRole {
+function Read-CAInvIdentityRole {
     [CmdletBinding()]
     param([switch] $IncludeEligible)
     $definitions = @{}
-    foreach ($definition in @(Read-CaiGraph -Uri 'roleManagement/directory/roleDefinitions?$select=id,displayName,templateId' -ApiVersion v1.0)) {
+    foreach ($definition in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleDefinitions?$select=id,displayName,templateId' -ApiVersion v1.0)) {
         $definitions[[string]$definition.id] = $definition
     }
     $instances = [System.Collections.Generic.List[object]]::new()
-    foreach ($instance in @(Read-CaiGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
+    foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
         $instances.Add($instance)
     }
     if ($IncludeEligible) {
-        foreach ($instance in @(Read-CaiGraph -Uri 'roleManagement/directory/roleEligibilityScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
+        foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleEligibilityScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
             $instances.Add([pscustomobject]@{
                 principal = $instance.principal
                 principalId = $instance.principalId
@@ -29,11 +29,11 @@ function Read-CaiIdentityRole {
     foreach ($instance in $instances) {
         $definition = $definitions[[string]$instance.roleDefinitionId]
         if (-not $definition) { throw "Role definition $($instance.roleDefinitionId) could not be resolved." }
-        $principal = Get-CaiProperty -InputObject $instance -Path 'principal' -Default $null
+        $principal = Get-CAInvProperty -InputObject $instance -Path 'principal' -Default $null
         [pscustomobject]@{
-            principalId = Get-CaiProperty -InputObject $principal -Path 'id' -Default $instance.principalId
-            principalType = Get-CaiProperty -InputObject $principal -Path '@odata.type' -Default ''
-            principalName = Get-CaiProperty -InputObject $principal -Path 'displayName' -Default ''
+            principalId = Get-CAInvProperty -InputObject $principal -Path 'id' -Default $instance.principalId
+            principalType = Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default ''
+            principalName = Get-CAInvProperty -InputObject $principal -Path 'displayName' -Default ''
             roleName = $definition.displayName
             roleTemplate = $definition.templateId
             assignmentType = $instance.assignmentType
@@ -42,7 +42,7 @@ function Read-CaiIdentityRole {
     }
 }
 
-function Read-CaiIdentityMembership {
+function Read-CAInvIdentityMembership {
     [CmdletBinding()]
     param([string[]] $GroupIds, [switch] $Direct, [ref] $MissingGroupIds)
     $members = @{}
@@ -50,11 +50,11 @@ function Read-CaiIdentityMembership {
     $relationship = if ($Direct) { 'members' } else { 'transitiveMembers' }
     foreach ($id in @($GroupIds | Where-Object { $_ } | Select-Object -Unique)) {
         try {
-            $members[$id] = @(Read-CaiGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0 | ForEach-Object { $_.id })
+            $members[$id] = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0 | ForEach-Object { $_.id })
         }
         catch {
             # A group that no longer exists has no members; other failures still abort the caller.
-            if (-not (Test-CaiGraphNotFound $_)) { throw }
+            if (-not (Test-CAInvGraphNotFound $_)) { throw }
             $members[$id] = @()
             $missing.Add($id)
         }
@@ -63,14 +63,14 @@ function Read-CaiIdentityMembership {
     return $members
 }
 
-function Get-CaiIdentityActivity {
+function Get-CAInvIdentityActivity {
     [CmdletBinding()]
     param([AllowEmptyCollection()][object[]] $Users)
     $anyActivity = $false
     $rows = @(foreach ($user in $Users) {
         $last = $null
         foreach ($field in @('lastSignInDateTime', 'lastNonInteractiveSignInDateTime', 'lastSuccessfulSignInDateTime')) {
-            $value = Get-CaiProperty -InputObject $user -Path "signInActivity.$field" -Default $null
+            $value = Get-CAInvProperty -InputObject $user -Path "signInActivity.$field" -Default $null
             if ([string]::IsNullOrWhiteSpace([string]$value)) { continue }
             $anyActivity = $true
             $parsed = [datetimeoffset]::MinValue
@@ -87,14 +87,14 @@ function Get-CaiIdentityActivity {
     [pscustomobject]@{ HasActivityData = $anyActivity; Rows = $rows }
 }
 
-function Get-CaiPermanentGlobalAdminId {
+function Get-CAInvPermanentGlobalAdminId {
     [CmdletBinding()]
     [OutputType([string[]])]
     param(
         [AllowEmptyCollection()] [object[]] $Roles,
         [switch] $UsersOnly
     )
-    $source = if ($PSBoundParameters.ContainsKey('Roles')) { @($Roles) } else { @(Read-CaiIdentityRole) }
+    $source = if ($PSBoundParameters.ContainsKey('Roles')) { @($Roles) } else { @(Read-CAInvIdentityRole) }
     $ids = [System.Collections.Generic.List[string]]::new()
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($role in $source) {
@@ -108,7 +108,7 @@ function Get-CaiPermanentGlobalAdminId {
     return [string[]]$ids.ToArray()
 }
 
-function Get-CaiUserActivityBucket {
+function Get-CAInvUserActivityBucket {
     [CmdletBinding()]
     [OutputType([string])]
     param(

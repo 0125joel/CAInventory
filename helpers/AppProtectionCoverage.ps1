@@ -1,4 +1,4 @@
-function Get-CaiUserIdSet {
+function Get-CAInvUserIdSet {
     [CmdletBinding()]
     param(
         [AllowEmptyCollection()] [object[]] $TenantUsers,
@@ -28,7 +28,7 @@ function Get-CaiUserIdSet {
     }
     if ($knownUsers.Count -eq 0) {
         foreach ($user in $TenantUsers) {
-            $id = [string](Get-CaiProperty $user 'id' '')
+            $id = [string](Get-CAInvProperty $user 'id' '')
             if (-not $id) { throw 'The tenant user population contains a row without an ID.' }
             [void]$knownUsers.Add($id)
         }
@@ -44,7 +44,7 @@ function Get-CaiUserIdSet {
     }
     if ($IncludeGroups.Count -gt 0) {
         $gone = @()
-        $members = Read-CaiIdentityMembership -GroupIds $IncludeGroups -MissingGroupIds ([ref]$gone)
+        $members = Read-CAInvIdentityMembership -GroupIds $IncludeGroups -MissingGroupIds ([ref]$gone)
         foreach ($id in $gone) { if ($null -ne $MissingGroups -and $id -notin $MissingGroups) { $MissingGroups.Add($id) } }
         foreach ($groupId in $IncludeGroups) {
             if (-not $members.ContainsKey($groupId)) { throw "Included group '$groupId' was not measured." }
@@ -58,7 +58,7 @@ function Get-CaiUserIdSet {
     foreach ($id in $ExcludeUsers) { [void]$target.Remove([string]$id) }
     if ($ExcludeGroups.Count -gt 0) {
         $gone = @()
-        $members = Read-CaiIdentityMembership -GroupIds $ExcludeGroups -MissingGroupIds ([ref]$gone)
+        $members = Read-CAInvIdentityMembership -GroupIds $ExcludeGroups -MissingGroupIds ([ref]$gone)
         foreach ($id in $gone) { if ($null -ne $MissingGroups -and $id -notin $MissingGroups) { $MissingGroups.Add($id) } }
         foreach ($groupId in $ExcludeGroups) {
             if (-not $members.ContainsKey($groupId)) { throw "Excluded group '$groupId' was not measured." }
@@ -68,26 +68,26 @@ function Get-CaiUserIdSet {
     return $target
 }
 
-function Get-CaiAppProtectionTargets {
+function Get-CAInvAppProtectionTargets {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $CollectionUri)
-    $policies = @(Read-CaiGraph $CollectionUri)
+    $policies = @(Read-CAInvGraph $CollectionUri)
     $result = [System.Collections.Generic.List[object]]::new()
     foreach ($policy in $policies) {
-        $assigned = Get-CaiProperty $policy 'isAssigned'
+        $assigned = Get-CAInvProperty $policy 'isAssigned'
         if ($assigned -isnot [bool]) { throw "App protection policy '$($policy.id)' has no assignment state." }
         if (-not $assigned) { continue }
-        $id = [string](Get-CaiProperty $policy 'id' '')
+        $id = [string](Get-CAInvProperty $policy 'id' '')
         if (-not $id) { throw 'An assigned app protection policy has no ID.' }
-        $assignments = @(Read-CaiGraph "$CollectionUri/$([uri]::EscapeDataString($id))/assignments")
+        $assignments = @(Read-CAInvGraph "$CollectionUri/$([uri]::EscapeDataString($id))/assignments")
         $allLicensed = $false
         $includes = [System.Collections.Generic.List[string]]::new()
         $excludes = [System.Collections.Generic.List[string]]::new()
         foreach ($assignment in $assignments) {
-            $target = Get-CaiProperty $assignment 'target'
+            $target = Get-CAInvProperty $assignment 'target'
             if (-not $target) { throw "An assignment for app protection policy '$id' has no target." }
-            $type = ([string](Get-CaiProperty $target '@odata.type' '')) -replace '^#microsoft\.graph\.', ''
-            $groupId = [string](Get-CaiProperty $target 'groupId' '')
+            $type = ([string](Get-CAInvProperty $target '@odata.type' '')) -replace '^#microsoft\.graph\.', ''
+            $groupId = [string](Get-CAInvProperty $target 'groupId' '')
             switch ($type) {
                 'allLicensedUsersAssignmentTarget' { $allLicensed = $true }
                 'groupAssignmentTarget' {
@@ -102,19 +102,19 @@ function Get-CaiAppProtectionTargets {
             }
         }
         $result.Add([pscustomobject]@{
-            PolicyId=$id; PolicyName=[string](Get-CaiProperty $policy 'displayName' '')
+            PolicyId=$id; PolicyName=[string](Get-CAInvProperty $policy 'displayName' '')
             AllLicensedUsers=$allLicensed; IncludeGroups=$includes.ToArray(); ExcludeGroups=$excludes.ToArray()
         })
     }
     return $result.ToArray()
 }
 
-function Get-CaiCaMobilePlatforms {
+function Get-CAInvCaMobilePlatforms {
     [CmdletBinding()]
     param([Parameter(Mandatory)] $Policy)
-    $condition = Get-CaiProperty $Policy 'conditions.platforms'
-    $include = @(Get-CaiProperty $condition 'includePlatforms' @())
-    $exclude = @(Get-CaiProperty $condition 'excludePlatforms' @())
+    $condition = Get-CAInvProperty $Policy 'conditions.platforms'
+    $include = @(Get-CAInvProperty $condition 'includePlatforms' @())
+    $exclude = @(Get-CAInvProperty $condition 'excludePlatforms' @())
     $map = @{
         all='all'; windows='windows'; windowsphone='windows'; ios='iOS'; android='Android'; macos='macOS'
     }
@@ -132,18 +132,18 @@ function Get-CaiCaMobilePlatforms {
     @($platforms | Where-Object { $_ -notin @($exclude | ForEach-Object { $map[([string]$_).ToLowerInvariant()] }) } | Sort-Object -Unique)
 }
 
-function Test-CaiAppProtectionAudience {
+function Test-CAInvAppProtectionAudience {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] $Policy,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Protections,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $TenantUsers
     )
-    $groups = @(Get-CaiProperty $Policy 'conditions.users.includeGroups' @())
-    $users = @(Get-CaiProperty $Policy 'conditions.users.includeUsers' @())
-    $rolesIn = @(Get-CaiProperty $Policy 'conditions.users.includeRoles' @())
-    $rolesOut = @(Get-CaiProperty $Policy 'conditions.users.excludeRoles' @())
-    $guestTypes = @(([string](Get-CaiProperty $Policy 'conditions.users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes' '')) -split ',' |
+    $groups = @(Get-CAInvProperty $Policy 'conditions.users.includeGroups' @())
+    $users = @(Get-CAInvProperty $Policy 'conditions.users.includeUsers' @())
+    $rolesIn = @(Get-CAInvProperty $Policy 'conditions.users.includeRoles' @())
+    $rolesOut = @(Get-CAInvProperty $Policy 'conditions.users.excludeRoles' @())
+    $guestTypes = @(([string](Get-CAInvProperty $Policy 'conditions.users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes' '')) -split ',' |
         ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' })
     $guestKnown = @('internalGuest', 'b2bCollaborationGuest', 'b2bCollaborationMember', 'b2bDirectConnectUser', 'otherExternalUser', 'serviceProvider')
     if ($guestTypes | Where-Object { $_ -notin $guestKnown }) {
@@ -151,9 +151,9 @@ function Test-CaiAppProtectionAudience {
     }
     $missingGroups = [System.Collections.Generic.List[string]]::new()
     $knownUsers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $target = Get-CaiUserIdSet -TenantUsers $TenantUsers -IncludeUsers $users -IncludeGroups $groups `
-        -ExcludeUsers @(Get-CaiProperty $Policy 'conditions.users.excludeUsers' @()) `
-        -ExcludeGroups @(Get-CaiProperty $Policy 'conditions.users.excludeGroups' @()) `
+    $target = Get-CAInvUserIdSet -TenantUsers $TenantUsers -IncludeUsers $users -IncludeGroups $groups `
+        -ExcludeUsers @(Get-CAInvProperty $Policy 'conditions.users.excludeUsers' @()) `
+        -ExcludeGroups @(Get-CAInvProperty $Policy 'conditions.users.excludeGroups' @()) `
         -IncludeRoles $rolesIn -ExcludeRoles $rolesOut -MissingGroups $missingGroups -KnownUserIds $knownUsers
 
     $covered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -161,14 +161,14 @@ function Test-CaiAppProtectionAudience {
         $usersForPolicy = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         if ($protection.AllLicensedUsers) {
             foreach ($user in $TenantUsers) {
-                $licenses = Get-CaiProperty $user 'assignedLicenses'
+                $licenses = Get-CAInvProperty $user 'assignedLicenses'
                 if ($null -eq $licenses) { throw 'The user response omits assignedLicenses needed for all-licensed-users targeting.' }
                 if (@($licenses).Count -gt 0) { [void]$usersForPolicy.Add([string]$user.id) }
             }
         }
         if ($protection.IncludeGroups.Count -gt 0) {
             $gone = @()
-            $members = Read-CaiIdentityMembership -GroupIds $protection.IncludeGroups -MissingGroupIds ([ref]$gone)
+            $members = Read-CAInvIdentityMembership -GroupIds $protection.IncludeGroups -MissingGroupIds ([ref]$gone)
             foreach ($id in $gone) { if ($id -notin $missingGroups) { $missingGroups.Add($id) } }
             foreach ($groupId in $protection.IncludeGroups) {
                 if (-not $members.ContainsKey($groupId)) { throw "App protection include group '$groupId' was not measured." }
@@ -179,7 +179,7 @@ function Test-CaiAppProtectionAudience {
         }
         if ($protection.ExcludeGroups.Count -gt 0) {
             $gone = @()
-            $members = Read-CaiIdentityMembership -GroupIds $protection.ExcludeGroups -MissingGroupIds ([ref]$gone)
+            $members = Read-CAInvIdentityMembership -GroupIds $protection.ExcludeGroups -MissingGroupIds ([ref]$gone)
             foreach ($id in $gone) { if ($id -notin $missingGroups) { $missingGroups.Add($id) } }
             foreach ($groupId in $protection.ExcludeGroups) {
                 if (-not $members.ContainsKey($groupId)) { throw "App protection exclusion group '$groupId' was not measured." }
@@ -193,7 +193,7 @@ function Test-CaiAppProtectionAudience {
     $guestAmbiguous = @()
     if ($guestTypes.Count -gt 0 -and $uncovered.Count -gt 0) {
         $typeById = @{}
-        foreach ($user in $TenantUsers) { $typeById[[string]$user.id] = [string](Get-CaiProperty $user 'userType' '') }
+        foreach ($user in $TenantUsers) { $typeById[[string]$user.id] = [string](Get-CAInvProperty $user 'userType' '') }
         $memberExternal = ($guestTypes | Where-Object { $_ -in @('b2bCollaborationMember', 'b2bDirectConnectUser') }).Count -gt 0
         $guestAmbiguous = @($uncovered | Where-Object { $typeById[$_] -eq 'Guest' -or $memberExternal -or -not $typeById[$_] })
         $uncovered = @($uncovered | Where-Object { $_ -notin $guestAmbiguous })

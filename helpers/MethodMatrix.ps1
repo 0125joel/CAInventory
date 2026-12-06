@@ -1,18 +1,22 @@
-function Read-CaiMethodUsage {
+function Read-CAInvMethodUsage {
     [CmdletBinding()]
     param()
     $window = $null
     try {
-        $mapping = Read-CaiConfig 'kql-auth-method-map'
+        $mapping = Read-CAInvConfig 'kql-auth-method-map'
         if (-not $mapping.map) { throw 'The method translation maps are incomplete.' }
-        $window = Read-CaiLogWindow
+        $window = Read-CAInvLogWindow
         if ($window.Source -ne 'Log Analytics' -or
             'SignInLogs' -notin @($window.Categories) -or
             'NonInteractiveUserSignInLogs' -notin @($window.Categories)) {
-            throw 'A selected diagnostic workspace with interactive and noninteractive sign-in categories is required for measured usage.'
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.InvalidOperationException]::new('A selected diagnostic workspace with interactive and noninteractive sign-in categories is required for measured usage.'),
+                'CAInvNoUsageSource', 'ResourceUnavailable', $null)
         }
-        if (-not (Get-CaiTarget).WorkspaceId) {
-            throw 'The workspace must be selected explicitly (CAInventory.WorkspaceId or the CAI.LogAnalytics connection) for the usage query.'
+        if (-not (Get-CAInvTarget).WorkspaceId) {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.InvalidOperationException]::new('The workspace must be selected explicitly (CAInventory.WorkspaceId or the CA.Inv.LogAnalytics connection) for the usage query.'),
+                'CAInvNoUsageSource', 'ResourceUnavailable', $null)
         }
         $days = [int]$window.Effective
         $query = @"
@@ -26,14 +30,14 @@ union
 | where isnotempty(AuthMethod)
 | summarize Count = count(), LastUse = max(TimeGenerated) by AuthMethod
 "@
-        $usage = @(Read-CaiLogAnalytics -Query $query)
+        $usage = @(Read-CAInvLogAnalytics -Query $query)
         if ($usage.Count -eq 0) { throw 'No authentication method usage rows were returned; zero use cannot be inferred.' }
         $totals = @{}
         $unknown = [System.Collections.Generic.List[string]]::new()
         foreach ($row in $usage) {
-            $name = [string](Get-CaiProperty $row 'AuthMethod' '')
+            $name = [string](Get-CAInvProperty $row 'AuthMethod' '')
             $count = 0
-            if (-not $name -or -not [int]::TryParse([string](Get-CaiProperty $row 'Count'), [ref]$count) -or $count -lt 1) {
+            if (-not $name -or -not [int]::TryParse([string](Get-CAInvProperty $row 'Count'), [ref]$count) -or $count -lt 1) {
                 throw 'A method usage row has no valid name or count.'
             }
             $entry = $mapping.map.PSObject.Properties[$name]
@@ -47,27 +51,27 @@ union
         @{ Measured = $true; Reason = ''; Window = $window; Totals = $totals; Unknown = $unknown.ToArray() }
     }
     catch {
-        @{ Measured = $false; Reason = $_.Exception.Message; Window = $window; Totals = @{}; Unknown = @() }
+        @{ Measured = $false; Reason = $_.Exception.Message; Error = $_; Window = $window; Totals = @{}; Unknown = @() }
     }
 }
 
-function Get-CaiMethodRegistrationMatrix {
+function Get-CAInvMethodRegistrationMatrix {
     [CmdletBinding()]
     param()
-    $policies = @(Read-CaiGraph 'policies/authenticationMethodsPolicy')
+    $policies = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
     if ($policies.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
     $policy = $policies[0]
-    $configs = @(Get-CaiProperty $policy 'authenticationMethodConfigurations' @())
+    $configs = @(Get-CAInvProperty $policy 'authenticationMethodConfigurations' @())
     if ($configs.Count -eq 0) { throw 'No authentication method configurations were returned.' }
-    $strengths = @(Read-CaiGraph 'identity/conditionalAccess/authenticationStrength/policies')
+    $strengths = @(Read-CAInvGraph 'identity/conditionalAccess/authenticationStrength/policies')
     if ($strengths.Count -eq 0) { throw 'Authentication strengths were not returned.' }
-    $users = @(Read-CaiRegistrationReadiness)
+    $users = @(Read-CAInvRegistrationReadiness)
     if ($users.Count -eq 0) { throw 'No member registration details were available.' }
-    $modes = Read-CaiConfig 'policy-method-mode-map'
-    $mapping = Read-CaiConfig 'kql-auth-method-map'
+    $modes = Read-CAInvConfig 'policy-method-mode-map'
+    $mapping = Read-CAInvConfig 'kql-auth-method-map'
     if (-not $modes.methodModes -or -not $mapping.map) { throw 'The method translation maps are incomplete.' }
     $combinations = @(foreach ($strength in $strengths) {
-        Get-CaiProperty $strength 'allowedCombinations' @()
+        Get-CAInvProperty $strength 'allowedCombinations' @()
     })
     if ($combinations.Count -eq 0) { throw 'The authentication strengths have no readable combinations.' }
     $configEntries = [System.Collections.Generic.List[object]]::new()
@@ -80,10 +84,10 @@ function Get-CaiMethodRegistrationMatrix {
 
     for ($i = 0; $i -lt $configs.Count; $i++) {
         $config = $configs[$i]
-        $type = [string](Get-CaiProperty $config '@odata.type' '')
+        $type = [string](Get-CAInvProperty $config '@odata.type' '')
         $id = if ($type) { $type -replace '^#microsoft\.graph\.', '' -replace 'AuthenticationMethodConfiguration$', '' }
-            else { [string](Get-CaiProperty $config 'id' '') }
-        $state = [string](Get-CaiProperty $config 'state' '')
+            else { [string](Get-CAInvProperty $config 'id' '') }
+        $state = [string](Get-CAInvProperty $config 'state' '')
         if (-not $id -or $state -notin @('enabled', 'disabled')) { throw 'A method configuration has no recognized ID or state.' }
         $mode = $modes.methodModes.PSObject.Properties[$id]
         $eligible = $null
@@ -183,16 +187,16 @@ function Get-CaiMethodRegistrationMatrix {
     [pscustomobject]@{
         Policy=$policy; Rows=$rows
         UsersWithoutPreferredMethodField=$usersWithoutPreferred
-        MigrationState=[string](Get-CaiProperty $policy 'policyMigrationState' '')
+        MigrationState=[string](Get-CAInvProperty $policy 'policyMigrationState' '')
     }
 }
 
-function Read-CaiMethodMatrix {
+function Read-CAInvMethodMatrix {
     [CmdletBinding()]
     param()
-    $registration = Get-CaiMethodRegistrationMatrix
-    $usage = Read-CaiMethodUsage
-    if (-not $usage.Measured) { throw $usage.Reason }
+    $registration = Get-CAInvMethodRegistrationMatrix
+    $usage = Read-CAInvMethodUsage
+    if (-not $usage.Measured) { if ($usage.Error) { throw $usage.Error }; throw $usage.Reason }
     $totals = $usage.Totals
     $unknown = @($usage.Unknown)
     $rows = @(foreach ($row in $registration.Rows) {

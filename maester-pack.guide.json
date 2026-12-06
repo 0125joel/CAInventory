@@ -16,7 +16,7 @@
   },
   "Run": {
     "Commands": [
-      { "Text": "Only this pack", "Command": "Invoke-Maester -Pack CAI -SkipBuiltIn" }
+      { "Text": "Only this pack", "Command": "Invoke-Maester -Pack CA.Inv -SkipBuiltIn" }
     ],
     "Options": [
       { "Name": "CAInventory.TenantId", "Text": "Expected tenant GUID. Required for Azure and Log Analytics." },
