@@ -42,14 +42,14 @@ Connect-Maester -Service Graph -TenantId '<tenant-guid>'
 **Full run including Azure & Log Analytics** (all tests):
 
 ```powershell
-Connect-Maester -Service Graph, Azure, CA.Inv.LogAnalytics `
-    -TenantId '<tenant-guid>' `
-    -ServiceSetting @{
-        'CA.Inv.LogAnalytics' = @{
-            TenantId    = '<tenant-guid>'
-            WorkspaceId = '<workspace-customer-guid>'
-        }
-    }
+Connect-Maester -Service Graph, Azure, CA.Inv.LogAnalytics -TenantId '<tenant-guid>'
+```
+
+The connector takes the tenant from the Azure connection and finds the workspace that receives the Entra sign-in logs (`SignInLogs` and `NonInteractiveUserSignInLogs`) through the Entra diagnostic settings. The account needs read access to that workspace (for example Log Analytics Reader). Only when several workspaces receive sign-in logs do you name one:
+
+```powershell
+Connect-Maester -Service Graph, Azure, CA.Inv.LogAnalytics -TenantId '<tenant-guid>' `
+    -ServiceSetting @{ 'CA.Inv.LogAnalytics' = @{ WorkspaceId = '<workspace-customer-guid>' } }
 ```
 
 ### 3. Run the tests
@@ -152,8 +152,9 @@ The opt-in `CA.Inv.LogAnalytics` connector (commercial Azure only, `api.loganaly
 
 1. `-ServiceSetting @{ 'CA.Inv.LogAnalytics' = @{ TenantId = '...'; WorkspaceId = '...' } }`
 2. `Connections.CA.Inv.LogAnalytics` in `maester-config.json`
-3. Environment variables `MAESTER_CAI_LOGANALYTICS_TENANTID` and `MAESTER_CAI_LOGANALYTICS_WORKSPACEID`
+3. Environment variables `MAESTER_CA_INV_LOGANALYTICS_TENANTID` and `MAESTER_CA_INV_LOGANALYTICS_WORKSPACEID`
 4. `GlobalSettings` (`CAInventory.TenantId` and `CAInventory.WorkspaceId`)
+5. Otherwise: the tenant of the Azure connection, and the one workspace that receives the Entra sign-in logs. Several such workspaces is an error that names them.
 
 When values are provided in both the connector and `GlobalSettings`, they must match. The connector declares a `Renew` handler (`Update-CAInvLogAnalyticsToken`) to refresh tokens before expiry (invoked once during validation; Az returned the cached token, so an end-to-end expired-token refresh is not yet independently proven).
 

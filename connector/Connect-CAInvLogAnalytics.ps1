@@ -5,15 +5,50 @@ function Get-CAInvLogAnalyticsToken {
     [pscustomobject]@{ Token = $token.Token; ExpiresOn = ([datetimeoffset]$token.ExpiresOn).UtcDateTime }
 }
 
+function Find-CAInvLogAnalyticsWorkspace {
+    <#
+    .SYNOPSIS
+    Returns the customer ID of the one workspace that receives interactive and noninteractive sign-in logs.
+
+    .DESCRIPTION
+    Reads the Entra diagnostic settings of the current Az context. Exactly one workspace must receive both
+    SignInLogs and NonInteractiveUserSignInLogs; otherwise the caller has to name the workspace.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    $response = Invoke-AzRestMethod -Method GET -Path '/providers/microsoft.aadiam/diagnosticSettings?api-version=2017-04-01-preview' -ErrorAction Stop
+    if ($response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
+        throw "The Entra diagnostic settings could not be read (HTTP $($response.StatusCode)). Pass WorkspaceId to name the workspace."
+    }
+    $ids = @(@(foreach ($setting in @(($response.Content | ConvertFrom-Json -Depth 20).value)) {
+        $workspaceId = [string]$setting.properties.workspaceId
+        $enabled = @($setting.properties.logs | Where-Object { $_.enabled } | ForEach-Object { [string]$_.category })
+        if ($workspaceId -and 'SignInLogs' -in $enabled -and 'NonInteractiveUserSignInLogs' -in $enabled) { $workspaceId }
+    }) | Sort-Object -Unique)
+    if ($ids.Count -eq 0) {
+        throw 'No Entra diagnostic setting sends SignInLogs and NonInteractiveUserSignInLogs to a Log Analytics workspace. Configure one, or pass WorkspaceId.'
+    }
+    if ($ids.Count -gt 1) {
+        throw "Several workspaces receive sign-in logs; pass WorkspaceId for one of: $(($ids | ForEach-Object { ($_ -split '/')[-1] }) -join ', ')."
+    }
+    $workspace = Invoke-AzRestMethod -Method GET -Path "$($ids[0])?api-version=2023-09-01" -ErrorAction Stop
+    $customerId = if ($workspace.StatusCode -ge 200 -and $workspace.StatusCode -lt 300) { [string]($workspace.Content | ConvertFrom-Json -Depth 20).properties.customerId }
+    if (-not $customerId) { throw "Workspace '$(($ids[0] -split '/')[-1])' could not be read. Pass WorkspaceId to name it." }
+    return $customerId
+}
+
 function Connect-CAInvLogAnalytics {
     <#
     .SYNOPSIS
     Connects the CA.Inv.LogAnalytics service with the current Az context.
 
     .DESCRIPTION
-    TenantId and WorkspaceId come from -ServiceSetting, the MAESTER_CAI_LOGANALYTICS_* environment variables or
+    TenantId and WorkspaceId come from -ServiceSetting, the MAESTER_CA_INV_LOGANALYTICS_* environment variables or
     Connections.CA.Inv.LogAnalytics in maester-config.json. When they are not given, the CAInventory.TenantId and
     CAInventory.WorkspaceId settings are used. A setting that disagrees with a given value is an error.
+    Without either, the tenant is the one of the Az context and the workspace is the one that receives the Entra
+    sign-in logs (Find-CAInvLogAnalyticsWorkspace).
     #>
     [CmdletBinding()]
     param(
@@ -33,11 +68,11 @@ function Connect-CAInvLogAnalytics {
     if ($WorkspaceId -and $settingWorkspace -and $WorkspaceId -ne $settingWorkspace) {
         throw 'The WorkspaceId of the connection and the CAInventory.WorkspaceId setting differ.'
     }
-    $tenant = if ($TenantId) { $TenantId } else { $settingTenant }
-    $workspace = if ($WorkspaceId) { $WorkspaceId } else { $settingWorkspace }
-    if (-not $tenant -or $tenant -ne $context.Tenant.Id) {
-        throw 'The tenant (TenantId or CAInventory.TenantId) must be set and match the connected Azure tenant.'
+    $tenant = if ($TenantId) { $TenantId } elseif ($settingTenant) { $settingTenant } else { [string]$context.Tenant.Id }
+    if ($tenant -ne $context.Tenant.Id) {
+        throw 'The tenant (TenantId or CAInventory.TenantId) must match the connected Azure tenant.'
     }
+    $workspace = if ($WorkspaceId) { $WorkspaceId } elseif ($settingWorkspace) { $settingWorkspace } else { Find-CAInvLogAnalyticsWorkspace }
     $workspaceGuid = [guid]::Empty
     if (-not [guid]::TryParse($workspace, [ref]$workspaceGuid) -or $workspaceGuid -eq [guid]::Empty) {
         throw 'The workspace (WorkspaceId or CAInventory.WorkspaceId) must be a Log Analytics workspace customer ID (GUID).'

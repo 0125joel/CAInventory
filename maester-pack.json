@@ -77,7 +77,7 @@
     "CAInventory.WorkspaceId": {
       "Type": "string",
       "Default": "",
-      "Description": "Log Analytics workspace customer ID (GUID)."
+      "Description": "Log Analytics workspace customer ID (GUID). When unset, the CA.Inv.LogAnalytics connector uses the one workspace that receives the Entra sign-in logs."
     },
     "CAInventory.LookbackDays": {
       "Type": "int",

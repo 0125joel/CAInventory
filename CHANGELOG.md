@@ -22,6 +22,7 @@ Fewer `Investigate` results: a test that can measure the answer now ends as `Pas
 - New setting `CAInventory.ManualConfirmations` (`TestId=yyyy-MM-dd`): a recorded manual review turns `Auth-15`, `Emergency-06` and `Govern-02` into `Passed` for 365 days.
 - `Device-11` skips when every app-protection policy targets only platforms other than iOS and Android. `Condition-06` ignores disabled policies.
 - Without `CAInventory.TenantId` or a `CA.Inv.LogAnalytics` tenant, ARM reads use the tenant of the Graph connection. Before, `Auth-05` to `Auth-07` and `Evidence-04` to `Evidence-06` skipped as not connected to Azure even when Azure was connected to the same tenant.
+- `Connect-Maester -Service CA.Inv.LogAnalytics` needs no settings any more: the tenant comes from the Azure connection and the workspace from the Entra diagnostic settings. The environment variables are `MAESTER_CA_INV_LOGANALYTICS_*` (the README still named the old `MAESTER_CAI_*`).
 - `Device-03` skips when no Intune managed devices exist, instead of failing on 0 of 0.
 - `Govern-05` no longer fails on `Report-01`, which is not a control and has no catalog entry.
 
