@@ -692,7 +692,7 @@ function New-CAInvRegistrationHtml {
     }
     if (-not $measured) {
         $reason = [string](Get-CAInvReportValue $usage 'Reason' '')
-        if (-not $reason -or $reason -match '(?i)CA\.Inv\.LogAnalytics|not connected|connector|connection') { $reason = 'Not measured - CA.Inv.LogAnalytics not connected' }
+        if (-not $reason -or $reason -match '(?i)CA\.Inv\.LogAnalytics|not connected|connector|connection') { $reason = 'Not measured - Log Analytics not reachable (connect Azure)' }
         [void]$banners.AppendLine('<div class="callout">Observed usage not measured: ' + (ConvertTo-CAInvHtmlText $reason) + '</div>')
     }
     $matrixError = [string](Get-CAInvReportValue $matrix 'Error' '')

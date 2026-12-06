@@ -3,10 +3,10 @@ A method with demonstrable usage that does not appear in the allowedCombinations
 **How to read the result**
 - **Passed:** Every observed method matches at least one returned strength combination, and no usage is unmapped or without a policy row.
 - **Investigate:** No failing method was found, but some observed methods or strength mappings are unknown, an observed method has no policy row, or the matrix inputs could not be read.
-- **Skipped:** no Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset), `CA.Inv.LogAnalytics` is not connected, or no diagnostic workspace with interactive and noninteractive sign-in categories is available for measured usage.
+- **Skipped:** no Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset), Log Analytics is not reachable through Azure or `CA.Inv.LogAnalytics`, or no diagnostic workspace with interactive and noninteractive sign-in categories is available for measured usage.
 - **Failed:** An observed method has no mapped mode in any returned strength combination (checked first, so it wins over Investigate).
 
-**Needs:** The same inputs as the method matrix: Graph (authentication methods policy, authentication strengths, `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups); Azure ARM (`Read-CAInvArm`); Log Analytics (`CA.Inv.LogAnalytics` connection); settings `CAInventory.LookbackDays`, `CAInventory.WorkspaceId`, optional `CAInventory.TenantId`.
+**Needs:** The same inputs as the method matrix: Graph (authentication methods policy, authentication strengths, `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups); Azure ARM (`Read-CAInvArm`); Log Analytics (through the Azure connection, or the optional `CA.Inv.LogAnalytics` connection); settings `CAInventory.LookbackDays`, `CAInventory.WorkspaceId`, optional `CAInventory.TenantId`.
 
 **Not proven:** It does not establish that the strength is enforced or that all usage was collected.
 

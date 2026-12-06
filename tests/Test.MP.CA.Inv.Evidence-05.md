@@ -8,7 +8,7 @@ The window you can actually use for usage analysis. If there's a readable Log An
 - **Investigate:** the window cannot be determined (invalid lookback or retention, several diagnostic workspaces without a selected one, a configured workspace not found, an ARM read fails).
 - **Skipped:** no Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset) (Maester reason NotConnectedAzure).
 
-**Needs:** Azure ARM via Read-CAInvArm (Entra diagnostic settings, workspace, SigninLogs table), with an Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset). Maester settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId` (or the `CA.Inv.LogAnalytics` connection) to select a workspace. SigninLogs table retention is used when set, otherwise the workspace default. Without diagnostic workspace: Graph `subscribedSkus` (30 days with Entra ID P1, else 7).
+**Needs:** Azure ARM via Read-CAInvArm (Entra diagnostic settings, workspace, SigninLogs table), with an Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset). Maester settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId` (or the `CA.Inv.LogAnalytics` connection) to pin a workspace; when empty, the one workspace that receives the Entra sign-in logs is used. SigninLogs table retention is used when set, otherwise the workspace default. Without diagnostic workspace: Graph `subscribedSkus` (30 days with Entra ID P1, else 7).
 
 **Not proven:** retention does not establish log collection or queryable history.
 

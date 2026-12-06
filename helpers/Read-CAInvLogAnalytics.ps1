@@ -1,12 +1,13 @@
 function Read-CAInvLogAnalytics {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string] $Query)
-    if (-not (Test-CAInvLogAnalyticsConnection)) {
+    # The CA.Inv.LogAnalytics connection wins; without it the Azure connection is used.
+    $state = if (Test-CAInvLogAnalyticsConnection) { Get-MtConnectionState -Service 'CA.Inv.LogAnalytics' } else { Get-CAInvAzureLogAnalyticsState }
+    if (-not $state) {
         throw [System.Management.Automation.ErrorRecord]::new(
-            [System.InvalidOperationException]::new('CA.Inv.LogAnalytics is not connected to the configured tenant and workspace, or its token has expired.'),
+            [System.InvalidOperationException]::new('Log Analytics cannot be read: connect Azure to the tenant, and name the workspace when several receive sign-in logs.'),
             'CAInvNotConnectedLogAnalytics', 'ConnectionError', $null)
     }
-    $state = Get-MtConnectionState -Service 'CA.Inv.LogAnalytics'
     # The cache is only set while MP.CA.Inv.Report-01 runs; the key includes the workspace.
     $cacheKey = $null
     if ($script:CAInvReadCache) {
@@ -38,4 +39,24 @@ function Read-CAInvLogAnalytics {
     })
     if ($cacheKey) { $script:CAInvReadCache[$cacheKey] = $result }
     $result
+}
+
+function Get-CAInvAzureLogAnalyticsState {
+    <#
+    .SYNOPSIS
+    Returns a Log Analytics token and workspace from the Azure connection, or $null when that is not possible.
+    #>
+    [CmdletBinding()]
+    param()
+    $context = try { Get-AzContext -ErrorAction Stop } catch { $null }
+    $target = Get-CAInvTarget -ResolveWorkspace
+    if (-not $context -or $context.Environment.Name -ne 'AzureCloud' -or -not $target.WorkspaceId -or $context.Tenant.Id -ne $target.TenantId) { return $null }
+    $cached = $script:CAInvAzureLogAnalytics
+    if ($cached -and $cached.TenantId -eq $target.TenantId -and $cached.WorkspaceId -eq $target.WorkspaceId -and
+        [datetimeoffset]$cached.ExpiresOn -gt [datetimeoffset]::UtcNow.AddMinutes(5)) { return $cached }
+    $token = try { Get-CAInvLogAnalyticsToken } catch { Write-Verbose $_.Exception.Message; return $null }
+    $script:CAInvAzureLogAnalytics = [pscustomobject]@{
+        Token = $token.Token; ExpiresOn = $token.ExpiresOn; TenantId = $target.TenantId; WorkspaceId = $target.WorkspaceId
+    }
+    $script:CAInvAzureLogAnalytics
 }

@@ -72,12 +72,12 @@
     "CAInventory.TenantId": {
       "Type": "string",
       "Default": "",
-      "Description": "Expected tenant GUID. Optional for Graph-only tests; when set here or through the CA.Inv.LogAnalytics connection, the Graph and Az contexts must match it. When not set, Azure reads use the tenant of the Graph connection; the CA.Inv.LogAnalytics connection still needs it (here or in the connection)."
+      "Description": "Expected tenant GUID. Optional for Graph-only tests; when set here or through the CA.Inv.LogAnalytics connection, the Graph and Az contexts must match it. When not set, Azure reads use the tenant of the Graph connection."
     },
     "CAInventory.WorkspaceId": {
       "Type": "string",
       "Default": "",
-      "Description": "Log Analytics workspace customer ID (GUID). When unset, the CA.Inv.LogAnalytics connector uses the one workspace that receives the Entra sign-in logs."
+      "Description": "Log Analytics workspace customer ID (GUID). When unset, the workspace that receives the Entra sign-in logs is found through the Azure connection."
     },
     "CAInventory.LookbackDays": {
       "Type": "int",

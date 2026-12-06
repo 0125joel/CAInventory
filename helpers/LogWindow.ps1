@@ -9,7 +9,7 @@ function Read-CAInvLogWindow {
     }
     $settings = @($diagnostics.value)
     $ids = @($settings | ForEach-Object { Get-CAInvProperty $_ 'properties.workspaceId' '' } | Where-Object { $_ } | Sort-Object -Unique)
-    $configured = [string](Get-CAInvTarget).WorkspaceId
+    $configured = [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId
     if ($ids.Count -eq 0) {
         if ($configured) { throw 'The configured workspace is not present in the diagnostic settings.' }
         $license = Get-CAInvLicense

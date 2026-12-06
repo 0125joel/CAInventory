@@ -37,7 +37,7 @@ function Complete-CAInvTest {
                 return Complete-CAInvTest -Skipped -SkippedBecause NotConnectedAzure -Summary $Summary
             }
             if ($skipId -like 'CAInvNotConnectedLogAnalytics*') {
-                return Complete-CAInvTest -Skipped -SkipReason 'Not connected to CA.Inv.LogAnalytics.' -Summary $Summary
+                return Complete-CAInvTest -Skipped -SkipReason 'Log Analytics not reachable: connect Azure (or CA.Inv.LogAnalytics).' -Summary $Summary
             }
             if ($skipId -like 'CAInvNoUsageSource*') {
                 return Complete-CAInvTest -Skipped -SkipReason 'No Log Analytics usage source is available.' -Summary $Summary

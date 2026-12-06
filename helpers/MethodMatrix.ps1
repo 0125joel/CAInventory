@@ -13,9 +13,9 @@ function Read-CAInvMethodUsage {
                 [System.InvalidOperationException]::new('A selected diagnostic workspace with interactive and noninteractive sign-in categories is required for measured usage.'),
                 'CAInvNoUsageSource', 'ResourceUnavailable', $null)
         }
-        if (-not (Get-CAInvTarget).WorkspaceId) {
+        if (-not (Get-CAInvTarget -ResolveWorkspace).WorkspaceId) {
             throw [System.Management.Automation.ErrorRecord]::new(
-                [System.InvalidOperationException]::new('The workspace must be selected explicitly (CAInventory.WorkspaceId or the CA.Inv.LogAnalytics connection) for the usage query.'),
+                [System.InvalidOperationException]::new('The workspace must be selected explicitly (CAInventory.WorkspaceId, the CA.Inv.LogAnalytics connection or the one workspace that receives the Entra sign-in logs) for the usage query.'),
                 'CAInvNoUsageSource', 'ResourceUnavailable', $null)
         }
         $days = [int]$window.Effective

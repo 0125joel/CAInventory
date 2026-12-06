@@ -42,10 +42,10 @@ Connect-Maester -Service Graph -TenantId '<tenant-guid>'
 **Full run including Azure & Log Analytics** (all tests):
 
 ```powershell
-Connect-Maester -Service Graph, Azure, CA.Inv.LogAnalytics -TenantId '<tenant-guid>'
+Connect-Maester -Service Graph, Azure -TenantId '<tenant-guid>'
 ```
 
-The connector takes the tenant from the Azure connection and finds the workspace that receives the Entra sign-in logs (`SignInLogs` and `NonInteractiveUserSignInLogs`) through the Entra diagnostic settings. The account needs read access to that workspace (for example Log Analytics Reader). Only when several workspaces receive sign-in logs do you name one:
+With Azure connected, the pack reads Log Analytics through that connection and finds the workspace that receives the Entra sign-in logs (`SignInLogs` and `NonInteractiveUserSignInLogs`) via the Entra diagnostic settings. The account needs read access to that workspace (for example Log Analytics Reader). When several workspaces receive sign-in logs, pin one using the setting `CAInventory.WorkspaceId` (refer to the settings table) or with the optional connector:
 
 ```powershell
 Connect-Maester -Service Graph, Azure, CA.Inv.LogAnalytics -TenantId '<tenant-guid>' `
@@ -80,7 +80,7 @@ Invoke-Maester -Pack CA.Inv -SkipBuiltIn -TestId @('MP.CA.Inv.Auth-05', 'MP.CA.I
 - **Rollout waves**: per wave (Emergency accounts, Admins, End users) and per policy type, the conditions, their status (`Ready`, `Gap`, `Review required`, `Not assessed`) and whether the wave may open. Each check shows its `MP.CA.Inv` test and the Maester outcome.
   - `Emergency-06` (manual procedure) needs manual confirmation and does not block a wave on its own.
   - For the conditions about phishing-resistant admins and MFA registration, the user list decides the status. One unregistered end user therefore does not hold back the admin wave.
-- **Registration & methods**: every member user with admin status, MFA registration, phishing-resistant method, method minimum, strongest and preferred method, last successful sign-in and registered methods. The page has filters, sorting and CSV export. It also shows the method matrix with observed sign-ins from Log Analytics. Without the `CA.Inv.LogAnalytics` connection that matrix shows `Not measured`, never `0`.
+- **Registration & methods**: every member user with admin status, MFA registration, phishing-resistant method, method minimum, strongest and preferred method, last successful sign-in and registered methods. The page has filters, sorting and CSV export. It also shows the method matrix with observed sign-ins from Log Analytics. Without Log Analytics (no Azure connection or no sign-in workspace) that matrix shows `Not measured`, never `0`.
 - **Last sign-in** needs Microsoft Entra ID P1 and `AuditLog.Read.All`. Without them the column shows `Unknown`.
 - **Theme**: the pages follow the system light or dark setting. A theme chosen manually inside Maester is not followed.
 - **Runtime**: `Report-01` evaluates the 22 checks the waves depend on again, using the same functions as their own rows, within one read cache. This includes the long-running `Auth-07` and `Device-11`, so the run takes longer.
@@ -148,7 +148,7 @@ All pack settings are declared in `maester-pack.json` and configured under `Glob
 
 ### `CA.Inv.LogAnalytics` connector configuration precedence
 
-The opt-in `CA.Inv.LogAnalytics` connector (commercial Azure only, `api.loganalytics.io`) accepts `TenantId` and `WorkspaceId` from:
+Log Analytics works through the Azure connection. The optional `CA.Inv.LogAnalytics` connector (commercial Azure only, `api.loganalytics.io`) only pins the tenant and workspace, and accepts `TenantId` and `WorkspaceId` from:
 
 1. `-ServiceSetting @{ 'CA.Inv.LogAnalytics' = @{ TenantId = '...'; WorkspaceId = '...' } }`
 2. `Connections.CA.Inv.LogAnalytics` in `maester-config.json`
@@ -158,6 +158,8 @@ The opt-in `CA.Inv.LogAnalytics` connector (commercial Azure only, `api.loganaly
 
 When values are provided in both the connector and `GlobalSettings`, they must match. The connector declares a `Renew` handler (`Update-CAInvLogAnalyticsToken`) to refresh tokens before expiry (invoked once during validation; Az returned the cached token, so an end-to-end expired-token refresh is not yet independently proven).
 
+Without the connector, the pack uses the Azure connection with `CAInventory.WorkspaceId` or, when that is empty, the discovered workspace. It renews that token itself.
+
 ---
 
 ## Test Families & Coverage
@@ -166,13 +168,13 @@ When values are provided in both the connector and `GlobalSettings`, they must m
 | --- | --- | ---: | --- | --- |
 | **Foundation** | `MP.CA.Inv.Foundation-01`..`15` *(excl. 08)* | 14 | Licensing, Security Defaults, CA policy inventory, exclusions, report-only baseline | Graph |
 | **Identity** | `MP.CA.Inv.Identity-01`..`20` | 20 | Privileged roles, PIM activation, synced/guest/workload accounts, service principals | Graph (`IncludeSensitiveMethodDetails` for `Identity-17`) |
-| **Auth** | `MP.CA.Inv.Auth-01`..`18` | 18 | Auth methods migration, strengths, registration campaign/readiness, method usage matrix | Graph; Azure + `CA.Inv.LogAnalytics` for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-16` |
+| **Auth** | `MP.CA.Inv.Auth-01`..`18` | 18 | Auth methods migration, strengths, registration campaign/readiness, method usage matrix | Graph; Azure (Log Analytics through the Azure connection) for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-16` |
 | **Device** | `MP.CA.Inv.Device-01`..`11` | 11 | Intune enrollment, compliance policies, grace/validity windows, MAM / App Protection | Graph (Intune license/scopes) |
 | **Condition** | `MP.CA.Inv.Condition-01`..`12` | 12 | Named locations, legacy auth, authentication flows, client apps, risk & session controls | Graph |
 | **Emergency** | `MP.CA.Inv.Emergency-01`..`09` | 9 | Break-glass account count, exclusions, MFA/phishing-resistant auth, recent sign-in activity | Graph + `EmergencyAccountId` or `EmergencyAccountUpn` |
-| **Evidence** | `MP.CA.Inv.Evidence-01`..`09` | 9 | CA evaluation coverage, sign-in log retention, diagnostic settings, risk policy evidence | Graph; Azure + `CA.Inv.LogAnalytics` for `Evidence-04..06` |
+| **Evidence** | `MP.CA.Inv.Evidence-01`..`09` | 9 | CA evaluation coverage, sign-in log retention, diagnostic settings, risk policy evidence | Graph; Azure (Log Analytics through the Azure connection) for `Evidence-04..06` |
 | **Govern** | `MP.CA.Inv.Govern-01`, `02`, `04`, `05` | 4 | Policy change governance, lifecycle/deprecation dates, review hygiene | Graph |
-| **Report** *(not a control)* | `MP.CA.Inv.Report-01` | 1 | Rollout waves and Registration & methods pages in the Maester report | Graph; LongRunning. Method matrix needs `CA.Inv.LogAnalytics` |
+| **Report** *(not a control)* | `MP.CA.Inv.Report-01` | 1 | Rollout waves and Registration & methods pages in the Maester report | Graph; LongRunning. Method matrix needs Log Analytics (Azure) |
 
 Each test ships with a matching `.md` file (`native/tests/Test.MP.CA.Inv.<ID>.md`) explaining what is measured, why it matters, and how to remediate.
 
@@ -230,7 +232,7 @@ Important design and measurement caveats:
 
 | Symptom | Likely cause & fix |
 | --- | --- |
-| `'CA.Inv.LogAnalytics' is not a service Maester knows` | Install the pack first (`Install-MtPack -Source . -Scope User`) before calling `Connect-Maester -Service CA.Inv.LogAnalytics`. |
+| `'CA.Inv.LogAnalytics' is not a service Maester knows` | Install the pack first (`Install-MtPack -Source . -Scope User`) before calling `Connect-Maester -Service CA.Inv.LogAnalytics`. (The connector is optional; `-Service Graph, Azure` is enough.) |
 | `Maester 2.3.0 is also installed` warning | Remove older 2.x versions with `Uninstall-Module Maester -MaximumVersion 2.99.99 -AllVersions` and restart PowerShell. |
 | `Emergency-02..09` are `Skipped` and `Emergency-01` asks for review | Configure `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` in `GlobalSettings`. |
 | No report pages in the Maester report | Run with `-Pack CA.Inv`, or add `MP.CA.Inv.Report-01` to `-TestId`. Pages are omitted with `-RedactUserIdentity` and when `CAInventory.AttachReport` is `false`. |
@@ -246,7 +248,7 @@ Important design and measurement caveats:
 ├── maester-pack.json            # Pack manifest, scopes, connector & settings schema
 ├── README.md                    # This guide
 ├── config/                      # Static method, strength, KQL and lifecycle maps
-├── connector/                   # Opt-in CA.Inv.LogAnalytics Maester connector
+├── connector/                   # Optional CA.Inv.LogAnalytics Maester connector (workspace override)
 ├── helpers/                     # Shared Graph, ARM, KQL and evaluation helpers, plus RolloutEngine.ps1, ReportData.ps1 and ReportBuilder.ps1 for the report pages
 └── tests/                       # Test.MP.CA.Inv.*.ps1 files + matching .md docs
     ├── suite.json               # Suite manifest declaring the mcsb-v2 framework
