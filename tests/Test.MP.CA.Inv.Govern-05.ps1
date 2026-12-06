@@ -44,6 +44,8 @@ function Test-MpCAInvGovern05 {
             $id = [string]$metadata.Id
             if (-not $id.StartsWith('MP.CA.Inv.')) { $problems.Add("$($file.Name) has an invalid test ID."); continue }
             $checkId = $id.Substring('MP.CA.Inv.'.Length)
+            # Report-01 attaches the report pages; it is not a control and has no catalog entry.
+            if ($checkId -eq 'Report-01') { continue }
             if (-not $checks.ContainsKey($checkId)) { $problems.Add("$id has no source catalog entry."); continue }
             if ($seen.ContainsKey($checkId)) { $problems.Add("$id is implemented more than once."); continue }
             $seen[$checkId] = $true

@@ -21,6 +21,7 @@ Fewer `Investigate` results: a test that can measure the answer now ends as `Pas
 - Only deleted groups referenced gives `Skipped` (`Identity-06`, `Identity-08`, `Auth-10`); `Auth-09` and `Auth-10` no longer review because of deleted groups. Foundation-05 reports the deleted references.
 - New setting `CAInventory.ManualConfirmations` (`TestId=yyyy-MM-dd`): a recorded manual review turns `Auth-15`, `Emergency-06` and `Govern-02` into `Passed` for 365 days.
 - `Device-11` skips when every app-protection policy targets only platforms other than iOS and Android. `Condition-06` ignores disabled policies.
+- `Govern-05` no longer fails on `Report-01`, which is not a control and has no catalog entry.
 
 ## 0.1.0
 
