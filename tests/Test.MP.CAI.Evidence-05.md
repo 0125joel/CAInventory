@@ -3,8 +3,10 @@ The window you can actually use for usage analysis. If there's a readable Log An
 **Review question:** Is this lookback window enough to be able to demonstrate the rollout?
 
 **How to read the result**
-- **Passed:** the effective retention is at least the requested `CAInventory.LookbackDays`. Without a diagnostic workspace the Graph retention (7 or 30 days) applies, so a longer lookback gives Investigate.
-- **Investigate:** the retention is shorter than requested; the window cannot be determined (invalid lookback or retention, several diagnostic workspaces without a selected one, a configured workspace not found, an ARM read fails).
+- **Passed:** the effective retention is at least the requested `CAInventory.LookbackDays`. Without a diagnostic workspace the Graph retention (7 or 30 days) applies, so a longer lookback gives Failed.
+- **Failed:** the retention is shorter than requested.
+- **Investigate:** the window cannot be determined (invalid lookback or retention, several diagnostic workspaces without a selected one, a configured workspace not found, an ARM read fails).
+- **Skipped:** no Azure context matching `CAInventory.TenantId` (Maester reason NotConnectedAzure).
 
 **Needs:** Azure ARM via Read-CaiArm (Entra diagnostic settings, workspace, SigninLogs table), with an Azure context matching `CAInventory.TenantId`. Maester settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId` (or the `CAI.LogAnalytics` connection) to select a workspace. SigninLogs table retention is used when set, otherwise the workspace default. Without diagnostic workspace: Graph `subscribedSkus` (30 days with Entra ID P1, else 7).
 

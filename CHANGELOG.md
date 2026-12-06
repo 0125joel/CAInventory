@@ -2,6 +2,20 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CAI`).
 
+## Unreleased
+
+Fewer `Investigate` results: a test that can measure the answer now ends as `Passed` or `Failed`, and a test that did not run ends as `Skipped`.
+
+- No Azure context, `CAI.LogAnalytics` not connected, or no sign-in workspace for measured usage gives `Skipped` instead of `Investigate` (`Auth-05` to `Auth-07`, `Evidence-04` to `Evidence-06`). No Azure context uses Maester's `NotConnectedAzure` reason.
+- No emergency accounts configured gives `Skipped` (`Emergency-02` to `Emergency-05`, `Emergency-07` to `Emergency-09`). `Emergency-01` stays the single review signal.
+- Nothing observed in the window gives `Passed` (`Condition-09`, `Evidence-03`, `Evidence-08`). No sign-ins at all gives `Skipped`.
+- Microsoft defaults count as measured: no Password Rule Settings gives `Passed` (`Auth-16`, `Auth-17`).
+- New `Failed` paths: retention shorter than requested or only Graph retention (`Evidence-05`, `Evidence-06`), all-users policy without exclusions (`Foundation-07`, legacy-only policies ignored), administrators without a phishing-resistant method (`Auth-12`), device registration without MFA (`Device-07`), traffic covered only by report-only policies (`Evidence-02`), CA management actions without a protected action (`Identity-13`), PIM activation without MFA, enforced authentication context or justification (`Identity-11`).
+- `Identity-11` now checks that an authentication context is backed by an enabled CA policy that requires MFA or an authentication strength.
+- Only deleted groups referenced gives `Skipped` (`Identity-06`, `Identity-08`, `Auth-10`); `Auth-09` and `Auth-10` no longer review because of deleted groups. Foundation-05 reports the deleted references.
+- New setting `CAInventory.ManualConfirmations` (`TestId=yyyy-MM-dd`): a recorded manual review turns `Auth-15`, `Emergency-06` and `Govern-02` into `Passed` for 365 days.
+- `Device-11` skips when every app-protection policy targets only platforms other than iOS and Android. `Condition-06` ignores disabled policies.
+
 ## 0.1.0
 
 First release of the pack for Maester 3.

@@ -3,9 +3,10 @@ SSPR is only partly readable via Graph: the enablement status, target audience, 
 **Review question:** Is self-service password reset set up as intended?
 
 **How to read the result**
-- **Investigate:** Always. The test reads nothing and asks for a manual check.
+- **Passed:** `CAInventory.ManualConfirmations` contains `MP.CAI.Auth-15=yyyy-MM-dd` with a date in the last 365 days. The pack records the review; it does not verify the content.
+- **Investigate:** No valid confirmation is recorded, so a manual check is needed.
 
-**Needs:** Nothing; no Graph, ARM or Log Analytics read and no Maester settings.
+**Needs:** No Graph, ARM or Log Analytics read. Optional Maester setting `CAInventory.ManualConfirmations`.
 
 **Not proven:** Graph does not establish enablement, targeting and password writeback.
 

@@ -3,8 +3,8 @@ Continuous Access Evaluation revokes a session almost immediately when an accoun
 **Review question:** Do you want to leave Continuous Access Evaluation as is for this policy?
 
 **How to read the result**
-- **Passed:** no policy, in any state, specifies a CAE mode other than `strictEnforcement`.
-- **Investigate:** at least one policy specifies another mode (disabled, strict-location or unrecognized), or the policies could not be read.
+- **Passed:** No enabled policy specifies a CAE mode other than strictEnforcement.
+- **Investigate:** At least one enabled policy specifies another mode (disabled, strict-location or unrecognized), or the policies could not be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies` (beta); `CAInventory.TenantId` (optional, checked against the connected tenant).
 

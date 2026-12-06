@@ -11,6 +11,14 @@ function Test-MpCaiIdentity11 {
         $definitions = @(Read-CaiGraph -Uri 'roleManagement/directory/roleDefinitions?$select=id,displayName,templateId' -ApiVersion v1.0)
         $targets = @($definitions | Where-Object { $_.displayName -in $names })
         if ($targets.Count -eq 0) { $targets = @([pscustomobject]@{ id='62e90394-69f5-4237-9190-012177145e10'; displayName='Global Administrator' }) }
+        # An authentication context only protects activation when an enabled CA policy targets it with MFA or an authentication strength.
+        $enforcedContexts = @(foreach ($policy in @(Read-CaiGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)) {
+            if ($policy.state -ne 'enabled') { continue }
+            $mfa = @(Get-CaiProperty -InputObject $policy -Path 'grantControls.builtInControls' -Default @()) -contains 'mfa'
+            $strength = [bool](Get-CaiProperty -InputObject $policy -Path 'grantControls.authenticationStrength.id' -Default '')
+            if (-not ($mfa -or $strength)) { continue }
+            @(Get-CaiProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @())
+        })
         $unreadable = [System.Collections.Generic.List[string]]::new()
         $firstError = $null
         $evidence = @(foreach ($target in $targets) {
@@ -32,23 +40,32 @@ function Test-MpCaiIdentity11 {
             $enablement = $rules | Where-Object id -eq 'Enablement_EndUser_Assignment' | Select-Object -First 1
             $context = $rules | Where-Object id -eq 'AuthenticationContext_EndUser_Assignment' | Select-Object -First 1
             $enabled = @(Get-CaiProperty -InputObject $enablement -Path 'enabledRules' -Default @())
+            $contextOn = [bool](Get-CaiProperty -InputObject $context -Path 'isEnabled' -Default $false)
+            $claim = [string](Get-CaiProperty -InputObject $context -Path 'claimValue' -Default '')
             [pscustomobject]@{
                 Role=$target.displayName; Mfa=($enabled -contains 'MultiFactorAuthentication')
-                AuthenticationContext=[bool](Get-CaiProperty -InputObject $context -Path 'isEnabled' -Default $false)
+                AuthenticationContext=$contextOn
+                ContextId=$claim
+                ContextEnforcedByCa=($contextOn -and $claim -and $enforcedContexts -contains $claim)
                 Justification=($enabled -contains 'Justification')
             }
         })
         $unreadableNote = if ($unreadable.Count -gt 0) { " $($unreadable.Count) of $($targets.Count) role policies could not be read ($($unreadable -join ', ')); first error: $firstError" } else { '' }
         if ($evidence.Count -eq 0) {
-            return Complete-CaiTest -Investigate -Summary "No role activation policy could be read.$unreadableNote"
+            return Complete-CaiTest -Skipped -SkipReason 'No PIM role policy readable' -Summary "No role activation policy could be read.$unreadableNote"
         }
-        if (@($evidence | Where-Object { -not $_.Mfa -and -not $_.AuthenticationContext }).Count -gt 0) {
-            return Complete-CaiTest -Passed $false -Summary "At least one recommended privileged role requires neither MFA nor an authentication context on PIM activation.$unreadableNote" -Evidence $evidence
+        $noStepUp = @($evidence | Where-Object { -not $_.Mfa -and -not $_.ContextEnforcedByCa })
+        $noJustification = @($evidence | Where-Object { -not $_.Justification })
+        if ($noStepUp.Count -gt 0 -or $noJustification.Count -gt 0) {
+            $parts = @()
+            if ($noStepUp.Count -gt 0) { $parts += "$($noStepUp.Count) role(s) require neither MFA nor an authentication context backed by an enabled CA policy with MFA or an authentication strength" }
+            if ($noJustification.Count -gt 0) { $parts += "$($noJustification.Count) role(s) do not require a justification" }
+            return Complete-CaiTest -Passed $false -Summary "On PIM activation, $($parts -join '; ').$unreadableNote" -Evidence $evidence
         }
-        if ($unreadable.Count -gt 0 -or @($evidence | Where-Object { -not $_.Mfa -or -not $_.Justification }).Count -gt 0) {
-            return Complete-CaiTest -Investigate -Summary "Confirm authentication-context enforcement behind context-only activations, review missing justification requirements and any unreadable role policies.$unreadableNote" -Evidence $evidence
+        if ($unreadable.Count -gt 0) {
+            return Complete-CaiTest -Investigate -Summary "Every readable role policy requires step-up and justification, but some role policies could not be read.$unreadableNote" -Evidence $evidence
         }
-        Complete-CaiTest -Passed $true -Summary 'Every assessed recommended privileged role requires MFA and justification on activation.' -Evidence $evidence
+        Complete-CaiTest -Passed $true -Summary 'Every assessed recommended privileged role requires MFA, or an authentication context enforced by an enabled CA policy, and a justification on activation.' -Evidence $evidence
     }
     catch { Complete-CaiTest -Investigate -Summary "PIM activation-policy assessment incomplete: $($_.Exception.Message)" }
 }

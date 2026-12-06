@@ -5,7 +5,7 @@ function Test-MpCaiEmergency04 {
     param()
     try {
         $accounts = @(Read-CaiEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CaiTest -Investigate -Summary 'Configure the emergency-account set before assessing campaign targeting.' }
+        if ($accounts.Count -eq 0) { return Complete-CaiTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess campaign targeting.' }
         $policies = @(Read-CaiGraph -Uri 'policies/authenticationMethodsPolicy' -ApiVersion v1.0)
         if ($policies.Count -ne 1) { throw 'Authentication methods policy was not returned.' }
         $campaign = Get-CaiProperty -InputObject $policies[0] -Path 'registrationEnforcement.authenticationMethodsRegistrationCampaign' -Default $null

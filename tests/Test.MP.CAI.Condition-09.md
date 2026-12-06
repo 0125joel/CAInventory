@@ -3,9 +3,10 @@ Counts observed sign-ins with a legacy client (IMAP, POP, SMTP, MAPI, ActiveSync
 **Review question:** Is this legacy traffic known, and can it be turned off?
 
 **How to read the result**
-- **Passed:** this test does not return Passed.
-- **Failed:** at least one successful sign-in used a known legacy client (unknown client types are excluded).
-- **Investigate:** no sign-ins were returned, no successful legacy-client sign-in was observed, or the data could not be read.
+- **Passed:** No successful sign-ins used known legacy clients in the observed log entries.
+- **Failed:** At least one successful sign-in used a known legacy client (unknown client types are excluded).
+- **Skipped:** No sign-in data was returned; legacy usage cannot be assessed.
+- **Investigate:** The data could not be read.
 
 **Needs:** Graph `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90); `CAInventory.TenantId` (optional, checked against the connected tenant).
 

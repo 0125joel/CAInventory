@@ -5,7 +5,7 @@ function Test-MpCaiEmergency05 {
     param()
     try {
         $accounts = @(Read-CaiEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CaiTest -Investigate -Summary 'Configure the emergency-account set before assessing recent sign-ins.' }
+        if ($accounts.Count -eq 0) { return Complete-CaiTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess recent sign-ins.' }
         $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
         if ($days -lt 1 -or $days -gt 90) { throw 'CAInventory.LookbackDays must be between 1 and 90.' }
         $cutoff = [datetimeoffset]::UtcNow.AddDays(-$days)

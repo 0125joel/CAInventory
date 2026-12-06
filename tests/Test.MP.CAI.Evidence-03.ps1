@@ -20,7 +20,7 @@ function Test-MpCaiEvidence03 {
                 }).Count -gt 0)
         })
         if ($changes.Count -eq 0) {
-            return Complete-CaiTest -Investigate -Summary "No CA changes were observed in the requested $window-day Graph audit window; this is not evidence of change-control effectiveness."
+            return Complete-CaiTest -Passed $true -Summary "No CA changes were found in the requested $window-day audit window. This does not assess change-control effectiveness."
         }
         Complete-CaiTest -Passed $true -Summary "Inventoried $($changes.Count) CA-related changes from $($audits.Count) policy audit rows over a requested $window-day window. Review against the change process." -Evidence $changes
     }

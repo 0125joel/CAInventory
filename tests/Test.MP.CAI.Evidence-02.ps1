@@ -61,14 +61,14 @@ function Test-MpCaiEvidence02 {
         $gap = $false
         foreach ($group in $groups.Values) {
             if ($group.Evaluated -eq 0) { $group.Assessment = 'No evaluated policy'; $gap = $true }
-            elseif ($group.ReportOnly -gt 0) { $group.Assessment = 'Report-only evaluation' }
+            elseif ($group.ReportOnly -gt 0) { $group.Assessment = 'Report-only evaluation'; $gap = $true }
             elseif ($group.OnlyDisabled -eq $group.Evaluated) { $group.Assessment = 'Only disabled policies'; $gap = $true }
             else { $group.Assessment = 'Policy conditions not met' }
         }
         if ($gap) {
-            return Complete-CaiTest -Passed $false -Summary 'Some applications have not-applied traffic with no evaluated or only disabled policies. Results cover observed interactive traffic only.' -Evidence @($groups.Values)
+            return Complete-CaiTest -Passed $false -Summary 'Some applications have not-applied traffic with no evaluated policy, only disabled policies or only report-only policies, so no Conditional Access was enforced. Results cover observed interactive traffic only.' -Evidence @($groups.Values)
         }
-        Complete-CaiTest -Investigate -Summary 'Review report-only evaluations and policy conditions not met for observed not-applied traffic.' -Evidence @($groups.Values)
+        Complete-CaiTest -Passed $true -Summary 'Not-applied traffic was evaluated by enabled policies whose conditions did not match, which is scoping by design. Results cover observed interactive traffic only.' -Evidence @($groups.Values)
     }
     catch { Complete-CaiTest -Investigate -Summary "CA traffic coverage could not be assessed: $($_.Exception.Message)" }
 }

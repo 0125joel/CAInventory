@@ -147,3 +147,28 @@ function Invoke-CaiRolloutCheck {
         }
     }
 }
+
+function Get-CaiManualConfirmation {
+    # Reads 'TestId=yyyy-MM-dd' entries from CAInventory.ManualConfirmations; a confirmation is valid for $ValidDays.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $Id,
+        [int] $ValidDays = 365
+    )
+    $hint = " To record a completed review, add '$Id=yyyy-MM-dd' to CAInventory.ManualConfirmations."
+    $entry = @(Get-MtSetting -Name 'CAInventory.ManualConfirmations' -Default @()) |
+        Where-Object { ([string]$_ -split '=', 2)[0].Trim() -eq $Id } | Select-Object -Last 1
+    if (-not $entry) { return [pscustomobject]@{ Valid = $false; Note = $hint } }
+    $value = [string](([string]$entry -split '=', 2) | Select-Object -Skip 1 -First 1)
+    $date = [datetime]::MinValue
+    $styles = [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal
+    if (-not [datetime]::TryParseExact($value.Trim(), 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$date)) {
+        return [pscustomobject]@{ Valid = $false; Note = " The confirmation '$entry' has no valid yyyy-MM-dd date.$hint" }
+    }
+    $age = ([datetime]::UtcNow.Date - $date.Date).Days
+    $day = $date.ToString('yyyy-MM-dd')
+    if ($age -lt 0) { return [pscustomobject]@{ Valid = $false; Note = " The confirmation date $day is in the future.$hint" } }
+    if ($age -gt $ValidDays) { return [pscustomobject]@{ Valid = $false; Note = " The confirmation of $day is older than $ValidDays days and has expired.$hint" } }
+    [pscustomobject]@{ Valid = $true; Date = $day; Expires = $date.AddDays($ValidDays).ToString('yyyy-MM-dd'); Note = '' }
+}

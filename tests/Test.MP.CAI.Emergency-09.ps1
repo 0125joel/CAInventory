@@ -5,7 +5,7 @@ function Test-MpCaiEmergency09 {
     param()
     try {
         $accounts = @(Read-CaiEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CaiTest -Investigate -Summary 'Configure the emergency-account set before assessing emergency UPN domains.' }
+        if ($accounts.Count -eq 0) { return Complete-CaiTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess emergency UPN domains.' }
         $gaps = @($accounts | Where-Object { [string]$_.userPrincipalName -notmatch '(?i)@[^@]+\.onmicrosoft\.com$' })
         Complete-CaiTest -Passed ($gaps.Count -eq 0) -Summary "$($gaps.Count) confirmed emergency accounts do not use an onmicrosoft.com UPN domain. This domain avoids custom-domain federation and DNS dependencies." -Evidence $accounts
     }

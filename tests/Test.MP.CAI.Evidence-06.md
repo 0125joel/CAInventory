@@ -3,8 +3,10 @@ Determines whether the log-dependent controls carry meaning: is the effective wi
 **Review question:** Will this let you demonstrate what happened later?
 
 **How to read the result**
-- **Passed:** not returned by this test.
-- **Investigate:** always. The retention is shorter than requested; the selected workspace does not list the SignInLogs category; or retention covers the window but cannot prove complete collection. It also applies when the window cannot be determined.
+- **Passed:** The effective retention covers the requested days and a diagnostic workspace streams SignInLogs (this does not prove complete collection).
+- **Failed:** The retention is shorter than requested, no diagnostic workspace is configured (only Graph retention is available), or the workspace does not list SignInLogs.
+- **Investigate:** The retention cannot be determined or a read fails.
+- **Skipped:** no Azure context matching `CAInventory.TenantId` (Maester reason NotConnectedAzure).
 
 **Needs:** Azure ARM via Read-CaiArm (Entra diagnostic settings, workspace, SigninLogs table), with an Azure context matching `CAInventory.TenantId`. Maester settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId` (or the `CAI.LogAnalytics` connection) to select a workspace. SigninLogs table retention is used when set, otherwise the workspace default. Without diagnostic workspace: Graph `subscribedSkus`.
 

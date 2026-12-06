@@ -16,11 +16,20 @@ function Test-MpCaiDevice07 {
                 @(Get-CaiProperty $_ 'conditions.applications.includeUserActions' @()) -contains 'urn:user:registerdevice'
         })
         $quota = Get-CaiProperty $settings[0] 'userDeviceQuota'
-        if (($registration.Count -gt 0 -and $mfa -eq 'required') -or
-            ($registration.Count -eq 0 -and $mfa -ne 'required') -or
-            ($null -ne $quota -and [int]$quota -gt 10)) {
-            return Complete-CaiTest -Investigate -Summary "Review device registration: legacy MFA=$mfa; enabled registration-action policies=$($registration.Count); device quota=$quota." -Evidence $registration
+
+        if ($registration.Count -eq 0 -and $mfa -ne 'required') {
+            return Complete-CaiTest -Passed $false -Summary "Device registration and join require no MFA: the legacy setting is $mfa and no enabled CA policy targets the register-device user action. Device quota=$quota." -Evidence $registration
         }
+
+        # Microsoft requires the legacy setting to be off when a CA policy handles device registration.
+        if ($registration.Count -gt 0 -and $mfa -eq 'required') {
+            return Complete-CaiTest -Investigate -Summary "Device-registration MFA setting ($mfa) conflicts with an enabled CA policy that targets the register-device user action. Policy grant and effective scope must be verified. Device quota=$quota." -Evidence $registration
+        }
+
+        if ($null -ne $quota -and [int]$quota -gt 10) {
+            return Complete-CaiTest -Investigate -Summary "Device-registration quota is above 10 ($quota). Device quota enforcement may be too permissive." -Evidence $registration
+        }
+
         Complete-CaiTest -Passed $true -Summary "Device-registration legacy MFA=$mfa; enabled registration-action policies=$($registration.Count); quota=$quota. Policy grant and effective scope were not verified." -Evidence $registration
     }
     catch { Complete-CaiTest -Investigate -Summary "Device registration could not be assessed: $($_.Exception.Message)" }

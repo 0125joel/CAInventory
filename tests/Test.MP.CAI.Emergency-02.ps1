@@ -5,7 +5,7 @@ function Test-MpCaiEmergency02 {
     param()
     try {
         $accounts = @(Read-CaiEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CaiTest -Investigate -Summary 'No explicitly configured emergency accounts; cloud-only status and permanent-GA readiness cannot be assessed.' }
+        if ($accounts.Count -eq 0) { return Complete-CaiTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess cloud-only status and permanent-GA readiness.' }
         $ga = @(Get-CaiPermanentGlobalAdminId)
         $evidence = @(foreach ($account in $accounts) {
             [pscustomobject]@{ User=$account.userPrincipalName; Synced=($account.onPremisesSyncEnabled -eq $true); Enabled=$account.accountEnabled; PermanentGlobalAdmin=($account.id -in $ga) }

@@ -5,6 +5,7 @@ A method that is on and registered, but shows no observable usage within the win
 **How to read the result**
 - **Passed:** No enabled method with registered users has zero observed use, and no usage is unmapped.
 - **Investigate:** One or more enabled, registered methods have zero observed use in the window; usage is unmapped; or the matrix inputs could not be read.
+- **Skipped:** no Azure context matching `CAInventory.TenantId`, `CAI.LogAnalytics` is not connected, or no diagnostic workspace with interactive and noninteractive sign-in categories is available for measured usage.
 
 **Needs:** The same inputs as the method matrix: Graph (authentication methods policy, authentication strengths, `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups); Azure ARM (`Read-CaiArm`); Log Analytics (`CAI.LogAnalytics` connection); settings `CAInventory.LookbackDays`, `CAInventory.WorkspaceId`, optional `CAInventory.TenantId`.
 

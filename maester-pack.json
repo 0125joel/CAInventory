@@ -75,6 +75,11 @@
       "Default": [],
       "Description": "Confirmed emergency-access user principal names."
     },
+    "CAInventory.ManualConfirmations": {
+      "Type": "string[]",
+      "Default": [],
+      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CAI.Auth-15=2026-12-06'). Applies to Auth-15, Emergency-06 and Govern-02; a confirmation is valid for 365 days."
+    },
     "CAInventory.AttachReport": {
       "Type": "bool",
       "Default": true,

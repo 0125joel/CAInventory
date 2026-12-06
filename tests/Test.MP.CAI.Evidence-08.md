@@ -1,8 +1,8 @@
 Counts the risk detections within the window (Identity Protection, P2). Context for how often risk-based CA would actually have fired in practice.
 
 **How to read the result**
-- **Passed:** at least one risk detection was returned for the window.
-- **Investigate:** no detections were returned in the window; the lookback setting is outside 1 to 90 or a Graph read fails. The test is skipped when Entra ID P2 is not detected.
+- **Passed:** At least one risk detection was found, or no detections were found in the audit window (measured, not complete).
+- **Investigate:** The lookback setting is outside 1 to 90 or a Graph read fails. Skipped when Entra ID P2 is not detected.
 
 **Needs:** Graph (`subscribedSkus`, `identityProtection/riskDetections`). Maester setting `CAInventory.LookbackDays` (default 90); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
 

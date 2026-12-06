@@ -26,7 +26,7 @@ function Test-MpCaiIdentity08 {
         })
         $note = if ($missing.Count -gt 0) { " $($missing.Count) referenced group(s) no longer exist and were not checked: $($missing -join ', ')." } else { '' }
         if ($evidence.Count -eq 0) {
-            return Complete-CaiTest -Investigate -Summary "None of the referenced groups still exist, so protection could not be assessed.$note"
+            return Complete-CaiTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "None of the referenced groups still exist, so protection could not be assessed.$note Deleted references are reported by MP.CAI.Foundation-05."
         }
         if (@($evidence | Where-Object { $_.isAssignableToRole -eq $false }).Count -gt 0) {
             return Complete-CaiTest -Investigate -Summary "Review ordinary CA-group ownership and membership protection. Dynamic/synced groups cannot be role-assignable; this is a design judgment, not a requirement. Restricted ownership or a restricted management administrative unit may be appropriate alternatives.$note" -Evidence $evidence

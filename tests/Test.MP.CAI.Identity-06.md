@@ -2,8 +2,9 @@ A group that excludes users in CA but has no owner. Without an owner, nobody is 
 
 **How to read the result**
 - **Passed:** Every existing group excluded from an enabled CA policy has at least one owner.
-- **Investigate:** None of the excluded groups still exist, or data cannot be read. Skipped when no group is excluded.
 - **Failed:** An existing excluded group has no owner.
+- **Skipped:** None of the excluded groups still exist. Deleted references are reported by MP.CAI.Foundation-05. Skipped when no group is excluded.
+- **Investigate:** Data cannot be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}`, `groups/{id}/owners` (Read-CaiGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

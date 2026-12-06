@@ -11,7 +11,7 @@ function Test-MpCaiEvidence08 {
         $since = [datetimeoffset]::UtcNow.AddDays(-$days).ToString('yyyy-MM-ddTHH:mm:ssZ')
         $detections = @(Read-CaiGraph "identityProtection/riskDetections?`$filter=detectedDateTime ge $since")
         if ($detections.Count -eq 0) {
-            return Complete-CaiTest -Investigate -Summary "No risk detections were returned in the requested $days-day window; completeness was not proven."
+            return Complete-CaiTest -Passed $true -Summary "No risk detections were found in the requested $days-day window; completeness is not proven."
         }
         Complete-CaiTest -Passed $true -Summary "Inventoried $($detections.Count) risk detections in the requested $days-day window; this is not a security verdict or retention guarantee." -Evidence $detections
     }

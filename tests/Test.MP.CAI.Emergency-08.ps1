@@ -19,7 +19,7 @@ function Test-MpCaiEmergency08 {
         }
         $emergency = @(Read-CaiEmergencyAccount)
         if ($emergency.Count -eq 0) {
-            return Complete-CaiTest -Investigate -Summary "$($permanent.Count) permanent Global Administrator assignments exist, but no emergency accounts were confirmed."
+            return Complete-CaiTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "$($permanent.Count) permanent Global Administrator assignments exist, but no emergency accounts were configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess whether they include emergency access."
         }
         $ids = @($emergency | ForEach-Object { $_.id })
         $matched = @($permanent | Where-Object { $_.principalId -in $ids })

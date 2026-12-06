@@ -31,7 +31,7 @@ Use `-Scope Project` to install into the current project directory instead of yo
 
 ### 2. Connect
 
-**Graph-only run** (the Azure/Log Analytics tests will skip or investigate cleanly):
+**Graph-only run** (the Azure/Log Analytics tests end as `Skipped`):
 
 ```powershell
 Connect-Maester -Service Graph -TenantId '<tenant-guid>'
@@ -115,6 +115,7 @@ All pack settings are declared in `maester-pack.json` and configured under `Glob
 | `CAInventory.IncludeSensitiveMethodDetails` | `bool` | `false` | Opt-in to read individual user authentication methods (e.g. `Auth-16`, `Identity-17`). Output contains user identifiers and must be treated as sensitive. |
 | `CAInventory.EmergencyAccountId` | `string[]` | `[]` | Confirmed emergency-access (break-glass) user object IDs for `Emergency-01..09`. |
 | `CAInventory.EmergencyAccountUpn` | `string[]` | `[]` | Confirmed emergency-access user principal names for `Emergency-01..09`. |
+| `CAInventory.ManualConfirmations` | `string[]` | `[]` | Completed manual reviews as `TestId=yyyy-MM-dd`, for `Auth-15`, `Emergency-06` and `Govern-02`. A confirmation turns the test `Passed` for 365 days; without one, or after it expires, the test stays `Investigate`. The pack does not verify the content. |
 | `CAInventory.AttachReport` | `bool` | `true` | Attach the Rollout waves and Registration & methods pages to the Maester report (`MP.CAI.Report-01`). Set to `false` to turn them off. |
 
 ### Example `maester-config.json`
@@ -126,6 +127,9 @@ All pack settings are declared in `maester-pack.json` and configured under `Glob
     "CAInventory.WorkspaceId": "11111111-1111-1111-1111-111111111111",
     "CAInventory.LookbackDays": 90,
     "CAInventory.IncludeSensitiveMethodDetails": false,
+    "CAInventory.ManualConfirmations": [
+      "MP.CAI.Auth-15=2026-12-06"
+    ],
     "CAInventory.EmergencyAccountUpn": [
       "breakglass1@contoso.onmicrosoft.com",
       "breakglass2@contoso.onmicrosoft.com"
@@ -184,14 +188,14 @@ Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-te
 - **Passed** — The measured condition is satisfied with no uncertainty in the collected data.
 - **Failed** — A concrete gap or misconfiguration was observed.
 - **Investigate** — Manual review is required, or input data was incomplete/ambiguous (the pack fails closed rather than silently passing).
-- **Skipped** — A required license, opt-in setting (e.g. `EmergencyAccountUpn` or `IncludeSensitiveMethodDetails`), or optional connector is not configured.
+- **Skipped** — The test did not run: a required license, opt-in setting (e.g. `EmergencyAccountUpn` or `IncludeSensitiveMethodDetails`) or optional connector is not configured (no Azure context gives Maester's `NotConnectedAzure` reason), or there was nothing to assess, such as no sign-ins or only deleted groups.
 
 Important design and measurement caveats:
 
 - **Method matrix (`Auth-05`, `Auth-06`, `Auth-07`)**: Maps Graph `methodsRegistered` and `userPreferredMethodForSecondaryAuthentication` values explicitly via `config/policy-method-mode-map.json`. A missing preferred-method field is kept distinct from an empty value (`Auth-05` investigates when users lack the field). Known non-method sign-in values (mapped to `""` in `config/kql-auth-method-map.json`, such as `"Previously satisfied"`) are ignored; unknown values or unmatched usage trigger `Investigate`. If zero mapped authentication methods are observed in the window, `Auth-07` returns `Investigate` rather than vacuously passing.
 - **Registration readiness (`Auth-12` et al.)**: Investigates unresolved role assignments and accounts for group and agent principals.
 - **App Protection coverage (`Device-11`)**: Follows CAInventory semantics — report-only policies count, disabled policies are skipped, deleted groups are treated as empty, and uncovered users who may be excluded by `GuestsOrExternalUsers` are reported as `Investigate` rather than a hard failure. Assignment filters on app protection policies are not evaluated.
-- **Log window & retention (`Evidence-04..06`)**: Uses the `SigninLogs` table's configured total retention (or the workspace default when the table inherits it) and investigates when the table or workspace cannot be read. Configured retention and diagnostics do not prove complete log collection or that archived data is directly queryable.
+- **Log window & retention (`Evidence-04..06`)**: Uses the `SigninLogs` table's configured total retention (or the workspace default when the table inherits it) fails when the retention is shorter than requested or no diagnostic workspace streams sign-in logs, and investigates when the table or workspace cannot be read. Configured retention and diagnostics do not prove complete log collection or that archived data is directly queryable.
 - **Emergency accounts (`Emergency-01..09`)**: Require `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. `Emergency-05` treats accounts without `signInActivity` as never signed in and parses timestamps culture-independently in UTC.
 - **Lifecycle catalog (`Govern-04`)**: Surfaces elapsed and upcoming Microsoft Entra lifecycle dates for review; unlike the CAInventory collector, it does not evaluate each related check's tenant-specific applicability.
 
@@ -203,7 +207,7 @@ Important design and measurement caveats:
 | --- | --- |
 | `'CAI.LogAnalytics' is not a service Maester knows` | Install the pack first (`Install-MtPack -Source . -Scope User`) before calling `Connect-Maester -Service CAI.LogAnalytics`. |
 | `Maester 2.3.0 is also installed` warning | Remove older 2.x versions with `Uninstall-Module Maester -MaximumVersion 2.99.99 -AllVersions` and restart PowerShell. |
-| `Emergency-01..09` are all `Skipped` | Configure `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` in `GlobalSettings`. |
+| `Emergency-02..09` are `Skipped` and `Emergency-01` asks for review | Configure `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` in `GlobalSettings`. |
 | No report pages in the Maester report | Run with `-Pack CAI`, or add `MP.CAI.Report-01` to `-TestId`. Pages are omitted with `-RedactUserIdentity` and when `CAInventory.AttachReport` is `false`. |
 | Tenant mismatch error on Azure/Log Analytics tests | Ensure `Connect-Maester -Service Graph` and `-Service Azure` are connected to the same tenant as `CAInventory.TenantId` / `CAI.LogAnalytics`. |
 | `Evidence-04..06` or `Auth-05..07` fail to find workspace | Verify `CAInventory.WorkspaceId` is the workspace **customer GUID** (from Workspace Overview → *Workspace ID*), not the `/subscriptions/...` ARM resource ID. |

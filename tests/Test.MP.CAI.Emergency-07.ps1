@@ -5,7 +5,7 @@ function Test-MpCaiEmergency07 {
     param()
     try {
         $accounts = @(Read-CaiEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CaiTest -Investigate -Summary 'Configure the emergency-account set before assessing registered methods.' }
+        if ($accounts.Count -eq 0) { return Complete-CaiTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess registered methods.' }
         $map = Read-CaiConfig -Name 'method-strength-map'
         $methodsMap = Get-CaiProperty -InputObject $map -Path 'methods' -Default $null
         if (-not $methodsMap) { throw 'Method-strength map unavailable.' }

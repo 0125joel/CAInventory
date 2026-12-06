@@ -3,9 +3,13 @@ function Test-MpCaiEmergency06 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $confirmation = Get-CaiManualConfirmation -Id 'MP.CAI.Emergency-06'
+    if ($confirmation.Valid) {
+        return Complete-CaiTest -Passed $true -Summary "The emergency access procedure was manually confirmed on $($confirmation.Date) (CAInventory.ManualConfirmations); the confirmation expires on $($confirmation.Expires). The pack does not verify the content."
+    }
     try {
         $accounts = @(Read-CaiEmergencyAccount)
-        Complete-CaiTest -Investigate -Summary 'Manual evidence is required for credential vaulting, four-eyes access, privileged workstation use, physical access and the emergency runbook. Graph cannot approve these procedures; configured accounts are context only.' -Evidence $accounts
+        Complete-CaiTest -Investigate -Summary "Manual evidence is required for credential vaulting, four-eyes access, privileged workstation use, physical access and the emergency runbook. Graph cannot approve these procedures; configured accounts are context only.$($confirmation.Note)" -Evidence $accounts
     }
-    catch { Complete-CaiTest -Investigate -Summary "Emergency procedure remains manual; account context unavailable: $($_.Exception.Message)" }
+    catch { Complete-CaiTest -Investigate -Summary "Emergency procedure remains manual; account context unavailable: $($_.Exception.Message)$($confirmation.Note)" }
 }

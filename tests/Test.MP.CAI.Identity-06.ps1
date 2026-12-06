@@ -25,7 +25,7 @@ function Test-MpCaiIdentity06 {
         })
         $note = if ($missing.Count -gt 0) { " $($missing.Count) excluded group(s) no longer exist and were not checked: $($missing -join ', ')." } else { '' }
         if ($evidence.Count -eq 0) {
-            return Complete-CaiTest -Investigate -Summary "None of the excluded groups still exist, so ownership could not be assessed.$note"
+            return Complete-CaiTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "None of the excluded groups still exist, so ownership could not be assessed.$note Deleted references are reported by MP.CAI.Foundation-05."
         }
         Complete-CaiTest -Passed (@($evidence | Where-Object OwnerCount -eq 0).Count -eq 0) -Summary "Checked ownership of every existing distinct group excluded from an enabled CA policy.$note" -Evidence $evidence
     }

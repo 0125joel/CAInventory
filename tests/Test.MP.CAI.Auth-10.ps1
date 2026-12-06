@@ -17,13 +17,17 @@ function Test-MpCaiAuth10 {
             $members = @($transitive[$id] | Where-Object { $_ -notin @($direct[$id]) })
             if ($members.Count -gt 0) { [pscustomobject]@{ GroupId = $id; NestedMembers = $members.Count } }
         })
-        if ($missingDirect.Count -gt 0) {
-            return Complete-CaiTest -Investigate -Summary "$($missingDirect.Count) campaign-targeted group(s) no longer exist and could not be assessed: $($missingDirect -join ', '). Remaining groups with nested-only members: $($nested.Count)." -Evidence $nested
+        $deletedIds = @(@($missingDirect) + @($missingTransitive) | Sort-Object -Unique)
+        $existingTargets = @($ids | Where-Object { $_ -notin $deletedIds })
+        $deletedNote = if ($deletedIds.Count -gt 0) { " $($deletedIds.Count) targeted group(s) no longer exist and contribute no members: $($deletedIds -join ', ')." } else { '' }
+        if ($existingTargets.Count -eq 0) {
+            return Complete-CaiTest -Skipped -SkipReason 'Only deleted groups targeted' -Summary "All campaign-targeted groups have been deleted and should be removed from the registration campaign.$deletedNote"
         }
         if ($nested.Count -gt 0) {
-            return Complete-CaiTest -Investigate -Summary 'Campaign handling of nested group members is not documented; validate the targeted groups.' -Evidence $nested
+            return Complete-CaiTest -Investigate -Summary "Campaign handling of nested group members is not documented; validate the targeted groups.$deletedNote" -Evidence $nested
         }
-        Complete-CaiTest -Passed $true -Summary "No nested-only members were found in $($ids.Count) targeted groups."
+
+        Complete-CaiTest -Passed $true -Summary "No nested-only members were found in $($existingTargets.Count) existing targeted groups.$deletedNote"
     }
     catch { Complete-CaiTest -Investigate -Summary "Campaign group memberships could not be assessed: $($_.Exception.Message)" }
 }

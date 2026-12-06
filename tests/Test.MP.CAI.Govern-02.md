@@ -3,10 +3,10 @@ The governance questions (design owner, change process, naming/documentation, te
 **Review question:** Is this governance point assigned and documented?
 
 **How to read the result**
-- **Passed:** not returned by this test.
-- **Investigate:** always. Ownership, change and review process, naming and documentation, and test, rollback and emergency procedures must be confirmed manually.
+- **Passed:** `CAInventory.ManualConfirmations` contains `MP.CAI.Govern-02=yyyy-MM-dd` with a date in the last 365 days. The pack records the review; it does not verify the content.
+- **Investigate:** no valid confirmation is recorded. Ownership, change and review process, naming and documentation, and test, rollback and emergency procedures must be confirmed manually.
 
-**Needs:** nothing is read from the tenant or from settings.
+**Needs:** nothing is read from the tenant. Optional Maester setting `CAInventory.ManualConfirmations`.
 
 **Not proven:** the test reads no data; the governance points must be confirmed from the manual governance register.
 

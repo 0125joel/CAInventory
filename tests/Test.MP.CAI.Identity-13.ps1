@@ -12,7 +12,7 @@ function Test-MpCaiIdentity13 {
         if ($caActions.Count -eq 0 -or $settable.Count -eq 0) { throw 'No attachable CA resource actions returned; API shape or access may have changed.' }
         $protected = @($settable | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.authenticationContextId) })
         if ($protected.Count -ne $settable.Count) {
-            return Complete-CaiTest -Investigate -Summary "$($protected.Count) of $($settable.Count) attachable CA management actions have an authentication context. Review missing protection or document compensating management controls." -Evidence $settable
+            return Complete-CaiTest -Passed $false -Summary "$($protected.Count) of $($settable.Count) attachable CA management actions have an authentication context. Microsoft recommends protecting CA management with a protected action." -Evidence $settable
         }
         Complete-CaiTest -Passed $true -Summary 'Every attachable CA-management action has an authentication context. This verifies links only: manually confirm the backing CA policy is enabled, satisfiable and excludes emergency accounts.' -Evidence $settable
     }

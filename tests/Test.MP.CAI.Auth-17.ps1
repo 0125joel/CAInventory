@@ -8,7 +8,7 @@ function Test-MpCaiAuth17 {
         $settings = @(Read-CaiGraph -Uri 'settings' -ApiVersion beta |
             Where-Object { $_.templateId -eq '5cf42378-d67d-4f36-ba46-e8b86229381d' })
         if ($settings.Count -eq 0) {
-            return Complete-CaiTest -Investigate -Summary 'No explicit Password Rule Settings were found. Review the Microsoft defaults of 10 attempts and 60 seconds.'
+            return Complete-CaiTest -Passed $true -Summary 'No explicit Password Rule Settings exist, so the Microsoft defaults apply: lockout after 10 failed attempts for 60 seconds, which meets the criterion (at most 10 attempts, at least 60 seconds).'
         }
         if ($settings.Count -ne 1) { throw 'More than one Password Rule Settings object was returned.' }
         $thresholds = @($settings[0].values | Where-Object { $_.name -eq 'LockoutThreshold' })

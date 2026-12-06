@@ -2,7 +2,8 @@ Checks whether the emergency account was tested recently, within the log window.
 
 **How to read the result**
 - **Passed:** every configured emergency account has a last interactive sign-in within the lookback window.
-- **Investigate:** no emergency account is configured; a last sign-in timestamp is invalid; the lookback setting is invalid; a Graph read fails.
+- **Investigate:** a last sign-in timestamp is invalid; the lookback setting is invalid; a Graph read fails.
+- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn).
 - **Failed:** at least one configured account has no interactive sign-in within the window, including an account that never signed in (Graph then omits `signInActivity`, as in the CAInventory source).
 
 **Needs:** Graph (`users/{id}` with `signInActivity`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; `CAInventory.LookbackDays` (default 90, between 1 and 90); optionally `CAInventory.TenantId`.

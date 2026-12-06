@@ -3,8 +3,8 @@ Checks whether the banned password check is enabled. The custom banned password 
 **Review question:** Is the banned password list set up the way you want?
 
 **How to read the result**
-- **Passed:** Banned password checking is enabled (also when the setting is absent from an existing Password Rule Settings object).
-- **Investigate:** No explicit Password Rule Settings object exists, or it could not be read (more than one object, or an unparsable value).
+- **Passed:** Banned password checking is enabled, or no explicit Password Rule Settings exist (Microsoft defaults apply).
+- **Investigate:** More than one Password Rule Settings object exists, or a value could not be parsed.
 - **Failed:** `EnableBannedPasswordCheck` is false.
 
 **Needs:** Graph beta `settings` (Password Rule Settings template); optional setting `CAInventory.TenantId`.

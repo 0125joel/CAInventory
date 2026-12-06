@@ -9,11 +9,11 @@ function Test-MpCaiCondition06 {
             $mode = [string](Get-CaiProperty $policy 'sessionControls.continuousAccessEvaluation.mode' '')
             if ($mode) { [pscustomobject]@{ Id = $policy.id; State = $policy.state; Mode = $mode } }
         })
-        $review = @($modes | Where-Object { $_.Mode -ne 'strictEnforcement' })
+        $review = @($modes | Where-Object { $_.State -ne 'disabled' -and $_.Mode -ne 'strictEnforcement' })
         if ($review.Count -gt 0) {
-            return Complete-CaiTest -Investigate -Summary 'Review disabled, strict-location or unrecognized CAE modes. All policy states are included.' -Evidence $review
+            return Complete-CaiTest -Investigate -Summary 'Review disabled, strict-location or unrecognized CAE modes. Disabled policies are ignored.' -Evidence $review
         }
-        Complete-CaiTest -Passed $true -Summary 'No policy specifies a CAE mode needing review; absent modes use tenant defaults.' -Evidence $modes
+        Complete-CaiTest -Passed $true -Summary 'No enabled policy specifies a CAE mode other than strictEnforcement. Disabled policies are not enforced; policies without a mode use tenant defaults.' -Evidence $modes
     }
     catch { Complete-CaiTest -Investigate -Summary "CAE policy modes could not be read: $($_.Exception.Message)" }
 }

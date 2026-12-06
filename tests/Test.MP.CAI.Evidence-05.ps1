@@ -6,7 +6,7 @@ function Test-MpCaiEvidence05 {
     try {
         $window = Read-CaiLogWindow
         if ($window.Effective -lt $window.Desired) {
-            return Complete-CaiTest -Investigate -Summary "Configured $($window.Source) retention is $($window.Retention) days, shorter than the requested $($window.Desired) days." -Evidence $window
+            return Complete-CaiTest -Passed $false -Summary "Configured $($window.Source) retention is $($window.Retention) days, shorter than the requested $($window.Desired) days." -Evidence $window
         }
         Complete-CaiTest -Passed $true -Summary "Configured $($window.Source) retention covers the requested $($window.Desired) days. Retention does not establish log collection or queryable history." -Evidence $window
     }
