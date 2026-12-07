@@ -5,7 +5,7 @@ A guest type and the account a guest signs in with are two different things. B2B
 **Review question:** Does every guest have to do MFA before reaching your resources?
 
 **How to read the result**
-- **Passed:** For each of the six types, at least one enabled policy requires MFA (or blocks), on all resources, for all tenants, without excluding the type and without a risk, platform, location or device condition that narrows it. Selecting every sign-in-risk level, as the Zero Trust policy does, does not narrow it.
+- **Passed:** For each of the six types, at least one enabled policy requires MFA (or blocks), on all resources, for all tenants, without excluding the type and without a risk, platform, location, device, client app or authentication flow condition that narrows it. A policy that only blocks device code flow or authentication transfer does not count. Selecting every sign-in-risk level, as the Zero Trust policy does, does not narrow it.
 - **Failed:** At least one type is not fully covered. The table shows per type which policy covers it, or what is missing: only specific tenants, some tenants excluded, not all resources, a narrowing condition, or an authentication strength that does not reach guests without an Entra account. Report-only and disabled policies do not count.
 - **Investigate:** The policies cannot be read.
 

@@ -21,7 +21,9 @@ function Test-MpCAInvIdentity08 {
                 $missing.Add($id)
                 continue
             }
-            if ($group.Count -ne 1 -or $null -eq $group[0].isAssignableToRole) { throw "Protection state unavailable for group $id." }
+            if ($group.Count -ne 1) { throw "Protection state unavailable for group $id." }
+            # Graph returns null for most groups: isAssignableToRole defaults to false and can only be set to true when
+            # the group is created, so anything but true means the group is not role-assignable.
             $group[0]
         })
         $deletedRows = @()
@@ -33,7 +35,7 @@ function Test-MpCAInvIdentity08 {
         if ($evidence.Count -eq 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') used by enabled policies no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }), so their protection cannot be checked. MP.CA.Inv.Foundation-05 reports them." -Table $deletedRows
         }
-        $open = @($evidence | Where-Object { $_.isAssignableToRole -eq $false })
+        $open = @($evidence | Where-Object { $_.isAssignableToRole -ne $true })
         if ($open.Count -gt 0) {
             $rows = @(@($open | Sort-Object displayName | ForEach-Object {
                 [pscustomobject]@{ Group = $_.displayName; Protection = 'Not role-assignable'; 'Dynamic rule' = [bool]$_.membershipRule; 'Synced from on-premises' = ($_.onPremisesSyncEnabled -eq $true) }

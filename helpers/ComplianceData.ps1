@@ -5,15 +5,16 @@ function Read-CAInvComplianceByPlatform {
     $coverage = @{ Windows=$false; iOS=$false; Android=$false; macOS=$false }
     foreach ($policy in $policies) {
         $type = [string](Get-CAInvProperty $policy '@odata.type' '')
-        if (-not $type) { throw 'A compliance policy has no platform type.' }
+        $name = [string](Get-CAInvProperty $policy 'displayName' '')
+        if (-not $type) { throw "Compliance policy '$name' has no platform type." }
         $platform = switch -Regex ($type) {
             'windows' { 'Windows'; break }
             'ios' { 'iOS'; break }
-            'android' { 'Android'; break }
+            'android|aosp' { 'Android'; break }
             'macos' { 'macOS'; break }
             default { $null }
         }
-        if (-not $platform) { throw "Unrecognized compliance policy platform type '$type'." }
+        if (-not $platform) { throw "Compliance policy '$name' has an unrecognized platform type '$type'." }
         $hasAssignments = if ($policy -is [System.Collections.IDictionary]) {
             $policy.Contains('assignments') -and $null -ne $policy['assignments']
         }

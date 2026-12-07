@@ -6,15 +6,13 @@ function Test-MpCAInvAuth07 {
     try {
         $matrix = Read-CAInvMethodMatrix
         $days = $matrix.Window.Effective
-        $labels = @{ fido2 = 'Passkey (FIDO2)'; microsoftauthenticator = 'Microsoft Authenticator'; sms = 'SMS'; voice = 'Voice call'; email = 'Email one-time code'; temporaryaccesspass = 'Temporary Access Pass'; softwareoath = 'Software OATH token'; hardwareoath = 'Hardware OATH token'; x509certificate = 'Certificate-based authentication'; qrcodepin = 'QR code' }
         $gaps = @($matrix.Rows | Where-Object { $_.Observed -gt 0 -and $_.StrengthEligible -eq $false })
         $unknown = @($matrix.Rows | Where-Object { $_.Observed -gt 0 -and $null -eq $_.StrengthEligible })
         $observed = @($matrix.Rows | Where-Object { $_.Observed -gt 0 })
         $rows = @(foreach ($row in $(if ($gaps.Count -gt 0) { $gaps } elseif ($unknown.Count -gt 0) { $unknown } else { $observed })) {
-            $key = ([string]$row.Method).ToLowerInvariant()
             [pscustomobject]@{
-                Method             = $(if ($labels.ContainsKey($key)) { $labels[$key] } else { ([string]$row.Method) -creplace '([a-z0-9])([A-Z])', '$1 $2' })
-                Status             = $(if ($row.State -eq 'enabled') { 'On' } else { 'Off' })
+                Method             = (Get-CAInvMethodLabel $row.Method)
+                Status             = (Get-CAInvMethodStateLabel $row.State)
                 'Sign-ins'         = $row.Observed
                 'In a strength'    = $(if ($null -eq $row.StrengthEligible) { 'Unknown' } elseif ($row.StrengthEligible) { 'Yes' } else { 'No' })
             }

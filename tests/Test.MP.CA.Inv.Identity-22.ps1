@@ -6,7 +6,7 @@ function Test-MpCAInvIdentity22 {
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $registration = @($policies | Where-Object {
-            (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyAllClientApps -Policy $_) -and
+            (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeUserActions' -Default @()) -contains 'urn:user:registersecurityinfo'
         })
         $protecting = [System.Collections.Generic.List[object]]::new()

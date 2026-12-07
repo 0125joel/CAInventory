@@ -1,4 +1,4 @@
-Combines four axes per method: allowed (policy), registered (report), eligible (strength), and used (sign-ins). Answers at a glance what you can turn off and who that affects. If sign-ins are missing, the usage axis is Not assessed and never zero.
+Combines four axes per method: allowed (policy), registered (report), eligible (strength), and used (sign-ins). Answers at a glance what you can turn off and who that affects. Windows Hello for Business has no row in the methods policy, because it is set up through Intune or Group Policy; it gets a row of its own with the status 'Managed outside the methods policy', and is listed but not counted, like password. If sign-ins are missing, the usage axis is Not assessed and never zero.
 
 **How to read the result**
 - **Passed:** The method matrix was built (one row per method: On/Off, registered users, whether it fits a strength, sign-ins in the window), no method usage or strength mapping is unknown, every observed method has a policy row, and every user has a preferred-method field in the registration report.

@@ -21,7 +21,7 @@ function Test-MpCAInvCondition07 {
         }
         $deviceCode = @($policies | Where-Object { (Get-TransferMethod $_) -contains 'deviceCodeFlow' })
         $blocking = @($deviceCode | Where-Object {
-            (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyAllClientApps $_) -and (Test-CAInvPolicyBlocks $_) -and
+            (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_ -IgnoreAuthenticationFlows) -and (Test-CAInvPolicyBlocks $_) -and
             @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All')
         })
@@ -35,7 +35,7 @@ function Test-MpCAInvCondition07 {
             $rows = @($deviceCode | Sort-Object displayName | ForEach-Object { Get-FlowRow $_ })
             return Complete-CAInvTest -Passed $false -Summary "Device code flow is not blocked for all users on all resources. $status" -Table $rows -Expected 'A policy that is on blocks device code flow for all users on all resources. Exclude only your emergency accounts.' -AffectedObjects $deviceCode -AffectedObjectType ConditionalAccess -Evidence $deviceCode
         }
-        $transfer = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyAllClientApps $_) -and (Test-CAInvPolicyBlocks $_) -and (Get-TransferMethod $_) -contains 'authenticationTransfer' })
+        $transfer = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_ -IgnoreAuthenticationFlows) -and (Test-CAInvPolicyBlocks $_) -and (Get-TransferMethod $_) -contains 'authenticationTransfer' })
         $transferNote = if ($transfer.Count -gt 0) { "$(Format-CAInvCount $transfer.Count 'policy' 'policies') also $(if ($transfer.Count -eq 1) { 'blocks' } else { 'block' }) authentication transfer." } else { 'Authentication transfer is not blocked, which is fine unless you want to stop users moving a session to a mobile device.' }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) device code flow for all users on all resources. $transferNote" -Table @($blocking | ForEach-Object { Get-FlowRow $_ }) -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
     }

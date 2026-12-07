@@ -51,22 +51,25 @@ function Test-CAInvPolicyBlocks {
     return @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @()) -contains 'block'
 }
 
-function Test-CAInvPolicyAllClientApps {
+function Test-CAInvPolicyModernClients {
     <#
     .SYNOPSIS
-    True when the policy applies to every client app type.
+    True when the policy applies to all modern sign-ins: browser and mobile apps and desktop clients.
     .DESCRIPTION
-    A policy limited to some client app types (for example only Exchange ActiveSync and other legacy clients,
-    as a legacy authentication block is) does not apply to browser and modern sign-ins, so it cannot count as
-    coverage for all sign-ins. An empty list or 'all' means every client app type, and so does a list that names
-    all four types (browser, mobile apps and desktop clients, Exchange ActiveSync and other clients).
+    A policy limited to legacy clients (Exchange ActiveSync and other clients, as a legacy authentication block
+    is) does not apply to browser and modern sign-ins, so it cannot count as coverage. A policy that covers
+    browser and mobile apps and desktop clients does: legacy clients cannot do MFA at all, and whether they are
+    blocked is checked by MP.CA.Inv.Condition-10. An empty list or 'all' means every client app type.
+    A policy limited to authentication flows (device code flow, authentication transfer) applies only to those
+    flows, so it does not count either. -IgnoreAuthenticationFlows skips that test, for checks about those flows.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
-    param([AllowNull()] [object] $Policy)
+    param([AllowNull()] [object] $Policy, [switch] $IgnoreAuthenticationFlows)
+    if (-not $IgnoreAuthenticationFlows -and [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.authenticationFlows.transferMethods' -Default '')) { return $false }
     $types = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
     if ($types.Count -eq 0 -or $types -contains 'all') { return $true }
-    return @(@('browser', 'mobileAppsAndDesktopClients', 'exchangeActiveSync', 'other') | Where-Object { $_ -notin $types }).Count -eq 0
+    return ($types -contains 'browser') -and ($types -contains 'mobileAppsAndDesktopClients')
 }
 
 function Test-CAInvPolicyIncludesRoles {

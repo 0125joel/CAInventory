@@ -6,7 +6,7 @@ Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned 
 - **Skipped:** the Intune Plan 1 capability was not detected.
 - **Investigate:** the license or policy data could not be read, or a policy has an unrecognized platform or assignment target.
 
-**Needs:** Graph `subscribedSkus` and `deviceManagement/deviceCompliancePolicies` (with assignments); `CAInventory.TenantId` (optional).
+**Needs:** Graph `subscribedSkus` and Graph beta `deviceManagement/deviceCompliancePolicies` with assignments (v1.0 returns a policy type it does not know without its type, so its platform is unknown); `CAInventory.TenantId` (optional).
 
 **Not proven:** full coverage. The test checks that a compliance policy is assigned per platform, not that it reaches every device or that its settings are strict enough.
 

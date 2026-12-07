@@ -10,7 +10,7 @@ function Test-MpCAInvFoundation17 {
         foreach ($property in @($roleIds.PSObject.Properties)) { $roleMap[[string]$property.Value] = [string]$property.Name }
         # Microsoft-managed policies start in report-only and do not count until they are enabled.
         $covering = @($policies | Where-Object {
-            (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyAllClientApps -Policy $_) -and
+            (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'MicrosoftAdminPortals') -and
             (Test-CAInvPolicyRequiresMfa -Policy $_)
         })

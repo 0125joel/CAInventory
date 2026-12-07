@@ -14,7 +14,7 @@ function Test-MpCAInvDevice12 {
             @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All')
         })
-        $enforced = @($candidates | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyAllClientApps $_) })
+        $enforced = @($candidates | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) })
         if ($enforced.Count -eq 0) {
             $why = if ($candidates.Count -gt 0) { "$(Format-CAInvCount $candidates.Count 'matching policy' 'matching policies') $(if ($candidates.Count -eq 1) { 'exists' } else { 'exist' }) but none is on (report-only or off)" } else { 'no matching policy exists' }
             $rows = @($candidates | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; $row | Add-Member -NotePropertyName 'Excluded platforms' -NotePropertyValue @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -PassThru })

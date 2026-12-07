@@ -12,7 +12,8 @@
     "qrCodePin": ["qrCodePin"],
     "verifiableCredentials": [],
     "password": ["password"],
-    "federatedIdentityCredential": []
+    "federatedIdentityCredential": [],
+    "windowsHelloForBusiness": ["windowsHelloForBusiness"]
   },
   "registeredMethods": {
     "email": ["email"],
@@ -34,7 +35,8 @@
     "qrCodePin": ["qrCodePin"],
     "verifiableCredentials": ["verifiableCredentials"],
     "password": [],
-    "federatedIdentityCredential": []
+    "federatedIdentityCredential": [],
+    "windowsHelloForBusiness": ["windowsHelloForBusiness"]
   },
   "preferredMethods": {
     "email": [],
@@ -49,6 +51,8 @@
     "qrCodePin": [],
     "verifiableCredentials": [],
     "password": [],
-    "federatedIdentityCredential": []
-  }
+    "federatedIdentityCredential": [],
+    "windowsHelloForBusiness": []
+  },
+  "outsidePolicy": ["windowsHelloForBusiness"]
 }

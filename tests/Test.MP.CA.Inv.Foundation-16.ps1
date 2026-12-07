@@ -8,7 +8,7 @@ function Test-MpCAInvFoundation16 {
         $azureManagement = '797f4846-ba00-4fd7-ba43-dac1f8f63013'
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $covering = @($policies | Where-Object {
-            (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyAllClientApps -Policy $_) -and
+            (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
             @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeUsers' -Default @()) -contains 'All' -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $azureManagement) -and
             (Test-CAInvPolicyRequiresMfa -Policy $_)

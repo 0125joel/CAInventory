@@ -86,13 +86,27 @@ function Get-CAInvMethodRegistrationMatrix {
     $hasRegMap = $null -ne $modes.PSObject.Properties['registeredMethods']
     $hasPrefMap = $null -ne $modes.PSObject.Properties['preferredMethods']
 
-    for ($i = 0; $i -lt $configs.Count; $i++) {
-        $config = $configs[$i]
+    $methodList = [System.Collections.Generic.List[object]]::new()
+    foreach ($config in $configs) {
         $type = [string](Get-CAInvProperty $config '@odata.type' '')
         $id = if ($type) { $type -replace '^#microsoft\.graph\.', '' -replace 'AuthenticationMethodConfiguration$', '' }
             else { [string](Get-CAInvProperty $config 'id' '') }
         $state = [string](Get-CAInvProperty $config 'state' '')
         if (-not $id -or $state -notin @('enabled', 'disabled')) { throw 'A method configuration has no recognized ID or state.' }
+        $methodList.Add([pscustomobject]@{ Id = $id; State = $state })
+    }
+    # Some methods people sign in with have no row in the methods policy, because they are managed elsewhere:
+    # Windows Hello for Business is set up through Intune or Group Policy. They get a row of their own, so their
+    # sign-ins and strength eligibility are still shown instead of making the matrix incomplete.
+    foreach ($outside in @(Get-CAInvProperty $modes 'outsidePolicy' @())) {
+        if (@($methodList | Where-Object { $_.Id -eq [string]$outside }).Count -eq 0) {
+            $methodList.Add([pscustomobject]@{ Id = [string]$outside; State = 'managedOutsidePolicy' })
+        }
+    }
+
+    for ($i = 0; $i -lt $methodList.Count; $i++) {
+        $id = $methodList[$i].Id
+        $state = $methodList[$i].State
         $mode = $modes.methodModes.PSObject.Properties[$id]
         $eligible = $null
         if ($mode) {
@@ -217,5 +231,33 @@ function Read-CAInvMethodMatrix {
         UnmatchedUsage=@($unmatched | ForEach-Object { [pscustomobject]@{ Method=$_; Observed=$totals[$_] } })
         UsersWithoutPreferredMethodField=$registration.UsersWithoutPreferredMethodField
         MigrationState=$registration.MigrationState
+    }
+}
+
+function Get-CAInvMethodLabel {
+    # Display name of a method id from the methods policy or the sign-in usage map.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [string] $Method)
+    $labels = @{
+        fido2 = 'Passkey (FIDO2)'; microsoftauthenticator = 'Microsoft Authenticator'; sms = 'SMS'; voice = 'Voice call'
+        email = 'Email one-time code'; temporaryaccesspass = 'Temporary Access Pass'; softwareoath = 'Software OATH token'
+        hardwareoath = 'Hardware OATH token'; x509certificate = 'Certificate-based authentication'; qrcodepin = 'QR code'
+        password = 'Password'; windowshelloforbusiness = 'Windows Hello for Business'; verifiablecredentials = 'Verifiable credentials'
+        federatedidentitycredential = 'Federated identity credential'
+    }
+    $key = ([string]$Method).ToLowerInvariant()
+    if ($labels.ContainsKey($key)) { return $labels[$key] }
+    return ([string]$Method) -creplace '([a-z0-9])([A-Z])', '$1 $2'
+}
+
+function Get-CAInvMethodStateLabel {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [string] $State)
+    switch ($State) {
+        'enabled' { 'On' }
+        'managedOutsidePolicy' { 'Managed outside the methods policy' }
+        default { 'Off' }
     }
 }

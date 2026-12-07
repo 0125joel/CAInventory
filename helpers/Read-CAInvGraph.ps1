@@ -29,6 +29,9 @@ function Read-CAInvGraph {
     # The compliant network location of Global Secure Access is a beta-only named location type
     # (compliantNetworkNamedLocation), so named locations are read from beta as well.
     if ($relative -match '^identity/conditionalAccess/namedLocations(\?|$)') { $ApiVersion = 'beta' }
+    # v1.0 returns a compliance policy of a type it does not know as the bare base type, without @odata.type, so its
+    # platform is unknown (observed in a customer tenant; MP.CA.Inv.Device-10 already read beta and saw every type).
+    if ($relative -match '^deviceManagement/deviceCompliancePolicies(\?|$)') { $ApiVersion = 'beta' }
     # The cache is only set while MP.CA.Inv.Report-01 runs; the pack module lives for the whole session.
     $cacheKey = $null
     if ($script:CAInvReadCache) {
@@ -177,7 +180,19 @@ function Read-CAInvSignIn {
     if ($days -lt 1 -or $days -gt 90) {
         throw 'CAInventory.LookbackDays must be between 1 and 90.'
     }
+    # Five checks read the same sign-in log, and paging through it takes minutes in a busy tenant. Read it once per
+    # run and reuse it for the same tenant and window for up to 30 minutes.
+    $tenantId = [string](Get-MgContext -ErrorAction SilentlyContinue).TenantId
+    $cached = $script:CAInvSignInCache
+    if ($cached -and $cached.TenantId -eq $tenantId -and $cached.Days -eq $days -and ([datetime]::UtcNow - $cached.ReadAt) -lt [timespan]::FromMinutes(30)) {
+        return $cached.Rows
+    }
     $since = [datetimeoffset]::UtcNow.AddDays(-$days).ToString('yyyy-MM-ddTHH:mm:ssZ')
-    # Without this header Graph returns reportOnly* results as unknownFutureValue.
-    Read-CAInvGraph -Uri 'auditLogs/signIns' -Filter "createdDateTime ge $since" -Headers @{ Prefer = 'include-unknown-enum-members' }
+    # Only the fields the checks use; the full sign-in object is large. Without the Prefer header Graph returns
+    # reportOnly* results as unknownFutureValue.
+    $rows = @(Read-CAInvGraph -Uri 'auditLogs/signIns' -Filter "createdDateTime ge $since" -Headers @{ Prefer = 'include-unknown-enum-members' } `
+        -QueryParameters @{ '$select' = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName' })
+    # Stored only after a successful read, so an error never leaves a half-filled cache behind.
+    $script:CAInvSignInCache = @{ TenantId = $tenantId; Days = $days; ReadAt = [datetime]::UtcNow; Rows = $rows }
+    $rows
 }

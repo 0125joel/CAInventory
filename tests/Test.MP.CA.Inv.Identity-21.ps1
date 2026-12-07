@@ -51,11 +51,13 @@ function Test-MpCAInvIdentity21 {
             $userRisk = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.userRiskLevels' -Default @())
             if (($signInRisk.Count -gt 0 -and @($allRisk | Where-Object { $_ -notin $signInRisk }).Count -gt 0) -or
                 ($userRisk.Count -gt 0 -and @($allRisk | Where-Object { $_ -notin $userRisk }).Count -gt 0)) { $why.Add('only at some risk levels') }
-            if (@(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.includePlatforms' -Default @()).Count -gt 0 -or
+            if (@(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.includePlatforms' -Default @()) | Where-Object { $_ -ne 'all' }).Count -gt 0 -or
+                @(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.excludePlatforms' -Default @()).Count -gt 0 -or
                 @(Get-CAInvProperty -InputObject $policy -Path 'conditions.locations.excludeLocations' -Default @()).Count -gt 0 -or
                 @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.locations.includeLocations' -Default @()) | Where-Object { $_ -ne 'All' }).Count -gt 0 -or
                 [bool](Get-CAInvProperty -InputObject $policy -Path 'conditions.devices.deviceFilter.rule' -Default '')) { $why.Add('limited by a platform, location or device condition') }
-            if (-not (Test-CAInvPolicyAllClientApps -Policy $policy)) { $why.Add('only some client apps, such as legacy clients') }
+            if (-not (Test-CAInvPolicyModernClients -Policy $policy -IgnoreAuthenticationFlows)) { $why.Add('only some client apps, such as legacy clients') }
+            if ([string](Get-CAInvProperty -InputObject $policy -Path 'conditions.authenticationFlows.transferMethods' -Default '')) { $why.Add('only some authentication flows, such as device code flow') }
 
             $name = [string]$policy.displayName
             $touched = $false

@@ -8,11 +8,9 @@ function Test-MpCAInvAuth06 {
         $candidates = @($matrix.Rows | Where-Object { $_.State -eq 'enabled' -and $_.RegisteredUsers -gt 0 -and $null -ne $_.Observed -and $_.Observed -eq 0 })
         $days = $matrix.Window.Effective
         if ($candidates.Count -gt 0) {
-            $labels = @{ fido2 = 'Passkey (FIDO2)'; microsoftauthenticator = 'Microsoft Authenticator'; sms = 'SMS'; voice = 'Voice call'; email = 'Email one-time code'; temporaryaccesspass = 'Temporary Access Pass'; softwareoath = 'Software OATH token'; hardwareoath = 'Hardware OATH token'; x509certificate = 'Certificate-based authentication'; qrcodepin = 'QR code' }
             $rows = @(foreach ($row in $candidates) {
-                $key = ([string]$row.Method).ToLowerInvariant()
                 [pscustomobject]@{
-                    Method             = $(if ($labels.ContainsKey($key)) { $labels[$key] } else { ([string]$row.Method) -creplace '([a-z0-9])([A-Z])', '$1 $2' })
+                    Method             = (Get-CAInvMethodLabel $row.Method)
                     Status             = 'On'
                     'Registered users' = $row.RegisteredUsers
                     'Sign-ins'         = "0 in $days days"
