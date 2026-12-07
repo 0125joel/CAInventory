@@ -5,9 +5,9 @@ function Test-MpCAInvAuth10 {
     param()
     try {
         $campaign = Read-CAInvRegistrationCampaign
-        if ($campaign.State -eq 'disabled') { return Complete-CAInvTest -Skipped -Summary 'The registration campaign is disabled.' }
+        if ($campaign.State -eq 'disabled') { return Complete-CAInvTest -Skipped -Summary 'The registration campaign is off.' }
         $targets = @(@($campaign.Include) + @($campaign.Exclude) | Where-Object { $_.targetType -eq 'group' -and $_.id -ne 'all_users' })
-        if ($targets.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'The campaign has no group targets to check for nested membership.' }
+        if ($targets.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'The campaign targets no groups, so there are no nested members to check.' }
         $ids = @($targets | ForEach-Object { $_.id } | Sort-Object -Unique)
         $missingDirect = @()
         $missingTransitive = @()
@@ -19,15 +19,34 @@ function Test-MpCAInvAuth10 {
         })
         $deletedIds = @(@($missingDirect) + @($missingTransitive) | Sort-Object -Unique)
         $existingTargets = @($ids | Where-Object { $_ -notin $deletedIds })
-        $deletedNote = if ($deletedIds.Count -gt 0) { " $($deletedIds.Count) targeted group(s) no longer exist and contribute no members: $($deletedIds -join ', ')." } else { '' }
+        $names = Resolve-CAInvName -Id @(@($nested | ForEach-Object { $_.GroupId }) + $deletedIds)
+        $groupName = @{}
+        foreach ($groupId in @(@($nested | ForEach-Object { $_.GroupId }) + $deletedIds)) {
+            $groupName[[string]$groupId] = if ($names[[string]$groupId] -and $names[[string]$groupId] -ne [string]$groupId) { $names[[string]$groupId] -replace ' \(deleted\)$', '' } else { 'Unknown group' }
+        }
+        $deletedRows = @($deletedIds | ForEach-Object { [pscustomobject]@{ Group = $groupName[[string]$_]; Issue = 'Group no longer exists; remove it from the campaign' } })
+        $deletedNote = if ($deletedIds.Count -gt 0) { " $(Format-CAInvCount $deletedIds.Count 'targeted group') no longer exist$(if ($deletedIds.Count -eq 1) { 's' }) and add$(if ($deletedIds.Count -eq 1) { 's' }) nobody." } else { '' }
         if ($existingTargets.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups targeted' -Summary "All campaign-targeted groups have been deleted and should be removed from the registration campaign.$deletedNote"
+            # Included and excluded groups are both checked here, so say which side the deleted groups were on.
+            $includeIds = @(@($campaign.Include) | ForEach-Object { [string]$_.id })
+            $deletedIncluded = @($deletedIds | Where-Object { [string]$_ -in $includeIds })
+            $deletedExcluded = @($deletedIds | Where-Object { [string]$_ -notin $includeIds })
+            $effect = @()
+            if ($deletedIncluded.Count -gt 0) {
+                $effect += if ($includeIds -contains 'all_users') { "$(Format-CAInvCount $deletedIncluded.Count 'included group') no longer exist$(if ($deletedIncluded.Count -eq 1) { 's' }); the campaign still reaches all users." } else { "Every included group has been deleted, so the campaign reaches nobody." }
+            }
+            if ($deletedExcluded.Count -gt 0) {
+                $effect += "$(Format-CAInvCount $deletedExcluded.Count 'excluded group') no longer exist$(if ($deletedExcluded.Count -eq 1) { 's' }), so $(if ($deletedExcluded.Count -eq 1) { 'it excludes' } else { 'they exclude' }) nobody: the people they were meant to keep out are in the campaign."
+            }
+            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups targeted' -Summary "No existing group is targeted, so there are no nested members to check. $($effect -join ' ') Remove the deleted groups from the campaign or replace them with existing ones." -Table $deletedRows
         }
         if ($nested.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "Campaign handling of nested group members is not documented; validate the targeted groups.$deletedNote" -Evidence $nested
+            $rows = @(@($nested | ForEach-Object { [pscustomobject]@{ Group = $groupName[[string]$_.GroupId]; Issue = "$(Format-CAInvCount $_.NestedMembers 'member') only through nested groups" } }) + $deletedRows)
+            $affected = @($nested | ForEach-Object { [pscustomobject]@{ id = $_.GroupId; displayName = $groupName[[string]$_.GroupId] } })
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $nested.Count 'targeted group has' 'targeted groups have') members only through nested groups. Microsoft does not document whether the registration campaign reaches them.$deletedNote" -Table $rows -Expected 'Everyone the campaign should reach is a direct member of a targeted group, or you have confirmed that nested members are covered.' -AffectedObjects $affected -AffectedObjectType Groups -Evidence $nested
         }
 
-        Complete-CAInvTest -Passed $true -Summary "No nested-only members were found in $($existingTargets.Count) existing targeted groups.$deletedNote"
+        Complete-CAInvTest -Passed $true -Summary "No targeted group has members only through nested groups ($(Format-CAInvCount $existingTargets.Count 'group') checked).$deletedNote" -Table $deletedRows
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Campaign group memberships could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The memberships of the campaign's groups could not be checked: $($_.Exception.Message)" -Expected 'The campaign and the memberships of its targeted groups can be read.' }
 }

@@ -10,7 +10,7 @@ Determines whether the log-dependent controls carry meaning: is the effective wi
 
 **Needs:** Azure ARM via Read-CAInvArm (Entra diagnostic settings, workspace, SigninLogs table), with an Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset). Maester settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId` (or the `CA.Inv.LogAnalytics` connection) to pin a workspace; when empty, the one workspace that receives the Entra sign-in logs is used. SigninLogs table retention is used when set, otherwise the workspace default. Without diagnostic workspace: Graph `subscribedSkus`.
 
-**Not proven:** retention and diagnostic settings alone cannot prove complete collection or queryable history.
+**Not proven:** retention and diagnostic settings alone cannot prove complete collection or queryable history. Only the `SignInLogs` category (interactive sign-ins) is checked; `NonInteractiveUserSignInLogs` is not.
 
 <!--- Results --->
 %TestResult%

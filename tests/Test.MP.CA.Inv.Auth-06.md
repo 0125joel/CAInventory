@@ -9,7 +9,7 @@ A method that is on and registered, but shows no observable usage within the win
 
 **Needs:** The same inputs as the method matrix: Graph (authentication methods policy, authentication strengths, `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups); Azure ARM (`Read-CAInvArm`); Log Analytics (through the Azure connection, or the optional `CA.Inv.LogAnalytics` connection); settings `CAInventory.LookbackDays`, `CAInventory.WorkspaceId`, optional `CAInventory.TenantId`.
 
-**Not proven:** This is not proof of complete log collection.
+**Not proven:** This is not proof of complete log collection. Infrequent use, incomplete collection and the migration state of the methods policy must be considered before a method is phased out. The sign-in log writes "OATH verification code" for both hardware and software OATH tokens, so that use counts as Software OATH.
 
 <!--- Results --->
 %TestResult%

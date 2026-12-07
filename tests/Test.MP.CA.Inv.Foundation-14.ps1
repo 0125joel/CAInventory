@@ -20,7 +20,32 @@ function Test-MpCAInvFoundation14 {
             [pscustomobject]@{ AppId=$appId; Name=$sp.displayName; Foreign=[bool]$foreign; OwnerCount=$owners.Count }
         })
         $gaps = @($evidence | Where-Object { -not $_.Foreign -and $_.OwnerCount -eq 0 })
-        Complete-CAInvTest -Passed ($gaps.Count -eq 0) -Summary "$($gaps.Count) locally managed excluded apps have no service-principal owner. Foreign-owned apps are explicitly not applicable to local ownership." -Evidence $evidence
+        $local = @($evidence | Where-Object { -not $_.Foreign })
+        # The policies that exclude an app, by name, so the reader knows where the exclusion sits.
+        function Get-ExcludingPolicy($Policies, $AppId) {
+            @($Policies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()) -contains $AppId })
+        }
+        function ConvertTo-AppRow($Policies, $Entry) {
+            [pscustomobject]@{
+                Application = $Entry.Name
+                'Excluded from' = (@(Get-ExcludingPolicy $Policies $Entry.AppId | ForEach-Object { $_.displayName } | Sort-Object) -join ', ')
+                'Managed by' = if ($Entry.Foreign) { 'Another tenant (not checked)' } else { 'This tenant' }
+                Owners = if ($Entry.Foreign) { '' } else { $Entry.OwnerCount }
+            }
+        }
+        if ($gaps.Count -gt 0) {
+            $rows = @($gaps | Sort-Object Name | ForEach-Object { ConvertTo-AppRow $policies $_ })
+            $affected = @($gaps | ForEach-Object { Get-ExcludingPolicy $policies $_.AppId } | Sort-Object id -Unique)
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'application') excluded from Conditional Access and managed in your tenant $(if ($gaps.Count -eq 1) { 'has' } else { 'have' }) no owner, so nobody is accountable for the exclusion." -Table $rows -Expected 'Every locally managed app that a policy excludes has an owner. Assign an owner, or remove the exclusion.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
+        }
+        if ($evidence.Count -eq 0) {
+            return Complete-CAInvTest -Passed $true -Summary 'No application is excluded from Conditional Access, so there are no owners to check.'
+        }
+        $rows = @($evidence | Sort-Object Name | ForEach-Object { ConvertTo-AppRow $policies $_ })
+        if ($local.Count -eq 0) {
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'excluded application') $(if ($evidence.Count -eq 1) { 'is' } else { 'are' }) managed by another tenant, so there are no local owners to check." -Table $rows -Evidence $evidence
+        }
+        Complete-CAInvTest -Passed $true -Summary "$(if ($local.Count -eq 1) { 'The' } else { 'All' }) $(Format-CAInvCount $local.Count 'locally managed application') excluded from Conditional Access $(if ($local.Count -eq 1) { 'has' } else { 'have' }) an owner. $(Format-CAInvCount ($evidence.Count - $local.Count) 'excluded application') $(if (($evidence.Count - $local.Count) -eq 1) { 'is' } else { 'are' }) managed by another tenant and not checked." -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Excluded-app ownership could not be fully checked: $($_.Exception.Message)" }
 }

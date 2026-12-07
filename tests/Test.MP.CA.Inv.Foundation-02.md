@@ -6,7 +6,7 @@ Records who the tenant is and which domains are verified. Baseline context. Pay 
 
 **Needs:** Graph `organization` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Federation and emergency-access design; the tenant and verified domains are inventoried only.
+**Not proven:** Federation and emergency-access design; this check only lists the tenant and its verified domains.
 
 <!--- Results --->
 %TestResult%

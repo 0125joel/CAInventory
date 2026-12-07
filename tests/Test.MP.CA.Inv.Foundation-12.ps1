@@ -15,13 +15,24 @@ function Test-MpCAInvFoundation12 {
                     $sp = @(Read-CAInvGraph -Uri "servicePrincipals?`$filter=appId eq '$safeId'&`$select=id,appId,displayName" -ApiVersion v1.0)
                     $spCache[$appKey] = @($sp.displayName)
                 }
-                [pscustomobject]@{ Policy=$policy.displayName; State=$policy.state; AppId=$appId; Application=@($spCache[$appKey]) }
+                [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; State=$policy.state; AppId=$appId; Application=@($spCache[$appKey]) }
             }
         })
         if ($exclusions.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Review every app exclusion and its cross-service dependencies; app exclusion presence is not automatically a failure.' -Evidence $exclusions
+            $rows = @($exclusions | Sort-Object { ($_.Application -join ', ') }, Policy | ForEach-Object {
+                $name = ($_.Application -join ', ')
+                [pscustomobject]@{
+                    Application = if ($name) { $name } else { "Not found in this tenant ($($_.AppId))" }
+                    'Excluded from policy' = $_.Policy
+                    State = (Get-CAInvPolicyRow -Policy ([pscustomobject]@{ displayName = $_.Policy; state = $_.State })).State
+                }
+            })
+            $policyIds = @($exclusions | ForEach-Object { $_.PolicyId })
+            $affected = @($policies | Where-Object { $_.id -in $policyIds })
+            $appCount = @($exclusions | ForEach-Object { [string]$_.AppId } | Select-Object -Unique).Count
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $affected.Count 'policy' 'policies') $(if ($affected.Count -eq 1) { 'excludes' } else { 'exclude' }) $(Format-CAInvCount $appCount 'application'). Every excluded app is a gap in the policy and needs a deliberate reason." -Table $rows -Expected 'Each app exclusion is deliberate, and you know which other services depend on the excluded app. Remove exclusions you no longer need.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $exclusions
         }
-        Complete-CAInvTest -Passed $true -Summary 'No non-Office365 application exclusions found across the successfully read CA policy inventory.' -Evidence $policies
+        Complete-CAInvTest -Passed $true -Summary 'No policy excludes an application.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Application exclusion data unavailable: $($_.Exception.Message)" }
 }

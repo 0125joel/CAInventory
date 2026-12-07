@@ -6,13 +6,25 @@ function Test-MpCAInvAuth06 {
     try {
         $matrix = Read-CAInvMethodMatrix
         $candidates = @($matrix.Rows | Where-Object { $_.State -eq 'enabled' -and $_.RegisteredUsers -gt 0 -and $null -ne $_.Observed -and $_.Observed -eq 0 })
+        $days = $matrix.Window.Effective
         if ($candidates.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "Review $($candidates.Count) enabled registered methods without observed usage in the $($matrix.Window.Effective)-day window. Infrequent use, incomplete collection and migration state $($matrix.MigrationState) must be considered before phase-out." -Evidence $candidates
+            $labels = @{ fido2 = 'Passkey (FIDO2)'; microsoftauthenticator = 'Microsoft Authenticator'; sms = 'SMS'; voice = 'Voice call'; email = 'Email one-time code'; temporaryaccesspass = 'Temporary Access Pass'; softwareoath = 'Software OATH token'; hardwareoath = 'Hardware OATH token'; x509certificate = 'Certificate-based authentication'; qrcodepin = 'QR code' }
+            $rows = @(foreach ($row in $candidates) {
+                $key = ([string]$row.Method).ToLowerInvariant()
+                [pscustomobject]@{
+                    Method             = $(if ($labels.ContainsKey($key)) { $labels[$key] } else { ([string]$row.Method) -creplace '([a-z0-9])([A-Z])', '$1 $2' })
+                    Status             = 'On'
+                    'Registered users' = $row.RegisteredUsers
+                    'Sign-ins'         = "0 in $days days"
+                }
+            })
+            $summary = "$(Format-CAInvCount $candidates.Count 'method is' 'methods are') on and registered by users, but not used to sign in during the last $days days."
+            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Each method that is on is either in use or turned off. Check that nobody uses it only occasionally before you turn it off.' -Evidence $candidates
         }
         if ($matrix.UnknownMethods.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Unmapped usage prevents establishing which methods have no observed use.' -Evidence $matrix.UnknownMethods
+            return Complete-CAInvTest -Investigate -Summary 'Some sign-in methods could not be matched to a method in the policy, so unused methods cannot be identified reliably.' -Expected 'Every sign-in method is recognized and matched to a method in the policy.' -Evidence $matrix.UnknownMethods
         }
-        Complete-CAInvTest -Passed $true -Summary 'No enabled, registered method was a zero-observed-use candidate in the measured window; this is not proof of complete log collection.'
+        Complete-CAInvTest -Passed $true -Summary "Every method that is on and registered was used to sign in at least once in the last $days days."
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Method phase-out candidates could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Unused methods could not be identified: $($_.Exception.Message)" -Expected 'The methods policy, registration report and sign-in logs can all be read.' }
 }

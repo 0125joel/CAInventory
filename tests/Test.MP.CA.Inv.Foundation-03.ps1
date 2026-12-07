@@ -8,9 +8,12 @@ function Test-MpCAInvFoundation03 {
         if ($policies.Count -ne 1) { throw 'Security defaults did not return exactly one policy.' }
         $enabled = Get-CAInvProperty $policies[0] 'isEnabled'
         if ($enabled -isnot [bool]) {
-            return Complete-CAInvTest -Skipped -Summary 'Security defaults isEnabled was absent or not a boolean.'
+            return Complete-CAInvTest -Skipped -Summary 'Security defaults could not be read: the setting is missing from the response.'
         }
-        Complete-CAInvTest -Passed (-not $enabled) -Summary "Security defaults enabled: $enabled. Disabled is the CA migration criterion, not a universal recommendation."
+        if ($enabled) {
+            return Complete-CAInvTest -Passed $false -Summary 'Security defaults are on, and they cannot be combined with Conditional Access policies.' -Expected 'Security defaults are off before Conditional Access takes over.'
+        }
+        Complete-CAInvTest -Passed $true -Summary 'Security defaults are off, so your Conditional Access policies apply.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Security defaults could not be assessed: $($_.Exception.Message)" }
 }

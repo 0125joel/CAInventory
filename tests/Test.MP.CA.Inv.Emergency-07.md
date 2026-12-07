@@ -10,7 +10,7 @@ Since MFA became mandatory for the admin portals, an emergency account is no lon
 
 **Needs:** Graph (`users/{id}`, `reports/authenticationMethods/userRegistrationDetails/{id}`) and the shipped method-strength map. Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
 
-**Not proven:** registered capability only, not key custody or regular-admin method diversity.
+**Not proven:** registered capability only, not key custody or regular-admin method diversity. A Temporary Access Pass is for bootstrapping only and single-factor certificates do not qualify. Registration reports have latency and cannot show key-vendor diversity; compare emergency methods with the methods of regular admins by hand.
 
 <!--- Results --->
 %TestResult%

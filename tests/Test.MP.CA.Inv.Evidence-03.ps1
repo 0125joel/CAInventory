@@ -20,9 +20,20 @@ function Test-MpCAInvEvidence03 {
                 }).Count -gt 0)
         })
         if ($changes.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "No CA changes were found in the requested $window-day audit window. This does not assess change-control effectiveness."
+            return Complete-CAInvTest -Passed $true -Summary "No Conditional Access changes were made in the last $window days."
         }
-        Complete-CAInvTest -Passed $true -Summary "Inventoried $($changes.Count) CA-related changes from $($audits.Count) policy audit rows over a requested $window-day window. Review against the change process." -Evidence $changes
+        $rows = @($changes | Sort-Object { [string](Get-CAInvProperty $_ 'activityDateTime' '') } -Descending | ForEach-Object {
+            $by = [string](Get-CAInvProperty $_ 'initiatedBy.user.userPrincipalName' '')
+            if (-not $by) { $by = [string](Get-CAInvProperty $_ 'initiatedBy.app.displayName' '') }
+            $target = @(Get-CAInvProperty $_ 'targetResources' @()) | Select-Object -First 1
+            [pscustomobject]@{
+                When   = [string](Get-CAInvProperty $_ 'activityDateTime' '')
+                Change = [string](Get-CAInvProperty $_ 'activityDisplayName' '')
+                Policy = [string](Get-CAInvProperty $target 'displayName' '')
+                By     = $by
+            }
+        })
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $changes.Count 'Conditional Access change') in the last $window days. Check that each one went through your change process." -Table $rows -Evidence $changes
     }
-    catch { Complete-CAInvTest -Investigate -Summary "CA audit history could not be inventoried: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "CA audit history could not be read: $($_.Exception.Message)" }
 }

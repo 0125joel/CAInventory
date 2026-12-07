@@ -4,11 +4,11 @@ Cross-checks the users within an enabled 'All users' CA policy (minus explicit e
 
 **How to read the result**
 - **Passed:** Every enabled member in enabled all-users CA scope, excluding sync identities and confirmed exclusions, is MFA-capable.
-- **Investigate:** A member is not MFA-capable, registration data is missing, a policy has role exclusions, or data cannot be read. Skipped when no enabled all-users policy exists.
+- **Investigate:** A member is not MFA-capable (the table lists them with their last sign-in over a 90-day window; dormant accounts are cleanup items), registration data is missing, a policy has role exclusions that are not expanded, or data cannot be read. Skipped when no enabled all-users policy exists.
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `users`, directory role definitions, active and eligible role schedule instances, `reports/authenticationMethods/userRegistrationDetails`, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Registration capability is not enforcement assurance.
+**Not proven:** Registration capability is not enforcement assurance. Sync identities and confirmed direct or group exclusions are left out of the check.
 
 <!--- Results --->
 %TestResult%

@@ -5,17 +5,26 @@ function Test-MpCAInvEvidence07 {
     param()
     try {
         $licenses = Get-CAInvLicense
-        if (-not $licenses.EntraIdP2) { return Complete-CAInvTest -Skipped -Summary 'Entra ID P2 capability was not detected.' }
+        if (-not $licenses.EntraIdP2) { return Complete-CAInvTest -Skipped -Summary 'Entra ID P2 was not detected, so risky users are not available.' }
         $users = @(Read-CAInvGraph 'identityProtection/riskyUsers')
         $unknown = @($users | Where-Object { [string]::IsNullOrWhiteSpace([string](Get-CAInvProperty $_ 'riskState' '')) })
+        function Get-RiskyRow($User) {
+            [pscustomobject]@{
+                User         = [string](Get-CAInvProperty $User 'userPrincipalName' '')
+                'Risk level' = [string](Get-CAInvProperty $User 'riskLevel' '')
+                'Risk state' = [string](Get-CAInvProperty $User 'riskState' '')
+                'Updated'    = [string](Get-CAInvProperty $User 'riskLastUpdatedDateTime' '')
+            }
+        }
+        function Get-RiskyObject($User) { [pscustomobject]@{ id = [string]$User.id; displayName = [string](Get-CAInvProperty $User 'userPrincipalName' $User.id) } }
         if ($unknown.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'One or more risky users have no risk state; the result is incomplete.'
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $unknown.Count 'risky user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) no risk state, so the list of active risk is incomplete." -Table @($unknown | ForEach-Object { Get-RiskyRow $_ }) -Expected 'Every risky user has a risk state.' -AffectedObjects @($unknown | ForEach-Object { Get-RiskyObject $_ }) -AffectedObjectType Users
         }
         $active = @($users | Where-Object { $_.riskState -notin @('none', 'dismissed', 'remediated') })
         if ($active.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$($active.Count) users have active risk; review them." -Evidence $active
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $active.Count 'user') $(if ($active.Count -eq 1) { 'has' } else { 'have' }) active risk and still $(if ($active.Count -eq 1) { 'needs' } else { 'need' }) to be investigated." -Table @($active | ForEach-Object { Get-RiskyRow $_ }) -Expected 'Every risky user is investigated and then remediated or dismissed.' -AffectedObjects @($active | ForEach-Object { Get-RiskyObject $_ }) -AffectedObjectType Users -Evidence $active
         }
-        Complete-CAInvTest -Passed $true -Summary 'No active risky users were returned. This is a point-in-time observation.'
+        Complete-CAInvTest -Passed $true -Summary 'No user has active risk.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Risky users could not be assessed: $($_.Exception.Message)" }
 }

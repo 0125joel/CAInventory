@@ -5,13 +5,18 @@ function Test-MpCAInvFoundation01 {
     param()
     try {
         $licenses = Get-CAInvLicense
+        $labels = (Read-CAInvConfig -Name 'sku-license-map').capabilities
+        $rows = @($licenses.GetEnumerator() | Sort-Object Name | ForEach-Object {
+            [pscustomobject]@{ Capability = [string](Get-CAInvProperty -InputObject $labels -Path "$($_.Name).displayName" -Default $_.Name); Licensed = [bool]$_.Value }
+        })
         if (-not $licenses.EntraIdP1) {
-            return Complete-CAInvTest -Passed $false -Summary 'No Entra ID P1 capability detected; Conditional Access is not licensable.' -Evidence $licenses
+            return Complete-CAInvTest -Passed $false -Summary 'The tenant has no Entra ID P1 license, so Conditional Access cannot be used.' -Table $rows -Expected 'Entra ID P1, or a plan that includes it, is licensed for the tenant.' -Evidence $licenses
         }
         if (-not $licenses.EntraIdP2 -or -not $licenses.IntunePlan1) {
-            return Complete-CAInvTest -Investigate -Summary 'P1 is present. Confirm whether risk/PIM or device-compliance controls requiring missing P2/Intune capabilities are planned.' -Evidence $licenses
+            $missing = @(if (-not $licenses.EntraIdP2) { 'Entra ID P2' }; if (-not $licenses.IntunePlan1) { 'Intune Plan 1' }) -join ' and '
+            return Complete-CAInvTest -Investigate -Summary "Entra ID P1 is licensed, but $missing is missing. Controls that need it, such as risk-based policies, PIM or device compliance, cannot be enforced." -Table $rows -Expected 'Every license your planned controls need is present. Add the missing license, or leave out the controls that depend on it.' -Evidence $licenses
         }
-        Complete-CAInvTest -Passed $true -Summary 'P1, P2 and Intune capabilities are present. This does not establish per-user license assignment or planned-control coverage.' -Evidence $licenses
+        Complete-CAInvTest -Passed $true -Summary 'Entra ID P1, Entra ID P2 and Intune Plan 1 are all licensed in this tenant.' -Table $rows -Evidence $licenses
     }
     catch { Complete-CAInvTest -Investigate -Summary "License data unavailable: $($_.Exception.Message)" }
 }

@@ -5,10 +5,18 @@ function Test-MpCAInvEmergency07 {
     param()
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess registered methods.' }
+        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.' }
         $map = Read-CAInvConfig -Name 'method-strength-map'
         $methodsMap = Get-CAInvProperty -InputObject $map -Path 'methods' -Default $null
         if (-not $methodsMap) { throw 'Method-strength map unavailable.' }
+        $labels = @{}
+        function Format-Emergency07Method($list) {
+            if (@($list).Count -eq 0) { return 'none' }
+            @($list | ForEach-Object { if ($labels.ContainsKey([string]$_)) { $labels[[string]$_] } else { [string]$_ } }) -join ', '
+        }
+        foreach ($labelName in @(if ($methodsMap -is [System.Collections.IDictionary]) { $methodsMap.Keys } else { $methodsMap.PSObject.Properties.Name })) {
+            $labels[[string]$labelName] = [string](Get-CAInvProperty -InputObject (Get-CAInvProperty -InputObject $methodsMap -Path $labelName -Default $null) -Path 'label' -Default $labelName)
+        }
         $resistant = @()
         $ambiguous = @()
         $methodNames = if ($methodsMap -is [System.Collections.IDictionary]) { @($methodsMap.Keys) } else { @($methodsMap.PSObject.Properties.Name) }
@@ -33,15 +41,30 @@ function Test-MpCAInvEmergency07 {
                 Missing=($strong.Count -eq 0 -and $unclear.Count -eq 0)
             }
         })
-        if (@($evidence | Where-Object Missing -eq $true).Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary 'A confirmed emergency account has no catalog-mapped phishing-resistant MFA method. TAP is bootstrap only; single-factor certificates do not qualify. Registration reports have latency.' -Evidence $evidence
-        }
         $unclearAccounts = @($evidence | Where-Object { $_.Strong.Count -eq 0 })
         $sameMethods = @($evidence | Where-Object { $_.Strong.Count -gt 0 } | Group-Object MethodSet | Where-Object Count -gt 1)
-        if ($unclearAccounts.Count -gt 0 -or $sameMethods.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Confirm ambiguous certificate MFA configuration and/or resilience where emergency accounts share the same phishing-resistant method set. Compare emergency methods with regular-admin methods manually; report registration has latency and cannot identify key-vendor diversity.' -Evidence $evidence
+        $sharedSets = @($sameMethods | ForEach-Object { $_.Name })
+        $rows = @($evidence | ForEach-Object {
+            $issue = if ($_.Missing) { 'No phishing-resistant method' }
+                elseif ($_.Strong.Count -eq 0) { 'Only a certificate method; confirm it is multifactor' }
+                elseif ($_.MethodSet -in $sharedSets) { 'Same phishing-resistant methods as another emergency account' }
+                else { 'No issue' }
+            [pscustomobject]@{ User = $_.User; 'Registered methods' = (Format-Emergency07Method $_.Methods); 'Phishing-resistant' = (Format-Emergency07Method $_.Strong); Issue = $issue }
+        })
+        $affected = @($accounts | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
+        $expected = 'Every emergency account has its own phishing-resistant method registered, such as a passkey (FIDO2), and the accounts do not all rely on the same method.'
+        $missing = @($evidence | Where-Object Missing -eq $true)
+        if ($missing.Count -gt 0) {
+            return Complete-CAInvTest -Passed $false -Summary "$($missing.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no phishing-resistant method registered, so $(if ($missing.Count -eq 1) { 'it' } else { 'they' }) cannot sign in once MFA is required." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
-        Complete-CAInvTest -Passed $true -Summary 'Each configured emergency account has a method with catalog weight 5 and explicit mfaStrength=true; no two share an identical strong-method set. This checks registered capability only, not key custody or regular-admin method diversity.' -Evidence $evidence
+        if ($unclearAccounts.Count -gt 0 -or $sameMethods.Count -gt 0) {
+            $parts = @()
+            if ($unclearAccounts.Count -gt 0) { $parts += "$(Format-CAInvCount $unclearAccounts.Count 'emergency account') only $(if ($unclearAccounts.Count -eq 1) { 'has' } else { 'have' }) a certificate method that may or may not be multifactor" }
+            if ($sameMethods.Count -gt 0) { $parts += "some emergency accounts rely on the same phishing-resistant methods, so one failing method affects them all" }
+            $text = $parts -join '; '
+            return Complete-CAInvTest -Investigate -Summary "$($text.Substring(0,1).ToUpper())$($text.Substring(1))." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+        }
+        Complete-CAInvTest -Passed $true -Summary "Every emergency account has a phishing-resistant method registered, and no two accounts rely on the same set." -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Emergency method assessment incomplete: $($_.Exception.Message)" }
 }

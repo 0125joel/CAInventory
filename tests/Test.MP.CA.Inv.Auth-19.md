@@ -2,7 +2,7 @@ Checks that every directory role Microsoft recommends for phishing-resistant MFA
 
 **How to read the result**
 - **Passed:** Every listed role is included, directly or through All users, by at least one enabled policy that requires a phishing-resistant authentication strength and targets All resources without excluding an application.
-- **Failed:** One or more roles are not covered; the summary lists their names. Report-only and disabled policies do not count.
+- **Failed:** One or more roles are not covered; the result lists their names in a table. Report-only and disabled policies do not count.
 - **Investigate:** The Conditional Access policies, the authentication strengths or the role list could not be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies` and `identity/conditionalAccess/authenticationStrength/policies` (Read-CAInvGraph, permission `Policy.Read.All`); the admin-roles and method-strength-map config lists. Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

@@ -2,7 +2,7 @@ Checks whether devices with no assigned compliance policy are marked 'not compli
 
 **How to read the result**
 - **Passed:** the Intune setting that marks devices without a compliance policy as not compliant (`secureByDefault`) is on.
-- **Failed:** the setting is off.
+- **Failed:** the setting is off, so devices without a compliance policy count as compliant.
 - **Skipped:** the Intune Plan 1 capability was not detected, or the setting is absent or not a boolean.
 - **Investigate:** the data could not be read, or more or fewer than one settings object came back.
 

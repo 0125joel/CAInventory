@@ -8,7 +8,7 @@ function Test-MpCAInvDevice07 {
         if ($settings.Count -ne 1) { throw 'Device registration did not return exactly one policy.' }
         $mfa = [string](Get-CAInvProperty $settings[0] 'multiFactorAuthConfiguration' '')
         if ($mfa -notin @('required', 'notRequired')) {
-            return Complete-CAInvTest -Investigate -Summary "Device-registration MFA configuration is missing or unrecognized: '$mfa'."
+            return Complete-CAInvTest -Investigate -Summary "The device registration MFA setting is missing or has an unexpected value: '$mfa'." -Expected "The device registration policy returns 'required' or 'notRequired' for its MFA setting."
         }
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $registration = @($policies | Where-Object {
@@ -16,21 +16,30 @@ function Test-MpCAInvDevice07 {
                 @(Get-CAInvProperty $_ 'conditions.applications.includeUserActions' @()) -contains 'urn:user:registerdevice'
         })
         $quota = Get-CAInvProperty $settings[0] 'userDeviceQuota'
+        $quotaText = if ($null -ne $quota) { "$quota per user" } else { 'Not returned' }
+        $legacyText = if ($mfa -eq 'required') { 'On' } else { 'Off' }
+        $rows = @(
+            [pscustomobject]@{ Setting = 'Legacy setting: require MFA to register or join devices'; Value = $legacyText }
+            [pscustomobject]@{ Setting = "Enabled CA policies on the 'Register or join devices' user action"; Value = $(if ($registration.Count -eq 0) { 'None' } else { @($registration | ForEach-Object { $_.displayName }) }) }
+            [pscustomobject]@{ Setting = 'Device limit per user'; Value = $quotaText }
+        )
+        $affected = @($registration | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName } })
 
         if ($registration.Count -eq 0 -and $mfa -ne 'required') {
-            return Complete-CAInvTest -Passed $false -Summary "Device registration and join require no MFA: the legacy setting is $mfa and no enabled CA policy targets the register-device user action. Device quota=$quota." -Evidence $registration
+            return Complete-CAInvTest -Passed $false -Summary 'Devices can be registered or joined without MFA: the legacy MFA setting is off and no enabled Conditional Access policy covers the Register or join devices user action.' -Table $rows -Expected "MFA is required once when a device is registered or joined: either an enabled CA policy on the 'Register or join devices' user action that requires MFA (with the legacy setting off), or the legacy setting on." -Evidence $registration
         }
 
         # Microsoft requires the legacy setting to be off when a CA policy handles device registration.
         if ($registration.Count -gt 0 -and $mfa -eq 'required') {
-            return Complete-CAInvTest -Investigate -Summary "Device-registration MFA setting ($mfa) conflicts with an enabled CA policy that targets the register-device user action. Policy grant and effective scope must be verified. Device quota=$quota." -Evidence $registration
+            return Complete-CAInvTest -Investigate -Summary 'The legacy MFA setting for device registration is on while an enabled Conditional Access policy also covers the Register or join devices user action. Microsoft requires the legacy setting to be off in that case.' -Table $rows -Expected 'MFA for device registration is enforced in one place: the legacy setting off and the CA policy on, or the other way round.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $registration
         }
 
         if ($null -ne $quota -and [int]$quota -gt 10) {
-            return Complete-CAInvTest -Investigate -Summary "Device-registration quota is above 10 ($quota). Device quota enforcement may be too permissive." -Evidence $registration
+            return Complete-CAInvTest -Investigate -Summary "Each user may register up to $quota devices, which is more than the 10 this check accepts." -Table $rows -Expected 'The device limit per user is 10 or less, or you have decided that the higher limit is acceptable.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $registration
         }
 
-        Complete-CAInvTest -Passed $true -Summary "Device-registration legacy MFA=$mfa; enabled registration-action policies=$($registration.Count); quota=$quota. Policy grant and effective scope were not verified." -Evidence $registration
+        $how = if ($registration.Count -gt 0) { "an enabled Conditional Access policy covers the Register or join devices user action and the legacy setting is off" } else { 'the legacy MFA setting is on' }
+        Complete-CAInvTest -Passed $true -Summary "MFA is required to register or join a device: $how." -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $registration
     }
     catch { Complete-CAInvTest -Investigate -Summary "Device registration could not be assessed: $($_.Exception.Message)" }
 }

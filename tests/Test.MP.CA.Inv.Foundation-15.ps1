@@ -17,14 +17,27 @@ function Test-MpCAInvFoundation15 {
         }
         $missing = @(foreach ($policy in $policies) {
             foreach ($id in @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.termsOfUse' -Default @())) {
-                if ($id -and -not $agreementIds.Contains([string]$id)) { [pscustomobject]@{ Policy=$policy.displayName; Reference=$id; Type='TermsOfUse' } }
+                if ($id -and -not $agreementIds.Contains([string]$id)) { [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; Reference=$id; Type='TermsOfUse' } }
             }
             foreach ($id in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @())) {
-                if ($id -and -not $contextIds.Contains([string]$id)) { [pscustomobject]@{ Policy=$policy.displayName; Reference=$id; Type='AuthenticationContext' } }
+                if ($id -and -not $contextIds.Contains([string]$id)) { [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; Reference=$id; Type='AuthenticationContext' } }
             }
         })
         $evidence = @([pscustomobject]@{ Agreements=$agreements; AuthenticationContexts=$contexts; MissingReferences=$missing })
-        Complete-CAInvTest -Passed ($missing.Count -eq 0) -Summary "$($agreements.Count) Terms of Use agreements and $($contexts.Count) authentication contexts inventoried; $($missing.Count) missing CA references across all policy states. Publication is inventory only, not enforcement validation." -Evidence $evidence
+        $inventory = "$(Format-CAInvCount $agreements.Count 'Terms of Use agreement') and $(Format-CAInvCount $contexts.Count 'authentication context')"
+        if ($missing.Count -eq 0) {
+            return Complete-CAInvTest -Passed $true -Summary "Every Terms of Use agreement and authentication context that a policy refers to exists ($inventory in the tenant)." -Evidence $evidence
+        }
+        $rows = @($missing | Sort-Object Policy | ForEach-Object {
+            [pscustomobject]@{
+                Policy = $_.Policy
+                'Refers to' = if ($_.Type -eq 'TermsOfUse') { 'Terms of Use agreement' } else { 'Authentication context' }
+                Reference = "$($_.Reference) (does not exist)"
+            }
+        })
+        $policyIds = @($missing | ForEach-Object { $_.PolicyId })
+        $affected = @($policies | Where-Object { $_.id -in $policyIds })
+        Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $affected.Count 'policy' 'policies') $(if ($affected.Count -eq 1) { 'refers' } else { 'refer' }) to a Terms of Use agreement or authentication context that does not exist, so $(if ($affected.Count -eq 1) { 'it does' } else { 'they do' }) not do what you expect." -Table $rows -Expected 'Every Terms of Use agreement and authentication context that a policy refers to exists. Recreate the missing item or remove the reference from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Agreement/context reference data unavailable: $($_.Exception.Message)" }
 }

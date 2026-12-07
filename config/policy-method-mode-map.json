@@ -6,10 +6,13 @@
     "voice": ["voice"],
     "sms": ["sms"],
     "softwareOath": ["softwareOath"],
+    "hardwareOath": ["hardwareOath"],
     "temporaryAccessPass": ["temporaryAccessPassOneTime", "temporaryAccessPassMultiUse"],
     "x509Certificate": ["x509CertificateSingleFactor", "x509CertificateMultiFactor"],
     "qrCodePin": ["qrCodePin"],
-    "verifiableCredentials": []
+    "verifiableCredentials": [],
+    "password": ["password"],
+    "federatedIdentityCredential": []
   },
   "registeredMethods": {
     "email": ["email"],
@@ -25,21 +28,27 @@
     "voice": ["voiceMobile", "voiceAlternateMobile", "voiceOffice", "mobilePhone", "alternateMobilePhone", "officePhone"],
     "sms": ["sms", "mobilePhone"],
     "softwareOath": ["softwareOneTimePasscode"],
+    "hardwareOath": ["hardwareOneTimePasscode"],
     "temporaryAccessPass": ["temporaryAccessPass"],
     "x509Certificate": ["certificateBasedAuthentication", "x509CertificateSingleFactor", "x509CertificateMultiFactor"],
     "qrCodePin": ["qrCodePin"],
-    "verifiableCredentials": ["verifiableCredentials"]
+    "verifiableCredentials": ["verifiableCredentials"],
+    "password": [],
+    "federatedIdentityCredential": []
   },
   "preferredMethods": {
-    "email": ["email"],
-    "fido2": ["fido2"],
+    "email": [],
+    "fido2": [],
     "microsoftAuthenticator": ["push"],
     "voice": ["voiceMobile", "voiceAlternateMobile", "voiceOffice"],
     "sms": ["sms"],
     "softwareOath": ["oath"],
+    "hardwareOath": [],
     "temporaryAccessPass": [],
     "x509Certificate": [],
     "qrCodePin": [],
-    "verifiableCredentials": []
+    "verifiableCredentials": [],
+    "password": [],
+    "federatedIdentityCredential": []
   }
 }

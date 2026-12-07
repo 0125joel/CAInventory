@@ -40,9 +40,17 @@ function Test-MpCAInvGovern04 {
             }
         }
         if ($review.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$($review.Count) lifecycle dates have passed or fall within $warnDays days. The source catalog's related-check applicability rules are not inferred by this inventory; confirm each item against the tenant before treating it as a finding." -Evidence $review.ToArray()
+            $rows = @($review | Sort-Object Date | ForEach-Object {
+                [pscustomobject]@{
+                    Date = $_.Date
+                    Change = $_.Label
+                    'Related checks' = $_.RelatedCheckIds
+                    Days = $(if ($_.DaysFromToday -lt 0) { "Passed $(Format-CAInvCount (-$_.DaysFromToday) 'day') ago" } elseif ($_.DaysFromToday -eq 0) { 'Today' } else { "In $(Format-CAInvCount $_.DaysFromToday 'day')" })
+                }
+            })
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $review.Count 'Microsoft change') $(if ($review.Count -eq 1) { 'has' } else { 'have' }) happened or happen within $warnDays days. Whether each one affects this tenant depends on your setup; the related checks show it." -Table $rows -Expected 'For each change, you have checked the related checks and know whether it affects your tenant.' -Evidence $review.ToArray()
         }
-        Complete-CAInvTest -Passed $true -Summary "No catalog lifecycle date has passed or falls within the configured $warnDays-day review window. This checks only the catalog's dates."
+        Complete-CAInvTest -Passed $true -Summary "No Microsoft change date in the catalog has passed or falls within the next $warnDays days."
     }
     catch { Complete-CAInvTest -Investigate -Summary "Microsoft functionality lifecycle dates could not be assessed: $($_.Exception.Message)" }
 }

@@ -12,7 +12,15 @@ function Test-MpCAInvIdentity01 {
             Guests=@($users | Where-Object userType -eq Guest).Count
             Synced=$synced; CloudOnly=($users.Count - $synced); Groups=$groups.Count
         }
-        Complete-CAInvTest -Passed $true -Summary 'User and group populations inventoried only; no security or account-purpose assurance is implied.' -Evidence $population
+        $rows = @(
+            [pscustomobject]@{ Item = 'Users'; Count = $population.Total }
+            [pscustomobject]@{ Item = 'Members'; Count = $population.Members }
+            [pscustomobject]@{ Item = 'Guests'; Count = $population.Guests }
+            [pscustomobject]@{ Item = 'Synced from on-premises'; Count = $population.Synced }
+            [pscustomobject]@{ Item = 'Cloud-only'; Count = $population.CloudOnly }
+            [pscustomobject]@{ Item = 'Groups'; Count = $population.Groups }
+        )
+        Complete-CAInvTest -Passed $true -Summary "Your tenant has $(Format-CAInvCount $population.Total 'user') ($(Format-CAInvCount $population.Members 'member') and $(Format-CAInvCount $population.Guests 'guest')) and $(Format-CAInvCount $population.Groups 'group')." -Table $rows -Evidence $population
     }
     catch { Complete-CAInvTest -Investigate -Summary "Population inventory unavailable: $($_.Exception.Message)" }
 }

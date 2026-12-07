@@ -24,14 +24,24 @@ function Test-MpCAInvIdentity08 {
             if ($group.Count -ne 1 -or $null -eq $group[0].isAssignableToRole) { throw "Protection state unavailable for group $id." }
             $group[0]
         })
-        $note = if ($missing.Count -gt 0) { " $($missing.Count) referenced group(s) no longer exist and were not checked: $($missing -join ', ')." } else { '' }
+        $deletedRows = @()
+        if ($missing.Count -gt 0) {
+            $names = Resolve-CAInvName -Id @($missing) -Max 50
+            $deletedRows = @($missing | ForEach-Object { [pscustomobject]@{ Group = ([string]$names[[string]$_]) -replace ' \(deleted\)$', ''; Protection = 'Group no longer exists'; 'Dynamic rule' = ''; 'Synced from on-premises' = '' } })
+        }
+        $deletedNote = if ($missing.Count -gt 0) { " $(Format-CAInvCount $missing.Count 'other referenced group') no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }) (see MP.CA.Inv.Foundation-05)." } else { '' }
         if ($evidence.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "None of the referenced groups still exist, so protection could not be assessed.$note Deleted references are reported by MP.CA.Inv.Foundation-05."
+            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') used by enabled policies no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }), so their protection cannot be checked. MP.CA.Inv.Foundation-05 reports them." -Table $deletedRows
         }
-        if (@($evidence | Where-Object { $_.isAssignableToRole -eq $false }).Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "Review ordinary CA-group ownership and membership protection. Dynamic/synced groups cannot be role-assignable; this is a design judgment, not a requirement. Restricted ownership or a restricted management administrative unit may be appropriate alternatives.$note" -Evidence $evidence
+        $open = @($evidence | Where-Object { $_.isAssignableToRole -eq $false })
+        if ($open.Count -gt 0) {
+            $rows = @(@($open | Sort-Object displayName | ForEach-Object {
+                [pscustomobject]@{ Group = $_.displayName; Protection = 'Not role-assignable'; 'Dynamic rule' = [bool]$_.membershipRule; 'Synced from on-premises' = ($_.onPremisesSyncEnabled -eq $true) }
+            }) + $deletedRows)
+            $summary = "$($open.Count) of $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($open.Count -eq 1) { 'is' } else { 'are' }) not role-assignable, so a regular group owner can change who the policy applies to or excludes.$deletedNote"
+            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Groups that decide who a policy applies to are role-assignable, or protected in another way, such as restricted ownership or a restricted management administrative unit.' -AffectedObjects $open -AffectedObjectType Groups -Evidence $evidence
         }
-        Complete-CAInvTest -Passed $true -Summary "All existing groups referenced by enabled CA policies are role-assignable. This checks that protection property only, not every possible membership-management path.$note" -Evidence $evidence
+        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($evidence.Count -eq 1) { 'is' } else { 'are' }) role-assignable.$deletedNote" -Table $deletedRows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "CA group protection data unavailable: $($_.Exception.Message)" }
 }

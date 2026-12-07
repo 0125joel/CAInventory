@@ -50,22 +50,32 @@ function Test-MpCAInvIdentity11 {
                 Justification=($enabled -contains 'Justification')
             }
         })
-        $unreadableNote = if ($unreadable.Count -gt 0) { " $($unreadable.Count) of $($targets.Count) role policies could not be read ($($unreadable -join ', ')); first error: $firstError" } else { '' }
+        $unreadableText = if ($unreadable.Count -gt 0) { " $($unreadable.Count) of $($targets.Count) role policies could not be read: $($unreadable -join ', ')." } else { '' }
+        $unreadableRows = @($unreadable | ForEach-Object { [pscustomobject]@{ Role = $_; 'MFA on activation' = 'Could not be read'; 'Authentication context' = 'Could not be read'; Justification = 'Could not be read' } })
+        $rawData = @($evidence) + @(if ($unreadable.Count -gt 0) { [pscustomobject]@{ UnreadableRoles = @($unreadable); FirstError = $firstError } })
         if ($evidence.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No PIM role policy readable' -Summary "No role activation policy could be read.$unreadableNote"
+            return Complete-CAInvTest -Skipped -SkipReason 'No PIM role policy readable' -Summary "No role activation policy could be read.$unreadableText First error: $firstError"
         }
+        $rows = @(@($evidence | ForEach-Object {
+            [pscustomobject]@{
+                Role = $_.Role
+                'MFA on activation' = $_.Mfa
+                'Authentication context' = $(if ($_.ContextEnforcedByCa) { 'Yes, enforced by a Conditional Access policy' } elseif ($_.AuthenticationContext) { 'Set, but no enabled policy enforces it' } else { 'No' })
+                Justification = $_.Justification
+            }
+        }) + $unreadableRows)
         $noStepUp = @($evidence | Where-Object { -not $_.Mfa -and -not $_.ContextEnforcedByCa })
         $noJustification = @($evidence | Where-Object { -not $_.Justification })
         if ($noStepUp.Count -gt 0 -or $noJustification.Count -gt 0) {
             $parts = @()
-            if ($noStepUp.Count -gt 0) { $parts += "$($noStepUp.Count) role(s) require neither MFA nor an authentication context backed by an enabled CA policy with MFA or an authentication strength" }
-            if ($noJustification.Count -gt 0) { $parts += "$($noJustification.Count) role(s) do not require a justification" }
-            return Complete-CAInvTest -Passed $false -Summary "On PIM activation, $($parts -join '; ').$unreadableNote" -Evidence $evidence
+            if ($noStepUp.Count -gt 0) { $parts += "$(Format-CAInvCount $noStepUp.Count 'role') $(if ($noStepUp.Count -eq 1) { 'requires' } else { 'require' }) neither MFA nor an authentication context that a Conditional Access policy enforces" }
+            if ($noJustification.Count -gt 0) { $parts += "$(Format-CAInvCount $noJustification.Count 'role') $(if ($noJustification.Count -eq 1) { 'does' } else { 'do' }) not require a justification" }
+            return Complete-CAInvTest -Passed $false -Summary "When someone activates a privileged role in PIM, $($parts -join ' and '), so a compromised account can activate $(if ($noStepUp.Count -gt 0) { 'it' } else { 'the role' }) without extra verification.$unreadableText" -Table $rows -Expected 'Every recommended privileged role requires MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification on activation. Change this under the role settings in PIM.' -Evidence $rawData
         }
         if ($unreadable.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "Every readable role policy requires step-up and justification, but some role policies could not be read.$unreadableNote" -Evidence $evidence
+            return Complete-CAInvTest -Investigate -Summary "Every role policy we could read requires step-up verification and a justification, but some could not be read.$unreadableText" -Table $rows -Expected 'Every recommended privileged role policy can be read and requires MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification on activation.' -Evidence $rawData
         }
-        Complete-CAInvTest -Passed $true -Summary 'Every assessed recommended privileged role requires MFA, or an authentication context enforced by an enabled CA policy, and a justification on activation.' -Evidence $evidence
+        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'recommended privileged role') require MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification when activated." -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "PIM activation-policy assessment incomplete: $($_.Exception.Message)" }
 }

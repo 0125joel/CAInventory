@@ -126,7 +126,7 @@ All pack settings are declared in `maester-pack.json` and configured under `Glob
 | `CAInventory.TenantId` | `string` | `""` | Expected Entra tenant GUID. Optional for Graph-only tests; when set (here or via `CA.Inv.LogAnalytics`), both Graph and Azure contexts must match it. When not set, Azure tests use the tenant of the Graph connection. |
 | `CAInventory.WorkspaceId` | `string` | `""` | Log Analytics workspace **customer ID (GUID)** — not the ARM resource ID. Also selects the diagnostic workspace for log-window checks. |
 | `CAInventory.LookbackDays` | `int` | `90` | Requested lookback window in days for sign-in and method-usage checks. Effective window may be shorter if workspace/table retention is shorter. |
-| `CAInventory.IncludeSensitiveMethodDetails` | `bool` | `false` | Opt-in to read individual user authentication methods (e.g. `Auth-16`, `Identity-17`). Output contains user identifiers and must be treated as sensitive. |
+| `CAInventory.IncludeSensitiveMethodDetails` | `bool` | `false` | Opt-in to read individual user authentication methods (`Auth-14`). Output contains user identifiers and must be treated as sensitive. |
 | `CAInventory.EmergencyAccountId` | `string[]` | `[]` | Confirmed emergency-access (break-glass) user object IDs for `Emergency-01..09`. |
 | `CAInventory.EmergencyAccountUpn` | `string[]` | `[]` | Confirmed emergency-access user principal names for `Emergency-01..09`. |
 | `CAInventory.ManualConfirmations` | `string[]` | `[]` | Completed manual reviews as `TestId=yyyy-MM-dd`, for `Auth-15`, `Emergency-06` and `Govern-02`. A confirmation turns the test `Passed` for 365 days; without one, or after it expires, the test stays `Investigate`. The pack does not verify the content. |
@@ -179,8 +179,8 @@ Without the connector, the pack uses the Azure connection with `CAInventory.Work
 | Family | Test IDs | Count | Focus | Optional prerequisites |
 | --- | --- | ---: | --- | --- |
 | **Foundation** | `MP.CA.Inv.Foundation-01`..`17` *(excl. 08)* | 16 | Licensing, Security Defaults, CA policy inventory, exclusions, report-only baseline, MFA for Azure management and admin portals | Graph |
-| **Identity** | `MP.CA.Inv.Identity-01`..`22` | 22 | Privileged roles, PIM activation, synced/guest/workload accounts, service principals, guest MFA, security info registration | Graph (`IncludeSensitiveMethodDetails` for `Identity-17`) |
-| **Auth** | `MP.CA.Inv.Auth-01`..`19` | 19 | Auth methods migration, strengths, registration campaign/readiness, method usage matrix, phishing-resistant MFA for admins | Graph; Azure (Log Analytics through the Azure connection) for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-16` |
+| **Identity** | `MP.CA.Inv.Identity-01`..`22` | 22 | Privileged roles, PIM activation, synced/guest/workload accounts, service principals, guest MFA, security info registration | Graph |
+| **Auth** | `MP.CA.Inv.Auth-01`..`19` | 19 | Auth methods migration, strengths, registration campaign/readiness, method usage matrix, phishing-resistant MFA for admins | Graph; Azure (Log Analytics through the Azure connection) for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-14` |
 | **Device** | `MP.CA.Inv.Device-01`..`12` | 12 | Intune enrollment, compliance policies, grace/validity windows, MAM / App Protection, unknown platforms blocked | Graph (Intune license/scopes) |
 | **Condition** | `MP.CA.Inv.Condition-01`..`12` | 12 | Named locations, legacy auth, device code flow block, client apps, risk & session controls | Graph |
 | **Emergency** | `MP.CA.Inv.Emergency-01`..`09` | 9 | Break-glass account count, exclusions, MFA/phishing-resistant auth, recent sign-in activity | Graph + `EmergencyAccountId` or `EmergencyAccountUpn` |

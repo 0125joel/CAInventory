@@ -8,7 +8,7 @@ function Test-MpCAInvAuth19 {
         $roleIds = Get-CAInvProperty -InputObject $roleConfig -Path 'phishingResistantRoleTemplateIds.ids' -Default $null
         $roleMap = [ordered]@{}
         foreach ($property in @($roleIds.PSObject.Properties)) { $roleMap[[string]$property.Value] = [string]$property.Name }
-        if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Investigate -Summary 'The role template ids in config/admin-roles.json could not be read.' }
+        if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Investigate -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Expected 'The role list in config/admin-roles.json is readable.' }
 
         # A mode counts as phishing-resistant only when every method that uses it has weight 5. Anything the map
         # does not know, such as 'password' or a mode added later, fails closed.
@@ -29,7 +29,7 @@ function Test-MpCAInvAuth19 {
 
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $qualifying = @($policies | Where-Object {
-                (Test-CAInvPolicyEnabled -Policy $_) -and
+                (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyAllClientApps -Policy $_) -and
                 (Test-CAInvPolicyRequiresMfa -Policy $_ -PhishingResistant -StrengthIds $strengthIds) -and
                 (Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()).Count -eq 0
@@ -37,11 +37,14 @@ function Test-MpCAInvAuth19 {
         $uncovered = @(Get-CAInvUncoveredRoles -Policies $qualifying -RoleTemplateIds @($roleMap.Keys))
         $evidence = @($qualifying | ForEach-Object { [pscustomobject]@{ Id = $_.id; Name = $_.displayName } })
 
+        $policyRows = @($qualifying | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
         if ($uncovered.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "All $($roleMap.Count) roles Microsoft recommends for phishing-resistant MFA are targeted by an enabled policy that requires a phishing-resistant authentication strength for all resources." -Evidence $evidence
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $roleMap.Count 'administrator role') Microsoft recommends for phishing-resistant MFA are covered by an enabled policy that requires a phishing-resistant authentication strength for all resources." -Table $policyRows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
         }
         $names = @($uncovered | ForEach-Object { $roleMap[$_] })
-        Complete-CAInvTest -Passed $false -Summary "$($uncovered.Count) of $($roleMap.Count) roles are not covered by an enabled policy requiring a phishing-resistant authentication strength for all resources: $($names -join ', ')." -Evidence $evidence
+        $rows = @($names | ForEach-Object { [pscustomobject]@{ Role = $_; Issue = 'No enabled policy requires phishing-resistant MFA for this role' } })
+        $summary = "$($uncovered.Count) of $(Format-CAInvCount $roleMap.Count 'administrator role') $(if ($uncovered.Count -eq 1) { 'is' } else { 'are' }) not covered by an enabled policy that requires phishing-resistant MFA for all resources, so a phished password and MFA code is enough to take over those accounts."
+        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every one of these roles is targeted by an enabled policy that requires the Phishing-resistant MFA authentication strength for all resources.' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Phishing-resistant MFA for administrators could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Phishing-resistant MFA for administrators could not be checked: $($_.Exception.Message)" -Expected 'The Conditional Access policies, authentication strengths and role list can be read.' }
 }

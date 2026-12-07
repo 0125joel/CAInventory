@@ -5,13 +5,13 @@ function Test-MpCAInvEmergency04 {
     param()
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess campaign targeting.' }
-        $policies = @(Read-CAInvGraph -Uri 'policies/authenticationMethodsPolicy' -ApiVersion v1.0)
+        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.' }
+        $policies = @(Read-CAInvGraph -Uri 'policies/authenticationMethodsPolicy')
         if ($policies.Count -ne 1) { throw 'Authentication methods policy was not returned.' }
         $campaign = Get-CAInvProperty -InputObject $policies[0] -Path 'registrationEnforcement.authenticationMethodsRegistrationCampaign' -Default $null
         if (-not $campaign) { throw 'Registration campaign configuration absent from the policy response.' }
         $state = [string](Get-CAInvProperty -InputObject $campaign -Path 'state' -Default '')
-        if ($state -eq 'disabled') { return Complete-CAInvTest -Passed $true -Summary 'Registration campaign is explicitly disabled; it cannot nudge the configured emergency accounts.' -Evidence $campaign }
+        if ($state -eq 'disabled') { return Complete-CAInvTest -Passed $true -Summary 'The registration campaign is off, so it cannot ask the emergency accounts to register a method.' -Evidence $campaign }
         if ($state -notin @('enabled','default')) { throw "Unknown registration campaign state: $state." }
         $include = @(Get-CAInvProperty -InputObject $campaign -Path 'includeTargets' -Default @())
         $exclude = @(Get-CAInvProperty -InputObject $campaign -Path 'excludeTargets' -Default @())
@@ -39,10 +39,20 @@ function Test-MpCAInvEmergency04 {
                 Review=((-not $excludedDirect) -and ($included -or $nestedInclude))
             }
         })
-        if (@($evidence | Where-Object Review -eq $true).Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Emergency accounts may be nudged by the campaign. Direct user/group exclusion wins over inclusion; nested membership behavior is undocumented. Default means Microsoft-managed, effectively on for all users. Proof-up blocking remains method/flow dependent, not a proven gap.' -Evidence $evidence
+        $rows = @($evidence | ForEach-Object {
+            [pscustomobject]@{
+                User = $_.User
+                'Targeted by the campaign' = [bool]($_.Included -or $_.NestedIncludeOnly)
+                Excluded = if ($_.DirectlyExcluded) { 'Yes, directly' } elseif ($_.NestedExclusionOnly) { 'Only through a nested group' } else { 'No' }
+            }
+        })
+        $affected = @($accounts | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
+        $review = @($evidence | Where-Object Review -eq $true)
+        if ($review.Count -gt 0) {
+            $campaignScope = if ($state -eq 'default') { ' The campaign is Microsoft-managed, so Microsoft decides whom it targets; this check treats every user as in scope.' } else { '' }
+            return Complete-CAInvTest -Investigate -Summary "$($review.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') can be asked by the registration campaign to register a method, because $(if ($review.Count -eq 1) { 'it is' } else { 'they are' }) targeted and not directly excluded.$campaignScope" -Table $rows -Expected 'The registration campaign is off, or every emergency account is excluded from it directly (as a user or through a group the campaign excludes).' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
-        Complete-CAInvTest -Passed $true -Summary 'Every configured emergency account is directly excluded or outside measured campaign targeting. This does not approve any other registration flow.' -Evidence $evidence
+        Complete-CAInvTest -Passed $true -Summary "Every emergency account is directly excluded from the registration campaign or not targeted by it." -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Emergency campaign targeting incomplete: $($_.Exception.Message)" }
 }

@@ -3,7 +3,7 @@ Microsoft Learn does not document whether the registration campaign honors neste
 **Review question:** Does the campaign reach everyone you want it to reach?
 
 **How to read the result**
-- **Passed:** Group targets of the campaign have no nested-only members.
+- **Passed:** Group targets of the campaign have no nested-only members. Deleted targeted groups are listed but do not change the result.
 - **Investigate:** Nested-only members exist in a targeted group, a targeted group was deleted, or data could not be read.
 - **Skipped:** The campaign is disabled or has no group targets.
 

@@ -12,9 +12,12 @@ function Test-MpCAInvIdentity10 {
         $privileged = @(Read-CAInvIdentityRole -IncludeEligible)
         $missing = @()
         $members = Read-CAInvIdentityMembership -GroupIds $ids -MissingGroupIds ([ref]$missing)
-        $note = if ($missing.Count -gt 0) { " $($missing.Count) excluded group(s) no longer exist and were not checked: $($missing -join ', ')." } else { '' }
+        $names = @{}
+        if ($missing.Count -gt 0) { $names = Resolve-CAInvName -Id @($missing) -Max 50 }
+        $deletedRows = @($missing | ForEach-Object { [pscustomobject]@{ Group = ([string]$names[[string]$_]) -replace ' \(deleted\)$', ''; Status = 'Group no longer exists' } })
+        $deletedNote = if ($missing.Count -gt 0) { " $(Format-CAInvCount $missing.Count 'other excluded group') no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }) (see MP.CA.Inv.Foundation-05)." } else { '' }
         if ($missing.Count -eq $ids.Count) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "None of the excluded groups still exist, so privileged membership could not be assessed.$note Deleted references are reported by MP.CA.Inv.Foundation-05."
+            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') excluded from enabled policies no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }), so their members cannot be checked. MP.CA.Inv.Foundation-05 reports them." -Table $deletedRows
         }
         $exposed = @(foreach ($id in $ids) {
             $memberSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -24,12 +27,29 @@ function Test-MpCAInvIdentity10 {
             if ($memberSet.Count -eq 0) { continue }
             foreach ($role in $privileged) {
                 if ($null -ne $role.principalId -and $memberSet.Contains([string]$role.principalId)) {
-                    [pscustomobject]@{ ExclusionGroup=$id; Principal=$role.principalId; Role=$role.roleName; Assignment=$role.assignmentType }
+                    [pscustomobject]@{ ExclusionGroup=$id; Principal=$role.principalId; PrincipalName=$role.principalName; Role=$role.roleName; Assignment=$role.assignmentType; Ends=$role.endDateTime }
                 }
             }
         })
-        if ($exposed.Count -gt 0) { return Complete-CAInvTest -Investigate -Summary 'Privileged principals, including PIM-eligible and currently activated principals, occur transitively in enabled-policy exclusion groups. Confirm each exception is legitimate.' -Evidence $exposed }
-        Complete-CAInvTest -Passed $true -Summary "No active or eligible privileged principal was found among the successfully read transitive members of enabled-policy exclusion groups.$note" -Evidence @($ids | Where-Object { $_ -notin $missing })
+        $groupNames = Resolve-CAInvName -Id @($ids | Where-Object { $_ -notin $missing }) -Max 50
+        if ($exposed.Count -gt 0) {
+            $rows = @($exposed | Sort-Object Role | ForEach-Object {
+                [pscustomobject]@{
+                    Account    = $(if ($_.PrincipalName) { $_.PrincipalName } else { $_.Principal })
+                    Role       = $_.Role
+                    Assignment = $(if ($_.Assignment -eq 'Assigned' -and -not $_.Ends) { 'Permanent' } elseif ($_.Assignment -eq 'Assigned') { 'Active until a set date' } else { [string]$_.Assignment })
+                    'Member of excluded group' = ([string]$groupNames[[string]$_.ExclusionGroup]) -replace ' \(deleted\)$', ''
+                }
+            })
+            $accountCount = @($exposed | ForEach-Object { [string]$_.Principal } | Select-Object -Unique).Count
+            $groupCount = @($exposed | ForEach-Object { [string]$_.ExclusionGroup } | Select-Object -Unique).Count
+            $affected = @($exposed | Sort-Object Principal -Unique | ForEach-Object { [pscustomobject]@{ id = $_.Principal; displayName = $(if ($_.PrincipalName) { $_.PrincipalName } else { $_.Principal }) } })
+            $summary = "$(Format-CAInvCount $accountCount 'account') with an admin role (active or eligible) $(if ($accountCount -eq 1) { 'is' } else { 'are' }) a member of $(Format-CAInvCount $groupCount 'group') excluded from enabled policies, so $(if ($accountCount -eq 1) { 'it skips' } else { 'they skip' }) those policies.$deletedNote"
+            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'No account with an admin role is excluded from a policy by accident. Remove the account from the group, or confirm the exception is intended.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $exposed
+        }
+        $checked = @($ids | Where-Object { $_ -notin $missing })
+        $rows = @(@($checked | ForEach-Object { [pscustomobject]@{ Group = ([string]$groupNames[[string]$_]) -replace ' \(deleted\)$', ''; Status = 'No admin role holders' } } | Sort-Object Group) + $deletedRows)
+        Complete-CAInvTest -Passed $true -Summary "No account with an admin role (active or eligible) is a member of the $(Format-CAInvCount $checked.Count 'group') excluded from enabled policies.$deletedNote" -Table $rows -Evidence $checked
     }
     catch { Complete-CAInvTest -Investigate -Summary "Privileged exclusion cross-check incomplete: $($_.Exception.Message)" }
 }

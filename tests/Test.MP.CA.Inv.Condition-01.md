@@ -5,6 +5,8 @@ Inventories the named locations (IP ranges, countries), whether they are trusted
 **How to read the result**
 - **Passed:** every named location is referenced in a policy's include or exclude locations (`All` and `AllTrusted` do not count).
 - **Failed:** at least one named location is not referenced by any policy.
+
+The compliant network location (`All Compliant Network locations`) is left out: Global Secure Access creates it when signaling is turned on, and it cannot be deleted on its own. When no policy uses it, the summary says so; Condition-12 covers it.
 - **Skipped:** no named locations exist.
 - **Investigate:** the named locations or policies could not be read.
 

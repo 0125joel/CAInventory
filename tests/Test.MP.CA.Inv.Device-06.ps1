@@ -14,9 +14,9 @@ function Test-MpCAInvDevice06 {
         if ($null -eq $value) { return Complete-CAInvTest -Skipped -Summary 'The compliance check-in threshold was not returned.' }
         $days = [int]::Parse([string]$value)
         if ($days -gt 30) {
-            return Complete-CAInvTest -Investigate -Summary "Compliance remains valid for $days days; review the extended period."
+            return Complete-CAInvTest -Investigate -Summary "A device that has not checked in for $days days is still treated as compliant. This check accepts up to 30 days." -Expected 'The compliance status validity period is 30 days or less, or you have decided that the longer period is acceptable.'
         }
-        Complete-CAInvTest -Passed $true -Summary "Compliance remains valid for $days days. This check uses CAInventory's 30-day criterion, not a 7-day benchmark."
+        Complete-CAInvTest -Passed $true -Summary "A device that has not checked in for $days days is treated as not compliant. This check accepts up to 30 days."
     }
     catch { Complete-CAInvTest -Investigate -Summary "Compliance validity could not be assessed: $($_.Exception.Message)" }
 }

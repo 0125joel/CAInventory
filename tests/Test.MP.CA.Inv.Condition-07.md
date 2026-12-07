@@ -1,4 +1,4 @@
-Checks whether an enabled CA policy blocks device code flow for all users on all resources, using the authentication flows condition. Device code flow is a high-risk method that can be part of a phishing attack, and Microsoft recommends blocking it wherever possible. Authentication transfer is reported as information only: Microsoft advises blocking it only where you do not want users to move a signed-in session to a mobile device.
+Checks whether an enabled CA policy blocks device code flow for all users on all resources, using the authentication flows condition. Device code flow is a high-risk method that can be part of a phishing attack, and Microsoft recommends blocking it wherever possible. Authentication transfer is reported as information only: Microsoft advises blocking it unless there is a business need to move a signed-in session to a mobile device. A device code policy on all resources should exclude the Device Registration Service.
 
 **Review question:** Should these authentication flows be allowed?
 

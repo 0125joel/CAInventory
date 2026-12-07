@@ -5,10 +5,11 @@ function Test-MpCAInvEmergency05 {
     param()
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess recent sign-ins.' }
+        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.' }
         $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
         if ($days -lt 1 -or $days -gt 90) { throw 'CAInventory.LookbackDays must be between 1 and 90.' }
         $cutoff = [datetimeoffset]::UtcNow.AddDays(-$days)
+        $rows = [System.Collections.Generic.List[object]]::new()
         $evidence = @(foreach ($account in $accounts) {
             $users = @(Read-CAInvGraph -Uri "users/$($account.id)?`$select=id,userPrincipalName,signInActivity" -ApiVersion v1.0)
             if ($users.Count -ne 1) { throw "Emergency user $($account.id) did not resolve." }
@@ -16,6 +17,7 @@ function Test-MpCAInvEmergency05 {
             # With the property selected, Graph omits signInActivity for an account that never signed in; a licensing or permission problem returns an error instead.
             $last = if ($null -eq $activity) { $null } else { Get-CAInvProperty -InputObject $activity -Path 'lastSignInDateTime' -Default $null }
             $recent = $false
+            $lastText = 'Never'
             if ($null -ne $last -and -not [string]::IsNullOrWhiteSpace([string]$last)) {
                 $parsed = [datetimeoffset]::MinValue
                 if ($last -is [datetimeoffset]) { $parsed = $last }
@@ -25,10 +27,17 @@ function Test-MpCAInvEmergency05 {
                     throw "Invalid last sign-in timestamp for $($account.id)."
                 }
                 $recent = $parsed -ge $cutoff
+                $lastText = $parsed.UtcDateTime.ToString('yyyy-MM-dd')
             }
+            $rows.Add([pscustomobject]@{ User = $account.userPrincipalName; 'Last interactive sign-in' = $lastText; "Within $days days" = $recent })
             [pscustomobject]@{ User=$account.userPrincipalName; LastInteractiveSignIn=$last; Recent=$recent }
         })
-        Complete-CAInvTest -Passed (@($evidence | Where-Object { -not $_.Recent }).Count -eq 0) -Summary "Confirmed emergency accounts were checked for an interactive sign-in within $days days. A timestamp does not prove a successful or documented emergency test, nor any log-retention period." -Evidence $evidence
+        $stale = @($evidence | Where-Object { -not $_.Recent })
+        $affected = @($accounts | Where-Object { $_.userPrincipalName -in @($stale.User) } | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
+        if ($stale.Count -gt 0) {
+            return Complete-CAInvTest -Passed $false -Summary "$($stale.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') did not sign in interactively in the last $days days, so you do not know whether $(if ($stale.Count -eq 1) { 'it still works' } else { 'they still work' })." -Table $rows -Expected "Every emergency account signs in interactively at least once every $days days, as a test that it works." -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+        }
+        Complete-CAInvTest -Passed $true -Summary "Every emergency account signed in interactively in the last $days days." -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Emergency sign-in data unavailable: $($_.Exception.Message)" }
 }

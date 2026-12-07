@@ -62,7 +62,11 @@ function Test-MpCAInvGovern05 {
         foreach ($checkId in $checks.Keys) {
             if (-not $seen.ContainsKey($checkId)) { $problems.Add("$checkId has no native test.") }
         }
-        Complete-CAInvTest -Passed ($problems.Count -eq 0) -Summary "Native pack catalog integrity: $($problems.Count) issue(s). This checks native test definitions, not CAInventory run records." -Evidence $problems.ToArray()
+        if ($problems.Count -eq 0) {
+            return Complete-CAInvTest -Passed $true -Summary 'Every test has a catalog entry with the same title and severity, and every catalog entry has a test.'
+        }
+        $rows = @($problems | ForEach-Object { [pscustomobject]@{ Problem = $_ } })
+        Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $problems.Count 'problem') found in the pack's own check catalog." -Table $rows -Expected 'Every test has a catalog entry with the same title and severity, every catalog entry has a test, and the catalog uses known sections, categories and layers.' -Evidence $problems.ToArray()
     }
     catch { Complete-CAInvTest -Investigate -Summary "Native pack catalog integrity could not be assessed: $($_.Exception.Message)" }
 }

@@ -6,13 +6,29 @@ function Test-MpCAInvAuth08 {
     try {
         $campaign = Read-CAInvRegistrationCampaign
         $enforce = Get-CAInvProperty $campaign.Raw 'enforceRegistrationAfterAllowedSnoozes'
+        $groupIds = @(@($campaign.Include) + @($campaign.Exclude) | Where-Object { $_.targetType -eq 'group' -and $_.id -ne 'all_users' } | ForEach-Object { [string]$_.id })
+        $names = Resolve-CAInvName -Id $groupIds
+        $include = @(foreach ($target in @($campaign.Include)) {
+            if ($target.id -eq 'all_users') { 'All users' } elseif ($names[[string]$target.id] -and $names[[string]$target.id] -ne [string]$target.id) { $names[[string]$target.id] } else { 'a deleted or unknown group' }
+        })
+        $exclude = @(foreach ($target in @($campaign.Exclude)) {
+            if ($names[[string]$target.id] -and $names[[string]$target.id] -ne [string]$target.id) { $names[[string]$target.id] } elseif ($target.targetType -eq 'group') { 'a deleted or unknown group' } else { 'an unknown user' }
+        })
+        $stateText = switch ($campaign.State) { 'enabled' { 'On' } 'disabled' { 'Off' } default { 'Managed by Microsoft' } }
+        $who = if ($campaign.State -eq 'default') { 'Not visible' } elseif ($include.Count -eq 0) { 'No one' } else { $include -join ', ' }
+        if ($exclude.Count -gt 0) { $who += "; excluding $($exclude -join ', ')" }
+        $rows = @([pscustomobject]@{
+            Status                       = $stateText
+            Targets                      = $who
+            'Registration required after snoozes' = $(if ($enforce -is [bool]) { $enforce } else { 'Not visible' })
+        })
         if ($campaign.State -eq 'enabled' -and $enforce -eq $false) {
-            return Complete-CAInvTest -Passed $false -Summary 'The enabled registration campaign does not enforce registration after allowed snoozes.' -Evidence $campaign.Raw
+            return Complete-CAInvTest -Passed $false -Summary 'The registration campaign is on, but people can snooze it as often as they like and never have to register.' -Table $rows -Expected 'The campaign requires registration after the allowed snoozes (enforceRegistrationAfterAllowedSnoozes is true).' -Evidence $campaign.Raw
         }
         if ($campaign.State -eq 'default') {
-            return Complete-CAInvTest -Investigate -Summary 'The registration campaign is Microsoft-managed; review method, targeting and snooze behavior.' -Evidence $campaign.Raw
+            return Complete-CAInvTest -Investigate -Summary 'The registration campaign is managed by Microsoft, so its method, targeting and snooze settings are not visible here.' -Table $rows -Expected 'A campaign you configured yourself, with a chosen method, targeting and required registration after the snoozes.' -Evidence $campaign.Raw
         }
-        Complete-CAInvTest -Passed $true -Summary "Registration campaign state: $($campaign.State). This records configuration, not complete user coverage." -Evidence $campaign.Raw
+        Complete-CAInvTest -Passed $true -Summary "The registration campaign is $($stateText.ToLowerInvariant())." -Table $rows -Evidence $campaign.Raw
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Registration campaign configuration could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The registration campaign could not be read: $($_.Exception.Message)" -Expected 'The authentication methods policy can be read, so the registration campaign can be checked.' }
 }

@@ -7,7 +7,7 @@ function Test-MpCAInvIdentity05 {
         $roles = @(Read-CAInvIdentityRole -IncludeEligible)
         $syncTemplate = 'd29b2b05-8046-44ba-8758-1e26182fcf32'
         $holders = @($roles | Where-Object { $_.roleTemplate -eq $syncTemplate -or $_.roleName -eq 'Directory Synchronization Accounts' })
-        if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'The successfully read active/eligible role inventory has no Directory Synchronization Accounts role holders; normal for cloud-only tenants.' }
+        if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No account holds the Directory Synchronization Accounts role. That is normal for tenants without Entra Connect or Cloud Sync.' }
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $evidence = @(foreach ($holder in $holders) {
             foreach ($policy in $policies) {
@@ -24,11 +24,23 @@ function Test-MpCAInvIdentity05 {
                 }
             }
         })
+        $rows = @($evidence | Sort-Object Policy | ForEach-Object {
+            [pscustomobject]@{
+                Account   = $(if ($_.Name) { $_.Name } else { $_.Principal })
+                Policy    = $_.Policy
+                Exclusion = $(if ($_.GroupExclusionUncertain) { 'Only through a group, confirm' } else { 'Not excluded' })
+            }
+        })
+        $affected = @($evidence | ForEach-Object { [pscustomobject]@{ id = $_.Principal; displayName = $(if ($_.Name) { $_.Name } else { $_.Principal }) } })
+        $accountCount = @($evidence | ForEach-Object { [string]$_.Principal } | Select-Object -Unique).Count
+        $policyCount = @($evidence | ForEach-Object { [string]$_.Policy } | Select-Object -Unique).Count
+        $accountText = "$(Format-CAInvCount $accountCount 'synchronization account') $(if ($accountCount -eq 1) { 'is' } else { 'are' })"
+        $expected = 'Every account with the Directory Synchronization Accounts role is excluded from every policy that restricts sign-in. Exclude the role itself, not the replaceable account.'
         if (@($evidence | Where-Object { -not $_.GroupExclusionUncertain }).Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary 'Sync-role holders lack direct user or Directory Synchronization Accounts role exclusion from sign-in-restricting policies. Prefer excluding the role, not the replaceable account.' -Evidence $evidence
+            return Complete-CAInvTest -Passed $false -Summary "$accountText not excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') that $(if ($policyCount -eq 1) { 'restricts' } else { 'restrict' }) sign-in, so directory synchronization can be blocked." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
-        if ($evidence.Count -gt 0) { return Complete-CAInvTest -Investigate -Summary 'Sync-role exclusions are not direct; group-based exclusions require confirmation. Prefer excluding the Directory Synchronization Accounts role.' -Evidence $evidence }
-        Complete-CAInvTest -Passed $true -Summary 'Every sync-role holder has a direct user or sync-role exclusion from every enabled sign-in-restricting policy.' -Evidence $holders
+        if ($evidence.Count -gt 0) { return Complete-CAInvTest -Investigate -Summary "$accountText excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') only through a group, which this check cannot confirm." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence }
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $holders.Count 'synchronization account') $(if ($holders.Count -eq 1) { 'is' } else { 'are' }) excluded, directly or through the role, from every enabled policy that restricts sign-in." -Evidence $holders
     }
     catch { Complete-CAInvTest -Investigate -Summary "Sync-account exclusion data unavailable: $($_.Exception.Message)" }
 }

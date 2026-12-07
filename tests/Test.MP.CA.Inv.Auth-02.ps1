@@ -7,12 +7,13 @@ function Test-MpCAInvAuth02 {
         $policy = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
         if ($policy.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
         $state = [string](Get-CAInvProperty $policy[0] 'policyMigrationState' '')
+        $expected = 'The migration is complete, so the authentication methods policy is the only place that decides which methods people can use.'
         switch ($state.Trim().ToLowerInvariant()) {
-            'migrationcomplete' { Complete-CAInvTest -Passed $true -Summary 'Migration is complete; the authentication methods policy is authoritative.' }
-            'migrationinprogress' { Complete-CAInvTest -Passed $false -Summary 'Migration is in progress; legacy settings may still apply.' }
-            'premigration' { Complete-CAInvTest -Passed $false -Summary 'The tenant is in pre-migration; legacy settings are still honored.' }
-            default { Complete-CAInvTest -Skipped -Summary "The policy migration state is missing or unrecognized: '$state'." }
+            'migrationcomplete' { Complete-CAInvTest -Passed $true -Summary 'The migration to the authentication methods policy is complete, so it decides which methods people can use.' }
+            'migrationinprogress' { Complete-CAInvTest -Passed $false -Summary 'The migration to the authentication methods policy is still in progress, so legacy MFA and SSPR settings can still apply.' -Expected $expected }
+            'premigration' { Complete-CAInvTest -Passed $false -Summary 'The migration to the authentication methods policy has not started, so the legacy MFA and SSPR settings still apply.' -Expected $expected }
+            default { Complete-CAInvTest -Skipped -Summary "The policy migration state is missing or not recognized: '$state'." }
         }
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Policy migration could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The policy migration state could not be read: $($_.Exception.Message)" -Expected 'The authentication methods policy can be read, so its migration state can be checked.' }
 }

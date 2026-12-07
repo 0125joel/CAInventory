@@ -39,15 +39,16 @@ function Test-MpCAInvIdentity03 {
                 HasExcludedRoles = (@(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @()).Count -gt 0)
             }
         })
-        $unknown = [System.Collections.Generic.List[object]]::new()
+        $missingRegistration = [System.Collections.Generic.HashSet[string]]::new()
+        $roleExclusionPolicies = [System.Collections.Generic.HashSet[string]]::new()
         $candidates = @(foreach ($user in $users) {
             $userId = [string]$user.id
             if ($syncIds.Contains($userId)) { continue }
             foreach ($scope in $policyScopes) {
                 if ($scope.ExcludedIds.Contains($userId)) { continue }
-                if ($scope.HasExcludedRoles) { $unknown.Add("Role exclusions unresolved for $($user.id) in $($scope.Id).") }
+                if ($scope.HasExcludedRoles) { [void]$roleExclusionPolicies.Add([string]$scope.Id) }
                 $detail = $regById[$userId]
-                if (-not $detail -or $null -eq $detail.isMfaCapable) { $unknown.Add("Registration missing for $($user.id)."); continue }
+                if (-not $detail -or $null -eq $detail.isMfaCapable) { [void]$missingRegistration.Add($userId); continue }
                 if (-not $detail.isMfaCapable) { $user; break }
             }
         })
@@ -58,10 +59,22 @@ function Test-MpCAInvIdentity03 {
                 ActivityClassification=(Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn)
             }
         })
-        if ($evidence.Count -gt 0 -or $unknown.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "Review non-MFA-capable in-scope members, allowing for report latency; dormant accounts remain cleanup items. Activity window is 90 days. $(@($unknown | Select-Object -Unique) -join ' ')" -Evidence $evidence
+        if ($evidence.Count -gt 0 -or $missingRegistration.Count -gt 0 -or $roleExclusionPolicies.Count -gt 0) {
+            $parts = @()
+            if ($evidence.Count -gt 0) { $parts += "$(Format-CAInvCount $evidence.Count 'member') cannot do MFA yet, so $(if ($evidence.Count -eq 1) { 'that member gets' } else { 'they get' }) stuck once an all-users policy requires MFA." }
+            if ($missingRegistration.Count -gt 0) { $parts += "$(Format-CAInvCount $missingRegistration.Count 'member') $(if ($missingRegistration.Count -eq 1) { 'has' } else { 'have' }) no registration data, so MFA readiness is unknown." }
+            if ($roleExclusionPolicies.Count -gt 0) { $parts += "$(Format-CAInvCount $roleExclusionPolicies.Count 'policy' 'policies') $(if ($roleExclusionPolicies.Count -eq 1) { 'excludes' } else { 'exclude' }) directory roles that this check does not expand, so a member may be excluded after all." }
+            $rows = @(foreach ($row in $activity.Rows) {
+                $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
+                [pscustomobject]@{
+                    Member = $row.User.userPrincipalName
+                    'Last sign-in' = $(if ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
+                    Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
+                }
+            })
+            return Complete-CAInvTest -Investigate -Summary ($parts -join ' ') -Table $rows -Expected 'Every enabled member in scope of an all-users policy can do MFA. Ask these members to register a method, or clean up the accounts that are no longer used, before a policy requires MFA.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $evidence
         }
-        Complete-CAInvTest -Passed $true -Summary 'Every measured enabled member in all-users CA scope, excluding sync identities and confirmed direct/transitive exclusions, is MFA-capable. Registration capability is not enforcement assurance.' -Evidence ([pscustomobject]@{ Members=$users.Count; Policies=$policies.Count })
+        Complete-CAInvTest -Passed $true -Summary 'Every enabled member who falls in scope of an all-users policy can do MFA.' -Evidence ([pscustomobject]@{ Members=$users.Count; Policies=$policies.Count })
     }
     catch { Complete-CAInvTest -Investigate -Summary "MFA capability cross-check incomplete: $($_.Exception.Message)" }
 }

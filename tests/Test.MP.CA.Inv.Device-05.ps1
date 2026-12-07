@@ -14,7 +14,10 @@ function Test-MpCAInvDevice05 {
         if ($null -eq $secure -or $secure -isnot [bool]) {
             return Complete-CAInvTest -Skipped -Summary 'The secureByDefault setting is absent or not a boolean.'
         }
-        Complete-CAInvTest -Passed $secure -Summary "Mark devices without a compliance policy as not compliant: $secure."
+        if ($secure) {
+            return Complete-CAInvTest -Passed $true -Summary 'Devices without a compliance policy are treated as not compliant.'
+        }
+        Complete-CAInvTest -Passed $false -Summary "Devices without a compliance policy are treated as compliant, so a 'require compliant device' grant lets them through." -Expected "The Intune setting 'Mark devices with no compliance policy assigned as' is set to Not compliant."
     }
     catch { Complete-CAInvTest -Investigate -Summary "Default compliance action could not be assessed: $($_.Exception.Message)" }
 }

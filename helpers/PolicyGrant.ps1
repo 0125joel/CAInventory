@@ -51,6 +51,24 @@ function Test-CAInvPolicyBlocks {
     return @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @()) -contains 'block'
 }
 
+function Test-CAInvPolicyAllClientApps {
+    <#
+    .SYNOPSIS
+    True when the policy applies to every client app type.
+    .DESCRIPTION
+    A policy limited to some client app types (for example only Exchange ActiveSync and other legacy clients,
+    as a legacy authentication block is) does not apply to browser and modern sign-ins, so it cannot count as
+    coverage for all sign-ins. An empty list or 'all' means every client app type, and so does a list that names
+    all four types (browser, mobile apps and desktop clients, Exchange ActiveSync and other clients).
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy)
+    $types = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
+    if ($types.Count -eq 0 -or $types -contains 'all') { return $true }
+    return @(@('browser', 'mobileAppsAndDesktopClients', 'exchangeActiveSync', 'other') | Where-Object { $_ -notin $types }).Count -eq 0
+}
+
 function Test-CAInvPolicyIncludesRoles {
     <#
     .SYNOPSIS

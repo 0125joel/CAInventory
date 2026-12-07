@@ -3,12 +3,12 @@ Checks per user the strongest registered method against a floor (config/method-s
 **How to read the result**
 - **Passed:** Every registration row meets the configured method minimum.
 - **Investigate:** No user is below the minimum, but some have unrecognized or unresolved methods, or data could not be read (or the strength map has no methods).
-- **Failed:** One or more users are below the configured method minimum.
+- **Failed:** One or more users are below the configured method minimum. The result lists each user with their registered methods.
 - **Skipped:** No report rows remain after guest and synchronization-account filtering.
 
 **Needs:** Graph `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups; the `method-strength-map` config file; optional setting `CAInventory.TenantId`.
 
-**Not proven:** Report latency applies.
+**Not proven:** Report latency applies, and the method minimum is the one in config/method-strength-map.json.
 
 <!--- Results --->
 %TestResult%

@@ -14,13 +14,15 @@ function Test-MpCAInvDevice12 {
             @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All')
         })
-        $enforced = @($candidates | Where-Object { Test-CAInvPolicyEnabled $_ })
+        $enforced = @($candidates | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyAllClientApps $_) })
         if ($enforced.Count -eq 0) {
-            $why = if ($candidates.Count -gt 0) { "$($candidates.Count) matching policies exist but none is enabled (report-only or disabled)" } else { 'no policy exists' }
-            return Complete-CAInvTest -Passed $false -Summary "Unknown and unsupported device platforms are not blocked: $why. Expected: all users, all resources, include any device platform, exclude the supported ones, block access." -Evidence $candidates
+            $why = if ($candidates.Count -gt 0) { "$(Format-CAInvCount $candidates.Count 'matching policy' 'matching policies') $(if ($candidates.Count -eq 1) { 'exists' } else { 'exist' }) but none is on (report-only or off)" } else { 'no matching policy exists' }
+            $rows = @($candidates | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; $row | Add-Member -NotePropertyName 'Excluded platforms' -NotePropertyValue @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -PassThru })
+            return Complete-CAInvTest -Passed $false -Summary "Access from unknown and unsupported device platforms is not blocked: $why." -Table $rows -Expected 'An enabled policy for all users and all resources that includes any device platform, excludes the platforms you support and blocks access.' -AffectedObjects $candidates -AffectedObjectType ConditionalAccess -Evidence $candidates
         }
         $excluded = @($enforced | ForEach-Object { Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @() } | Sort-Object -Unique)
-        Complete-CAInvTest -Passed $true -Summary "$($enforced.Count) enabled policies block every device platform except $($excluded -join ', ') for all users on all resources. Whether the excluded list matches your supported platforms, exclusions (such as emergency accounts) and other conditions are not evaluated. Platform is read from user agent strings and can be spoofed, so pair it with a device compliance or app protection policy." -Evidence $enforced
+        $rows = @($enforced | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; $row | Add-Member -NotePropertyName 'Excluded platforms' -NotePropertyValue @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -PassThru })
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $enforced.Count 'enabled policy' 'enabled policies') block$(if ($enforced.Count -eq 1) { 's' }) every device platform except $($excluded -join ', ') for all users on all resources." -Table $rows -AffectedObjects $enforced -AffectedObjectType ConditionalAccess -Evidence $enforced
     }
     catch { Complete-CAInvTest -Investigate -Summary "Device platform blocking could not be assessed: $($_.Exception.Message)" }
 }

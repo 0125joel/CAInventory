@@ -6,9 +6,9 @@ function Test-MpCAInvAuth14 {
     try {
         $optIn = Get-MtSetting -Name 'CAInventory.IncludeSensitiveMethodDetails' -Default $false
         if ($optIn -isnot [bool]) { throw 'CAInventory.IncludeSensitiveMethodDetails must be a boolean.' }
-        if (-not $optIn) { return Complete-CAInvTest -Skipped -Summary 'Individual authentication-method reads require explicit opt-in; registration readiness uses the reporting endpoint instead.' }
+        if (-not $optIn) { return Complete-CAInvTest -Skipped -Summary 'Reading each user''s methods is off. Set CAInventory.IncludeSensitiveMethodDetails to true to list the method types per user.' }
         $users = @(Read-CAInvIdentityUser | Where-Object { $_.userType -eq 'Member' })
-        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No member users were returned for individual method inventory.' }
+        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No member users were returned.' }
         $inventory = @(foreach ($user in $users) {
             $id = [string](Get-CAInvProperty $user 'id' '')
             if (-not $id) { throw 'A member user has no object ID.' }
@@ -21,7 +21,15 @@ function Test-MpCAInvAuth14 {
             $types = @($types | Sort-Object -Unique)
             [pscustomobject]@{ UserId = $id; UserPrincipalName = $user.userPrincipalName; MethodTypes = $types }
         })
-        Complete-CAInvTest -Passed $true -Summary "Inventoried method types for $($inventory.Count) member users. Per-user method details are sensitive; phone numbers and other method data are not included." -Evidence $inventory
+        $rows = @($inventory | ForEach-Object {
+            $readable = @($_.MethodTypes | ForEach-Object {
+                $text = ([string]$_ -creplace '([a-z0-9])([A-Z])', '$1 $2').ToLowerInvariant()
+                $text.Substring(0, 1).ToUpperInvariant() + $text.Substring(1)
+            })
+            [pscustomobject]@{ User = [string]$_.UserPrincipalName; Methods = $(if ($readable.Count -gt 0) { $readable } else { 'none' }) }
+        })
+        $affected = @($inventory | ForEach-Object { [pscustomobject]@{ id = $_.UserId; displayName = $_.UserPrincipalName } })
+        Complete-CAInvTest -Passed $true -Summary "Listed the method types of $(Format-CAInvCount $inventory.Count 'member user'). Phone numbers and other method details are not collected." -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $inventory
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Individual authentication methods could not be completely inventoried: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The methods of individual users could not be listed: $($_.Exception.Message)" -Expected 'The setting is true or false, and each member user''s authentication methods can be read.' }
 }

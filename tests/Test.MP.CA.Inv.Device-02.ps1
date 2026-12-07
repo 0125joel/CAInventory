@@ -9,7 +9,12 @@ function Test-MpCAInvDevice02 {
         $coverage = Read-CAInvComplianceByPlatform
         $platforms = @('Windows', 'iOS', 'Android', 'macOS')
         $missing = @($platforms | Where-Object { -not $coverage[$_] })
-        Complete-CAInvTest -Passed ($missing.Count -eq 0) -Summary "Platforms with no assigned compliance policy: $($missing -join ', '). Assignment existence does not establish full coverage." -Evidence $missing
+        $rows = @($platforms | ForEach-Object { [pscustomobject]@{ Platform = $_; 'Assigned compliance policy' = $(if ($coverage[$_]) { 'Yes' } else { 'None' }) } })
+        if ($missing.Count -eq 0) {
+            return Complete-CAInvTest -Passed $true -Summary 'Windows, iOS, Android and macOS each have an assigned compliance policy.' -Table $rows -Evidence $rows
+        }
+        $summary = "$($missing -join ' and ') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no assigned compliance policy, so a 'require compliant device' grant cannot be met there."
+        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Windows, iOS, Android and macOS each have at least one compliance policy assigned to users or devices.' -Evidence $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "Compliance policies could not be assessed: $($_.Exception.Message)" }
 }

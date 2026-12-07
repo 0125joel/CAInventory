@@ -5,7 +5,11 @@ function Test-MpCAInvFoundation06 {
     param()
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
-        Complete-CAInvTest -Passed $true -Summary "$($policies.Count) CA policy states inventoried only; enabled, report-only and disabled are not security verdicts." -Evidence $policies
+        $rows = @($policies | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
+        $on = @($rows | Where-Object State -eq 'On').Count
+        $reportOnly = @($rows | Where-Object State -eq 'Report-only').Count
+        $off = @($rows | Where-Object State -eq 'Off').Count
+        Complete-CAInvTest -Passed $true -Summary "You have $(Format-CAInvCount $policies.Count 'Conditional Access policy' 'Conditional Access policies'): $on on, $reportOnly in report-only and $off off. Only policies that are on protect sign-ins." -Table $rows -MaxRows 60 -AffectedObjects $policies -AffectedObjectType ConditionalAccess -Evidence $policies
     }
     catch { Complete-CAInvTest -Investigate -Summary "CA policy inventory unavailable: $($_.Exception.Message)" }
 }

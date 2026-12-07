@@ -46,7 +46,6 @@
       "RoleManagement.Read.Directory",
       "Application.Read.All",
       "AuditLog.Read.All",
-      "Reports.Read.All",
       "Agreement.Read.All",
       "UserAuthenticationMethod.Read.All",
       "Device.Read.All",
@@ -60,6 +59,9 @@
       "IdentityProvider.Read.All",
       "AccessReview.Read.All",
       "Domain.Read.All",
+      "Domain-InternalFederation.Read.All",
+      "Policy.Read.DeviceConfiguration",
+      "AuthenticationContext.Read.All",
       "NetworkAccess.Read.All"
     ],
     "TenantWrites": [],

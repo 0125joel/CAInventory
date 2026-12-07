@@ -5,7 +5,12 @@ function Test-MpCAInvAuth15 {
     param()
     $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Auth-15'
     if ($confirmation.Valid) {
-        return Complete-CAInvTest -Passed $true -Summary "Self-service password reset was manually confirmed on $($confirmation.Date) (CAInventory.ManualConfirmations); the confirmation expires on $($confirmation.Expires). The pack does not verify the content."
+        return Complete-CAInvTest -Passed $true -Summary "Self-service password reset was confirmed by hand on $($confirmation.Date). The confirmation is valid until $($confirmation.Expires)."
     }
-    Complete-CAInvTest -Investigate -Summary "Manually verify self-service password reset enablement, targeting and password writeback in the Entra portal; Graph does not establish all of these.$($confirmation.Note)"
+    $rows = @(
+        [pscustomobject]@{ 'To confirm' = 'Self-service password reset is on'; Where = 'Entra admin center, Password reset, Properties' }
+        [pscustomobject]@{ 'To confirm' = 'It covers the people you intend'; Where = 'Entra admin center, Password reset, Properties' }
+        [pscustomobject]@{ 'To confirm' = 'Password writeback works (hybrid tenants)'; Where = 'Entra admin center, Password reset, On-premises integration' }
+    )
+    Complete-CAInvTest -Investigate -Summary "Check self-service password reset by hand in the Entra admin center; Graph cannot show all of it.$($confirmation.Note)" -Table $rows -Expected 'A recorded review no older than a year in CAInventory.ManualConfirmations.'
 }

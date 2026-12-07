@@ -6,7 +6,7 @@ function Test-MpCAInvIdentity22 {
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $registration = @($policies | Where-Object {
-            (Test-CAInvPolicyEnabled -Policy $_) -and
+            (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyAllClientApps -Policy $_) -and
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeUserActions' -Default @()) -contains 'urn:user:registersecurityinfo'
         })
         $protecting = [System.Collections.Generic.List[object]]::new()
@@ -24,15 +24,29 @@ function Test-MpCAInvIdentity22 {
                 @(Get-CAInvProperty -InputObject $policy -Path 'conditions.userRiskLevels' -Default @()).Count -gt 0
             if ($allUsers -and -not $narrowed) { $protecting.Add($policy) } else { $partial.Add($policy) }
         }
+        $expected = 'An enabled policy targets the register security information user action for all users and requires MFA, a compliant device or a block, so nobody can add a sign-in method without proving who they are.'
         if ($protecting.Count -gt 0) {
-            return Complete-CAInvTest -Passed $true -Summary "$($protecting.Count) enabled policies require MFA, an authentication strength, a compliant device or a block for the register-security-information user action for all users. Location exclusions and grant details were not evaluated." -Evidence $protecting
+            $rows = @($protecting | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
+            # Microsoft's template uses MFA or a trusted location; say so when the protection rests on the device alone.
+            $mfaOrBlock = @($protecting | Where-Object { (Test-CAInvPolicyRequiresMfa -Policy $_) -or (Test-CAInvPolicyBlocks -Policy $_) })
+            $deviceNote = if ($mfaOrBlock.Count -eq 0) { ' The protection rests on a compliant or hybrid joined device, not on MFA: users without a managed device, for example during onboarding, need another way in, such as a Temporary Access Pass.' } else { '' }
+            return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $protecting.Count 'enabled policy' 'enabled policies') protect$(if ($protecting.Count -eq 1) { 's' }) registering security information for all users.$deviceNote" -Table $rows -AffectedObjects $protecting -AffectedObjectType ConditionalAccess -Evidence $protecting
         }
         if ($partial.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary "No enabled policy protects the register-security-information user action for all users. $($partial.Count) enabled policies cover a subset of users or risk levels only." -Evidence $partial
+            $rows = @($partial | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'What is missing' = 'Only some users or risk levels' } })
+            return Complete-CAInvTest -Passed $false -Summary "No policy protects registering security information for all users, so someone with a stolen password can add their own sign-in method. $(Format-CAInvCount $partial.Count 'enabled policy' 'enabled policies') cover$(if ($partial.Count -eq 1) { 's' }) only some users or risk levels." -Table $rows -Expected $expected -AffectedObjects $partial -AffectedObjectType ConditionalAccess -Evidence $partial
         }
-        $summary = if ($registration.Count -gt 0) { "$($registration.Count) enabled policies target the register-security-information user action but none requires MFA, a compliant device or a block." }
-            else { "No enabled policy targets the register-security-information user action among $($policies.Count) policies. Report-only and disabled policies do not count." }
-        Complete-CAInvTest -Passed $false -Summary $summary -Evidence $registration
+        if ($registration.Count -gt 0) {
+            $rows = @($registration | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'What is missing' = 'Requires no MFA, compliant device or block' } })
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $registration.Count 'enabled policy' 'enabled policies') target$(if ($registration.Count -eq 1) { 's' }) registering security information, but none requires MFA, a compliant device or a block." -Table $rows -Expected $expected -AffectedObjects $registration -AffectedObjectType ConditionalAccess -Evidence $registration
+        }
+        # Name policies that target the action but are not on, as the other checks do.
+        $notOn = @($policies | Where-Object { -not (Test-CAInvPolicyEnabled -Policy $_) -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeUserActions' -Default @()) -contains 'urn:user:registersecurityinfo' })
+        if ($notOn.Count -gt 0) {
+            $rows = @($notOn | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
+            return Complete-CAInvTest -Passed $false -Summary "No policy that is on protects registering security information, so someone with a stolen password can add their own sign-in method. $(Format-CAInvCount $notOn.Count 'policy' 'policies') $(if ($notOn.Count -eq 1) { 'targets' } else { 'target' }) it but $(if ($notOn.Count -eq 1) { 'is' } else { 'are' }) in report-only or off." -Table $rows -Expected $expected -AffectedObjects $notOn -AffectedObjectType ConditionalAccess -Evidence $notOn
+        }
+        Complete-CAInvTest -Passed $false -Summary "Among your $(Format-CAInvCount $policies.Count 'policy' 'policies'), none protects registering security information, so someone with a stolen password can add their own sign-in method." -Expected $expected -Evidence $registration
     }
     catch { Complete-CAInvTest -Investigate -Summary "Security info registration protection could not be assessed: $($_.Exception.Message)" }
 }

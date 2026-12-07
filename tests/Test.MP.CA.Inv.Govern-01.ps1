@@ -33,9 +33,45 @@ function Test-MpCAInvGovern01 {
             }
         })
         if ($signals.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$($signals.Count) policies have exclusion-related signals. Review exception owner, reason, expiry and approval; this inventory does not establish legitimacy." -Evidence $signals
+            $maxRows = 20
+            $shown = @($signals | Select-Object -First $maxRows)
+            # Names for the rows that are shown only; every lookup is a GET, so the number of lookups is capped.
+            $ids = @($shown | ForEach-Object { @($_.ExcludedUsers) + @($_.ExcludedGroups) + @($_.ExcludedRoles) } | Where-Object { $_ })
+            $names = Resolve-CAInvName -Id $ids -Max 60
+            $appNames = @{}
+            foreach ($appId in @($shown | ForEach-Object { $_.ExcludedApplications } | Where-Object { $_ } | Select-Object -Unique | Select-Object -First 20)) {
+                $appNames[[string]$appId] = [string]$appId
+                if ([string]$appId -match '^[0-9a-fA-F-]{36}$') {
+                    try {
+                        $sp = @(Read-CAInvGraph "servicePrincipals?`$filter=appId eq '$appId'&`$select=displayName")[0]
+                        $spName = [string](Get-CAInvProperty $sp 'displayName' '')
+                        if ($spName) { $appNames[[string]$appId] = $spName }
+                    }
+                    catch { Write-Verbose "Application name lookup for $appId failed: $($_.Exception.Message)" }
+                }
+            }
+            function Get-ExclusionLabel {
+                param($List, $Map)
+                @(@($List) | ForEach-Object { if ($Map.ContainsKey([string]$_)) { $Map[[string]$_] } else { [string]$_ } })
+            }
+            $rows = @($signals | ForEach-Object {
+                $signal = $_
+                $state = (Get-CAInvPolicyRow -Policy ([pscustomobject]@{ displayName = $signal.PolicyName; state = $signal.State })).State
+                [pscustomobject]@{
+                    Policy = $signal.PolicyName
+                    State = $state
+                    'Excluded users' = Get-ExclusionLabel $signal.ExcludedUsers $names
+                    'Excluded groups' = Get-ExclusionLabel $signal.ExcludedGroups $names
+                    'Excluded roles' = Get-ExclusionLabel $signal.ExcludedRoles $names
+                    'Excluded apps' = Get-ExclusionLabel $signal.ExcludedApplications $appNames
+                    Note = $(if ($signal.AllUsersWithoutExclusions) { 'All users, no exclusions' } else { '' })
+                }
+            })
+            $affected = @($signals | ForEach-Object { [pscustomobject]@{ id = $_.PolicyId; displayName = $_.PolicyName } })
+            $summary = "$($signals.Count) of $(Format-CAInvCount $policies.Count 'policy' 'policies') $(if ($signals.Count -eq 1) { 'has' } else { 'have' }) exclusions or apply to all users without one. Every exclusion is a place where the policy does not apply, so each needs an owner, a reason and an end date."
+            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -MaxRows $maxRows -Expected 'Every exclusion has a documented owner, reason, end date and approval; remove the ones that no longer have one.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $signals
         }
-        Complete-CAInvTest -Passed $true -Summary 'No user, group, role or non-Office365 application exclusions and no all-users-without-exclusions signal were found in the assessed policy inventory.'
+        Complete-CAInvTest -Passed $true -Summary 'No policy excludes users, groups, roles or applications (other than Office 365), and no enabled policy applies to all users without exclusions.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "The exclusion surface could not be assessed: $($_.Exception.Message)" }
 }

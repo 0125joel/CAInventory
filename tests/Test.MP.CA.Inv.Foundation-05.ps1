@@ -19,7 +19,7 @@ function Test-MpCAInvFoundation05 {
         })
         $missing = @($references | Where-Object { -not $activeIds.Contains([string]$_.GroupId) })
         if ($missing.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "All $($references.Count) CA group references resolve against the fully paged active group inventory." -Evidence $references
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $references.Count 'group reference') in your Conditional Access policies point to a group that exists." -Evidence $references
         }
         $deletedIds = $null
         $evidence = @(foreach ($reference in $missing) {
@@ -41,7 +41,21 @@ function Test-MpCAInvFoundation05 {
             }
             [pscustomobject]@{ Policy=$reference.Policy; GroupId=$reference.GroupId; SoftDeleted=$deletedIds.Contains([string]$reference.GroupId) }
         })
-        Complete-CAInvTest -Passed ($evidence.Count -eq 0) -Summary "$($evidence.Count) CA references point to deleted or missing groups; all policy states are included." -Evidence $evidence
+        if ($evidence.Count -eq 0) {
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $references.Count 'group reference') in your Conditional Access policies point to a group that exists." -Evidence $references
+        }
+        # A deleted group keeps its name in the recycle bin for 30 days; after that only the id is left.
+        $names = Resolve-CAInvName -Id @($evidence | ForEach-Object { [string]$_.GroupId }) -Max 50
+        $rows = @($evidence | Sort-Object Policy | ForEach-Object {
+            [pscustomobject]@{
+                Policy = $_.Policy
+                Group  = ([string]$names[[string]$_.GroupId]) -replace ' \(deleted\)$', ''
+                Status = if ($_.SoftDeleted) { 'Deleted, can still be restored' } else { 'Gone for good' }
+            }
+        })
+        $policyCount = @($evidence | ForEach-Object { $_.Policy } | Select-Object -Unique).Count
+        $groupCount = @($evidence | ForEach-Object { [string]$_.GroupId } | Select-Object -Unique).Count
+        Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $policyCount 'policy' 'policies') still $(if ($policyCount -eq 1) { 'refers' } else { 'refer' }) to $(Format-CAInvCount $groupCount 'group') that no longer $(if ($groupCount -eq 1) { 'exists' } else { 'exist' }). A deleted group includes or excludes nobody, so the policy does not reach the people you intended." -Table $rows -Expected 'Every group a policy includes or excludes exists. Restore the group or remove the reference.' -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Could not authoritatively resolve CA group references: $($_.Exception.Message)" }
 }

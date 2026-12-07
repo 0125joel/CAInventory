@@ -10,9 +10,16 @@ function Test-MpCAInvIdentity09 {
             $_.principalType -eq '#microsoft.graph.user'
         })
         $permanent = @($ga | Where-Object { $_.assignmentType -eq 'Assigned' -and [string]::IsNullOrEmpty([string]$_.endDateTime) })
-        $summary = "$($permanent.Count) permanent Global Administrator user assignments. Permanent means Assigned with no endDateTime; Activated and Eligible assignments do not count. Recommended range is one through four."
-        if ($permanent.Count -eq 0 -or $permanent.Count -ge 5) { return Complete-CAInvTest -Investigate -Summary $summary -Evidence $ga }
-        Complete-CAInvTest -Passed $true -Summary $summary -Evidence $ga
+        $summary = "$(Format-CAInvCount $permanent.Count 'user') $(if ($permanent.Count -eq 1) { 'has' } else { 'have' }) a permanent Global Administrator assignment. Microsoft recommends fewer than five."
+        $rows = @($ga | Sort-Object @{ Expression = { -not ($_.assignmentType -eq 'Assigned' -and [string]::IsNullOrEmpty([string]$_.endDateTime)) } }, principalName | ForEach-Object {
+            [pscustomobject]@{
+                User       = $(if ($_.principalName) { $_.principalName } else { $_.principalId })
+                Assignment = $(if ($_.assignmentType -eq 'Assigned' -and [string]::IsNullOrEmpty([string]$_.endDateTime)) { 'Permanent' } elseif ($_.assignmentType -eq 'Assigned') { 'Active until a set date' } else { [string]$_.assignmentType })
+            }
+        })
+        $affected = @($permanent | ForEach-Object { [pscustomobject]@{ id = $_.principalId; displayName = $(if ($_.principalName) { $_.principalName } else { $_.principalId }) } })
+        if ($permanent.Count -eq 0 -or $permanent.Count -ge 5) { return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'One to four users have a permanent Global Administrator assignment. Make the others eligible through PIM.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga }
+        Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga
     }
     catch { Complete-CAInvTest -Investigate -Summary "Active/eligible role inventory unavailable: $($_.Exception.Message)" }
 }

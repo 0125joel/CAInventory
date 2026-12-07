@@ -4,7 +4,7 @@ Checks the lifecycle dates from config/lifecycle-dates.json against the run date
 
 **How to read the result**
 - **Passed:** no lifecycle date in the catalog has passed or falls within the configured warning window.
-- **Investigate:** one or more dates have passed or fall within the window; the lifecycle catalog is missing, empty, or has invalid or incomplete items.
+- **Investigate:** one or more dates have passed or fall within the window (the table shows each change, its related checks and how many days away it is); the lifecycle catalog is missing, empty, or has invalid or incomplete items.
 
 **Needs:** the shipped lifecycle-dates and check catalog configuration only. No Graph, ARM or Log Analytics, and no Maester settings.
 

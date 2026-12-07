@@ -4,8 +4,8 @@ Reads who may register and join devices and whether MFA is required for that. Fi
 
 **How to read the result**
 - **Passed:** MFA for device registration is enforced once: either an enabled CA policy targets the register-device user action and the legacy setting is `notRequired`, or the legacy setting is `required` and no such policy exists. The quota is 10 or less (or none is returned).
-- **Failed:** Devices can be registered without MFA (legacy setting is `notRequired` and no policy targets device registration).
-- **Investigate:** The MFA value is missing or unrecognized; the legacy setting is `required` while a policy targets device registration; the quota is above 10; or the data could not be read.
+- **Failed:** the table shows the legacy setting, the matching CA policies and the device limit. Devices can be registered without MFA (legacy setting is `notRequired` and no policy targets device registration).
+- **Investigate:** The MFA value is missing or unrecognized; the legacy setting is `required` while a policy targets device registration; the quota is above 10 (CAInventory's own limit; the Entra default is 50); or the data could not be read.
 
 **Needs:** Graph `policies/deviceRegistrationPolicy` and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional).
 

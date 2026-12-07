@@ -8,18 +8,25 @@ function Test-MpCAInvAuth17 {
         $settings = @(Read-CAInvGraph -Uri 'settings' -ApiVersion beta |
             Where-Object { $_.templateId -eq '5cf42378-d67d-4f36-ba46-e8b86229381d' })
         if ($settings.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'No explicit Password Rule Settings exist, so the Microsoft defaults apply: lockout after 10 failed attempts for 60 seconds, which meets the criterion (at most 10 attempts, at least 60 seconds).'
+            return Complete-CAInvTest -Passed $true -Summary 'No lockout settings are saved, so the Microsoft defaults apply: lockout after 10 failed attempts for 60 seconds.'
         }
         if ($settings.Count -ne 1) { throw 'More than one Password Rule Settings object was returned.' }
         $thresholds = @($settings[0].values | Where-Object { $_.name -eq 'LockoutThreshold' })
         $durations = @($settings[0].values | Where-Object { $_.name -eq 'LockoutDurationInSeconds' })
         if ($thresholds.Count -ne 1 -or $durations.Count -ne 1) {
-            return Complete-CAInvTest -Skipped -Summary 'The setting does not contain exactly one lockout threshold and duration.'
+            return Complete-CAInvTest -Skipped -Summary 'The lockout settings do not hold exactly one threshold and one duration.'
         }
         $threshold = [int]::Parse([string]$thresholds[0].value)
         $duration = [int]::Parse([string]$durations[0].value)
-        Complete-CAInvTest -Passed ($threshold -le 10 -and $duration -ge 60) `
-            -Summary "Smart lockout threshold: $threshold attempts; duration: $duration seconds. Criterion: at most 10 attempts and at least 60 seconds."
+        $passed = $threshold -le 10 -and $duration -ge 60
+        $rows = @(
+            [pscustomobject]@{ Setting = 'Failed attempts before lockout'; Current = $threshold; Required = 'At most 10' }
+            [pscustomobject]@{ Setting = 'Lockout duration'; Current = "$duration seconds"; Required = 'At least 60 seconds' }
+        )
+        if ($passed) {
+            return Complete-CAInvTest -Passed $true -Summary "Smart lockout locks an account after $threshold failed attempts for $duration seconds." -Table $rows
+        }
+        Complete-CAInvTest -Passed $false -Summary "Smart lockout locks an account after $threshold failed attempts for $duration seconds, which gives an attacker more guesses than Microsoft's defaults (10 attempts, 60 seconds)." -Table $rows -Expected 'Lockout after at most 10 failed attempts, for at least 60 seconds.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Smart lockout could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Smart lockout could not be read: $($_.Exception.Message)" -Expected 'The Password Rule Settings can be read.' }
 }

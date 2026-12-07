@@ -5,11 +5,13 @@ function Test-MpCAInvFoundation11 {
     param()
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
-        $summary = "$($policies.Count) of maximum 240 policies; all states count. The 192-policy warning threshold is CAInventory's 80% judgment, not a Microsoft requirement."
+        $rows = @($policies | ForEach-Object { Get-CAInvPolicyRow -Policy $_ } | Group-Object State | Sort-Object Name | ForEach-Object { [pscustomobject]@{ State = $_.Name; Policies = $_.Count } })
         $evidence = @($policies | Group-Object state | Select-Object Name,Count)
-        if ($policies.Count -ge 240) { return Complete-CAInvTest -Passed $false -Summary $summary -Evidence $evidence }
-        if ($policies.Count -ge 192) { return Complete-CAInvTest -Investigate -Summary $summary -Evidence $evidence }
-        Complete-CAInvTest -Passed $true -Summary $summary -Evidence $evidence
+        $count = "You have $($policies.Count) of the maximum 240 Conditional Access policies; policies in every state count."
+        $expected = 'Fewer than 192 policies, so there is room for what you still need to build. Remove policies you no longer use.'
+        if ($policies.Count -ge 240) { return Complete-CAInvTest -Passed $false -Summary "$count No more policies fit." -Table $rows -Expected $expected -Evidence $evidence }
+        if ($policies.Count -ge 192) { return Complete-CAInvTest -Investigate -Summary "$count Room is running out." -Table $rows -Expected $expected -Evidence $evidence }
+        Complete-CAInvTest -Passed $true -Summary $count -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Policy count unavailable: $($_.Exception.Message)" }
 }

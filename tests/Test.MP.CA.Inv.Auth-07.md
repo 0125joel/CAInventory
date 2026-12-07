@@ -8,7 +8,7 @@ A method with demonstrable usage that does not appear in the allowedCombinations
 
 **Needs:** The same inputs as the method matrix: Graph (authentication methods policy, authentication strengths, `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups); Azure ARM (`Read-CAInvArm`); Log Analytics (through the Azure connection, or the optional `CA.Inv.LogAnalytics` connection); settings `CAInventory.LookbackDays`, `CAInventory.WorkspaceId`, optional `CAInventory.TenantId`.
 
-**Not proven:** It does not establish that the strength is enforced or that all usage was collected.
+**Not proven:** It does not establish that the strength is enforced or that all usage was collected. The comparison uses all returned authentication strengths, not only those a policy enforces.
 
 <!--- Results --->
 %TestResult%

@@ -6,13 +6,25 @@ function Test-MpCAInvCondition09 {
     try {
         $signins = @(Read-CAInvSignIn)
         if ($signins.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No sign-in data' -Summary 'No sign-ins were returned; legacy usage cannot be assessed.'
+            return Complete-CAInvTest -Skipped -SkipReason 'No sign-in data' -Summary 'No sign-ins were returned, so legacy authentication use cannot be checked.'
         }
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
         if ($legacy.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary "$($legacy.Count) successful sign-ins used a known legacy client; unknown client types are excluded." -Evidence $legacy
+            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object Count -Descending | ForEach-Object {
+                [pscustomobject]@{
+                    'Client app' = $_.Name
+                    'Sign-ins'   = $_.Count
+                    Users        = @($_.Group | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
+                }
+            })
+            $users = @($legacy | Where-Object { Get-CAInvProperty $_ 'userId' '' } | Group-Object { [string](Get-CAInvProperty $_ 'userId' '') } | ForEach-Object {
+                [pscustomobject]@{ id = $_.Name; displayName = [string](Get-CAInvProperty $_.Group[0] 'userPrincipalName' $_.Name) }
+            })
+            $userCount = @($legacy | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
+            $summary = "$(Format-CAInvCount $legacy.Count 'successful sign-in') came from legacy clients, by $(Format-CAInvCount $userCount 'user'). Legacy clients cannot do MFA, so these sign-ins skip it."
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'No successful sign-in uses a legacy client. Move these users and apps to modern authentication, then block legacy authentication.' -AffectedObjects $users -AffectedObjectType Users -Evidence $legacy
         }
-        Complete-CAInvTest -Passed $true -Summary "No successful known legacy-client sign-ins were observed in the retained $($signins.Count) sign-in entries. Absence in the retained window is not proof of non-use."
+        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount $signins.Count 'sign-in') in the log came from a legacy client."
     }
     catch { Complete-CAInvTest -Investigate -Summary "Legacy authentication usage could not be assessed: $($_.Exception.Message)" }
 }

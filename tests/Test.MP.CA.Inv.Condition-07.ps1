@@ -9,23 +9,35 @@ function Test-MpCAInvCondition07 {
         function Get-TransferMethod($Policy) {
             @(@(Get-CAInvProperty $Policy 'conditions.authenticationFlows.transferMethods' @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
         }
+        function Get-FlowRow($Policy) {
+            $row = Get-CAInvPolicyRow -Policy $Policy
+            [pscustomobject]@{
+                Policy    = $row.Policy
+                State     = $row.State
+                Users     = if (@(Get-CAInvProperty $Policy 'conditions.users.includeUsers' @()) -contains 'All') { 'All users' } else { 'Selected users' }
+                Resources = if (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application 'All') { 'All resources' } else { 'Selected resources' }
+                Action    = if (Test-CAInvPolicyBlocks $Policy) { 'Blocks' } else { 'Does not block' }
+            }
+        }
         $deviceCode = @($policies | Where-Object { (Get-TransferMethod $_) -contains 'deviceCodeFlow' })
         $blocking = @($deviceCode | Where-Object {
-            (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyBlocks $_) -and
+            (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyAllClientApps $_) -and (Test-CAInvPolicyBlocks $_) -and
             @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All')
         })
         if ($blocking.Count -eq 0) {
             $enabled = @($deviceCode | Where-Object { Test-CAInvPolicyEnabled $_ })
             $reportOnly = @($deviceCode | Where-Object { $_.state -eq 'enabledForReportingButNotEnforced' })
-            $status = if ($deviceCode.Count -eq 0) { 'no policy targets device code flow, so it is unrestricted' }
-            elseif ($enabled.Count -eq 0) { "device code flow is not enforced: $($reportOnly.Count) of $($deviceCode.Count) policies are report-only, the rest disabled" }
-            else { "$($enabled.Count) enabled policies target device code flow, but none blocks it for all users on all resources (scoped narrowly or not a block)" }
-            return Complete-CAInvTest -Passed $false -Summary "Device code flow is not blocked for all users on all resources: $status." -Evidence $deviceCode
+            $targetVerb = if ($deviceCode.Count -eq 1) { 'targets' } else { 'target' }
+            $status = if ($deviceCode.Count -eq 0) { 'No policy targets it, so users can still be phished with a device code.' }
+            elseif ($enabled.Count -eq 0) { "$(Format-CAInvCount $deviceCode.Count 'policy' 'policies') $targetVerb it, but none is on ($($reportOnly.Count) in report-only, the rest off)." }
+            else { "$(Format-CAInvCount $enabled.Count 'policy that is on' 'policies that are on') $targetVerb it, but none blocks it for all users on all resources." }
+            $rows = @($deviceCode | Sort-Object displayName | ForEach-Object { Get-FlowRow $_ })
+            return Complete-CAInvTest -Passed $false -Summary "Device code flow is not blocked for all users on all resources. $status" -Table $rows -Expected 'A policy that is on blocks device code flow for all users on all resources. Exclude only your emergency accounts.' -AffectedObjects $deviceCode -AffectedObjectType ConditionalAccess -Evidence $deviceCode
         }
-        $transfer = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyBlocks $_) -and (Get-TransferMethod $_) -contains 'authenticationTransfer' })
-        $transferNote = if ($transfer.Count -gt 0) { "$($transfer.Count) enabled policies also block authentication transfer." } else { 'Authentication transfer is not blocked (Microsoft recommends that only where you do not want transfer to mobile devices).' }
-        Complete-CAInvTest -Passed $true -Summary "$($blocking.Count) enabled policies block device code flow for all users on all resources. $transferNote Other conditions, exclusions (such as emergency accounts) and the Device Registration Service exemption are not evaluated." -Evidence $blocking
+        $transfer = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyAllClientApps $_) -and (Test-CAInvPolicyBlocks $_) -and (Get-TransferMethod $_) -contains 'authenticationTransfer' })
+        $transferNote = if ($transfer.Count -gt 0) { "$(Format-CAInvCount $transfer.Count 'policy' 'policies') also $(if ($transfer.Count -eq 1) { 'blocks' } else { 'block' }) authentication transfer." } else { 'Authentication transfer is not blocked, which is fine unless you want to stop users moving a session to a mobile device.' }
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) device code flow for all users on all resources. $transferNote" -Table @($blocking | ForEach-Object { Get-FlowRow $_ }) -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
     }
     catch { Complete-CAInvTest -Investigate -Summary "Authentication flows could not be read: $($_.Exception.Message)" }
 }

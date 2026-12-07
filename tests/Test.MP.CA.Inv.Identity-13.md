@@ -1,4 +1,4 @@
-A protected action ties an authentication context to a permission, so someone must first satisfy a Conditional Access policy before they can perform the action. Microsoft recommends this for the management of Conditional Access itself: whoever can change CA can turn off every other control, and that permission isn't tied to a role but to whoever holds it through whatever path. The check looks at whether every CA management action that can take an authentication context (create, update, delete) is tied to one.
+A protected action ties an authentication context to a permission, so someone must first satisfy a Conditional Access policy before they can perform the action. Microsoft lists Conditional Access policy management among the supported protected actions: whoever can change CA can turn off every other control, and that permission isn't tied to a role but to whoever holds it through whatever path. The check looks at whether every CA management action that can take an authentication context (create, update, delete) is tied to one.
 
 **Review question:** Do you want to require extra verification before someone changes CA policy?
 

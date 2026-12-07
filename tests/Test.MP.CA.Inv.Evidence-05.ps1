@@ -5,10 +5,15 @@ function Test-MpCAInvEvidence05 {
     param()
     try {
         $window = Read-CAInvLogWindow
+        $retentionText = if ($window.Source -eq 'Graph') { "Without a diagnostic workspace, Entra keeps sign-in logs for $($window.Retention) days" } else { "The Log Analytics workspace keeps sign-in logs for $($window.Retention) days" }
+        $rows = @(
+            [pscustomobject]@{ Setting = 'Log source'; Value = if ($window.Source -eq 'Graph') { 'Entra (no diagnostic workspace)' } else { 'Log Analytics workspace' }; Wanted = '' }
+            [pscustomobject]@{ Setting = 'Retention'; Value = "$($window.Retention) days"; Wanted = "At least $($window.Desired) days (your lookback)" }
+        )
         if ($window.Effective -lt $window.Desired) {
-            return Complete-CAInvTest -Passed $false -Summary "Configured $($window.Source) retention is $($window.Retention) days, shorter than the requested $($window.Desired) days." -Evidence $window
+            return Complete-CAInvTest -Passed $false -Summary "$retentionText, shorter than the $($window.Desired) days you asked for, so older sign-ins cannot be analyzed." -Table $rows -Expected "Sign-in logs are kept for at least $($window.Desired) days. Raise the retention or lower CAInventory.LookbackDays." -Evidence $window
         }
-        Complete-CAInvTest -Passed $true -Summary "Configured $($window.Source) retention covers the requested $($window.Desired) days. Retention does not establish log collection or queryable history." -Evidence $window
+        Complete-CAInvTest -Passed $true -Summary "$retentionText, which covers the $($window.Desired) days you asked for." -Table $rows -Evidence $window
     }
     catch { Complete-CAInvTest -Investigate -Summary "The log window could not be determined: $($_.Exception.Message)" }
 }

@@ -3,7 +3,7 @@ The governance questions (design owner, change process, naming/documentation, te
 **Review question:** Is this governance point assigned and documented?
 
 **How to read the result**
-- **Passed:** `CAInventory.ManualConfirmations` contains `MP.CA.Inv.Govern-02=yyyy-MM-dd` with a date in the last 365 days. The pack records the review; it does not verify the content.
+- **Passed:** `CAInventory.ManualConfirmations` contains `MP.CA.Inv.Govern-02=yyyy-MM-dd` with a date in the last 365 days. The pack records the review and does not verify the content.
 - **Investigate:** no valid confirmation is recorded. Ownership, change and review process, naming and documentation, and test, rollback and emergency procedures must be confirmed manually.
 
 **Needs:** nothing is read from the tenant. Optional Maester setting `CAInventory.ManualConfirmations`.

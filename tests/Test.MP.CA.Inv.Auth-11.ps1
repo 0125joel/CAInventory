@@ -10,7 +10,15 @@ function Test-MpCAInvAuth11 {
         $passwordless = @($users | Where-Object { $_.Passwordless }).Count
         $phish = @($users | Where-Object { $_.PhishingResistant }).Count
         $review = @($users | Where-Object { $_.NeedsReview }).Count
-        Complete-CAInvTest -Passed $true -Summary "Inventoried $($users.Count) registration rows: MFA registered=$mfa, passwordless capable=$passwordless, source phishing-resistant method heuristic=$phish, to review=$review. The report has latency and certificate-method capability can require review."
+        $rows = @(
+            [pscustomobject]@{ Measure = 'Users in the report'; Users = $users.Count }
+            [pscustomobject]@{ Measure = 'Registered for MFA'; Users = $mfa }
+            [pscustomobject]@{ Measure = 'Can sign in without a password'; Users = $passwordless }
+            [pscustomobject]@{ Measure = 'Have a phishing-resistant method'; Users = $phish }
+            [pscustomobject]@{ Measure = 'Need review'; Users = $review }
+        )
+        $summary = "Of $(Format-CAInvCount $users.Count 'user'), $mfa registered for MFA and $phish $(if ($phish -eq 1) { 'has' } else { 'have' }) a phishing-resistant method (such as a passkey or Windows Hello). $review $(if ($review -eq 1) { 'needs' } else { 'need' }) review."
+        Complete-CAInvTest -Passed $true -Summary $summary -Table $rows
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Registration readiness could not be inventoried: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Registration readiness could not be read: $($_.Exception.Message)" -Expected 'The registration report, role assignments and group memberships can be read.' }
 }

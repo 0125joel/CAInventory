@@ -8,7 +8,7 @@ Checks whether there are workload identities with active risk (Identity Protecti
 
 **Needs:** Graph `identityProtection/riskyServicePrincipals` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** This is a point-in-time observation; Workload Identities Premium availability is not inferred from Entra ID P2.
+**Not proven:** This is a point-in-time observation. A failed read does not tell you whether Workload Identities Premium is licensed: that is not inferred from Entra ID P2.
 
 <!--- Results --->
 %TestResult%

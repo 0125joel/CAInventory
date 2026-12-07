@@ -50,7 +50,7 @@ function Test-MpCAInvIdentity04 {
             }
         })
         if ($candidates.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'No name-heuristic service/shared candidates remain within measured all-users scope after direct/transitive exclusions and sync-account removal. This is not a complete service-account inventory.'
+            return Complete-CAInvTest -Passed $true -Summary 'No account whose name looks like a service or shared account falls in scope of an all-users policy.'
         }
         $activity = Get-CAInvIdentityActivity -Users $candidates
         $evidence = @(foreach ($row in $activity.Rows) {
@@ -59,7 +59,17 @@ function Test-MpCAInvIdentity04 {
                 ActivityClassification=(Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn)
             }
         })
-        Complete-CAInvTest -Investigate -Summary "Confirm purpose and interactive sign-in requirements for heuristic candidates; dormant accounts are cleanup rather than immediate rollout blockers. Activity window is 90 days. Unresolved role exclusions: $uncertain." -Evidence $evidence
+        $rows = @(foreach ($row in $activity.Rows) {
+            $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
+            [pscustomobject]@{
+                Account = $row.User.userPrincipalName
+                'Last sign-in' = $(if ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
+                Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
+            }
+        })
+        $summary = "$(Format-CAInvCount $candidates.Count 'account') whose name looks like a service or shared account $(if ($candidates.Count -eq 1) { 'falls' } else { 'fall' }) in scope of an all-users policy, so $(if ($candidates.Count -eq 1) { 'it gets' } else { 'they get' }) the same requirements as people."
+        if ($uncertain) { $summary += ' Some policies exclude directory roles that this check does not expand, so an account listed here may be excluded after all.' }
+        Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Each of these accounts is either confirmed as a regular user, or is excluded from the all-users policies and covered by a policy built for service or shared accounts.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Service-account scope review incomplete: $($_.Exception.Message)" }
 }

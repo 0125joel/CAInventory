@@ -9,7 +9,7 @@ Checks whether the tenant holds the licenses your planned controls need: Entra I
 
 **Needs:** Graph `subscribedSkus` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Per-user license assignment or planned-control coverage.
+**Not proven:** Per-user license assignment or planned-control coverage. A present capability means the tenant holds the license, not that every user has it assigned.
 
 <!--- Results --->
 %TestResult%

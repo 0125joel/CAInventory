@@ -4,7 +4,7 @@ SSPR is only partly readable via Graph: the enablement status, target audience, 
 
 **How to read the result**
 - **Passed:** `CAInventory.ManualConfirmations` contains `MP.CA.Inv.Auth-15=yyyy-MM-dd` with a date in the last 365 days. The pack records the review; it does not verify the content.
-- **Investigate:** No valid confirmation is recorded, so a manual check is needed.
+- **Investigate:** No valid confirmation is recorded, so a manual check is needed. The result lists what to confirm.
 
 **Needs:** No Graph, ARM or Log Analytics read. Optional Maester setting `CAInventory.ManualConfirmations`.
 

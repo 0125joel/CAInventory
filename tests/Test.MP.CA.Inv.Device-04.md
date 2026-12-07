@@ -2,13 +2,13 @@ Cross-checks CA policies with the 'compliant device' grant control against the p
 
 **How to read the result**
 - **Passed:** no enabled CA policy requires a compliant device on a platform (Windows, iOS, Android, macOS) that has no assigned compliance policy. Policies with an alternative grant under OR are skipped.
-- **Failed:** at least one enabled policy does require it.
+- **Failed:** at least one enabled policy does require it. The table lists each policy and platform.
 - **Skipped:** the Intune Plan 1 capability was not detected.
 - **Investigate:** data could not be read, or a policy state, operator, platform or condition is unrecognized or missing.
 
 **Needs:** Graph `subscribedSkus`, `deviceManagement/deviceCompliancePolicies` and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional).
 
-**Not proven:** full audience coverage; assignment existence does not establish it.
+**Not proven:** full audience coverage. The test checks that a compliance policy is assigned per platform, not that it reaches every user or device the CA policy applies to.
 
 <!--- Results --->
 %TestResult%

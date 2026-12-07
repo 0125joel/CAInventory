@@ -12,17 +12,32 @@ function Test-MpCAInvCondition10 {
             @(Get-CAInvProperty $_ 'grantControls.builtInControls' @()) -contains 'block'
         })
         if ($blocking.Count -eq 0) {
-            return Complete-CAInvTest -Passed $false -Summary 'No enabled all-users blocking policy covers either Exchange ActiveSync or other legacy clients.'
+            return Complete-CAInvTest -Passed $false -Summary 'No policy that is on blocks legacy authentication for all users, so legacy clients such as IMAP, POP and SMTP can still sign in without MFA.' -Expected 'A policy that is on blocks Exchange ActiveSync clients and other legacy clients for all users. Exclude only your emergency accounts.'
+        }
+        $policyRows = @($blocking | Sort-Object displayName | ForEach-Object {
+            $row = Get-CAInvPolicyRow -Policy $_
+            $types = @(Get-CAInvProperty $_ 'conditions.clientAppTypes' @())
+            $covers = @(@(if ('exchangeActiveSync' -in $types) { 'Exchange ActiveSync' }; if ('other' -in $types) { 'Other legacy clients' }))
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Blocks = $covers -join ', ' }
+        })
+        # Microsoft's template blocks both legacy client types; blocking only one leaves the other way in.
+        $blockedTypes = @($blocking | ForEach-Object { @(Get-CAInvProperty $_ 'conditions.clientAppTypes' @()) } | Where-Object { $_ -in @('exchangeActiveSync', 'other') } | Sort-Object -Unique)
+        if ($blockedTypes.Count -lt 2) {
+            $missing = if ('other' -in $blockedTypes) { 'Exchange ActiveSync clients' } else { 'other legacy clients such as IMAP, POP and SMTP' }
+            return Complete-CAInvTest -Passed $false -Summary "Legacy authentication is only partly blocked: no policy that is on blocks $missing for all users, so those clients can still sign in without MFA." -Table $policyRows -Expected 'Policies that are on block both Exchange ActiveSync clients and other legacy clients for all users. Exclude only your emergency accounts.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
         }
         $signins = @(Read-CAInvSignIn)
         if ($signins.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'A blocking policy exists, but no sign-ins were returned to check for conflicting successful legacy traffic.' -Evidence $blocking
+            return Complete-CAInvTest -Investigate -Summary 'A policy blocks legacy authentication, but no sign-ins were returned, so it is unclear whether legacy clients still get in.' -Table $policyRows -Expected 'Sign-ins are available for the lookback window, so successful legacy sign-ins can be ruled out.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
         }
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
         if ($legacy.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$($legacy.Count) successful legacy sign-ins were observed despite a blocking policy; review exclusions and timing." -Evidence $legacy
+            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object Count -Descending | ForEach-Object {
+                [pscustomobject]@{ 'Client app' = $_.Name; 'Sign-ins' = $_.Count }
+            })
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $legacy.Count 'successful sign-in') came from legacy clients even though a policy blocks them. Check the policy exclusions and whether the sign-ins predate the policy." -Table $rows -Expected 'No successful legacy sign-in after the blocking policy went on.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $legacy
         }
-        Complete-CAInvTest -Passed $true -Summary 'An enabled all-users policy blocks at least one legacy client type and no conflicting successful legacy sign-ins were observed. This does not establish coverage of both legacy types or every application.' -Evidence $blocking
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') that $(if ($blocking.Count -eq 1) { 'is' } else { 'are' }) on $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) legacy authentication for all users, and no legacy client signed in successfully." -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
     }
     catch { Complete-CAInvTest -Investigate -Summary "Legacy blocking could not be assessed: $($_.Exception.Message)" }
 }

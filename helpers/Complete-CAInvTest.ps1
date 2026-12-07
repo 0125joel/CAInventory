@@ -14,8 +14,22 @@ function Complete-CAInvTest {
         [Parameter(ParameterSetName = 'Skipped')]
         [ValidateSet('Custom', 'NotConnectedAzure')]
         [string] $SkippedBecause = 'Custom',
+        # One or two sentences in plain language: the outcome with its numbers. Caveats belong in the test's .md.
         [Parameter(Mandatory)]
         [string] $Summary,
+        # Rows for the finding table, with readable names instead of ids. Property order sets the columns.
+        [AllowNull()]
+        [object[]] $Table,
+        # What would have passed. Shown on Failed and Investigate, so an empty table still says what to build.
+        [string] $Expected,
+        # Directory objects the finding is about (Graph objects with id and displayName). Maester records them as
+        # affected objects, which also lets it redact user names, and lists them with portal links.
+        [AllowNull()]
+        [object[]] $AffectedObjects,
+        [ValidateSet('ConditionalAccess', 'Users', 'Groups', 'Devices')]
+        [string] $AffectedObjectType,
+        [int] $MaxRows = 20,
+        # Raw data, shown below the finding for whoever wants every field.
         [AllowNull()]
         [object[]] $Evidence
     )
@@ -64,26 +78,39 @@ function Complete-CAInvTest {
     }
 
     $detail = $Summary
+    $table = ConvertTo-CAInvMarkdownTable -Rows $Table -MaxRows $MaxRows
+    if ($table) { $detail += "`n`n$table" }
+    if ($Expected -and ($PSCmdlet.ParameterSetName -eq 'Investigate' -or ($PSCmdlet.ParameterSetName -eq 'Verdict' -and -not $Passed))) {
+        $detail += "`n`n**Expected:** $Expected"
+    }
+    $graphObjects = @($AffectedObjects | Where-Object { $_ } | Select-Object -First $MaxRows)
+    $linkType = if ($graphObjects.Count -gt 0 -and $AffectedObjectType) { $AffectedObjectType } else { $null }
+    # Links help where there is something to fix; a passed result only names its proof in the table.
+    if ($linkType -and $PSCmdlet.ParameterSetName -ne 'Skipped' -and -not ($PSCmdlet.ParameterSetName -eq 'Verdict' -and $Passed)) {
+        $detail += "`n`n**Open in the portal:**`n`n%TestResult%"
+    }
     if ($null -ne $Evidence -and $Evidence.Count -gt 0) {
         $json = ConvertTo-Json -InputObject @($Evidence) -Depth 30
         $json = $json.Replace([string][char]96, '\u0060')
-        $detail += "`n`n" + '```json' + "`n$json`n" + '```'
+        $detail += "`n`n**Raw data**`n`n" + '```json' + "`n$json`n" + '```'
     }
+    $graph = @{}
+    if ($linkType) { $graph = @{ GraphObjects = $graphObjects; GraphObjectType = $linkType } }
     switch ($PSCmdlet.ParameterSetName) {
         'Investigate' {
-            Add-MtTestResultDetail -Result $detail -Investigate
+            Add-MtTestResultDetail -Result $detail -Investigate @graph
             return $null
         }
         'Skipped' {
             $reason = if ($SkipReason) { $SkipReason } else { $Summary }
             if ($SkippedBecause -eq 'NotConnectedAzure') {
-                Add-MtTestResultDetail -Result $detail -SkippedBecause NotConnectedAzure
+                Add-MtTestResultDetail -Result $detail -SkippedBecause NotConnectedAzure @graph
             }
-            else { Add-MtTestResultDetail -Result $detail -SkippedBecause Custom -SkippedCustomReason $reason }
+            else { Add-MtTestResultDetail -Result $detail -SkippedBecause Custom -SkippedCustomReason $reason @graph }
             return $null
         }
         'Verdict' {
-            Add-MtTestResultDetail -Result $detail
+            Add-MtTestResultDetail -Result $detail @graph
             return $Passed
         }
     }

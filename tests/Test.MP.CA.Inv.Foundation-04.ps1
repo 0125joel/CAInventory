@@ -6,11 +6,11 @@ function Test-MpCAInvFoundation04 {
     try {
         $users = @(Read-CAInvGraph 'users?$select=id,userPrincipalName,userType,accountEnabled')
         if ($users.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -Summary 'No users were returned; population availability is not established.'
+            return Complete-CAInvTest -Skipped -Summary 'No users were returned, so legacy per-user MFA could not be checked.'
         }
         $targets = @($users | Where-Object { $_.userType -eq 'Member' -and $_.accountEnabled -eq $true })
         if ($targets.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -Summary 'No enabled member accounts were found; per-user MFA is not applicable.'
+            return Complete-CAInvTest -Skipped -Summary 'No enabled member accounts were found, so there is nothing to check.'
         }
         $legacy = [System.Collections.Generic.List[object]]::new()
         $unmeasured = [System.Collections.Generic.List[object]]::new()
@@ -27,16 +27,23 @@ function Test-MpCAInvFoundation04 {
                 }
             }
             catch {
-                $unmeasured.Add([pscustomobject]@{ Id = $user.id; Reason = $_.Exception.Message })
+                $unmeasured.Add([pscustomobject]@{ Id = $user.id; UserPrincipalName = $user.userPrincipalName; Reason = $_.Exception.Message })
             }
         }
         if ($legacy.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary "$($legacy.Count) enabled members use legacy per-user MFA; $($unmeasured.Count) accounts were not assessed." -Evidence ($legacy.ToArray() + $unmeasured.ToArray())
+            $rows = @($legacy | Sort-Object UserPrincipalName | ForEach-Object {
+                [pscustomobject]@{ User = $_.UserPrincipalName; 'Per-user MFA' = if ($_.State -eq 'enforced') { 'Enforced' } else { 'Enabled' } }
+            })
+            $affected = @($legacy | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })
+            $skippedText = if ($unmeasured.Count -gt 0) { " $(Format-CAInvCount $unmeasured.Count 'other account') could not be checked." } else { '' }
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $legacy.Count 'enabled member') $(if ($legacy.Count -eq 1) { 'uses' } else { 'use' }) legacy per-user MFA, which clashes with Conditional Access MFA and causes double prompts.$skippedText" -Table $rows -Expected 'No account uses legacy per-user MFA. Turn it off per user and let Conditional Access enforce MFA.' -AffectedObjects $affected -AffectedObjectType Users -Evidence ($legacy.ToArray() + $unmeasured.ToArray())
         }
         if ($unmeasured.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$($unmeasured.Count) of $($targets.Count) accounts could not be assessed; absence of legacy MFA is not established." -Evidence $unmeasured.ToArray()
+            $rows = @($unmeasured | Sort-Object UserPrincipalName | ForEach-Object { [pscustomobject]@{ User = $_.UserPrincipalName; 'Why it could not be checked' = $_.Reason } })
+            $affected = @($unmeasured | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })
+            return Complete-CAInvTest -Investigate -Summary "$($unmeasured.Count) of $(Format-CAInvCount $targets.Count 'enabled member') could not be checked, so legacy per-user MFA cannot be ruled out." -Table $rows -Expected 'Every enabled member can be checked. Fix the cause shown and run the test again.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $unmeasured.ToArray()
         }
-        Complete-CAInvTest -Passed $true -Summary "No legacy per-user MFA found among $($targets.Count) enabled members."
+        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount $targets.Count 'enabled member') uses legacy per-user MFA."
     }
     catch { Complete-CAInvTest -Investigate -Summary "Per-user MFA could not be assessed: $($_.Exception.Message)" }
 }

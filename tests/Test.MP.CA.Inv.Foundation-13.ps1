@@ -6,7 +6,11 @@ function Test-MpCAInvFoundation13 {
     try {
         $principals = @(Read-CAInvGraph 'servicePrincipals?$select=id,appId,displayName,servicePrincipalType,accountEnabled,appOwnerOrganizationId')
         $applications = @(Read-CAInvGraph 'applications?$select=id,appId,displayName,signInAudience')
-        Complete-CAInvTest -Passed $true -Summary "Inventoried $($principals.Count) service principals and $($applications.Count) app registrations. This count does not establish CA coverage."
+        $rows = @(
+            [pscustomobject]@{ Type = 'Service principals (enterprise applications)'; Count = $principals.Count }
+            [pscustomobject]@{ Type = 'App registrations'; Count = $applications.Count }
+        )
+        Complete-CAInvTest -Passed $true -Summary "Your tenant has $(Format-CAInvCount $principals.Count 'service principal') and $(Format-CAInvCount $applications.Count 'app registration')." -Table $rows
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The application and service principal population could not both be inventoried: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The application and service principal population could not both be read: $($_.Exception.Message)" }
 }

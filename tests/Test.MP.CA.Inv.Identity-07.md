@@ -1,7 +1,7 @@
-A dynamic group whose membership rule is not processed correctly. Membership can as a result be stale or incomplete, which skews your effective CA scope without you seeing it.
+A dynamic group whose membership processing is paused. Membership can as a result be stale, which skews your effective CA scope without you seeing it.
 
 **How to read the result**
-- **Passed:** Every group with a dynamic membership rule reports processing state On.
+- **Passed:** Every group with a dynamic membership rule reports processing state On. The table lists the groups with their state.
 - **Investigate:** Some dynamic groups report no processing state, or the groups cannot be read. Skipped when no dynamic group is returned.
 - **Failed:** A dynamic group has a processing state other than On.
 

@@ -35,14 +35,17 @@ function Test-MpCAInvDevice04 {
             })
             foreach ($platform in @($target | Sort-Object -Unique)) {
                 if ($platform -notin $excluded -and -not $coverage[$platform]) {
-                    [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform }
+                    [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
                 }
             }
         })
         if ($gaps.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary 'Enabled Conditional Access policies require compliant devices on platforms without assigned compliance policies.' -Evidence $gaps
+            $rows = @($gaps | ForEach-Object { [pscustomobject]@{ Policy = $_.PolicyName; Platform = $_.Platform; Problem = 'No compliance policy is assigned for this platform' } })
+            $affected = @($gaps | Group-Object PolicyId | ForEach-Object { [pscustomobject]@{ id = $_.Name; displayName = $_.Group[0].PolicyName } })
+            $summary = "$(Format-CAInvCount $affected.Count 'enabled policy' 'enabled policies') $(if ($affected.Count -eq 1) { 'requires' } else { 'require' }) a compliant device on a platform that has no assigned compliance policy, so no device there can be compliant and users on it are blocked."
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every platform that a compliant-device policy covers has an assigned compliance policy. Assign one, or exclude the platform from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
         }
-        Complete-CAInvTest -Passed $true -Summary 'No required device-compliance grant was found without an assigned policy on the assessed platforms. Assignment existence does not establish full audience coverage.'
+        Complete-CAInvTest -Passed $true -Summary 'Every platform that an enabled compliant-device policy covers has an assigned compliance policy.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Device-compliance policy dependencies could not be assessed: $($_.Exception.Message)" }
 }

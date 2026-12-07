@@ -4,11 +4,11 @@ An account whose name resembles a service, shared, or test account. Those call f
 
 **How to read the result**
 - **Passed:** No member account matches the service, shared or test name heuristic.
-- **Investigate:** Matching candidates exist and their purpose needs confirming (activity is the latest sign-in over 90 days; no activity data is unknown, not dormant), or the users cannot be read.
+- **Investigate:** Accounts with a matching name exist and their purpose needs confirming. The table shows each account's last sign-in and whether it signed in during the last 90 days (the latest interactive, non-interactive or successful sign-in; when no sign-in data exists at all the activity is Not known, not dormant). Or the users cannot be read.
 
 **Needs:** Graph `users` including `signInActivity` (Read-CAInvGraph). Settings `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** That no service accounts exist.
+**Not proven:** That no service accounts exist. The check only recognizes names that contain svc, service, sa-, admin-svc, shared, room, equip, test, automation, noreply or no-reply.
 
 <!--- Results --->
 %TestResult%

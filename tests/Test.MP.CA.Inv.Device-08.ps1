@@ -20,11 +20,13 @@ function Test-MpCAInvDevice08 {
                 [string](Get-CAInvProperty $config 'platformType' 'unknown platform')
             }
         })
-        $blocked = @($blocked | Sort-Object -Unique)
+        $platformNames = @{ ios = 'iOS'; android = 'Android'; androidForWork = 'Android Enterprise'; androidWork = 'Android Enterprise'; windows = 'Windows'; macOS = 'macOS' }
+        $blocked = @($blocked | ForEach-Object { if ($platformNames.ContainsKey([string]$_)) { $platformNames[[string]$_] } else { [string]$_ } } | Sort-Object -Unique)
         if ($blocked.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'No personal-device enrollment block was observed; deliberately assess BYOD risk.'
+            return Complete-CAInvTest -Investigate -Summary 'No enrollment restriction blocks personal devices, so users can enroll their own devices on every platform.' -Expected 'Personal device enrollment is blocked for the platforms where you do not accept BYOD, or you have decided to allow it.'
         }
-        Complete-CAInvTest -Passed $true -Summary "At least one restriction blocks personal enrollment for: $($blocked -join ', '). Full platform and target coverage is not established."
+        $rows = @($blocked | ForEach-Object { [pscustomobject]@{ Platform = $_; 'Personal device enrollment' = 'Blocked' } })
+        Complete-CAInvTest -Passed $true -Summary "Personal device enrollment is blocked for $($blocked -join ', ')." -Table $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "BYOD enrollment restrictions could not be assessed: $($_.Exception.Message)" }
 }

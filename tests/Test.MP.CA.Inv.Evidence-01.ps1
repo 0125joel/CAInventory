@@ -6,17 +6,22 @@ function Test-MpCAInvEvidence01 {
     try {
         $signins = @(Read-CAInvSignIn)
         if ($signins.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'No interactive sign-ins were returned; availability and window completeness are not proven.'
+            return Complete-CAInvTest -Investigate -Summary 'No interactive sign-ins were returned, so there is nothing to summarize.' -Expected 'Interactive sign-ins are returned for the lookback window. Check the permissions and the sign-in log retention.'
         }
         $missing = @($signins | Where-Object { $null -eq (Get-CAInvProperty $_ 'status.errorCode') })
         if ($missing.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$($missing.Count) sign-ins lack a status code; the summary is incomplete."
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $missing.Count 'sign-in') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no status code, so failed sign-ins cannot be counted reliably." -Expected 'Every sign-in has a status code.'
         }
         $failed = @($signins | Where-Object { (Get-CAInvProperty $_ 'status.errorCode') -ne 0 })
         $applied = @($signins | Where-Object {
             @(@(Get-CAInvProperty $_ 'appliedConditionalAccessPolicies' @()) | Where-Object { $_.result -in @('success', 'failure') }).Count -gt 0
         })
-        Complete-CAInvTest -Passed $true -Summary "Inventoried $($signins.Count) interactive sign-ins: $($failed.Count) failed, $($applied.Count) had a CA decision. This does not prove complete retention."
+        $rows = @(
+            [pscustomobject]@{ Measure = 'Interactive sign-ins'; Count = $signins.Count }
+            [pscustomobject]@{ Measure = 'Failed'; Count = $failed.Count }
+            [pscustomobject]@{ Measure = 'With a Conditional Access decision'; Count = $applied.Count }
+        )
+        Complete-CAInvTest -Passed $true -Summary "The sign-in log holds $(Format-CAInvCount $signins.Count 'interactive sign-in'). $($failed.Count) failed and $($applied.Count) had a Conditional Access decision." -Table $rows
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Sign-in logs could not be inventoried: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Sign-in logs could not be read: $($_.Exception.Message)" }
 }

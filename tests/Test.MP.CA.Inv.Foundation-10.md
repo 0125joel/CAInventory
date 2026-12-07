@@ -9,7 +9,7 @@ Microsoft creates Conditional Access policies in the tenant itself, in report-on
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}/transitiveMembers`, `users/{id}` (Read-CAInvGraph). Settings `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn`, `CAInventory.TenantId`.
 
-**Not proven:** Origin is classified by name, not authoritatively.
+**Not proven:** Origin is classified by name, not authoritatively. Graph v1.0 does not expose the managed origin, so a policy can share a recognized name without being Microsoft-managed, and finding no match is not a shortcoming.
 
 <!--- Results --->
 %TestResult%

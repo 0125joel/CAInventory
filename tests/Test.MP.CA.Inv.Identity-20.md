@@ -5,7 +5,7 @@ Cross-checks an enabled, tenant-wide CA policy that requires a compliant device 
 **How to read the result**
 - **Passed:** No enabled all-users policy that requires a compliant device (not as one alternative in an OR grant) lacks a guest-category exclusion.
 - **Investigate:** Such a policy exists and partner or default inbound MFA/device trust exists, or data cannot be read. Skipped when no guests are returned.
-- **Failed:** Such a policy exists and no partner or default MFA/device trust is measured.
+- **Failed:** Such a policy exists and no partner or default MFA/device trust exists.
 
 **Needs:** Graph `users`, `identity/conditionalAccess/policies`, `policies/crossTenantAccessPolicy/partners` and `default` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

@@ -7,11 +7,11 @@ function Test-MpCAInvAuth18 {
     try {
         $domains = @(Read-CAInvGraph -Uri 'domains?$select=id,authenticationType,isVerified')
         if ($domains.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'No domains were returned; federation applicability could not be established.'
+            return Complete-CAInvTest -Investigate -Summary 'No domains were returned, so it is unclear whether federation applies.' -Expected 'The tenant domains can be read.'
         }
         $federated = @($domains | Where-Object { $_.authenticationType -eq 'Federated' })
         if ($federated.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'No federated domains were found; federation behavior at MFA does not apply.' -Evidence $domains
+            return Complete-CAInvTest -Passed $true -Summary 'No domain uses federation, so there is no federation partner whose MFA claim could be trusted.' -Evidence $domains
         }
         $evidence = foreach ($domain in $federated) {
             if (-not $domain.id) { throw 'A federated domain has no ID.' }
@@ -25,11 +25,22 @@ function Test-MpCAInvAuth18 {
                 }
             }
         }
-        $review = @($evidence | Where-Object { $_.Behavior -ne 'rejectMfaByFederatedIdp' })
-        if ($review.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Review federation partner MFA trust or unrecognized behavior for the listed domains.' -Evidence $evidence
+        $words = @{
+            rejectmfabyfederatedidp = 'Entra always does its own MFA'
+            acceptifmfadonebyfederatedidp = 'Accepts MFA done by the federation partner'
+            enforcemfabyfederatedidp = 'Accepts partner MFA; sends the user to the partner for MFA when none was done'
         }
-        Complete-CAInvTest -Passed $true -Summary 'The observed federation configurations reject partner MFA claims. This is not a full CA policy assessment.' -Evidence $evidence
+        $allRows = @($evidence | ForEach-Object {
+            $key = ([string]$_.Behavior).ToLowerInvariant()
+            [pscustomobject]@{ Domain = [string]$_.Domain; 'MFA from the federation partner' = $(if ($words.ContainsKey($key)) { $words[$key] } elseif ($key) { [string]$_.Behavior } else { 'Not set' }); Trusted = ($key -ne 'rejectmfabyfederatedidp') }
+        })
+        $review = @($allRows | Where-Object { $_.Trusted })
+        if ($review.Count -gt 0) {
+            $rows = @($review | ForEach-Object { [pscustomobject]@{ Domain = $_.Domain; 'MFA from the federation partner' = $_.'MFA from the federation partner' } })
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $review.Count 'federated domain') $(if ($review.Count -eq 1) { 'does' } else { 'do' }) not reject MFA claims from the federation partner, so Entra can treat MFA done elsewhere as meeting your Conditional Access policy." -Table $rows -Expected 'Each federated domain rejects partner MFA claims (federatedIdpMfaBehavior is rejectMfaByFederatedIdp), so Entra does its own MFA.' -Evidence $evidence
+        }
+        $okRows = @($allRows | ForEach-Object { [pscustomobject]@{ Domain = $_.Domain; 'MFA from the federation partner' = $_.'MFA from the federation partner' } })
+        Complete-CAInvTest -Passed $true -Summary "Every federated domain rejects MFA claims from its federation partner, so Entra does its own MFA." -Table $okRows -Evidence $evidence
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Federation behavior could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Federation settings could not be read: $($_.Exception.Message)" -Expected 'The tenant domains and their federation configuration can be read.' }
 }

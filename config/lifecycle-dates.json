@@ -41,13 +41,13 @@
     {
       "id": "all-resources-scope-change",
       "label": "Behavior change for 'All resources' on resource exclusions",
-      "effect": "Low-privileged scopes that were previously excluded from policy enforcement no longer are. Users who previously reached an application without CA enforcement may now get a CA challenge. The rollout is phased and started in March 2026; there is no hard cutover date per tenant.",
-      "date": "2026-03-01",
+      "effect": "Sign-ins that request only baseline scopes (OIDC scopes and basic directory scopes such as User.Read) are no longer exempt from All resources policies that have a resource exclusion; they are evaluated as directory access. The rollout began on 2026-06-15 and is applied automatically unless the Baseline scopes settings disable or customize it.",
+      "date": "2026-06-15",
       "relatedCheckIds": [
         "Foundation-12",
         "Foundation-14"
       ],
-      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-cloud-apps"
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-enforcement-resource-exclusions"
     },
     {
       "id": "approved-client-app-readonly",
@@ -64,7 +64,7 @@
     {
       "id": "mandatory-mfa-phase2-postponement",
       "label": "End of postponement for mandatory MFA phase 2",
-      "effect": "Postponement for CLI, PowerShell, IaC, and REST can no longer be requested. Anyone who had postponed phase 1 automatically got phase 2 on the same date.",
+      "effect": "The self-service postponement for CLI, PowerShell, IaC, and REST ran until this date. Phase 2 followed the phase 1 postponement date unless a later date was chosen. Since then a Global Administrator can only ask Microsoft support to lift enforcement temporarily.",
       "date": "2026-07-01",
       "relatedCheckIds": [
         "Identity-04",
@@ -75,13 +75,51 @@
     {
       "id": "id-protection-legacy-risk-policies",
       "label": "Legacy risk policies in Microsoft Entra ID Protection",
-      "effect": "The risk policies configured in ID Protection are being retired; risk policy belongs in Conditional Access. Build equivalent CA policies in report-only first, then set the old policies in ID Protection to Disabled.",
+      "effect": "The risk policies configured in ID Protection were retired on this date; risk policy belongs in Conditional Access. Build equivalent CA policies in report-only first, then set the old policies in ID Protection to Disabled.",
       "date": "2026-10-01",
       "relatedCheckIds": [
         "Evidence-09",
         "Evidence-07"
       ],
       "learnUrl": "https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-configure-risk-policies"
+    },
+    {
+      "id": "passkeys-auto-enabled-sms-voice",
+      "label": "Passkeys enabled automatically for SMS and voice users",
+      "effect": "Users enabled for SMS or voice are auto-enabled for passkeys and asked to register one at MFA sign-in, and the registration campaign moves to Microsoft managed. A temporary opt-out runs until 2027-02-01.",
+      "date": "2026-09-01",
+      "relatedCheckIds": [
+        "Auth-01",
+        "Auth-08",
+        "Auth-11"
+      ],
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement"
+    },
+    {
+      "id": "sms-voice-retirement",
+      "label": "Retirement of Microsoft-provided SMS and voice authentication",
+      "effect": "SMS and voice delivered by Microsoft stop working for all users except Global Administrators and external users (internal guests are included). A user whose only MFA method is SMS or voice must register a passkey at sign-in before continuing. Only a telephony provider from Microsoft Security Store keeps SMS and voice available.",
+      "date": "2027-02-01",
+      "relatedCheckIds": [
+        "Auth-01",
+        "Auth-05",
+        "Auth-06",
+        "Auth-11",
+        "Auth-13"
+      ],
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement"
+    },
+    {
+      "id": "sms-voice-retirement-admins-external",
+      "label": "Retirement of SMS and voice for Global Administrators and external users",
+      "effect": "The same retirement for active Global Administrators and external users. An emergency account or administrator that still depends on SMS or voice then has to register a passkey at sign-in.",
+      "date": "2027-07-01",
+      "relatedCheckIds": [
+        "Auth-12",
+        "Emergency-07",
+        "Identity-21"
+      ],
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement"
     }
   ]
 }

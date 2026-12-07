@@ -3,7 +3,7 @@ Counts the users with a standing Global Administrator role, i.e. not the tempora
 **Review question:** Are all of these permanent Global Administrators actually needed?
 
 **How to read the result**
-- **Passed:** One to four permanent Global Administrator user assignments (Assigned with no end date).
+- **Passed:** One to four permanent Global Administrator user assignments. Permanent means Assigned with no end date; the table also lists Eligible and Activated assignments, which do not count.
 - **Investigate:** Zero, or five or more, permanent assignments, or the role data cannot be read.
 
 **Needs:** Graph directory role definitions, active and eligible role schedule instances (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

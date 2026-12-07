@@ -9,15 +9,19 @@ function Test-MpCAInvCondition04 {
         if ($carries.Count -eq 0) {
             $beta = @(Read-CAInvGraph 'identity/conditionalAccess/policies' -ApiVersion beta)
             if ($policies.Count -gt 0 -and $beta.Count -eq 0) {
-                return Complete-CAInvTest -Investigate -Summary 'The v1.0 policies do not expose token protection and the beta policy set is empty.'
+                return Complete-CAInvTest -Investigate -Summary 'Token protection could not be read: the policy list returned no policies.' -Expected 'The policies can be read in the beta version of Graph, which is where token protection is shown.'
             }
             $policies = $beta
         }
-        $enabled = @($policies | Where-Object {
-            $_.state -eq 'enabled' -and (Get-CAInvProperty $_ 'sessionControls.secureSignInSession.isEnabled' $false)
-        })
-        Complete-CAInvTest -Passed ($enabled.Count -gt 0) `
-            -Summary "$($enabled.Count) enabled policies use token protection; this does not prove complete user, client or application coverage." -Evidence $enabled
+        $withTokenProtection = @($policies | Where-Object { Get-CAInvProperty $_ 'sessionControls.secureSignInSession.isEnabled' $false })
+        $enabled = @($withTokenProtection | Where-Object { $_.state -eq 'enabled' })
+        $rows = @($withTokenProtection | Sort-Object @{ Expression = { $_.state -ne 'enabled' } }, displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
+        if ($enabled.Count -gt 0) {
+            return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $enabled.Count 'policy' 'policies') $(if ($enabled.Count -eq 1) { 'uses' } else { 'use' }) token protection, so stolen sign-in tokens cannot be replayed from another device." -Table $rows -AffectedObjects $enabled -AffectedObjectType ConditionalAccess -Evidence $enabled
+        }
+        $summary = 'No policy that is on uses token protection, so a stolen sign-in token can be replayed from another device.'
+        if ($withTokenProtection.Count -gt 0) { $summary += " $(Format-CAInvCount $withTokenProtection.Count 'policy' 'policies') $(if ($withTokenProtection.Count -eq 1) { 'has' } else { 'have' }) it but $(if ($withTokenProtection.Count -eq 1) { 'is' } else { 'are' }) not on." }
+        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'At least one policy that is on requires token protection, for example for Exchange Online, SharePoint Online and Teams on Windows devices that are registered or joined to Entra ID.' -AffectedObjects $withTokenProtection -AffectedObjectType ConditionalAccess -Evidence $withTokenProtection
     }
     catch { Complete-CAInvTest -Investigate -Summary "Token protection could not be assessed: $($_.Exception.Message)" }
 }

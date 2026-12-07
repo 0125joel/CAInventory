@@ -6,7 +6,11 @@ function Test-MpCAInvFoundation02 {
     try {
         $organizations = @(Read-CAInvGraph -Uri 'organization?$select=id,displayName,verifiedDomains,tenantType,createdDateTime' -ApiVersion v1.0)
         if ($organizations.Count -ne 1) { throw 'Expected one tenant organization.' }
-        Complete-CAInvTest -Passed $true -Summary 'Tenant and verified domains inventoried only; federation and emergency-access design still require review.' -Evidence $organizations
+        $domains = @($organizations[0].verifiedDomains)
+        $rows = @($domains | Sort-Object { -not $_.isDefault }, name | ForEach-Object {
+            [pscustomobject]@{ Domain = $_.name; Default = [bool]$_.isDefault; Initial = [bool]$_.isInitial; Type = $_.type }
+        })
+        Complete-CAInvTest -Passed $true -Summary "$($organizations[0].displayName) has $(Format-CAInvCount $domains.Count 'verified domain')." -Table $rows -Evidence $organizations
     }
     catch { Complete-CAInvTest -Investigate -Summary "Tenant inventory unavailable: $($_.Exception.Message)" }
 }

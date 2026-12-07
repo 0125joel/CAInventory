@@ -5,7 +5,7 @@ function Test-MpCAInvIdentity20 {
     param()
     try {
         $guests = @(Read-CAInvIdentityUser | Where-Object userType -eq Guest)
-        if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No guests in the successfully read population.' }
+        if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Your tenant has no guests, so this check does not apply.' }
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $exposed = @(foreach ($policy in $policies) {
             if ($policy.state -ne 'enabled') { continue }
@@ -19,23 +19,26 @@ function Test-MpCAInvIdentity20 {
             if ($exclude -contains 'GuestsOrExternalUsers' -or (-not [string]::IsNullOrWhiteSpace($types) -and $types -ne 'none')) { continue }
             $policy
         })
-        if ($exposed.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary "No enabled all-users compliant-device requirement without an explicit guest-category exclusion was found among $($policies.Count) policies." }
+        if ($exposed.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary "Among your $(Format-CAInvCount $policies.Count 'policy' 'policies'), none requires a compliant device for all users without excluding guests." }
+        $rows = @($exposed | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Problem = 'Requires a compliant device for all users, guests are not excluded' } })
+        $expected = 'Guests are excluded from the compliant-device requirement, or the home tenants of your guests are trusted for device claims in the cross-tenant access settings.'
         $partners = @(Read-CAInvGraph -Uri 'policies/crossTenantAccessPolicy/partners' -ApiVersion v1.0)
         $trusting = @($partners | Where-Object {
             (Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isMfaAccepted' -Default $false) -eq $true -or
             (Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $false) -eq $true -or
             (Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $false) -eq $true
         })
+        $policyText = "$(Format-CAInvCount $exposed.Count 'enabled policy' 'enabled policies') $(if ($exposed.Count -eq 1) { 'requires' } else { 'require' }) a compliant device for all users without excluding guests."
         if ($trusting.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Guests face a compliant-device requirement without guest exclusion. Partner MFA/device trust exists, but does not establish device-trust coverage for every guest home tenant.' -Evidence $exposed
+            return Complete-CAInvTest -Investigate -Summary "$policyText Some partner organizations are trusted for MFA or device claims, but that may not cover every guest's home tenant." -Table $rows -Expected $expected -AffectedObjects $exposed -AffectedObjectType ConditionalAccess -Evidence $exposed
         }
         $default = @(Read-CAInvGraph -Uri 'policies/crossTenantAccessPolicy/default' -ApiVersion v1.0)
         if ($default.Count -ne 1) { throw 'Cross-tenant default trust unavailable.' }
         $defaultTrust = (Get-CAInvProperty -InputObject $default[0] -Path 'inboundTrust.isMfaAccepted' -Default $false) -eq $true -or
             (Get-CAInvProperty -InputObject $default[0] -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $false) -eq $true -or
             (Get-CAInvProperty -InputObject $default[0] -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $false) -eq $true
-        if ($defaultTrust) { return Complete-CAInvTest -Investigate -Summary 'No explicit partner trust was found, but default inbound MFA/device trust exists. Confirm effective device trust and exclusions per guest; absence of explicit partners alone does not prove a gap.' -Evidence $exposed }
-        Complete-CAInvTest -Passed $false -Summary 'Guests face an enabled all-users compliant-device requirement without guest-category exclusion or any measured default/partner MFA/device trust. Configure appropriate device trust or guest exclusions.' -Evidence $exposed
+        if ($defaultTrust) { return Complete-CAInvTest -Investigate -Summary "$policyText No partner is trusted individually, but your default settings accept MFA or device claims from other tenants. Confirm this works for each guest's home tenant." -Table $rows -Expected $expected -AffectedObjects $exposed -AffectedObjectType ConditionalAccess -Evidence $exposed }
+        Complete-CAInvTest -Passed $false -Summary "$policyText No partner or default setting accepts MFA or device claims from other tenants, so guests cannot sign in." -Table $rows -Expected $expected -AffectedObjects $exposed -AffectedObjectType ConditionalAccess -Evidence $exposed
     }
     catch { Complete-CAInvTest -Investigate -Summary "Guest device-policy exposure could not be assessed: $($_.Exception.Message)" }
 }

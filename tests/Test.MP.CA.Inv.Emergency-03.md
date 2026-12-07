@@ -10,6 +10,8 @@ Checks whether the emergency account is explicitly excluded from every CA policy
 
 **Needs:** Graph (`identity/conditionalAccess/policies`, `users/{id}`, `groups/{id}/transitiveMembers`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
 
+The result lists each account and policy it is not excluded from. A passed result shows how many policies each account is excluded from.
+
 **Not proven:** report-only and context/action-only policies are not assessed; role exclusions are not resolved.
 
 <!--- Results --->

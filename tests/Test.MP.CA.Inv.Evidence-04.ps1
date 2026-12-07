@@ -9,7 +9,7 @@ function Test-MpCAInvEvidence04 {
             throw 'The diagnostic settings response has no value array.'
         }
         $settings = @($response.value)
-        if ($settings.Count -eq 0) { return Complete-CAInvTest -Passed $false -Summary 'No Entra diagnostic settings were returned.' }
+        if ($settings.Count -eq 0) { return Complete-CAInvTest -Passed $false -Summary 'No Entra diagnostic settings exist, so sign-in and audit logs are only kept for the short period Entra itself holds them.' -Expected 'A diagnostic setting sends the Entra sign-in and audit logs to a Log Analytics workspace.' }
         $settingsByWorkspace = @{}
         foreach ($setting in $settings) {
             $workspaceId = Get-CAInvProperty $setting 'properties.workspaceId' ''
@@ -20,7 +20,7 @@ function Test-MpCAInvEvidence04 {
             }
             $settingsByWorkspace[$key].Add($setting)
         }
-        if ($settingsByWorkspace.Count -eq 0) { return Complete-CAInvTest -Investigate -Summary 'Diagnostic settings were returned, but none specifies a Log Analytics workspace.' }
+        if ($settingsByWorkspace.Count -eq 0) { return Complete-CAInvTest -Investigate -Summary 'Diagnostic settings exist, but none sends logs to a Log Analytics workspace.' -Expected 'A diagnostic setting sends the Entra sign-in and audit logs to a Log Analytics workspace.' }
         $ids = @($settingsByWorkspace.Keys | Sort-Object)
         $workspaces = @(foreach ($id in $ids) {
             if ($id -notmatch '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.OperationalInsights/workspaces/[^/]+$') {
@@ -50,9 +50,22 @@ function Test-MpCAInvEvidence04 {
             }
         })
         if ($workspaces.Count -gt 1) {
-            return Complete-CAInvTest -Investigate -Summary 'Multiple diagnostic workspaces were found; no primary workspace was selected automatically.' -Evidence $workspaces
+            $multiRows = @($workspaces | ForEach-Object {
+                [pscustomobject]@{ Workspace = ([string]$_.WorkspaceResourceId -split '/')[-1]; 'Sign-in log retention' = "$($_.EffectiveSignInRetentionDays) days"; 'SignInLogs sent' = ('SignInLogs' -in @($_.EnabledCategories)) }
+            })
+            return Complete-CAInvTest -Investigate -Summary "$($workspaces.Count) diagnostic workspaces receive Entra logs, and this check does not choose between them." -Table $multiRows -Expected 'One diagnostic workspace receives the Entra sign-in logs, or CAInventory.WorkspaceId names the one to use.' -Evidence $workspaces
         }
-        Complete-CAInvTest -Passed $true -Summary 'Inventoried a diagnostic workspace and configured retention. This does not prove complete log collection or that all retained data is queryable.' -Evidence $workspaces
+        $one = $workspaces[0]
+        $desired = 90
+        try { $desired = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90) } catch { $desired = 90 }
+        $name = ([string]$one.WorkspaceResourceId -split '/')[-1]
+        $hasSignIn = 'SignInLogs' -in @($one.EnabledCategories)
+        $rows = @(
+            [pscustomobject]@{ Setting = 'Workspace'; Value = $name; Wanted = 'One workspace receives the Entra logs' }
+            [pscustomobject]@{ Setting = 'Sign-in log retention'; Value = "$($one.EffectiveSignInRetentionDays) days ($($one.RetentionSource))"; Wanted = "At least $desired days (your lookback)" }
+            [pscustomobject]@{ Setting = 'SignInLogs sent to the workspace'; Value = $hasSignIn; Wanted = 'Yes (Evidence-06 checks this)' }
+        )
+        Complete-CAInvTest -Passed $true -Summary "Entra logs go to the Log Analytics workspace $name, which keeps sign-in logs for $($one.EffectiveSignInRetentionDays) days." -Table $rows -Evidence $workspaces
     }
     catch { Complete-CAInvTest -Investigate -Summary "Entra diagnostic settings could not be completely assessed: $($_.Exception.Message)" }
 }

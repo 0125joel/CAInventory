@@ -15,13 +15,31 @@ function Test-MpCAInvAuth13 {
             if ($null -eq $measure.MeetsMinimum) { $unknown.Add($user) }
             elseif ($measure.MeetsMinimum -eq $false) { $below.Add($user) }
         }
+        $rows = @(foreach ($group in @(@{ Users = $below; Issue = $(if ($null -ne $map.defaultMinimumWeight) { 'Strongest method is below the minimum' } else { 'No registered method counts as MFA' }) }, @{ Users = $unknown; Issue = 'Has methods the strength map does not recognize' })) {
+            foreach ($user in $group.Users) {
+                $labels = @(foreach ($method in @($user.Methods)) {
+                    $entry = $map.methods.PSObject.Properties[[string]$method]
+                    if ($entry -and $entry.Value.label) { [string]$entry.Value.label } else { [string]$method }
+                })
+                [pscustomobject]@{
+                    User    = [string]$user.UserPrincipalName
+                    Issue   = $group.Issue
+                    Methods = $(if ($labels.Count -gt 0) { $labels } else { 'none' })
+                }
+            }
+        })
+        $affected = @(@($below.ToArray()) + @($unknown.ToArray()) | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })
+        $expected = 'Every user has at least one registered method that meets the minimum (by default a method that counts toward MFA).'
         if ($below.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary "$($below.Count) users are below the configured method minimum; $($unknown.Count) further users have unresolved methods." -Evidence ($below.ToArray() + $unknown.ToArray())
+            $summary = if ($null -ne $map.defaultMinimumWeight) { "$(Format-CAInvCount $below.Count 'user') $(if ($below.Count -eq 1) { 'has' } else { 'have' }) no method that meets the configured minimum." }
+                else { "$(Format-CAInvCount $below.Count 'user') $(if ($below.Count -eq 1) { 'has' } else { 'have' }) no registered method that counts as MFA, so they cannot meet an MFA requirement." }
+            if ($unknown.Count -gt 0) { $summary += " $(Format-CAInvCount $unknown.Count 'other user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) methods that are not recognized." }
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence ($below.ToArray() + $unknown.ToArray())
         }
         if ($unknown.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$($unknown.Count) users have unrecognized or unresolved methods; the minimum is not proven." -Evidence $unknown.ToArray()
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $unknown.Count 'user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) methods that are not recognized, so it is unclear whether they meet the minimum." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $unknown.ToArray()
         }
-        Complete-CAInvTest -Passed $true -Summary "All $($users.Count) registration rows meet the configured source method minimum; report latency applies."
+        Complete-CAInvTest -Passed $true -Summary "Every user has a registered method that meets the minimum ($(Format-CAInvCount $users.Count 'user') checked)."
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Method minimum could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The method minimum could not be checked: $($_.Exception.Message)" -Expected 'The registration report and the method strength map can be read.' }
 }

@@ -10,6 +10,8 @@ An emergency account should be cloud-only and not synced. That way an outage in 
 
 **Needs:** Graph (`users/{id}`, directory role definitions and role assignment schedule instances). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
 
+The result shows per account whether it is cloud-only, enabled and permanently assigned.
+
 **Not proven:** only the configured accounts are assessed, and only for synchronization, enabled state and permanent Global Administrator assignment.
 
 <!--- Results --->

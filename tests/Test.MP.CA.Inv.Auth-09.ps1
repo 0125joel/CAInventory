@@ -17,7 +17,6 @@ function Test-MpCAInvAuth09 {
         $missingGroups = @()
         $direct = Read-CAInvIdentityMembership -GroupIds @($includeGroups + $excludeGroups) -Direct -MissingGroupIds ([ref]$missingGroups)
         $transitive = Read-CAInvIdentityMembership -GroupIds @($includeGroups + $excludeGroups)
-        $deletedNote = if ($missingGroups.Count -gt 0) { " $($missingGroups.Count) targeted group(s) no longer exist and contribute no members: $($missingGroups -join ', ')." } else { '' }
         $includeUserSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($item in @($campaign.Include | Where-Object { $_.targetType -eq 'user' })) {
             if ($null -ne $item.id) { [void]$includeUserSet.Add([string]$item.id) }
@@ -57,10 +56,28 @@ function Test-MpCAInvAuth09 {
                 [pscustomobject]@{ Id = $user.id; Name = $user.userPrincipalName; NestedIncludeOnly = (-not $included -and $nestedInclude); ExcludedNestedOnly = $nestedOnly }
             }
         })
+        $deletedRows = @(if ($missingGroups.Count -gt 0) {
+            $deletedNames = Resolve-CAInvName -Id @($missingGroups)
+            foreach ($missing in @($missingGroups | Select-Object -Unique)) {
+                $label = if ($deletedNames[[string]$missing] -and $deletedNames[[string]$missing] -ne [string]$missing) { $deletedNames[[string]$missing] -replace ' \(deleted\)$', '' } else { 'Unknown group' }
+                [pscustomobject]@{ Item = $label; Issue = 'Targeted group no longer exists and adds nobody' }
+            }
+        })
+        $deletedNote = if ($deletedRows.Count -gt 0) { " $(Format-CAInvCount $deletedRows.Count 'targeted group') no longer exist$(if ($deletedRows.Count -eq 1) { 's' }) and add$(if ($deletedRows.Count -eq 1) { 's' }) nobody to the campaign." } else { '' }
         if ($inScope.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$($inScope.Count) name-heuristic service/shared candidates are in or potentially in campaign scope. Account purpose and nested targeting require review.$deletedNote" -Evidence $inScope
+            $rows = @(@($inScope | ForEach-Object {
+                [pscustomobject]@{
+                    Item  = $_.Name
+                    Issue = $(if ($_.NestedIncludeOnly) { 'In scope through a nested group' } else { 'In scope of the campaign' }) + $(if ($_.ExcludedNestedOnly) { '; excluded only through a nested group, which Microsoft does not document as honored' } else { '' })
+                }
+            }) + $deletedRows)
+            $affected = @($inScope | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } })
+            $summary = "$(Format-CAInvCount $inScope.Count 'account') with a name that looks like a service or shared account $(if ($inScope.Count -eq 1) { 'is' } else { 'are' }) in the registration campaign, or may be through nested groups. When such an account signs in interactively, it is asked to register a method it may not be able to keep.$deletedNote"
+            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Service and shared accounts are excluded from the campaign, as an excluded user or a direct member of an excluded group.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $inScope
         }
-        Complete-CAInvTest -Passed $true -Summary "No recognized service/shared account candidates were found in campaign scope (direct or via nested groups) among $($candidates.Count) name-heuristic candidates; the heuristic is not exhaustive.$deletedNote"
+        $summary = if ($candidates.Count -eq 0) { 'No account has a name that looks like a service or shared account, so none can be stuck on the registration campaign.' }
+            else { "No account with a name that looks like a service or shared account is in the registration campaign ($(Format-CAInvCount $candidates.Count 'account') checked)." }
+        Complete-CAInvTest -Passed $true -Summary "$summary$deletedNote" -Table $deletedRows
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Service-account campaign scope could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The registration campaign scope for service accounts could not be checked: $($_.Exception.Message)" -Expected 'The campaign, its targeted groups and the users can all be read.' }
 }

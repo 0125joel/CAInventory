@@ -16,7 +16,14 @@ function Test-MpCAInvFoundation09 {
                 $policy
             }
         })
-        Complete-CAInvTest -Passed ($baseline.Count -gt 0) -Summary "$($baseline.Count) enabled all-users policies enforce MFA or an authentication strength; an OR alternative must not bypass MFA." -Evidence $baseline
+        if ($baseline.Count -eq 0) {
+            return Complete-CAInvTest -Passed $false -Summary 'No enabled policy includes all users and requires MFA or an authentication strength, so there is no MFA baseline.' -Expected 'An enabled policy includes all users and requires MFA or an authentication strength, without an OR alternative that skips it.'
+        }
+        $rows = @($baseline | Sort-Object displayName | ForEach-Object {
+            $row = Get-CAInvPolicyRow -Policy $_
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Requires = if (Get-CAInvProperty -InputObject $_ -Path 'grantControls.authenticationStrength.id' -Default '') { 'Authentication strength' } else { 'MFA' } }
+        })
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $baseline.Count 'enabled policy' 'enabled policies') $(if ($baseline.Count -eq 1) { 'includes' } else { 'include' }) all users and $(if ($baseline.Count -eq 1) { 'requires' } else { 'require' }) MFA or an authentication strength." -Table $rows -AffectedObjects $baseline -AffectedObjectType ConditionalAccess -Evidence $baseline
     }
     catch {
         Complete-CAInvTest -Investigate -Summary "Could not read baseline MFA policy data: $($_.Exception.Message)"

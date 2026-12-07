@@ -5,13 +5,20 @@ function Test-MpCAInvIdentity16 {
     param()
     try {
         $guests = @(Read-CAInvIdentityUser | Where-Object userType -eq Guest)
-        if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'The successfully read user population has no guests; guest restriction level is not applicable.' }
+        if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Your tenant has no guests, so the guest access level does not apply.' }
         $policies = @(Read-CAInvGraph -Uri 'policies/authorizationPolicy' -ApiVersion v1.0)
         if ($policies.Count -ne 1 -or -not $policies[0].guestUserRoleId) { throw 'Guest role restriction identifier unavailable.' }
-        if ($policies[0].guestUserRoleId -ne '2af84b1e-32c8-42b7-82bc-daa82404023b') {
-            return Complete-CAInvTest -Investigate -Summary 'Guest access is not set to the most restricted guest role. Confirm that additional directory visibility is intentional.' -Evidence $policies
+        $level = switch ([string]$policies[0].guestUserRoleId) {
+            '2af84b1e-32c8-42b7-82bc-daa82404023b' { 'Restricted: guests see only their own properties and memberships' }
+            '10dae51f-b6af-4016-8d66-8c2a99b929b3' { 'Limited: guests see limited properties of other users and groups' }
+            'a0b1b346-4d3e-4e8b-98f8-753987be4970' { 'Same as members: guests see as much as members do' }
+            default { [string]$policies[0].guestUserRoleId }
         }
-        Complete-CAInvTest -Passed $true -Summary 'Authorization policy uses the most restricted guest role identifier.' -Evidence $policies
+        $rows = @([pscustomobject]@{ Setting = 'Guest user access'; Value = $level })
+        if ($policies[0].guestUserRoleId -ne '2af84b1e-32c8-42b7-82bc-daa82404023b') {
+            return Complete-CAInvTest -Investigate -Summary 'Guests are not set to the most restricted access level, so they can see more of your directory than they need.' -Table $rows -Expected 'Guest user access is set to Restricted, unless the extra directory visibility is intended. Change it under External Identities, External collaboration settings.' -Evidence $policies
+        }
+        Complete-CAInvTest -Passed $true -Summary 'Guests have the most restricted access to your directory.' -Table $rows -Evidence $policies
     }
     catch { Complete-CAInvTest -Investigate -Summary "Guest restriction data unavailable: $($_.Exception.Message)" }
 }

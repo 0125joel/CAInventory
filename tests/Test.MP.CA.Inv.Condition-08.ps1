@@ -9,9 +9,10 @@ function Test-MpCAInvCondition08 {
             $_.state -ne 'disabled' -and @(Get-CAInvProperty $_ 'grantControls.builtInControls' @()) -contains 'approvedApplication'
         })
         if ($deprecated.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$($deprecated.Count) non-disabled policies use the deprecated approved client app control; review migration." -Evidence $deprecated
+            $rows = @($deprecated | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $deprecated.Count 'policy' 'policies') that $(if ($deprecated.Count -eq 1) { 'is' } else { 'are' }) not off $(if ($deprecated.Count -eq 1) { 'uses' } else { 'use' }) the approved client app control, which Microsoft is retiring. Move to the app protection policy control." -Table $rows -Expected 'No policy relies on the approved client app control. Require an app protection policy instead.' -AffectedObjects $deprecated -AffectedObjectType ConditionalAccess -Evidence $deprecated
         }
-        Complete-CAInvTest -Passed $true -Summary 'No non-disabled policy uses the deprecated approved client app control.'
+        Complete-CAInvTest -Passed $true -Summary 'No policy that is on or in report-only uses the approved client app control, which Microsoft is retiring.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Deprecated grants could not be assessed: $($_.Exception.Message)" }
 }

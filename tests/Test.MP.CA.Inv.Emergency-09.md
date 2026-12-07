@@ -1,4 +1,4 @@
-Microsoft recommends the .onmicrosoft.com domain for an emergency account's UPN, separate from being cloud-only (Emergency-02): that domain cannot be federated and does not depend on DNS, so it keeps working if an outage in your own domain or federation is exactly the reason you need break-glass. A cloud-only account can still have a UPN on your custom domain and then misses that independence.
+Microsoft recommends the .onmicrosoft.com domain for an emergency account's UPN, separate from being cloud-only (Emergency-02): Microsoft recommends it so the account has no dependency on federation or your own domain, which may be exactly what fails when you need break-glass. A cloud-only account can still have a UPN on your custom domain and then misses that independence.
 
 **Review question:** Does this emergency account have a UPN on the .onmicrosoft.com domain?
 
@@ -9,6 +9,8 @@ Microsoft recommends the .onmicrosoft.com domain for an emergency account's UPN,
 - **Failed:** at least one configured account uses another UPN domain.
 
 **Needs:** Graph (`users/{id}`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+
+The result shows each account's UPN domain.
 
 **Not proven:** only the UPN domain suffix is checked; the rationale is avoiding custom-domain federation and DNS dependencies.
 

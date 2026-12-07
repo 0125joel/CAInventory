@@ -6,6 +6,8 @@ Credential storage, PAW use, physical access, and the emergency procedure cannot
 - **Passed:** `CAInventory.ManualConfirmations` contains `MP.CA.Inv.Emergency-06=yyyy-MM-dd` with a date in the last 365 days. The pack records the review; it does not verify the content.
 - **Investigate:** no valid confirmation is recorded. Manual evidence is required for credential vaulting, four-eyes access, privileged workstation use, physical access and the emergency runbook.
 
+The result lists what to confirm: credential vault and four-eyes access, privileged workstation, physical access, the runbook and its test, a permanent (not PIM-eligible) Global Administrator assignment, and a test at least every 90 days.
+
 **Needs:** Graph (`users/{id}`), only as context for the configured accounts. Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId` and `CAInventory.ManualConfirmations`. A failed read does not change the result.
 
 **Not proven:** Graph cannot approve these procedures; the configured accounts are context only.

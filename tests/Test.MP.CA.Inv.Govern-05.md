@@ -3,7 +3,7 @@ Tests the check catalog itself, in two parts. First: does every native test carr
 **How to read the result**
 - **Passed:** the catalog and taxonomy files and the native test definitions show no issues.
 - **Investigate:** a source catalog or taxonomy is empty, no native tests are found, or the files cannot be read.
-- **Failed:** one or more issues are found, such as an unknown section prefix, category or layer, a duplicate or missing catalog entry, a test whose ID, title or severity differs from the catalog, or a test without a known product (where the fix is made), feature, area or resource type.
+- **Failed:** the table lists each problem. Problems include an unknown section prefix, category or layer, a duplicate or missing catalog entry, a test whose ID, title or severity differs from the catalog, or a test without a known product (where the fix is made), feature, area or resource type.
 
 **Needs:** the shipped checkids, sections, categories and layers configuration and the native test files. No Graph, ARM or Log Analytics, and no Maester settings.
 

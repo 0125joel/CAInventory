@@ -5,16 +5,24 @@ function Test-MpCAInvEvidence06 {
     param()
     try {
         $window = Read-CAInvLogWindow
-        if ($window.Source -eq 'Graph') {
-            return Complete-CAInvTest -Passed $false -Summary "No diagnostic workspace streams Entra sign-in logs; only the Graph retention of $($window.Effective) days is available." -Evidence $window
+        $graph = $window.Source -eq 'Graph'
+        $hasSignIn = 'SignInLogs' -in @($window.Categories)
+        $rows = @(
+            [pscustomobject]@{ Setting = 'Log source'; Value = if ($graph) { 'Entra (no diagnostic workspace)' } else { 'Log Analytics workspace' }; Wanted = 'A Log Analytics workspace' }
+            [pscustomobject]@{ Setting = 'Retention'; Value = "$($window.Retention) days"; Wanted = "At least $($window.Desired) days (your lookback)" }
+            [pscustomobject]@{ Setting = 'SignInLogs sent to the workspace'; Value = if ($graph) { 'No workspace' } else { $hasSignIn }; Wanted = 'Yes' }
+        )
+        $expected = "A diagnostic workspace receives the SignInLogs category and keeps it for at least $($window.Desired) days."
+        if ($graph) {
+            return Complete-CAInvTest -Passed $false -Summary "No diagnostic workspace receives the Entra sign-in logs, so only the $($window.Effective) days that Entra itself keeps are available." -Table $rows -Expected $expected -Evidence $window
         }
         if ($window.Effective -lt $window.Desired) {
-            return Complete-CAInvTest -Passed $false -Summary "Configured $($window.Source) retention is $($window.Effective) days versus the requested $($window.Desired); log conclusions are limited." -Evidence $window
+            return Complete-CAInvTest -Passed $false -Summary "The workspace keeps sign-in logs for $($window.Effective) days, shorter than the $($window.Desired) days you asked for, so older sign-ins cannot be analyzed." -Table $rows -Expected $expected -Evidence $window
         }
-        if ($window.Source -eq 'Log Analytics' -and 'SignInLogs' -notin @($window.Categories)) {
-            return Complete-CAInvTest -Passed $false -Summary 'The selected diagnostic workspace does not list the SignInLogs category; configured retention does not establish sign-in collection.' -Evidence $window
+        if (-not $hasSignIn) {
+            return Complete-CAInvTest -Passed $false -Summary 'The diagnostic workspace does not receive the SignInLogs category, so sign-ins are not stored there.' -Table $rows -Expected $expected -Evidence $window
         }
-        Complete-CAInvTest -Passed $true -Summary "Configured $($window.Source) retention covers $($window.Desired) days and diagnostic settings for SignInLogs are present. This does not prove complete collection." -Evidence $window
+        Complete-CAInvTest -Passed $true -Summary "The workspace receives the sign-in logs and keeps them for $($window.Retention) days, which covers the $($window.Desired) days you asked for." -Table $rows -Evidence $window
     }
     catch { Complete-CAInvTest -Investigate -Summary "Evidence readiness could not be assessed: $($_.Exception.Message)" }
 }

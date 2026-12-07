@@ -4,7 +4,7 @@ Aggregates the exclusions in the CA policies: user, group, role and application 
 
 **How to read the result**
 - **Passed:** no policy has a user, group, role or non-Office365 application exclusion, and no enabled all-users policy lacks exclusions.
-- **Investigate:** one or more policies show such signals; a policy has an unknown state or incomplete conditions; a Graph read fails.
+- **Investigate:** one or more policies show such signals; the table lists each policy with the excluded users, groups, roles and apps by name (at most 20 policies, and names for the first 60 objects); a policy has an unknown state or incomplete conditions; a Graph read fails.
 
 **Needs:** Graph (`identity/conditionalAccess/policies`); optionally `CAInventory.TenantId`.
 

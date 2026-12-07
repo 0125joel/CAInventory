@@ -3,7 +3,7 @@ Checks whether an enabled CA policy blocks device platforms that are unknown or 
 **Review question:** Should access from unsupported device platforms be blocked?
 
 **How to read the result**
-- **Passed:** an enabled block policy for all users and all resources includes any device platform (`all`) and excludes at least one specific platform.
+- **Passed:** the table lists the matching policies and the platforms they exclude. An enabled block policy for all users and all resources includes any device platform (`all`) and excludes at least one specific platform.
 - **Failed:** no such policy exists, or it is only report-only or disabled.
 - **Investigate:** the policies could not be read.
 

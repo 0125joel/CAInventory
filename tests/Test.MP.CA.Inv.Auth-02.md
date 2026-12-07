@@ -6,7 +6,7 @@ Checks whether the tenant has moved management of authentication methods from th
 - **Failed:** The state is `migrationInProgress` or `preMigration`.
 - **Skipped:** The state is missing or unrecognized.
 
-**Needs:** Graph `policies/authenticationMethodsPolicy`; optional setting `CAInventory.TenantId`.
+**Needs:** Graph `policies/authenticationMethodsPolicy` (beta: v1.0 leaves out hardware OATH tokens, password and federated identity credentials); optional setting `CAInventory.TenantId`.
 
 **Not proven:** Only the migration state is read; no method settings are checked.
 

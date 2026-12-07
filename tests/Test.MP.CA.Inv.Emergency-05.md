@@ -8,6 +8,8 @@ Checks whether the emergency account was tested recently, within the log window.
 
 **Needs:** Graph (`users/{id}` with `signInActivity`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; `CAInventory.LookbackDays` (default 90, between 1 and 90); optionally `CAInventory.TenantId`.
 
+The result shows the last interactive sign-in date per account.
+
 **Not proven:** a timestamp does not prove a successful or documented emergency test, nor any log-retention period.
 
 <!--- Results --->

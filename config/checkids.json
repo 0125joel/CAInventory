@@ -966,9 +966,9 @@
       "category": "Password protection",
       "title": "Password protection (banned password list)",
       "reviewQuestion": "Is the banned password list set up the way you want?",
-      "description": "Checks whether banned password check is enabled and whether a custom banned password list is configured. If the tenant setting itself is missing, Microsoft default values apply; that is not a deliberate choice by the tenant, hence Review required instead of Ready.",
+      "description": "Checks whether the custom banned password list is enforced and holds at least one term (CIS Microsoft 365 5.2.3.2). Microsoft's global list always applies and cannot be turned off, so it is not what this check decides on.",
       "reliability": "high",
-      "defaultSeverity": "High",
+      "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-password-ban-bad"
     },
     {
@@ -1187,10 +1187,10 @@
       "category": "Conditional Access",
       "title": "MFA for guests and external users",
       "reviewQuestion": "Does every guest have to do MFA before reaching your resources?",
-      "description": "Checks whether an enabled CA policy requires MFA, an authentication strength or a block for guests and external users on all resources. Guests are covered when the policy includes All users, the Guest or external users keyword, or both B2B collaboration types (guests and members) for all tenants, and does not exclude them. A policy that only reaches some guest types, specific tenants, or certain apps, locations or risk levels does not count. Whether the guest's home-tenant MFA is accepted depends on cross-tenant MFA trust (Identity-14).",
+      "description": "Checks, following Microsoft's Zero Trust policy 'Require MFA always for guests and external users', whether policies that are on require MFA or block for all six guest and external user types on all resources, for all tenants and without a narrowing condition. Coverage is added up per type across policies. An authentication strength counts only for direct connect, service provider and local guest users, because it does not apply to guests who sign in with a Microsoft account, Google, SAML/WS-Fed or an email one-time passcode.",
       "reliability": "high",
       "defaultSeverity": "High",
-      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-guests-mfa-strength"
+      "learnUrl": "https://learn.microsoft.com/en-us/security/zero-trust/zero-trust-identity-device-access-policies-guest-access"
     },
     {
       "checkId": "Identity-22",

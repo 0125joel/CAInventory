@@ -9,21 +9,31 @@ function Test-MpCAInvEmergency08 {
             $_.roleTemplate -eq '62e90394-69f5-4237-9190-012177145e10' -or $_.roleName -eq 'Global Administrator'
         })
         if (@($ga | Where-Object { -not $_.principalType }).Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Some Global Administrator assignments have no principal type; permanent user assignments cannot be determined.'
+            return Complete-CAInvTest -Investigate -Summary 'Some Global Administrator assignments have no principal type, so it cannot be told which of them are permanent user assignments.'
         }
         $permanent = @($ga | Where-Object {
             $_.principalType -like '*user*' -and $_.assignmentType -eq 'Assigned' -and -not $_.endDateTime
         })
+        $expected = 'At least one emergency account has a permanent (not PIM-eligible) Global Administrator assignment, so there is a way in that does not depend on an activation.'
         if ($permanent.Count -eq 0) {
-            return Complete-CAInvTest -Passed $false -Summary 'No user has a permanent active Global Administrator assignment.'
+            return Complete-CAInvTest -Passed $false -Summary 'No user has a permanent Global Administrator assignment. If every assignment needs a PIM activation and the activation fails, nobody can reach tenant administration.' -Expected $expected
         }
+        $permanentIds = @($permanent | ForEach-Object { [string]$_.principalId } | Select-Object -Unique)
         $emergency = @(Read-CAInvEmergencyAccount)
         if ($emergency.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "$($permanent.Count) permanent Global Administrator assignments exist, but no emergency accounts were configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn to assess whether they include emergency access."
+            $names = Resolve-CAInvName -Id $permanentIds
+            $rows = @($permanentIds | ForEach-Object { [pscustomobject]@{ Account = $names[$_]; Role = 'Global Administrator (permanent)' } })
+            return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "$(Format-CAInvCount $permanentIds.Count 'user') $(if ($permanentIds.Count -eq 1) { 'has' } else { 'have' }) a permanent Global Administrator assignment. No emergency accounts are configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." -Table $rows
         }
         $ids = @($emergency | ForEach-Object { $_.id })
         $matched = @($permanent | Where-Object { $_.principalId -in $ids })
-        Complete-CAInvTest -Passed ($matched.Count -gt 0) -Summary "$($matched.Count) confirmed emergency accounts have a permanent Global Administrator assignment; the source criterion requires at least one." -Evidence $matched
+        $matchedIds = @($matched | ForEach-Object { [string]$_.principalId } | Select-Object -Unique)
+        $rows = @($emergency | ForEach-Object { [pscustomobject]@{ 'Emergency account' = $_.userPrincipalName; 'Permanent Global Administrator' = ([string]$_.id -in $matchedIds) } })
+        $affected = @($emergency | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
+        if ($matchedIds.Count -eq 0) {
+            return Complete-CAInvTest -Passed $false -Summary "None of the $(Format-CAInvCount $emergency.Count 'emergency account') has a permanent Global Administrator assignment. The permanent assignments that exist belong to other accounts." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $matched
+        }
+        Complete-CAInvTest -Passed $true -Summary "$($matchedIds.Count) of $(Format-CAInvCount $emergency.Count 'emergency account') $(if ($matchedIds.Count -eq 1) { 'has' } else { 'have' }) a permanent Global Administrator assignment, so there is a way in without a PIM activation." -Table $rows -Evidence $matched
     }
     catch { Complete-CAInvTest -Investigate -Summary "Permanent emergency access could not be assessed: $($_.Exception.Message)" }
 }

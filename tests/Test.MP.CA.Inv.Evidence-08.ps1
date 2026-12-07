@@ -5,15 +5,22 @@ function Test-MpCAInvEvidence08 {
     param()
     try {
         $licenses = Get-CAInvLicense
-        if (-not $licenses.EntraIdP2) { return Complete-CAInvTest -Skipped -Summary 'Entra ID P2 capability was not detected.' }
+        if (-not $licenses.EntraIdP2) { return Complete-CAInvTest -Skipped -Summary 'Entra ID P2 was not detected, so risk detections are not available.' }
         $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
         if ($days -lt 1 -or $days -gt 90) { throw 'CAInventory.LookbackDays must be between 1 and 90.' }
         $since = [datetimeoffset]::UtcNow.AddDays(-$days).ToString('yyyy-MM-ddTHH:mm:ssZ')
         $detections = @(Read-CAInvGraph "identityProtection/riskDetections?`$filter=detectedDateTime ge $since")
         if ($detections.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "No risk detections were found in the requested $days-day window; completeness is not proven."
+            return Complete-CAInvTest -Passed $true -Summary "No risk detections in the last $days days."
         }
-        Complete-CAInvTest -Passed $true -Summary "Inventoried $($detections.Count) risk detections in the requested $days-day window; this is not a security verdict or retention guarantee." -Evidence $detections
+        $rows = @($detections | Group-Object { [string](Get-CAInvProperty $_ 'riskEventType' '') } | Sort-Object Count -Descending | ForEach-Object {
+            [pscustomobject]@{
+                'Detection type' = $_.Name
+                Detections       = $_.Count
+                Users            = @($_.Group | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
+            }
+        })
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $detections.Count 'risk detection') in the last $days days, so risk-based policies had something to act on." -Table $rows -Evidence $detections
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Risk detections could not be inventoried: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Risk detections could not be read: $($_.Exception.Message)" }
 }

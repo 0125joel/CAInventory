@@ -19,6 +19,16 @@ function Read-CAInvGraph {
     }
     # Filter and query values travel as parameters: a nested $expand value contains '=' and breaks when embedded in the URI.
     $relative = $Uri.TrimStart('/')
+    # The v1.0 list of Conditional Access policies leaves out policies that use a setting only beta knows (observed:
+    # policies that customize Continuous Access Evaluation), so counts and checks would miss them. Beta returns every
+    # policy with the same shape plus the beta-only properties, so policies are always read from beta.
+    if ($relative -match '^identity/conditionalAccess/policies(\?|$)') { $ApiVersion = 'beta' }
+    # The v1.0 authentication methods policy leaves out some methods (observed: hardware OATH tokens, password and
+    # federated identity credentials) and the campaign's enforceRegistrationAfterAllowedSnoozes, so it is read from beta.
+    if ($relative -match '^policies/authenticationMethodsPolicy(\?|$)') { $ApiVersion = 'beta' }
+    # The compliant network location of Global Secure Access is a beta-only named location type
+    # (compliantNetworkNamedLocation), so named locations are read from beta as well.
+    if ($relative -match '^identity/conditionalAccess/namedLocations(\?|$)') { $ApiVersion = 'beta' }
     # The cache is only set while MP.CA.Inv.Report-01 runs; the pack module lives for the whole session.
     $cacheKey = $null
     if ($script:CAInvReadCache) {

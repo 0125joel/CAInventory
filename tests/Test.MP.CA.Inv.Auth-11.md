@@ -1,13 +1,13 @@
 Summarizes the userRegistrationDetails report: how many users are MFA-registered, passwordless-capable, and phishing-resistant. Use this as a readiness report, not as the sole source of truth: it includes reporting latency.
 
 **How to read the result**
-- **Passed:** Registration report rows were returned and counted (MFA registered, passwordless capable, phishing-resistant heuristic, to review).
+- **Passed:** Registration report rows were returned and counted in an overview table: registered for MFA, can sign in without a password, has a phishing-resistant method, needs review. A user needs review when they can do MFA but have not registered, or when an administrator has no phishing-resistant method.
 - **Investigate:** The registration report (missing user ID, methods or capability fields), role assignments or group members could not be read completely, or a role-assigned group no longer exists.
 - **Skipped:** No report rows remain after guest and synchronization-account filtering.
 
 **Needs:** Graph `reports/authenticationMethods/userRegistrationDetails`, `roleManagement/directory` role definitions and assignment and eligibility schedule instances, `groups/{id}/transitiveMembers`; optional setting `CAInventory.TenantId`.
 
-**Not proven:** The report has latency and certificate-method capability can require review.
+**Not proven:** The report has latency, and a phishing-resistant method is recognized from the registered method names in config/method-strength-map.json. Certificate-based capability can require review.
 
 <!--- Results --->
 %TestResult%

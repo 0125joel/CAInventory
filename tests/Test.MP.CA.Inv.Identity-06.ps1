@@ -23,11 +23,24 @@ function Test-MpCAInvIdentity06 {
             $owners = @(Read-CAInvGraph -Uri "groups/$id/owners?`$select=id" -ApiVersion v1.0)
             [pscustomobject]@{ Id=$id; Name=$group[0].displayName; OwnerCount=$owners.Count }
         })
-        $note = if ($missing.Count -gt 0) { " $($missing.Count) excluded group(s) no longer exist and were not checked: $($missing -join ', ')." } else { '' }
-        if ($evidence.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "None of the excluded groups still exist, so ownership could not be assessed.$note Deleted references are reported by MP.CA.Inv.Foundation-05."
+        $deletedRows = @()
+        if ($missing.Count -gt 0) {
+            $names = Resolve-CAInvName -Id @($missing) -Max 50
+            $deletedRows = @($missing | ForEach-Object { [pscustomobject]@{ Group = ([string]$names[[string]$_]) -replace ' \(deleted\)$', ''; Owners = 'Group no longer exists' } })
         }
-        Complete-CAInvTest -Passed (@($evidence | Where-Object OwnerCount -eq 0).Count -eq 0) -Summary "Checked ownership of every existing distinct group excluded from an enabled CA policy.$note" -Evidence $evidence
+        $deletedNote = if ($missing.Count -gt 0) { " $(Format-CAInvCount $missing.Count 'other excluded group') no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }) (see MP.CA.Inv.Foundation-05)." } else { '' }
+        if ($evidence.Count -eq 0) {
+            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') excluded from enabled policies no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }), so ownership cannot be checked. MP.CA.Inv.Foundation-05 reports them." -Table $deletedRows
+        }
+        $noOwner = @($evidence | Where-Object OwnerCount -eq 0)
+        if ($noOwner.Count -gt 0) {
+            $rows = @(@($noOwner | ForEach-Object { [pscustomobject]@{ Group = $_.Name; Owners = 0 } }) + $deletedRows)
+            $verb = if ($noOwner.Count -eq 1) { 'has' } else { 'have' }
+            $who = if ($noOwner.Count -eq 1) { 'it' } else { 'them' }
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $noOwner.Count 'group') excluded from enabled policies $verb no owner, so nobody is accountable for who is in $who.$deletedNote" -Table $rows -Expected 'Every group that a policy excludes has at least one owner who is accountable for its members.' -AffectedObjects @($noOwner | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $evidence
+        }
+        $rows = @(@($evidence | Sort-Object Name | ForEach-Object { [pscustomobject]@{ Group = $_.Name; Owners = $_.OwnerCount } }) + $deletedRows)
+        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'group') excluded from enabled policies $(if ($evidence.Count -eq 1) { 'has' } else { 'have' }) an owner.$deletedNote" -Table $rows -AffectedObjects @($evidence | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "CA exclusion-group ownership incomplete: $($_.Exception.Message)" }
 }

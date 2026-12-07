@@ -6,7 +6,7 @@ Subtracts the confirmed emergency accounts from the number of permanent Global A
 
 **Needs:** Graph directory role definitions, active role schedule instances, `users/{id}` for configured accounts (Read-CAInvGraph). Settings `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn`, `CAInventory.TenantId`.
 
-**Not proven:** No numeric threshold is applied; emergency-access readiness is assessed separately.
+**Not proven:** No numeric threshold is applied, so the count is information and never fails. Emergency-access readiness is assessed separately.
 
 <!--- Results --->
 %TestResult%

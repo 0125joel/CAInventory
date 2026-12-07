@@ -1,4 +1,4 @@
-The account Entra Connect or Cloud Sync uses to synchronize carries the Directory Synchronization Accounts directory role. Microsoft names that account by role among the identities you exclude from blocking CA policies, and recommends selecting the role instead of the individual account. This check looks up the role holders deterministically, tests the exclusion, and removes them from the user-facing MFA-readiness checks where they would otherwise show up as false positives.
+The account Entra Connect or Cloud Sync uses to synchronize carries the Directory Synchronization Accounts directory role. Microsoft's Conditional Access templates exclude the Directory Synchronization Accounts role, so the account is excluded by role rather than by name. This check looks up the role holders deterministically, tests the exclusion, and removes them from the user-facing MFA-readiness checks where they would otherwise show up as false positives.
 
 **Review question:** Should the sync account be excluded from these policies?
 
@@ -9,7 +9,7 @@ The account Entra Connect or Cloud Sync uses to synchronize carries the Director
 
 **Needs:** Graph directory role definitions, active and eligible role schedule instances, `identity/conditionalAccess/policies` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Group-based exclusions are not counted as Passed.
+**Not proven:** Group-based exclusions are not counted as Passed. Policy user scope and grant controls are not evaluated.
 
 <!--- Results --->
 %TestResult%

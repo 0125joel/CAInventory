@@ -8,11 +8,56 @@ function Test-MpCAInvAuth01 {
         if ($policy.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
         $configs = @(Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @())
         if ($configs.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'No method configurations were returned; assess the legacy MFA and SSPR policies.'
+            return Complete-CAInvTest -Investigate -Summary 'The authentication methods policy returned no method settings, so the legacy MFA and SSPR policies may still decide.' -Expected 'The authentication methods policy lists a setting for each method. If it does not, review the legacy MFA and SSPR policies.'
         }
-        $migration = Get-CAInvProperty $policy[0] 'policyMigrationState' ''
-        $summary = "Inventoried $($configs.Count) method configurations; migration state: $migration. Collection is not proof of enforcement or complete targeting."
-        Complete-CAInvTest -Passed $true -Summary $summary -Evidence $configs
+        $migration = [string](Get-CAInvProperty $policy[0] 'policyMigrationState' '')
+        $migrationText = switch ($migration.ToLowerInvariant()) {
+            'migrationcomplete' { 'complete' }
+            'migrationinprogress' { 'in progress' }
+            'premigration' { 'not started' }
+            default { 'unknown' }
+        }
+        $labels = @{ fido2 = 'Passkey (FIDO2)'; microsoftauthenticator = 'Microsoft Authenticator'; sms = 'SMS'; voice = 'Voice call'; email = 'Email one-time code'; temporaryaccesspass = 'Temporary Access Pass'; softwareoath = 'Software OATH token'; hardwareoath = 'Hardware OATH token'; x509certificate = 'Certificate-based authentication'; qrcodepin = 'QR code'; password = 'Password'; federatedidentitycredential = 'Federated identity credential' }
+        $targetIds = @(foreach ($config in $configs) {
+            foreach ($target in @(@(Get-CAInvProperty $config 'includeTargets' @()) + @(Get-CAInvProperty $config 'excludeTargets' @()))) {
+                $targetId = [string](Get-CAInvProperty $target 'id' '')
+                if ($targetId -and $targetId -ne 'all_users') { $targetId }
+            }
+        })
+        $names = Resolve-CAInvName -Id $targetIds
+        $rows = @(foreach ($config in $configs) {
+            $id = [string](Get-CAInvProperty $config 'id' '')
+            $key = $id.ToLowerInvariant()
+            $method = if ($labels.ContainsKey($key)) { $labels[$key] } else { $id -creplace '([a-z0-9])([A-Z])', '$1 $2' }
+            $on = (Get-CAInvProperty $config 'state' '') -eq 'enabled'
+            $include = @(foreach ($target in @(Get-CAInvProperty $config 'includeTargets' @())) {
+                $targetId = [string](Get-CAInvProperty $target 'id' '')
+                if ($targetId -eq 'all_users') { 'All users' } elseif ($names[$targetId] -and $names[$targetId] -ne $targetId) { $names[$targetId] } else { 'a group' }
+            })
+            $exclude = @(foreach ($target in @(Get-CAInvProperty $config 'excludeTargets' @())) {
+                $targetId = [string](Get-CAInvProperty $target 'id' '')
+                if ($names[$targetId] -and $names[$targetId] -ne $targetId) { $names[$targetId] } else { 'a group' }
+            })
+            $targets = if (-not $on) { '-' } elseif ($include.Count -eq 0) { 'No one' } else { $include -join ', ' }
+            if ($on -and $exclude.Count -gt 0) { $targets += "; excluding $($exclude -join ', ')" }
+            [pscustomobject]@{ Method = $method; Status = $(if ($on) { 'On' } else { 'Off' }); Targets = $targets }
+        })
+        $evidence = @(foreach ($config in $configs) {
+            $copy = [ordered]@{}
+            if ($config -is [System.Collections.IDictionary]) {
+                foreach ($name in $config.Keys) { if ($name -notlike '@odata*') { $copy[[string]$name] = $config[$name] } }
+            }
+            else {
+                foreach ($property in $config.PSObject.Properties) { if ($property.Name -notlike '@odata*') { $copy[$property.Name] = $property.Value } }
+            }
+            [pscustomobject]$copy
+        })
+        # Password is the first factor, not a method an admin chooses to offer, so it is listed but not counted.
+        $countable = @($rows | Where-Object { $_.Method -ne 'Password' })
+        $onCount = @($countable | Where-Object { $_.Status -eq 'On' }).Count
+        $passwordNote = if ($countable.Count -lt $rows.Count) { ' Password is listed too, but not counted.' } else { '' }
+        $summary = "$(Format-CAInvCount $countable.Count 'authentication method') in the policy: $onCount on, $($countable.Count - $onCount) off.$passwordNote Migration from the legacy MFA and SSPR policies is $migrationText."
+        Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Evidence $evidence
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Authentication methods policy could not be inventoried: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The authentication methods policy could not be read: $($_.Exception.Message)" -Expected 'The authentication methods policy can be read, so each method and its targeting can be listed.' }
 }

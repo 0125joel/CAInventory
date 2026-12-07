@@ -9,7 +9,7 @@ An enabled policy hits everyone, with no exclusion at all. Usually fine, but if 
 
 **Needs:** Graph `identity/conditionalAccess/policies`. Maester settings `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Emergency-account exclusions are not verified.
+**Not proven:** Emergency-account exclusions are not verified. Passed only means no enabled sign-in-restricting all-users policy is without exclusions; it does not say the exclusions are the right ones.
 
 <!--- Results --->
 %TestResult%

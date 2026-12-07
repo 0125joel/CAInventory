@@ -6,7 +6,11 @@ function Test-MpCAInvDevice01 {
     try {
         $devices = @(Read-CAInvGraph 'devices?$select=id,deviceId,displayName,operatingSystem,trustType,isCompliant,isManaged,accountEnabled')
         $managed = @(Read-CAInvGraph 'deviceManagement/managedDevices?$select=id,azureADDeviceId,deviceName,complianceState,operatingSystem,managementAgent')
-        Complete-CAInvTest -Passed $true -Summary "Inventoried $($devices.Count) Entra devices and $($managed.Count) Intune managed devices; this is not compliance proof."
+        $rows = @(
+            [pscustomobject]@{ Source = 'Entra devices'; Devices = $devices.Count }
+            [pscustomobject]@{ Source = 'Intune managed devices'; Devices = $managed.Count }
+        )
+        Complete-CAInvTest -Passed $true -Summary "The tenant has $(Format-CAInvCount $devices.Count 'Entra device') and $(Format-CAInvCount $managed.Count 'Intune managed device')." -Table $rows
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Device populations could not both be inventoried: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The device counts could not be read: $($_.Exception.Message)" }
 }
