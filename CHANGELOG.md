@@ -2,7 +2,13 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
-## Unreleased
+## 0.2.0
+
+Six new checks on explicit Microsoft recommendations, findings written for administrators, and fixes found by checking every new and changed check against raw Graph data and by runs in five tenants.
+
+- Validated with `Test-MtPack` (valid, `Low` risk), offline fixtures, a cross-check of the new and changed checks against independent Graph reads of a test tenant, and end-to-end runs in five tenants (one test tenant, one with only report-only policies, three production tenants). Long-run validation has not been done.
+- A run takes about 2 to 3 minutes; before, the sign-in log was read five times and a run could take 18 minutes.
+- Conditional Access policies, named locations, the authentication methods policy and compliance policies are read from Graph beta, because v1.0 leaves out data the checks need.
 
 - Add a Theme button (system, light, dark) to the report pages, because Maester does not pass its theme to attached pages.
 - Make the pack page easier to scan, clarify connection options and report privacy, and document all pack settings.

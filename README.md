@@ -10,7 +10,7 @@ The pack is read-only and runs directly in [Maester 3](https://maester.dev/). It
 
 The two pages are attached by a separate report test (`MP.CA.Inv.Report-01`); it is not a security control.
 
-> **Status & validation scope:** Validated locally (`Test-MtPack` valid / `Low` risk) and end-to-end against a single test tenant (results cross-checked against tenant state), including the report pages and measured usage through Log Analytics. Multi-tenant and long-run validation have not yet been performed. Do not treat results as a complete readiness or compliance assessment.
+> **Status & validation scope:** Validated locally (`Test-MtPack` valid / `Low` risk) and end-to-end in five tenants: a test tenant, where the new and changed checks were cross-checked against independent Graph reads, a tenant with only report-only policies, and three production tenants. This includes the report pages and measured usage through Log Analytics. Long-run validation has not yet been performed. Do not treat results as a complete readiness or compliance assessment.
 
 ---
 
