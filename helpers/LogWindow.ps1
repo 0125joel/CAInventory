@@ -29,17 +29,9 @@ function Read-CAInvLogWindow {
         if (-not [guid]::TryParse($customer, [ref]$customerGuid) -or $customerGuid -eq [guid]::Empty) {
             throw "Workspace '$id' has no valid customer ID."
         }
-        $table = Read-CAInvArm -Path "$id/tables/SigninLogs" -ApiVersion '2022-10-01'
-        $days = Get-CAInvProperty $table 'properties.retentionInDays'
-        $retentionSource = 'SignInLogs table'
-        if ($null -eq $days) {
-            $days = Get-CAInvProperty $workspace 'properties.retentionInDays'
-            $retentionSource = 'workspace default (table inherits)'
-        }
-        $retention = 0
-        if (-not [int]::TryParse([string]$days, [ref]$retention) -or $retention -lt 1) {
-            throw "Neither the SigninLogs table nor workspace '$id' has a valid retention."
-        }
+        $table = Read-CAInvTableRetention -WorkspaceResourceId $id -Table 'SigninLogs' -Workspace $workspace
+        $retention = $table.Retention
+        $retentionSource = $table.RetentionSource
         $categories = @(foreach ($setting in $settings) {
             if ((Get-CAInvProperty $setting 'properties.workspaceId' '') -ne $id) { continue }
             $logs = Get-CAInvProperty $setting 'properties.logs'
@@ -54,7 +46,7 @@ function Read-CAInvLogWindow {
         $categories = @($categories | Sort-Object -Unique)
         [pscustomobject]@{
             ResourceId=$id; CustomerId=$customerGuid.ToString(); Retention=$retention
-            TotalRetention=Get-CAInvProperty $table 'properties.totalRetentionInDays'
+            TotalRetention=$table.TotalRetention
             RetentionSource=$retentionSource; Categories=$categories
         }
     })
@@ -68,5 +60,39 @@ function Read-CAInvLogWindow {
     [pscustomobject]@{
         Source='Log Analytics'; Desired=$desired; Retention=$chosen.Retention
         Effective=[Math]::Min($desired, $chosen.Retention); Workspace=$chosen.ResourceId; Categories=$chosen.Categories
+    }
+}
+
+function Read-CAInvTableRetention {
+    <#
+    .SYNOPSIS
+    Reads the interactive retention (days queryable with KQL) and the plan of one table in a workspace through ARM.
+    .DESCRIPTION
+    A table without its own retention inherits the workspace default, which is then read from -Workspace (or
+    through ARM when it is not passed). Plan is Analytics, Basic or Auxiliary as ARM reports it, or empty.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $WorkspaceResourceId,
+        [Parameter(Mandatory)] [ValidatePattern('^[A-Za-z0-9_]+$')] [string] $Table,
+        [AllowNull()] [object] $Workspace
+    )
+    $read = Read-CAInvArm -Path "$WorkspaceResourceId/tables/$Table" -ApiVersion '2022-10-01'
+    $days = Get-CAInvProperty $read 'properties.retentionInDays'
+    $source = if ($Table -eq 'SigninLogs') { 'SignInLogs table' } else { "$Table table" }
+    if ($null -eq $days) {
+        if ($null -eq $Workspace) { $Workspace = Read-CAInvArm -Path $WorkspaceResourceId -ApiVersion '2023-09-01' }
+        $days = Get-CAInvProperty $Workspace 'properties.retentionInDays'
+        $source = 'workspace default (table inherits)'
+    }
+    $retention = 0
+    if (-not [int]::TryParse([string]$days, [ref]$retention) -or $retention -lt 1) {
+        throw "Neither the $Table table nor workspace '$WorkspaceResourceId' has a valid retention."
+    }
+    [pscustomobject]@{
+        Retention       = $retention
+        RetentionSource = $source
+        TotalRetention  = Get-CAInvProperty $read 'properties.totalRetentionInDays'
+        Plan            = [string](Get-CAInvProperty $read 'properties.plan' '')
     }
 }
