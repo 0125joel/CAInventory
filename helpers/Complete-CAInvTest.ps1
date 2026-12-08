@@ -59,15 +59,15 @@ function Complete-CAInvTest {
         }
     }
 
+    $verdict = [pscustomobject]@{
+        Kind    = $PSCmdlet.ParameterSetName
+        Passed  = if ($PSCmdlet.ParameterSetName -eq 'Verdict') { $Passed } else { $null }
+        Summary = $Summary
+    }
+
     # Capture mode (Invoke-CAInvCheckVerdict): record the first verdict instead of writing a Maester result.
     if ($script:CAInvCapture) {
-        if (-not $script:CAInvCapture.Verdict) {
-            $script:CAInvCapture.Verdict = [pscustomobject]@{
-                Kind    = $PSCmdlet.ParameterSetName
-                Passed  = if ($PSCmdlet.ParameterSetName -eq 'Verdict') { $Passed } else { $null }
-                Summary = $Summary
-            }
-        }
+        if (-not $script:CAInvCapture.Verdict) { $script:CAInvCapture.Verdict = $verdict }
         if ($PSCmdlet.ParameterSetName -eq 'Skipped') {
             # A skip ends the test, as it does under Maester.
             throw [System.Management.Automation.ErrorRecord]::new(
@@ -75,6 +75,15 @@ function Complete-CAInvTest {
         }
         if ($PSCmdlet.ParameterSetName -eq 'Verdict') { return $Passed }
         return $null
+    }
+
+    # MP.CA.Inv.Report-01 needs the verdicts of the rollout checks. Keep this one for the rest of the run, so the
+    # report reuses it instead of evaluating the check again. Recorded where capture mode records it, and only the
+    # first, so both paths give the same verdict. Only within a known run: a verdict must never outlive it.
+    $checkId = Get-CAInvCurrentCheckId
+    if ($checkId) {
+        $recorded = Get-CAInvRunStore -Name Verdict -RequireToken
+        if ($null -ne $recorded -and -not $recorded.ContainsKey($checkId)) { $recorded[$checkId] = $verdict }
     }
 
     $detail = $Summary
@@ -119,36 +128,50 @@ function Complete-CAInvTest {
 function Invoke-CAInvCheckVerdict {
     <#
     .SYNOPSIS
-    Runs a native MP.CA.Inv test function in capture mode and returns its verdict as a rollout status.
+    Returns the verdict of a native MP.CA.Inv test as a rollout status, running it in capture mode if needed.
     .DESCRIPTION
-    Used by MP.CA.Inv.Report-01 so the report status is produced by the same function as the test's own row.
+    Used by MP.CA.Inv.Report-01 so the report status is produced by the same function as the test's own row. A
+    check that already ran in the same Maester run is not run again; its recorded verdict is used.
+    -NoReuse always evaluates the check: Report-01 uses it under a target policy set, because the recorded
+    verdicts were measured on the real policy states, not on the target set.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
-    param([Parameter(Mandatory)] [ValidatePattern('^[A-Za-z]+-\d{2}$')] [string] $CheckId)
-    $script:CAInvCapture = [pscustomobject]@{ Verdict = $null }
-    try {
-        $err = $null
-        try { $null = Invoke-CAInvRolloutCheck -CheckId $CheckId }
-        catch {
-            if ($_.FullyQualifiedErrorId -like 'CAInvNoCheckFunction*') {
-                return [pscustomobject]@{ CheckId = $CheckId; Status = 'Not assessed'; Summary = "No native test function for $CheckId." }
+    param(
+        [Parameter(Mandatory)] [ValidatePattern('^[A-Za-z]+-\d{2}$')] [string] $CheckId,
+        [switch] $NoReuse
+    )
+    # A check that already ran in this Maester run left its verdict behind (Complete-CAInvTest). Evaluating it again
+    # would repeat its reads, which take minutes for Auth-07 and Device-11 in a large tenant.
+    # A verdict evaluated here is never recorded (capture mode returns before that), so one measured under the
+    # target set cannot reach a later reader either.
+    $recorded = if ($NoReuse) { $null } else { Get-CAInvRunStore -Name Verdict -RequireToken }
+    $verdict = if ($null -ne $recorded -and $recorded.ContainsKey($CheckId)) { $recorded[$CheckId] } else { $null }
+    if (-not $verdict) {
+        $script:CAInvCapture = [pscustomobject]@{ Verdict = $null }
+        try {
+            $err = $null
+            try { $null = Invoke-CAInvRolloutCheck -CheckId $CheckId }
+            catch {
+                if ($_.FullyQualifiedErrorId -like 'CAInvNoCheckFunction*') {
+                    return [pscustomobject]@{ CheckId = $CheckId; Status = 'Not assessed'; Summary = "No native test function for $CheckId." }
+                }
+                if ($_.FullyQualifiedErrorId -notlike 'CAInvCaptureSkip*') { $err = $_ }
             }
-            if ($_.FullyQualifiedErrorId -notlike 'CAInvCaptureSkip*') { $err = $_ }
+            $verdict = $script:CAInvCapture.Verdict
+            if (-not $verdict) {
+                $why = if ($err) { "Evaluation error: $($err.Exception.Message)" } else { 'The test produced no verdict.' }
+                return [pscustomobject]@{ CheckId = $CheckId; Status = 'Not assessed'; Summary = $why }
+            }
         }
-        $verdict = $script:CAInvCapture.Verdict
-        if (-not $verdict) {
-            $why = if ($err) { "Evaluation error: $($err.Exception.Message)" } else { 'The test produced no verdict.' }
-            return [pscustomobject]@{ CheckId = $CheckId; Status = 'Not assessed'; Summary = $why }
-        }
-        $status = switch ($verdict.Kind) {
-            'Verdict' { if ($verdict.Passed) { 'Ready' } else { 'Gap' } }
-            'Investigate' { 'Review required' }
-            'Skipped' { 'Not assessed' }
-        }
-        [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary }
+        finally { $script:CAInvCapture = $null }
     }
-    finally { $script:CAInvCapture = $null }
+    $status = switch ($verdict.Kind) {
+        'Verdict' { if ($verdict.Passed) { 'Ready' } else { 'Gap' } }
+        'Investigate' { 'Review required' }
+        'Skipped' { 'Not assessed' }
+    }
+    [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary }
 }
 
 function Invoke-CAInvRolloutCheck {
