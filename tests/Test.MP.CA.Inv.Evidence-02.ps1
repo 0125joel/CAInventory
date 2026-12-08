@@ -10,9 +10,14 @@ function Test-MpCAInvEvidence02 {
         $unknownStatuses = @($signins | Where-Object {
             (Get-CAInvProperty $_ 'conditionalAccessStatus' '') -notin @('success', 'failure', 'notApplied')
         })
+        # The beta log returns more result values than v1.0 and than Learn lists. A report-only outcome never decides
+        # coverage, including ones the docs do not name (seen: notEnoughInformationReporting, when a report-only
+        # device policy could not be evaluated). Only an unrecognized result of an enforced policy is unknown.
+        $knownResults = @('success', 'failure', 'notApplied', 'notEnabled', 'notAppliedAllAppsExclusion')
         $unknownEvaluations = @($signins | ForEach-Object {
             @(Get-CAInvProperty $_ 'appliedConditionalAccessPolicies' @()) | Where-Object {
-                [string](Get-CAInvProperty $_ 'result' '') -in @('', 'unknown', 'unknownFutureValue')
+                $result = [string](Get-CAInvProperty $_ 'result' '')
+                $result -notin $knownResults -and $result -notlike 'reportOnly*' -and $result -notlike '*Reporting'
             }
         })
         if ($unknownStatuses.Count -gt 0 -or $unknownEvaluations.Count -gt 0) {
@@ -44,7 +49,7 @@ function Test-MpCAInvEvidence02 {
             $group.Evaluated++
             # reportOnlyNotApplied means the report-only policy did not match either; only these three would have acted.
             $reportOnly = @($evaluated | Where-Object { $_.result -in 'reportOnlySuccess', 'reportOnlyFailure', 'reportOnlyInterrupted' }).Count -gt 0
-            $enabled = @($evaluated | Where-Object { $_.result -notlike 'reportOnly*' -and $_.result -ne 'notEnabled' }).Count -gt 0
+            $enabled = @($evaluated | Where-Object { $_.result -notlike 'reportOnly*' -and $_.result -notlike '*Reporting' -and $_.result -ne 'notEnabled' }).Count -gt 0
             if ($reportOnly) { $group.ReportOnly++ }
             if (-not $reportOnly -and -not $enabled) { $group.OnlyDisabled++ }
         }
