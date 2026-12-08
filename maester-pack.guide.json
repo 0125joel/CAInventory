@@ -1,6 +1,6 @@
 {
   "$schema": "https://maester.dev/schemas/maester-pack-guide-1.0.json",
-  "Summary": "See what needs attention before you roll out Conditional Access. CAInventory checks your tenant and adds two report pages: rollout readiness by wave, and user registration and authentication methods.",
+  "Summary": "See what needs attention before you roll out or replace Conditional Access. CAInventory checks your tenant and adds three report pages: rollout readiness by wave, user registration and methods, and per policy which users it blocks or would block.",
   "Prerequisites": [
     { "Text": "PowerShell 7 and Maester 3.0 or later", "Command": "Install-Module Maester -MinimumVersion 3.0.0" },
     { "Text": "For Azure and Log Analytics checks: Az.Accounts 2.2.0 or later, and read access to Entra diagnostic settings and the Log Analytics workspace." }
@@ -26,16 +26,20 @@
       { "Name": "CAInventory.EmergencyAccountId", "Text": "Confirmed emergency-access user object IDs, as an alternative to UPNs." },
       { "Name": "CAInventory.ManualConfirmations", "Text": "Completed manual reviews as TestId=yyyy-MM-dd. Confirmations are valid for 365 days." },
       { "Name": "CAInventory.TenantId", "Text": "Optional expected tenant GUID. When unset, Azure reads use the Graph connection's tenant." },
-      { "Name": "CAInventory.WorkspaceId", "Text": "Optional Log Analytics workspace customer ID (GUID); otherwise the pack attempts discovery." },
+      { "Name": "CAInventory.WorkspaceId", "Text": "Workspace ID (GUID) to use when more than one workspace receives the Entra sign-in logs. Otherwise the pack finds it." },
       { "Name": "CAInventory.LookbackDays", "Default": "90", "Text": "Requested log lookback in days; available retention may be shorter." },
       { "Name": "CAInventory.IncludeSensitiveMethodDetails", "Default": "false", "Text": "Opt in to reading individual user authentication methods." },
-      { "Name": "CAInventory.AttachReport", "Default": "true", "Text": "Add the Rollout waves and Registration & methods pages to the report." }
+      { "Name": "CAInventory.AttachReport", "Default": "true", "Text": "Add the Rollout waves, Registration & methods and Policy impact pages to the report." },
+      { "Name": "CAInventory.TargetPolicyInclude", "Text": "Policy ids or names (* allowed, for example NEW-*) to measure as the new set. Included report-only policies count as On on the Rollout waves page." },
+      { "Name": "CAInventory.TargetPolicyExclude", "Text": "Policy ids or names (* allowed, for example OLD-*) to leave out of the Rollout waves and Policy impact pages, also when On." },
+      { "Name": "CAInventory.ImpactLookbackDays", "Default": "14", "Text": "Days of sign-ins the Policy impact page reads, 1 to 30." },
+      { "Name": "CAInventory.ImpactBlockThresholdPercent", "Default": "10", "Text": "Block rate (percent of evaluated sign-ins) at which a policy is marked on the Policy impact page." }
     ],
     "Notes": [
-      "Rollout waves shows readiness and gaps for emergency accounts, admins and end users. Registration & methods shows user registration and observed method usage.",
-      "Without Log Analytics, observed method usage is shown as Not measured. The report test takes extra time and must be included explicitly when selecting individual tests.",
-      "The Registration & methods page lists users and authentication details. Treat the report as confidential, or turn the pages off with CAInventory.AttachReport.",
-      "Validated end-to-end in one test tenant. Multi-tenant and long-run validation have not yet been performed."
+      "Configuration examples per scenario are in the README below.",
+      "With -TestId, add MP.CA.Inv.Report-01 to get the report pages.",
+      "The report pages list users. Treat the report as confidential, or turn the pages off with CAInventory.AttachReport.",
+      "Validated end-to-end in five tenants, three of them production. Not a complete readiness or compliance assessment."
     ],
     "More": "https://packs.maester.cloud/p/ca.inv/#readme"
   },
