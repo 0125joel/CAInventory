@@ -9,7 +9,8 @@ function Get-CAInvTarget {
     Connections.CA.Inv.LogAnalytics in the Maester config needs no second setting. When no tenant is set either
     way, the tenant of the Graph connection is used, so ARM reads must match the tenant Graph reads.
     With -ResolveWorkspace and no workspace from a setting or the connection, the workspace that receives the
-    Entra sign-in logs is found through the Azure connection (Find-CAInvLogAnalyticsWorkspace), once per tenant.
+    Entra sign-in logs is found through the Azure connection (Find-CAInvLogAnalyticsWorkspace), once per tenant and
+    selected subscription.
     An empty WorkspaceId means not selected.
     #>
     [CmdletBinding()]
@@ -27,14 +28,18 @@ function Get-CAInvTarget {
     }
     if ($ResolveWorkspace -and -not $workspace -and $tenant) {
         if (-not $script:CAInvFoundWorkspace) { $script:CAInvFoundWorkspace = @{} }
-        if (-not $script:CAInvFoundWorkspace.ContainsKey($tenant)) {
-            $context = try { Get-AzContext -ErrorAction Stop } catch { $null }
-            if (-not $context -or $context.Environment.Name -ne 'AzureCloud' -or $context.Tenant.Id -ne $tenant) {
-                return [pscustomobject]@{ TenantId = $tenant; WorkspaceId = '' }
-            }
-            $script:CAInvFoundWorkspace[$tenant] = try { [string](Find-CAInvLogAnalyticsWorkspace) } catch { Write-Verbose $_.Exception.Message; '' }
+        $context = try { Get-AzContext -ErrorAction Stop } catch { $null }
+        if (-not $context -or $context.Environment.Name -ne 'AzureCloud' -or $context.Tenant.Id -ne $tenant) {
+            return [pscustomobject]@{ TenantId = $tenant; WorkspaceId = '' }
         }
-        $workspace = $script:CAInvFoundWorkspace[$tenant]
+        # Keyed on the subscription too: with several workspaces the selected subscription decides, so
+        # Set-AzContext must take effect in the same session. A failed lookup is not kept, so it is tried again.
+        $key = "$tenant|$([string]$context.Subscription.Id)"
+        if (-not $script:CAInvFoundWorkspace.ContainsKey($key)) {
+            $found = try { [string](Find-CAInvLogAnalyticsWorkspace) } catch { Write-Verbose $_.Exception.Message; '' }
+            if ($found) { $script:CAInvFoundWorkspace[$key] = $found }
+        }
+        $workspace = [string]$script:CAInvFoundWorkspace[$key]
     }
     [pscustomobject]@{ TenantId = $tenant; WorkspaceId = $workspace }
 }

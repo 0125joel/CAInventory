@@ -55,7 +55,12 @@ function Test-MpCAInvEvidence04 {
             $chosenId = [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId
             $match = @($workspaces | Where-Object { $chosenId -and [string]$_.CustomerId -eq $chosenId })
             if ($match.Count -eq 1) {
-                $selectedBy = if ([string](Get-MtSetting -Name 'CAInventory.WorkspaceId' -Default '')) { 'CAInventory.WorkspaceId' } else { 'the subscription selected in Azure' }
+                $receiveBoth = @($workspaces | Where-Object { 'SignInLogs' -in @($_.EnabledCategories) -and 'NonInteractiveUserSignInLogs' -in @($_.EnabledCategories) })
+                $connection = Get-MtConnectionState -Service 'CA.Inv.LogAnalytics'
+                $selectedBy = if ([string](Get-MtSetting -Name 'CAInventory.WorkspaceId' -Default '')) { 'CAInventory.WorkspaceId names it' }
+                    elseif ($connection -and [string]$connection.WorkspaceId) { 'the CA.Inv.LogAnalytics connection names it' }
+                    elseif ($receiveBoth.Count -eq 1) { 'it is the only one that receives both sign-in logs' }
+                    else { 'it is in the subscription selected in Azure' }
                 $workspaces = @($match[0]) + @($workspaces | Where-Object { $_ -ne $match[0] })
             }
         }
@@ -77,8 +82,8 @@ function Test-MpCAInvEvidence04 {
         )
         $summary = "Entra logs go to the Log Analytics workspace $name, which keeps sign-in logs for $($one.EffectiveSignInRetentionDays) days."
         if ($selectedBy) {
-            $rows[0].Value = "$name (chosen by $selectedBy; $($workspaces.Count) workspaces receive Entra logs)"
-            $summary = "$($workspaces.Count) workspaces receive Entra logs; the pack reads $name, chosen by $selectedBy. It keeps sign-in logs for $($one.EffectiveSignInRetentionDays) days."
+            $rows[0].Value = "$name (chosen because $selectedBy; $($workspaces.Count) workspaces receive Entra logs)"
+            $summary = "$($workspaces.Count) workspaces receive Entra logs; the pack reads $name, because $selectedBy. It keeps sign-in logs for $($one.EffectiveSignInRetentionDays) days."
         }
         Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Evidence $workspaces
     }

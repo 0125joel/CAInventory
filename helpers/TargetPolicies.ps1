@@ -44,7 +44,9 @@ function Test-CAInvTargetPolicyMatch {
     $name = [string](Get-CAInvProperty -InputObject $Policy -Path 'displayName' -Default '')
     if (-not $name) { return $false }
     if ([string]::Equals($name, $Entry, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
-    try { return [System.Management.Automation.WildcardPattern]::new($Entry, [System.Management.Automation.WildcardOptions]::IgnoreCase).IsMatch($name) }
+    # Only * is a wildcard, as documented: ? and [ ] in a policy name are literal characters.
+    $pattern = [System.Management.Automation.WildcardPattern]::Escape($Entry).Replace('`*', '*')
+    try { return [System.Management.Automation.WildcardPattern]::new($pattern, [System.Management.Automation.WildcardOptions]::IgnoreCase).IsMatch($name) }
     catch { return $false }
 }
 

@@ -52,7 +52,8 @@ Interactive sign-ins come from Graph. Non-interactive sign-ins (mostly token ref
 - one workspace is selected;
 - the Entra diagnostic setting sends `NonInteractiveUserSignInLogs` to it;
 - the table is on the Analytics plan and keeps at least the window;
-- its data starts within a day of the window start, has no empty day and is less than a day old.
+- its data starts within a day of the window start, has no empty day and is less than a day old;
+- it has non-interactive sign-ins in every hour in which Graph has interactive ones (except the last two hours, which may not be ingested yet), so an export that stopped for a few hours is caught.
 
 Otherwise they come from Graph, which allows 5 requests per 10 seconds; in a busy tenant that takes minutes. The two sources are never mixed.
 
@@ -61,7 +62,8 @@ The query counts identical sign-ins as one row with a count, so the numbers are 
 ### What the page cannot show
 
 - Users who did not sign in during the window.
-- The effect of a policy change during the window: older sign-ins were evaluated against the older version.
+- The effect of other edits during the window: older sign-ins were evaluated against the older version. Results from before a switch between On and Report-only are left out, so the page measures the current state from **In this state since**.
+- Failures logged while a sign-in waited for MFA or MFA registration (AADSTS 50072, 50074, 50076, 50079) are left out: the completed sign-in is logged again with its real results.
 - A report-only policy that requires a compliant device can show users on macOS, iOS and Android a certificate prompt. The page warns when those platforms are not excluded.
 - *In this state since* is the last change of the policy. It may have been in this state longer.
 

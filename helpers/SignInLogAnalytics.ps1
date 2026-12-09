@@ -27,11 +27,13 @@ function Read-CAInvImpactNonInteractiveSignIn {
         throw 'CAInventory.ImpactLookbackDays must be between 1 and 30.'
     }
     $tenantId = [string](Get-MgContext -ErrorAction SilentlyContinue).TenantId
+    # The workspace is part of the cache key, so choosing another workspace in the same session reads again.
+    $workspaceKey = try { [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId } catch { '' }
     if ($script:CAInvSignInCache -isnot [hashtable] -or $script:CAInvSignInCache.ContainsKey('Rows')) { $script:CAInvSignInCache = @{} }
     if (-not $script:CAInvSignInReadStats) { $script:CAInvSignInReadStats = @{} }
     $cached = $script:CAInvSignInCache['NonInteractiveSource']
     $decision = $null
-    if ($cached -and $cached.TenantId -eq $tenantId -and $cached.Days -eq $Days -and ([datetime]::UtcNow - $cached.ReadAt) -lt [timespan]::FromMinutes(30)) {
+    if ($cached -and $cached.TenantId -eq $tenantId -and $cached.Days -eq $Days -and $cached.WorkspaceKey -eq $workspaceKey -and ([datetime]::UtcNow - $cached.ReadAt) -lt [timespan]::FromMinutes(30)) {
         if ($cached.Source -eq 'Log Analytics') {
             $script:CAInvSignInReadStats['NonInteractive'] = $cached.Stats
             return $cached.Rows
@@ -57,12 +59,12 @@ function Read-CAInvImpactNonInteractiveSignIn {
             $script:CAInvSignInReadStats['NonInteractive'] = $read.Stats
             # Stored only after every slice was read and proven complete, like the Graph cache.
             $script:CAInvSignInCache['NonInteractiveSource'] = @{
-                TenantId = $tenantId; Days = $Days; ReadAt = [datetime]::UtcNow; Source = 'Log Analytics'; Rows = $read.Rows; Stats = $read.Stats
+                TenantId = $tenantId; Days = $Days; WorkspaceKey = $workspaceKey; ReadAt = [datetime]::UtcNow; Source = 'Log Analytics'; Rows = $read.Rows; Stats = $read.Stats
             }
             return $read.Rows
         }
         $decision = @{
-            TenantId = $tenantId; Days = $Days; ReadAt = [datetime]::UtcNow; Source = 'Graph'
+            TenantId = $tenantId; Days = $Days; WorkspaceKey = $workspaceKey; ReadAt = [datetime]::UtcNow; Source = 'Graph'
             FallbackKind = $fallback.FallbackKind; FallbackReason = $fallback.FallbackReason; Workspace = $fallback.Workspace
             LogAnalyticsSeconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
         }
@@ -106,7 +108,10 @@ function Read-CAInvImpactLogAnalytics {
         [datetimeoffset] $Now = [datetimeoffset]::UtcNow,
         [ValidateRange(1, 500000)] [int] $RowBudget = 450000,
         # Far below the 200 queries per 30 seconds of the query API; reaching it means the data is not what we think.
-        [ValidateRange(1, 1000)] [int] $MaxQueries = 300
+        [ValidateRange(1, 1000)] [int] $MaxQueries = 300,
+        # The interactive sign-ins from Graph (complete by construction), used to prove the export ran every hour.
+        # Read from the run's cache (Read-CAInvSignIn) when not given.
+        [AllowNull()] [AllowEmptyCollection()] [object[]] $InteractiveRows
     )
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
     $culture = [cultureinfo]::InvariantCulture
@@ -185,6 +190,29 @@ AADNonInteractiveUserSignInLogs
     # The newest record is the real end of the window; a day without any means the export is behind or stopped.
     if (($end.UtcDateTime - $latest).TotalHours -gt 24) {
         return New-CAInvImpactFallback NotEligible "the newest non-interactive sign-in in workspace $workspaceName is from $($latest.ToString('yyyy-MM-dd HH:mm', $culture)) UTC" $workspaceName
+    }
+    # An hour gap inside a day: every hour in which Graph has interactive sign-ins must have non-interactive ones in
+    # the workspace too, because an interactive sign-in is followed by token requests for the apps it opens. An
+    # hour without any means the export may have stopped, and the read falls back to Graph. The last two hours
+    # are not checked: Log Analytics ingestion runs minutes to hours behind (Learn, data ingestion time).
+    if (-not $PSBoundParameters.ContainsKey('InteractiveRows')) {
+        $InteractiveRows = try { @(Read-CAInvSignIn) } catch {
+            return New-CAInvImpactFallback NotEligible "the interactive sign-ins, needed to prove the export ran every hour, could not be read ($($_.Exception.Message))" $workspaceName
+        }
+    }
+    $checkUntil = $end.UtcDateTime.AddHours(-2)
+    $graphHours = @{}
+    foreach ($signIn in @($InteractiveRows)) {
+        if ($null -eq $signIn) { continue }
+        $when = ConvertTo-CAInvUtcDate $signIn.createdDateTime
+        if ($null -eq $when -or $when -lt $start.UtcDateTime -or $when -ge $checkUntil) { continue }
+        $graphHours[[int][Math]::Floor(($when - $start.UtcDateTime).TotalHours)] = 1 + [int]$graphHours[[int][Math]::Floor(($when - $start.UtcDateTime).TotalHours)]
+    }
+    foreach ($index in @($graphHours.Keys | Sort-Object)) {
+        if ([long]$hours[$index] -eq 0) {
+            $hourText = $start.AddHours($index).ToString('yyyy-MM-dd HH:mm', $culture)
+            return New-CAInvImpactFallback NotEligible "workspace $workspaceName has no non-interactive sign-ins in the hour from $hourText UTC, while Graph has $($graphHours[$index]) interactive ones then, so a gap in the export cannot be ruled out" $workspaceName
+        }
     }
     # A day without a single token refresh does not happen in a tenant with users; it means the export stopped.
     for ($day = 0; $day -lt $Days; $day++) {

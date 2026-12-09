@@ -53,7 +53,9 @@ function Get-CAInvImpactNotAppliedResult {
     [CmdletBinding()]
     [OutputType([string[]])]
     param()
-    [string[]]@('notApplied', 'reportOnlyNotApplied', 'notEnabled')
+    # notAppliedAllAppsExclusion and its report-only form: skipped by an enabled all-apps exclusion (Graph beta,
+    # appliedConditionalAccessPolicyResult, added October 2026).
+    [string[]]@('notApplied', 'reportOnlyNotApplied', 'notEnabled', 'notAppliedAllAppsExclusion', 'reportOnlyNotAppliedAllAppsExclusion')
 }
 
 function Get-CAInvPolicyUserSideText {
@@ -207,7 +209,7 @@ function Test-CAInvPolicyAppProtectionReportOnly {
 function Test-CAInvPolicyCertificatePrompt {
     <#
     .SYNOPSIS
-    True when a report-only policy that requires a compliant (or hybrid joined) device applies to macOS, iOS or
+    True when a report-only policy that requires a compliant device applies to macOS, iOS or
     Android. Microsoft Learn (concept-conditional-access-report-only) warns that users on those platforms can then
     get a certificate prompt, although the policy is not enforced.
     .DESCRIPTION
@@ -218,7 +220,8 @@ function Test-CAInvPolicyCertificatePrompt {
     param([AllowNull()] [object] $Policy)
     if ([string](Get-CAInvProperty -InputObject $Policy -Path 'state' -Default '') -ne 'enabledForReportingButNotEnforced') { return $false }
     $controls = @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @())
-    if ($controls -notcontains 'compliantDevice' -and $controls -notcontains 'domainJoinedDevice') { return $false }
+    # Learn warns for policies that require a compliant device, not for hybrid joined.
+    if ($controls -notcontains 'compliantDevice') { return $false }
     $include = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.platforms.includePlatforms' -Default @() | Where-Object { $_ })
     $exclude = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.platforms.excludePlatforms' -Default @() | Where-Object { $_ })
     foreach ($platform in 'macOS', 'iOS', 'android') {
@@ -339,6 +342,7 @@ function Get-CAInvPolicyImpact {
         if (-not $id -or $buckets.ContainsKey($id)) { continue }
         $buckets[$id] = @{
             Evaluated = 0; BlockSignIns = 0; Unknown = 0; Users = @{}
+            ReportOnly = [string](Get-CAInvProperty -InputObject $policy -Path 'state' -Default '') -eq 'enabledForReportingButNotEnforced'
             Feature   = [pscustomobject]@{
                 Controls     = @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ } | ForEach-Object { [string]$_ })
                 Operator     = [string](Get-CAInvProperty -InputObject $policy -Path 'grantControls.operator' -Default 'AND')
@@ -358,6 +362,9 @@ function Get-CAInvPolicyImpact {
     $notApplied = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-CAInvImpactNotAppliedResult), [System.StringComparer]::Ordinal)
     $passed = [System.Collections.Generic.HashSet[string]]::new([string[]]@('success', 'reportOnlySuccess'), [System.StringComparer]::Ordinal)
     $kindOf = @{ failure = 'block'; reportOnlyFailure = 'block'; reportOnlyInterrupted = 'prompt' }
+    # AADSTS 50072 and 50074 (MFA registration or MFA interrupt), 50076 and 50079 (MFA or MFA registration
+    # required): the sign-in stops for a user step and is logged again once the step is done.
+    $interruptCodes = [System.Collections.Generic.HashSet[int]]::new([int[]]@(50072, 50074, 50076, 50079))
 
     $interactiveCount = 0
     $nonInteractiveCount = 0
@@ -397,6 +404,16 @@ function Get-CAInvPolicyImpact {
                 if ($notApplied.Contains($result)) { continue }
                 $bucket = $buckets[[string]$entry.id]
                 if ($null -eq $bucket) { continue }
+                # A result from the other state family was logged before the policy was switched (On to
+                # Report-only or back). It describes the old state, so it is left out: the page measures the
+                # policy as it is now, and StateSince shows from when that is.
+                $reportOnlyResult = $result.StartsWith('reportOnly', [System.StringComparison]::Ordinal) -or $result.EndsWith('Reporting', [System.StringComparison]::Ordinal)
+                if ($reportOnlyResult -ne $bucket.ReportOnly) { continue }
+                # A sign-in interrupted for MFA or MFA registration is logged with 'failure' for other enforced
+                # policies (terms of use, device) before the user completed the step; the completed sign-in is
+                # logged again with the real results (Learn, concept-conditional-access-grant, multiple grant
+                # controls). Those preliminary failures are not blocks.
+                if ($result -eq 'failure' -and $interruptCodes.Contains([int]$row.status.errorCode)) { continue }
                 $bucket.Evaluated += $weight
                 if ($passed.Contains($result)) { continue }
                 $kind = $kindOf[$result]

@@ -182,6 +182,7 @@ function Read-CAInvSignInSlice {
             while ($next) {
                 if ($slice.Abort['Failed']) { $result.Aborted = $true; throw 'Stopped because another slice of the sign-in log failed.' }
                 $attempt = 0
+                $timeouts = 0
                 $page = $null
                 while ($true) {
                     try {
@@ -203,9 +204,11 @@ function Read-CAInvSignInSlice {
                             # a slow page (measured); asking for the same page again usually returns it.
                             elseif ($message -match 'HttpClient\.Timeout|timed out|TaskCanceled') { $status = 408 }
                         }
-                        $limit = if ($status -eq 408) { $slice.MaxTimeoutRetries } else { $slice.MaxRetries }
-                        if ($status -notin @(408, 429, 503, 504) -or $attempt -ge $limit) { throw $failure }
-                        $attempt++
+                        if ($status -notin @(408, 429, 503, 504)) { throw $failure }
+                        # Timeouts have their own, smaller budget, so earlier 429s do not use it up.
+                        if ($status -eq 408) { if ($timeouts -ge $slice.MaxTimeoutRetries) { throw $failure }; $timeouts++ }
+                        elseif ($attempt -ge $slice.MaxRetries) { throw $failure }
+                        else { $attempt++ }
                         $result.Retries++
                         if ($status -eq 429) { $result.Throttled++ }
                         $delay = $slice.FallbackDelay
