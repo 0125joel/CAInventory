@@ -26,7 +26,7 @@
       { "Name": "CAInventory.EmergencyAccountId", "Text": "Confirmed emergency-access user object IDs, as an alternative to UPNs." },
       { "Name": "CAInventory.ManualConfirmations", "Text": "Completed manual reviews as TestId=yyyy-MM-dd. Confirmations are valid for 365 days." },
       { "Name": "CAInventory.TenantId", "Text": "Optional expected tenant GUID. When unset, Azure reads use the Graph connection's tenant." },
-      { "Name": "CAInventory.WorkspaceId", "Text": "Workspace ID (GUID) to use when more than one workspace receives the Entra sign-in logs. Otherwise the pack finds it." },
+      { "Name": "CAInventory.WorkspaceId", "Text": "Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected Azure subscription does not decide." },
       { "Name": "CAInventory.LookbackDays", "Default": "90", "Text": "Requested log lookback in days; available retention may be shorter." },
       { "Name": "CAInventory.IncludeSensitiveMethodDetails", "Default": "false", "Text": "Opt in to reading individual user authentication methods." },
       { "Name": "CAInventory.AttachReport", "Default": "true", "Text": "Add the Rollout waves, Registration & methods and Policy impact pages to the report." },

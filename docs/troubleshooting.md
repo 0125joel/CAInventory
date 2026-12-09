@@ -2,7 +2,7 @@
 
 | Symptom | Fix |
 | --- | --- |
-| `Multiple diagnostic workspaces exist` in `Auth-05..07` and `Evidence-05..06` | Set `CAInventory.WorkspaceId` to the workspace that should be used. `Evidence-04` lists the workspaces. |
+| `Several workspaces receive Entra logs` in `Auth-05..07` and `Evidence-05..06` | Select the subscription of the workspace to use (`Set-AzContext -Subscription ...`), or set `CAInventory.WorkspaceId`. `Evidence-04` lists the workspaces. |
 | `Evidence-04..06` or `Auth-05..07` cannot find the workspace | `CAInventory.WorkspaceId` must be the Workspace ID (a GUID) from the workspace Overview, not the `/subscriptions/...` resource ID. |
 | `Forbidden` on `Evidence-07`, `Identity-15` or `Identity-18` | The tenant has no Entra ID P2, or the account lacks a role that reads risk data, such as Security Reader. |
 | Tenant mismatch on the Azure checks | Connect Graph and Azure to the same tenant, and to `CAInventory.TenantId` when set. |

@@ -26,7 +26,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | `TargetPolicyExclude` | list | `[]` | Policies left out of both pages, also when On. Wins over Include. |
 | `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page. |
 | `ImpactBlockThresholdPercent` | number | `10` | 0 to 100. Block rate at which the Policy impact page marks a policy. |
-| `WorkspaceId` | text | `""` | Workspace ID (GUID) when more than one workspace receives the Entra sign-in logs. Not the resource ID. |
+| `WorkspaceId` | text | `""` | Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected subscription does not decide. Not the resource ID. |
 | `TenantId` | text | `""` | Expected tenant. Graph and Azure must both connect to it. |
 | `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins for the checks. |
 | `IncludeSensitiveMethodDetails` | true/false | `false` | Lets `Auth-14` read each user's methods. The output lists users. |
@@ -76,7 +76,13 @@ The checks keep measuring the tenant as it is.
 
 ### Log Analytics workspace
 
-With Azure connected, the pack finds the workspace that receives the Entra sign-in logs. When more than one does, pick one by its Workspace ID (a GUID, on the workspace Overview).
+With Azure connected, the pack finds the workspace that receives the Entra sign-in logs. When more than one does, select the subscription that holds the one to use:
+
+```powershell
+Connect-AzAccount -Tenant '<tenant-id>' -Subscription '<subscription-id>'
+```
+
+Or name it by its Workspace ID (a GUID, on the workspace Overview), which wins over the subscription:
 
 ```json
 {

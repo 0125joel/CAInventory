@@ -11,8 +11,10 @@ function Find-CAInvLogAnalyticsWorkspace {
     Returns the customer ID of the one workspace that receives interactive and noninteractive sign-in logs.
 
     .DESCRIPTION
-    Reads the Entra diagnostic settings of the current Az context. Exactly one workspace must receive both
-    SignInLogs and NonInteractiveUserSignInLogs; otherwise the caller has to name the workspace.
+    Reads the Entra diagnostic settings of the current Az context. When exactly one workspace receives both
+    SignInLogs and NonInteractiveUserSignInLogs, that one is used. When several do, the one in the subscription
+    selected in the Az context is used (Connect-AzAccount -Subscription or Set-AzContext). The pack never picks
+    between workspaces itself: with no single match in that subscription, the caller has to name the workspace.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -30,7 +32,12 @@ function Find-CAInvLogAnalyticsWorkspace {
         throw 'No Entra diagnostic setting sends SignInLogs and NonInteractiveUserSignInLogs to a Log Analytics workspace. Configure one, or pass WorkspaceId.'
     }
     if ($ids.Count -gt 1) {
-        throw "Several workspaces receive sign-in logs; pass WorkspaceId for one of: $(($ids | ForEach-Object { ($_ -split '/')[-1] }) -join ', ')."
+        $subscription = [string](Get-AzContext -ErrorAction Stop).Subscription.Id
+        $inSubscription = @(if ($subscription) { $ids | Where-Object { ($_ -split '/')[2] -eq $subscription } })
+        if ($inSubscription.Count -ne 1) {
+            throw "Several workspaces receive sign-in logs ($(($ids | ForEach-Object { ($_ -split '/')[-1] }) -join ', ')). Select the subscription of one with Set-AzContext, or set CAInventory.WorkspaceId."
+        }
+        $ids = $inSubscription
     }
     $workspace = Invoke-AzRestMethod -Method GET -Path "$($ids[0])?api-version=2023-09-01" -ErrorAction Stop
     $customerId = if ($workspace.StatusCode -ge 200 -and $workspace.StatusCode -lt 300) { [string]($workspace.Content | ConvertFrom-Json -Depth 20).properties.customerId }

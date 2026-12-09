@@ -23,7 +23,7 @@ The settings table is in the [README](https://github.com/0125joel/CAInventory/bl
 
 ## Log Analytics
 
-With `Connect-Maester -Service Graph, Azure`, the pack finds the workspace through the Entra diagnostic settings. It needs read access to the diagnostic settings and the workspace (for example Log Analytics Reader). With several workspaces, set `CAInventory.WorkspaceId`; otherwise the checks that need Log Analytics end as `Investigate` and the Policy impact page reads Graph.
+With `Connect-Maester -Service Graph, Azure`, the pack finds the workspace through the Entra diagnostic settings. It needs read access to the diagnostic settings and the workspace (for example Log Analytics Reader). With several workspaces, the pack uses the one in the subscription selected in Azure (`Connect-AzAccount -Subscription` or `Set-AzContext`), or `CAInventory.WorkspaceId`, which wins. When neither decides, the checks that need Log Analytics end as `Investigate` and the Policy impact page reads Graph.
 
 The optional `CA.Inv.LogAnalytics` connector pins the tenant and workspace. It takes `TenantId` and `WorkspaceId` from, in this order:
 

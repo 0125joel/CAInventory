@@ -55,7 +55,7 @@ function Read-CAInvLogWindow {
         if ($selected.Count -ne 1) { throw 'The configured workspace customer ID does not uniquely match a diagnostic workspace.' }
     }
     elseif ($workspaces.Count -eq 1) { $selected = @($workspaces[0]) }
-    else { throw 'Multiple diagnostic workspaces exist; set CAInventory.WorkspaceId to select one explicitly.' }
+    else { throw 'Several workspaces receive Entra logs: select the subscription of one with Set-AzContext, or set CAInventory.WorkspaceId.' }
     $chosen = $selected[0]
     [pscustomobject]@{
         Source='Log Analytics'; Desired=$desired; Retention=$chosen.Retention

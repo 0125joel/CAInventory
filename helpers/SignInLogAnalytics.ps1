@@ -116,7 +116,7 @@ function Read-CAInvImpactLogAnalytics {
     # 1. A workspace is selected (setting, connection, or the only one that receives both sign-in categories).
     $target = try { Get-CAInvTarget -ResolveWorkspace } catch { $null }
     if (-not $target -or -not $target.WorkspaceId) {
-        return New-CAInvImpactFallback NotEligible 'no Log Analytics workspace is selected (connect Azure; with several workspaces set CAInventory.WorkspaceId)' $null
+        return New-CAInvImpactFallback NotEligible 'no Log Analytics workspace is selected (connect Azure; with several workspaces select the subscription of one, or set CAInventory.WorkspaceId)' $null
     }
     # 2. The Entra diagnostic setting sends the non-interactive category to that workspace.
     $window = try { Read-CAInvLogWindow } catch { return New-CAInvImpactFallback NotEligible "the Entra diagnostic settings could not be read ($($_.Exception.Message))" $null }

@@ -5,7 +5,7 @@ function Read-CAInvLogAnalytics {
     $state = if (Test-CAInvLogAnalyticsConnection) { Get-MtConnectionState -Service 'CA.Inv.LogAnalytics' } else { Get-CAInvAzureLogAnalyticsState }
     if (-not $state) {
         throw [System.Management.Automation.ErrorRecord]::new(
-            [System.InvalidOperationException]::new('Log Analytics cannot be read: connect Azure to the tenant, and name the workspace when several receive sign-in logs.'),
+            [System.InvalidOperationException]::new('Log Analytics cannot be read: connect Azure to the tenant; when several workspaces receive sign-in logs, select the subscription of one or set CAInventory.WorkspaceId.'),
             'CAInvNotConnectedLogAnalytics', 'ConnectionError', $null)
     }
     # The cache is only set while MP.CA.Inv.Report-01 runs; the key includes the workspace.
