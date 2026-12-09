@@ -149,6 +149,47 @@ function Get-CAInvPolicyRequiresText {
     $parts -join '; '
 }
 
+function Get-CAInvTokenProtectionCode {
+    # The signInSessionStatusCode of a sign-in, or $null.
+    param([AllowNull()] [object] $Row)
+    $details = if ($null -ne $Row) { $Row.tokenProtectionStatusDetails } else { $null }
+    if ($null -eq $details) { return $null }
+    $code = $details.signInSessionStatusCode
+    if ($null -eq $code -or [string]$code -eq '') { return $null }
+    [int]$code
+}
+
+function Test-CAInvTokenProtectionSelfFix {
+    <#
+    .SYNOPSIS
+    True when the sign-in is unbound for a reason the user fixes with a one-time device registration upgrade:
+    1004 (macOS), or 1003 on macOS or iOS. On Windows 1003 is an unsupported registration type (Learn,
+    deployment-guide-token-protection-windows and -web-apps), which the user cannot fix by signing in again.
+    #>
+    param([AllowNull()] [object] $Row)
+    $code = Get-CAInvTokenProtectionCode -Row $Row
+    if ($code -eq 1004) { return $true }
+    if ($code -ne 1003) { return $false }
+    [string]$Row.deviceDetail.operatingSystem -match '^(mac ?os|os ?x|ios|ipados)'
+}
+
+function Get-CAInvTokenProtectionReason {
+    # Learn's description of an unbound sign-in session status code, or '' when there is none.
+    param([AllowNull()] [object] $Row)
+    $code = Get-CAInvTokenProtectionCode -Row $Row
+    $text = switch ($code) {
+        1002 { 'no Microsoft Entra device state; the device must be registered or joined' }
+        1003 { if (Test-CAInvTokenProtectionSelfFix -Row $Row) { 'legacy device registration; the user upgrades it once at the next sign-in' } else { 'device registration type not supported for token protection, or not registered with fresh credentials' } }
+        1004 { 'device registration not hardware-backed; the user upgrades it once at the next sign-in' }
+        1005 { 'unspecified reason; investigate with the correlation ID' }
+        1006 { 'OS version not supported' }
+        1007 { 'not hardware-backed and the user is not the registered device owner' }
+        1008 { 'the client does not use an authentication broker (WAM or the SSO extension)' }
+        default { '' }
+    }
+    if ($text) { "Token not bound to the device ($code): $text" } else { '' }
+}
+
 function Test-CAInvPolicyAppProtectionReportOnly {
     <#
     .SYNOPSIS
@@ -207,6 +248,10 @@ function Get-CAInvImpactReason {
         [Parameter(Mandatory)] [object] $Feature
     )
     if ($Kind -eq 'unknown') { return "Entra reported '$Result' for this policy; the outcome is not known." }
+    if ($Feature.TokenOnly) {
+        $tokenReason = Get-CAInvTokenProtectionReason -Row $Row
+        if ($tokenReason) { return $tokenReason }
+    }
     $grantFromLog = @($Entry.enforcedGrantControls | Where-Object { $_ })
     if ($Result -eq 'failure') {
         $failure = [string]$Row.status.failureReason
@@ -300,6 +345,11 @@ function Get-CAInvPolicyImpact {
                 HasStrength  = $null -ne (Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength')
                 HasTerms     = @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ }).Count -gt 0
                 UsesLocation = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.locations.includeLocations' -Default @() | Where-Object { $_ }).Count -gt 0
+                # Token protection is the only control: then a failure is the token protection result.
+                TokenOnly    = [bool](Get-CAInvProperty -InputObject $policy -Path 'sessionControls.secureSignInSession.isEnabled' -Default $false) -and
+                    @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ }).Count -eq 0 -and
+                    $null -eq (Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength') -and
+                    @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ }).Count -eq 0
             }
         }
     }
@@ -350,6 +400,11 @@ function Get-CAInvPolicyImpact {
                 $bucket.Evaluated += $weight
                 if ($passed.Contains($result)) { continue }
                 $kind = $kindOf[$result]
+                # Token protection: the user can fix status 1004, and 1003 on Apple platforms, with a one-time
+                # device registration upgrade at the next sign-in (Learn, deployment-guide-token-protection-apple
+                # and -web-apps), so Microsoft calls them eligible for enforcement. Report-only only: an On policy
+                # did block the sign-in.
+                if ($result -eq 'reportOnlyFailure' -and $bucket.Feature.TokenOnly -and (Test-CAInvTokenProtectionSelfFix -Row $row)) { $kind = 'prompt' }
                 if (-not $kind) { $kind = 'unknown'; $bucket.Unknown += $weight }
                 elseif ($kind -eq 'block') { $bucket.BlockSignIns += $weight }
 

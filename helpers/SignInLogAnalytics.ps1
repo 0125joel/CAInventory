@@ -249,7 +249,7 @@ AADNonInteractiveUserSignInLogs
             $sliceSum += $count
             # Every column the query grouped by, so groups from different slices merge only when truly identical.
             $key = [string]::Join($separator, [string[]]@($row.UserId, $row.UserPrincipalName, $row.AppDisplayName, $row.ResourceDisplayName,
-                    $row.ClientAppUsed, $row.DeviceOS, $row.DeviceCompliant, $row.DeviceTrust, $row.Country, $row.FailureReason, $row.ErrorCode, $row.Had, $row.Policies))
+                    $row.ClientAppUsed, $row.DeviceOS, $row.DeviceCompliant, $row.DeviceTrust, $row.Country, $row.FailureReason, $row.ErrorCode, $row.TokenCode, $row.Had, $row.Policies))
             $seen = ConvertTo-CAInvUtcDate $row.LastSeen
             $group = $null
             if ($groups.TryGetValue($key, [ref]$group)) {
@@ -332,7 +332,8 @@ function New-CAInvImpactSignInQuery {
     The KQL that condenses the non-interactive sign-ins created in [-From, -To) (open-ended without -To).
     .DESCRIPTION
     Groups sign-ins that are identical in every field Get-CAInvPolicyImpact and Get-CAInvImpactReason read: user,
-    app, resource, client app, device OS, compliance and trust type, country, failure reason and error code, and
+    app, resource, client app, device OS, compliance and trust type, country, failure reason and error code, token
+    protection status code, and
     the applied policy entries (id, result, enforced grant and session controls). Entries that did not apply are
     dropped before grouping, because the model skips them; Had keeps whether the sign-in listed any policy. The
     entries are sorted, so the same set always gives the same key. In this table ConditionalAccessPolicies,
@@ -371,7 +372,8 @@ $created
 | project CreatedDateTime, UserId, UserPrincipalName, AppDisplayName, ResourceDisplayName, ClientAppUsed,
     DeviceOS = tostring(D.operatingSystem), DeviceCompliant = tostring(D.isCompliant), DeviceTrust = tostring(D.trustType),
     Country = tostring(L.countryOrRegion), FailureReason = coalesce(tostring(S.failureReason), ResultDescription),
-    ErrorCode = coalesce(tostring(S.errorCode), ResultType), CA, Had = coalesce(array_length(CA), 0) > 0);
+    ErrorCode = coalesce(tostring(S.errorCode), ResultType),
+    TokenCode = tostring(todynamic(TokenProtectionStatusDetails).signInSessionStatusCode), CA, Had = coalesce(array_length(CA), 0) > 0);
 let withPolicies = base
 | where Had
 | mv-apply e = CA to typeof(dynamic) on (
@@ -385,7 +387,7 @@ let withoutPolicies = base
 | project-away CA;
 union withPolicies, withoutPolicies
 | extend Policies = strcat_array(array_sort_asc(Entries), "\n")
-| summarize SignInCount = count(), LastSeen = max(CreatedDateTime) by UserId, UserPrincipalName, AppDisplayName, ResourceDisplayName, ClientAppUsed, DeviceOS, DeviceCompliant, DeviceTrust, Country, FailureReason, ErrorCode, Had, Policies
+| summarize SignInCount = count(), LastSeen = max(CreatedDateTime) by UserId, UserPrincipalName, AppDisplayName, ResourceDisplayName, ClientAppUsed, DeviceOS, DeviceCompliant, DeviceTrust, Country, FailureReason, ErrorCode, TokenCode, Had, Policies
 | extend RowKind = "group"
 | union (base | summarize SignInCount = count(), LastSeen = max(CreatedDateTime) | extend RowKind = "total")
 "@
@@ -426,6 +428,8 @@ function ConvertFrom-CAInvImpactSignInGroup {
         $compliant = switch ([string]$row.DeviceCompliant) { 'true' { $true } 'false' { $false } default { $null } }
         $errorCode = 0
         [void][int]::TryParse([string]$row.ErrorCode, [ref]$errorCode)
+        $tokenCode = 0
+        $tokenStatus = if ([int]::TryParse([string]$row.TokenCode, [ref]$tokenCode)) { [pscustomobject]@{ signInSessionStatusCode = $tokenCode } } else { $null }
         [pscustomobject]@{
             createdDateTime                  = $last
             userId                           = [string]$row.UserId
@@ -437,6 +441,7 @@ function ConvertFrom-CAInvImpactSignInGroup {
             location                         = [pscustomobject]@{ countryOrRegion = [string]$row.Country }
             status                           = [pscustomobject]@{ errorCode = $errorCode; failureReason = [string]$row.FailureReason }
             signInEventTypes                 = [string[]]@('nonInteractiveUser')
+            tokenProtectionStatusDetails     = $tokenStatus
             appliedConditionalAccessPolicies = $entries
             CAInvSignInCount                 = [int]$item.Count
             CAInvHadPolicies                 = [string]$row.Had -eq 'True'
