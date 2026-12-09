@@ -39,7 +39,7 @@
       "Configuration examples per scenario are in the README below.",
       "With -TestId, add MP.CA.Inv.Report-01 to get the report pages.",
       "The report pages list users. Treat the report as confidential, or turn the pages off with CAInventory.AttachReport.",
-      "Validated end-to-end in five tenants, three of them production. Not a complete readiness or compliance assessment."
+      "Validated end-to-end in a test tenant and two production tenants, with an independent review. Not a complete readiness or compliance assessment."
     ],
     "More": "https://packs.maester.cloud/p/ca.inv/#readme"
   },

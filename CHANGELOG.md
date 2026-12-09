@@ -2,6 +2,45 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## 0.3.0
+
+A Policy impact page, a target policy set for replacing Conditional Access, and much faster runs in busy tenants.
+
+- Validated with `Test-MtPack` (valid, `Low` risk), offline harnesses, a comparison of Graph and Log Analytics results per policy in a test tenant, an independent review of the changes, and end-to-end runs in a test tenant and two production tenants (one with two workspaces and about 500,000 non-interactive sign-ins in 14 days).
+- A run in a busy tenant takes about 9 minutes; before, the same tenant took 52 minutes and the Policy impact page could not be measured.
+
+### Added
+
+- **Policy impact** report page: per policy in the target set, which users it blocked (On) or would block or prompt (Report-only), from interactive and non-interactive sign-ins over `CAInventory.ImpactLookbackDays` (default 14, 1 to 30). Block rate with `CAInventory.ImpactBlockThresholdPercent` (default 10), a per-user view and CSV.
+- `CAInventory.TargetPolicyInclude` and `CAInventory.TargetPolicyExclude`: policy ids or names, `*` allowed. The Rollout waves and Policy impact pages measure this set; report-only policies in it count as On. The checks keep measuring the tenant as it is.
+- Non-interactive sign-ins come from Log Analytics when the workspace provably holds the whole window. Identical sign-ins are grouped with a count, so numbers stay exact; any gap falls back to Graph for the whole window.
+- With several workspaces, the one in the subscription selected in Azure is used. `CAInventory.WorkspaceId` still wins. Evidence-04 names the workspace and what chose it.
+- `docs/`: configuration, report pages, tests and troubleshooting. The README keeps the settings table, configuration examples and the test families.
+
+### Changed
+
+- Policies and sign-ins are read once per run. The sign-in log is read in one-day slices, five at a time, within the Graph reporting limit. Report-01 reuses the results of checks that already ran.
+- Only `Foundation-04` and `Auth-14` are long-running, so a run with `-AllPacks` still gets the report pages.
+- Report-only policies that require app protection get their own status, App protection: not testable in report-only. Microsoft Learn: report-only does not run that control and logs a failure even when the app would pass. They no longer count as would block.
+- Report-only token protection failures with status code 1004, or 1003 on macOS and iOS, count as would prompt: the user upgrades the device registration once. Other codes stay would block, and the reason names the code. The code comes from Log Analytics.
+
+### Fixed
+
+- `Evidence-02` gave `Investigate` and counted a report-only policy as enabled when the log returned `notEnoughInformationReporting`.
+- `Condition-11` and the Policy impact page counted sign-ins twice that Log Analytics had ingested twice. Each sign-in id now counts once.
+- A sign-in page that hit the 300 s Graph timeout stopped the read. It is now asked again up to twice.
+- Read errors named AuditLog.Read.All and Entra ID P1 for every failure; now only for 401 and 403.
+- `Auth-05`, `-06` and `-07` did not know 'Phone call approval' sign-ins.
+- `Device-11` stopped at a policy that targets no users.
+- The Policy impact page counted results from before a switch between On and Report-only in the window, so a policy switched on showed old report-only failures as blocked. It now measures the current state from **In this state since**.
+- Failures logged while a sign-in waited for MFA or MFA registration (AADSTS 50072, 50074, 50076, 50079) counted as blocks. The completed sign-in is logged again, so these are left out.
+- `notAppliedAllAppsExclusion` and `reportOnlyNotAppliedAllAppsExclusion` (Graph beta) showed as unknown results; they count as not applied.
+- The certificate prompt warning showed for hybrid joined devices; it is for compliant device only.
+- Log Analytics completeness was checked per day, so an export that stopped for a few hours went unnoticed. Every hour with interactive sign-ins in Graph must now have non-interactive ones in the workspace.
+- `Set-AzContext` to another subscription had no effect in the same PowerShell session. The workspace is now looked up per tenant and subscription.
+- `?` and `[ ]` in target policy names worked as wildcards; only `*` does.
+
+
 ## 0.2.0
 
 Six new checks on explicit Microsoft recommendations, findings written for administrators, and fixes found by checking every new and changed check against raw Graph data and by runs in five tenants.

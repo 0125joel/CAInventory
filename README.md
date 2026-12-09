@@ -11,7 +11,7 @@ Install-MtPack 0125joel/CAInventory
 
 How to connect and run is at the top of the [pack page](https://packs.maester.cloud/p/ca.inv).
 
-> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs in five tenants: a test tenant, a tenant with only report-only policies and three production tenants. Not a complete readiness or compliance assessment.
+> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs of 0.3.0 in a test tenant and two production tenants (one with about 500,000 non-interactive sign-ins in 14 days), with an independent review of the changes. The checks of 0.2.0 ran in five tenants. Not a complete readiness or compliance assessment.
 
 ## Configuration & Settings
 
