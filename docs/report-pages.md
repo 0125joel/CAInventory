@@ -41,6 +41,7 @@ Per policy: state, targets, requirements, since when it is in this state, users 
 | Would block | Report-only, `reportOnlyFailure`. |
 | Would prompt | Report-only, `reportOnlyInterrupted`: an extra step such as MFA or terms of use. |
 | Unknown result | Entra could not decide (mostly `notEnoughInformationReporting`) or returned a value the pack does not know. |
+| App protection: not testable in report-only | The policy requires an app protection policy. Report-only does not run that control: Entra logs `Report-only: Failure` even when the app would pass once the policy is On (Microsoft Learn). The users and apps in scope are listed, with result unknown; check that those apps support app protection and have a policy assigned (`Device-11`). |
 | Cannot be tested in report-only | The policy targets user actions, which report-only does not evaluate. |
 | No data | Off, or a policy for workload identities. |
 

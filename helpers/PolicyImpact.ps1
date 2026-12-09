@@ -149,6 +149,20 @@ function Get-CAInvPolicyRequiresText {
     $parts -join '; '
 }
 
+function Test-CAInvPolicyAppProtectionReportOnly {
+    <#
+    .SYNOPSIS
+    True when a report-only policy requires an app protection policy (grant compliantApplication). Microsoft Learn
+    (policy-all-users-approved-app-or-app-protection) states that the sign-in log can show Report-only: Failure for
+    it because the control is not run in report-only, while the sign-in is not blocked once the policy is On.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy)
+    if ([string](Get-CAInvProperty -InputObject $Policy -Path 'state' -Default '') -ne 'enabledForReportingButNotEnforced') { return $false }
+    @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @()) -contains 'compliantApplication'
+}
+
 function Test-CAInvPolicyCertificatePrompt {
     <#
     .SYNOPSIS
@@ -375,10 +389,25 @@ function Get-CAInvPolicyImpact {
         $users = [System.Collections.Generic.List[object]]::new()
         $blocked = 0
         $prompted = 0
+        # Report-only does not run 'Require app protection policy': Entra logs reportOnlyFailure even when the app
+        # would satisfy it once the policy is On (Learn, policy-all-users-approved-app-or-app-protection). Those
+        # failures say nothing about who would be blocked, so they are never counted as a block or a prompt.
+        $appProtectionUntested = Test-CAInvPolicyAppProtectionReportOnly -Policy $policy
         if ($bucket -and $state -ne 'disabled') {
             foreach ($user in $bucket.Users.Values) {
                 $worst = @($user.Kinds.Keys | Sort-Object { $rank[$_] })[0]
                 $detail = $user.Kinds[$worst]
+                if ($appProtectionUntested) {
+                    $users.Add([pscustomobject]@{
+                            UserPrincipalName = $user.Upn; UserId = $user.UserId; Result = 'unknown'
+                            Interactive = $detail.Interactive; NonInteractive = $detail.NonInteractive
+                            TopApp = @($detail.Apps.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, @{ Expression = 'Key' } | Select-Object -First 1).Key
+                            Client = (@([string]$detail.Row.deviceDetail.operatingSystem, [string]$detail.Row.clientAppUsed) | Where-Object { $_ }) -join ' · '
+                            LastSeen = $(if ($detail.Last) { $detail.Last.ToString('o', $invariant) } else { $null })
+                            Reason = "Entra logged '$($detail.Result)', but report-only does not run the app protection requirement, so whether this app would pass is not known."
+                        })
+                    continue
+                }
                 if ($worst -eq 'block') { $blocked++ } elseif ($worst -eq 'prompt') { $prompted++ }
                 $topApp = @($detail.Apps.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, @{ Expression = 'Key' } | Select-Object -First 1).Key
                 $os = [string]$detail.Row.deviceDetail.operatingSystem
@@ -410,6 +439,7 @@ function Get-CAInvPolicyImpact {
         $status = if ($state -eq 'disabled') { 'off' }
             # Microsoft does not evaluate user actions in report-only, so no data is no proof of no impact.
             elseif ($state -eq 'enabledForReportingButNotEnforced' -and $userActions.Count) { 'notest' }
+            elseif ($appProtectionUntested) { 'appprotection' }
             # Workload identities sign in through their own log types, which this page does not read.
             elseif ($servicePrincipals.Count) { 'workload' }
             elseif ($blocked -gt 0) { 'block' }
@@ -420,6 +450,7 @@ function Get-CAInvPolicyImpact {
 
         $warnings = [System.Collections.Generic.List[string]]::new()
         if (Test-CAInvPolicyCertificatePrompt -Policy $policy) { $warnings.Add('certificatePrompt') }
+        if ($appProtectionUntested) { $warnings.Add('appProtectionReportOnly') }
 
         [pscustomobject]@{
             Id               = $id
@@ -432,7 +463,7 @@ function Get-CAInvPolicyImpact {
             Blocked          = $blocked
             Prompted         = $prompted
             SignInsEvaluated = $evaluated
-            BlockRatePercent = $(if ($evaluated -gt 0) { [math]::Round(100.0 * $blockSignIns / $evaluated, 2) } else { $null })
+            BlockRatePercent = $(if ($evaluated -gt 0 -and -not $appProtectionUntested) { [math]::Round(100.0 * $blockSignIns / $evaluated, 2) } else { $null })
             Warnings         = [string[]]$warnings.ToArray()
             Users            = @($users | Sort-Object @{ Expression = { $rank[$_.Result] } }, @{ Expression = { $_.Interactive + $_.NonInteractive }; Descending = $true }, UserPrincipalName)
         }

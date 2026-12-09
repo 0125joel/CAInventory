@@ -276,6 +276,7 @@ function Get-CAInvPolicyImpactStatus {
         'prompt' { @{ Label = 'Would prompt'; Class = 's-inv'; Group = 'prompt'; Rank = 1 } }
         'unknown' { @{ Label = 'Unknown result'; Class = 's-inv out'; Group = 'unknown'; Rank = 2 } }
         'short' { @{ Label = 'Too little data'; Class = 's-skip out'; Group = 'nodata'; Rank = 3 } }
+        'appprotection' { @{ Label = 'App protection: not testable in report-only'; Class = 's-inv out'; Group = 'unknown'; Rank = 2 } }
         'notest' { @{ Label = 'Cannot be tested in report-only'; Class = 's-skip out'; Group = 'nodata'; Rank = 4 } }
         'workload' { @{ Label = 'No data: workload identity policy'; Class = 's-skip out'; Group = 'nodata'; Rank = 5 } }
         'none' { @{ Label = 'No impact seen'; Class = 's-pass'; Group = 'none'; Rank = 6 } }
@@ -436,6 +437,7 @@ function New-CAInvPolicyImpactHtml {
 
     $warnText = @{
         certificatePrompt = 'Report-only with compliant device: users on macOS, iOS and Android can get a certificate prompt. Microsoft advises excluding those platforms while in report-only.'
+        appProtectionReportOnly = 'Report-only does not run Require app protection policy: Entra logs Report-only: Failure while the app may pass once the policy is On (Microsoft Learn). The users below used apps in scope; check that the apps support app protection and that an app protection policy is assigned to them (Device-11).'
     }
     $stateLabel = @{ enabled = 'On'; enabledForReportingButNotEnforced = 'Report-only'; disabled = 'Off' }
     $dataPolicies = [System.Collections.Generic.List[object]]::new()
@@ -447,7 +449,7 @@ function New-CAInvPolicyImpactHtml {
         $p = $row.Policy
         $state = $row.State
         $on = $state -eq 'enabled'
-        $dash = $row.Status -in @('off', 'notest', 'workload', 'error')
+        $dash = $row.Status -in @('off', 'notest', 'appprotection', 'workload', 'error')
         if ($counts.ContainsKey($row.Info.Group)) { $counts[$row.Info.Group]++ }
         $users = @()
         if (-not $readError) {
@@ -555,7 +557,7 @@ function New-CAInvPolicyImpactHtml {
         }
         [void]$legend.Append('</span><span class="viewbar" role="group" aria-label="View"><span class="flabel">View</span><button type="button" class="btn" id="v-pol" aria-pressed="true">Per policy</button><button type="button" class="btn" id="v-usr" aria-pressed="false">Per user</button></span></div>')
 
-        $explain = '<div class="callout" style="max-width:none"><b>Blocked</b> (policy On) = <code>failure</code>: this really happened to the user. <b>Would block</b> (Report-only) = <code>reportOnlyFailure</code>: the user could not have met the policy (no compliant device, blocked location, legacy client). <b>Would prompt</b> = <code>reportOnlyInterrupted</code>: the user would get an extra step (MFA, terms of use) and could probably pass it. A policy that is On has no prompt result: a passed prompt is logged as <code>success</code>. <b>Unknown result</b>: Entra could not decide, mostly <code>notEnoughInformationReporting</code> (it lacked the device or other information to evaluate the policy, often with error 50097), or the log returned a result this pack does not know. It proves neither impact nor no impact; check the sign-ins in Entra. A red edge marks a block rate at or above ' + $thresholdText + '% of evaluated sign-ins. Click a policy for its users.</div>'
+        $explain = '<div class="callout" style="max-width:none"><b>Blocked</b> (policy On) = <code>failure</code>: this really happened to the user. <b>Would block</b> (Report-only) = <code>reportOnlyFailure</code>: the user could not have met the policy (no compliant device, blocked location, legacy client). <b>Would prompt</b> = <code>reportOnlyInterrupted</code>: the user would get an extra step (MFA, terms of use) and could probably pass it. A policy that is On has no prompt result: a passed prompt is logged as <code>success</code>. <b>Unknown result</b>: Entra could not decide, mostly <code>notEnoughInformationReporting</code> (it lacked the device or other information to evaluate the policy, often with error 50097), or the log returned a result this pack does not know. It proves neither impact nor no impact; check the sign-ins in Entra. <b>App protection: not testable in report-only</b>: report-only does not run <i>Require app protection policy</i>, so Entra logs <code>reportOnlyFailure</code> even for apps that would pass once the policy is On (Microsoft Learn). The users and apps in scope are listed as unknown, not as a block. A red edge marks a block rate at or above ' + $thresholdText + '% of evaluated sign-ins. Click a policy for its users.</div>'
 
         $polView = '<section id="polview"><div class="tablewrap"><table id="pol" class="impact"><thead><tr><th class="c-pol">Policy</th><th>State</th><th>Targets</th><th>Requires</th><th class="num">In this state since</th><th class="num">(Would) block</th><th class="num">Would prompt</th><th class="num">Sign-ins evaluated</th><th>Status</th></tr></thead><tbody>' + "`n" + $tb.ToString() + '</tbody></table></div><p class="none" id="polnone" hidden>No policies with the selected status.</p></section>'
 
