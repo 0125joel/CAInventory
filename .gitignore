@@ -1,3 +1,6 @@
 .DS_Store
 output/
 test-results/
+results/
+maester-config.json
+maester-packs.lock.json
