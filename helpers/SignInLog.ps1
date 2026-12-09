@@ -125,7 +125,9 @@ function Read-CAInvSignInSlice {
     $end = [datetimeoffset]::FromUnixTimeSeconds($Now.ToUnixTimeSeconds())
     $start = $end.AddDays(-$Days)
     # The fields the five checks, LegacyTraffic.ps1 and the Policy impact page use; the full sign-in is large.
-    $select = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName,signInEventTypes,deviceDetail,location,resourceDisplayName,tokenProtectionStatusDetails'
+    # Not tokenProtectionStatusDetails: Graph answered 400 BadRequest with it in \$select (measured), so a Graph
+    # row has no token protection code and a token protection failure from Graph stays a block.
+    $select = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName,signInEventTypes,deviceDetail,location,resourceDisplayName'
     # Without the Prefer header Graph returns reportOnly* and newer policy results as unknownFutureValue.
     $headers = @{ Prefer = 'include-unknown-enum-members' }
     # Lets the other slices stop at their next page once one slice has failed for good.

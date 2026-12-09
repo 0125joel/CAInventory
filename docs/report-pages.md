@@ -39,7 +39,7 @@ Per policy: state, targets, requirements, since when it is in this state, users 
 | --- | --- |
 | Blocked | Policy On, result `failure`. |
 | Would block | Report-only, `reportOnlyFailure`. |
-| Would prompt | Report-only, `reportOnlyInterrupted`: an extra step such as MFA or terms of use. Also a report-only token protection failure the user fixes with a one-time device registration upgrade at the next sign-in: status code 1004, or 1003 on macOS and iOS (Microsoft Learn). Other token protection codes count as would block; the reason names the code. |
+| Would prompt | Report-only, `reportOnlyInterrupted`: an extra step such as MFA or terms of use. Also a report-only token protection failure the user fixes with a one-time device registration upgrade at the next sign-in: status code 1004, or 1003 on macOS and iOS (Microsoft Learn). Other token protection codes count as would block; the reason names the code. The code comes from Log Analytics; sign-ins read from Graph have no code and stay would block. |
 | Unknown result | Entra could not decide (mostly `notEnoughInformationReporting`) or returned a value the pack does not know. |
 | App protection: not testable in report-only | The policy requires an app protection policy. Report-only does not run that control: Entra logs `Report-only: Failure` even when the app would pass once the policy is On (Microsoft Learn). The users and apps in scope are listed, with result unknown; check that those apps support app protection and have a policy assigned (`Device-11`). |
 | Cannot be tested in report-only | The policy targets user actions, which report-only does not evaluate. |
