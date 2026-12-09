@@ -1,3 +1,9 @@
+function Get-CAInvImpactReadHint {
+    # Names the permission and license only when Graph refused access; a timeout or throttling has other causes.
+    param([string] $Message)
+    if ($Message -match '\b40[13]\b|Forbidden|Unauthorized|Authorization_RequestDenied') { ' (needs AuditLog.Read.All and Microsoft Entra ID P1)' } else { '' }
+}
+
 function Get-CAInvImpactSetting {
     <#
     .SYNOPSIS
@@ -512,7 +518,7 @@ function Get-CAInvPolicyImpactReport {
     $nonInteractive = @()
     if (-not $readError) {
         try { $interactive = @(Read-CAInvSignIn) }
-        catch { $readError = "The interactive sign-ins could not be read (needs AuditLog.Read.All and Microsoft Entra ID P1): $($_.Exception.Message)" }
+        catch { $readError = "The interactive sign-ins could not be read$(Get-CAInvImpactReadHint $_.Exception.Message): $($_.Exception.Message)" }
     }
     $nonAttempted = $false
     if (-not $readError) {
@@ -520,7 +526,7 @@ function Get-CAInvPolicyImpactReport {
         try { $nonInteractive = @(Read-CAInvImpactNonInteractiveSignIn -Days $days) }
         catch {
             $interactive = @()
-            $readError = "The non-interactive sign-ins could not be read (needs AuditLog.Read.All and Microsoft Entra ID P1): $($_.Exception.Message)"
+            $readError = "The non-interactive sign-ins could not be read$(Get-CAInvImpactReadHint $_.Exception.Message): $($_.Exception.Message)"
         }
     }
 

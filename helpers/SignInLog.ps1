@@ -104,7 +104,8 @@ function Read-CAInvSignInSlice {
     5 requests per 10 seconds per app and tenant (Learn, throttling-limits, identity and access reports). Each slice
     has at most one request in flight and a page takes far longer than 10 seconds, so five slices stay at or under
     that budget; a 429 that still comes (another app reading the same tenant) is honoured, not fought. A page that
-    gets 429, 503 or 504 is retried up to five times, after Retry-After or 5 seconds. A slice that still fails stops
+    gets 429, 503 or 504 is retried up to five times, after Retry-After or 5 seconds; a page that times out
+    (300 s in the Graph SDK) is asked again up to twice. A slice that still fails stops
     the read with an error; no partial result is returned.
 
     Returns Rows (unique by id, newest slice first) and Stats (see Get-CAInvSignInReadStats).
@@ -150,6 +151,8 @@ function Read-CAInvSignInSlice {
             Uri           = 'https://graph.microsoft.com/beta/auditLogs/signIns?$filter=' + [uri]::EscapeDataString($filter) + '&$select=' + [uri]::EscapeDataString($select)
             Headers       = $headers
             MaxRetries    = 5
+            # A timeout already cost 300 s, so it gets fewer tries than a quick 429 or 503.
+            MaxTimeoutRetries = 2
             FallbackDelay = 5
             MaxDelay      = 120
             ImportGraph   = $false
@@ -193,8 +196,13 @@ function Read-CAInvSignInSlice {
                             if ($message -match '\b429\b|TooManyRequests') { $status = 429 }
                             elseif ($message -match '\b503\b|ServiceUnavailable') { $status = 503 }
                             elseif ($message -match '\b504\b|GatewayTimeout') { $status = 504 }
+                            # The Graph SDK gives up on a page after 300 s (HttpClient.Timeout) and throws a
+                            # cancellation without a response. A busy tenant's non-interactive log hits that on
+                            # a slow page (measured); asking for the same page again usually returns it.
+                            elseif ($message -match 'HttpClient\.Timeout|timed out|TaskCanceled') { $status = 408 }
                         }
-                        if ($status -notin @(429, 503, 504) -or $attempt -ge $slice.MaxRetries) { throw $failure }
+                        $limit = if ($status -eq 408) { $slice.MaxTimeoutRetries } else { $slice.MaxRetries }
+                        if ($status -notin @(408, 429, 503, 504) -or $attempt -ge $limit) { throw $failure }
                         $attempt++
                         $result.Retries++
                         if ($status -eq 429) { $result.Throttled++ }
