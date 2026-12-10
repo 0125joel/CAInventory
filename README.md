@@ -2,7 +2,7 @@
 
 See what needs attention before you roll out or replace Conditional Access. CAInventory checks Microsoft Entra ID and Intune, optionally with Log Analytics, and puts the results in your Maester report. It only reads.
 
-- **103 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
+- **104 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
 - **Three report pages**, added by `MP.CA.Inv.Report-01`: Rollout waves, Registration & methods, and Policy impact.
 
 ```powershell
@@ -122,7 +122,7 @@ The pages list users. Treat the report as confidential. Details: [report pages](
 | Family | Numbers | Count | Covers | Needs |
 | --- | --- | ---: | --- | --- |
 | Foundation | `01..17` (no 08) | 16 | Licensing, Security Defaults, policy inventory, exclusions, report-only baseline, MFA for Azure management and admin portals | Graph |
-| Identity | `01..22` | 22 | Privileged roles, PIM, synced, guest and workload accounts, service principals, guest MFA, security info registration | Graph |
+| Identity | `01..23` | 23 | Privileged roles, PIM, synced, guest and workload accounts, service principals, guest MFA (Require MFA and SMS-free authentication strength), security info registration | Graph |
 | Auth | `01..19` | 19 | Methods, strengths, registration campaign and readiness, method use, phishing-resistant admins | Graph; Log Analytics for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-14` |
 | Device | `01..12` | 12 | Enrollment, compliance, grace and validity periods, app protection, unknown platforms | Graph, Intune |
 | Condition | `01..12` | 12 | Named locations, legacy authentication, device code flow, client apps, risk and session controls | Graph |

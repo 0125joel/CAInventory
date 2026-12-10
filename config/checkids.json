@@ -1185,12 +1185,12 @@
       "layer": 1,
       "domain": "6.21",
       "category": "Conditional Access",
-      "title": "MFA for guests and external users",
-      "reviewQuestion": "Does every guest have to do MFA before reaching your resources?",
-      "description": "Checks, following Microsoft's Zero Trust policy 'Require MFA always for guests and external users', whether policies that are on require MFA or block for all six guest and external user types on all resources, for all tenants and without a narrowing condition. Coverage is added up per type across policies. An authentication strength counts only for direct connect, service provider and local guest users, because it does not apply to guests who sign in with a Microsoft account, Google, SAML/WS-Fed or an email one-time passcode.",
+      "title": "Require MFA for B2B collaboration guests and other external users",
+      "reviewQuestion": "Does every B2B collaboration guest and other external user have to do MFA before reaching your resources?",
+      "description": "Checks whether policies that are on require MFA or block for B2B collaboration guest users and other external users, on all resources, for all tenants and without a narrowing condition. Coverage is added up per type across policies. Only the Require multifactor authentication grant control counts, because an authentication strength applies only to external users who sign in with Microsoft Entra ID, not to email one-time passcode, SAML/WS-Fed, Google or Microsoft account guests. The other four external user types are checked in Identity-23.",
       "reliability": "high",
       "defaultSeverity": "High",
-      "learnUrl": "https://learn.microsoft.com/en-us/security/zero-trust/zero-trust-identity-device-access-policies-guest-access"
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-guests-mfa-strength"
     },
     {
       "checkId": "Identity-22",
@@ -1203,6 +1203,18 @@
       "reliability": "high",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-security-info-registration"
+    },
+    {
+      "checkId": "Identity-23",
+      "layer": 1,
+      "domain": "6.21",
+      "category": "Conditional Access",
+      "title": "Authentication strength without SMS or voice for Entra-backed external users",
+      "reviewQuestion": "Do external users with an Entra account have to do MFA with a method stronger than SMS or voice?",
+      "description": "Checks whether policies that are on require an authentication strength without SMS or voice (or block) for B2B collaboration member users, B2B direct connect users, local guest users and service provider users, on all resources, for all tenants and without a narrowing condition. Plain Require MFA and the built-in Multifactor authentication strength fail, because they still accept SMS and voice. This is stricter than Microsoft's guidance for guests. A strength that only home-tenant methods can meet gives a note, never a failure.",
+      "reliability": "high",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strength-external-users"
     },
     {
       "checkId": "Device-12",

@@ -11,6 +11,7 @@ A Policy impact page, a target policy set for replacing Conditional Access, and 
 
 ### Added
 
+- `Identity-23` Authentication strength without SMS or voice for Entra-backed external users: B2B collaboration member, B2B direct connect, local guest and service provider users need a strength without SMS or voice, or a block. It is the second half of the same two-policy split, and follows tester feedback. A strength that only home-tenant methods can meet gives a note, not a failure.
 - **Policy impact** report page: per policy in the target set, which users it blocked (On) or would block or prompt (Report-only), from interactive and non-interactive sign-ins over `CAInventory.ImpactLookbackDays` (default 14, 1 to 30). Block rate with `CAInventory.ImpactBlockThresholdPercent` (default 10), a per-user view and CSV.
 - `CAInventory.TargetPolicyInclude` and `CAInventory.TargetPolicyExclude`: policy ids or names, `*` allowed. The Rollout waves and Policy impact pages measure this set; report-only policies in it count as On. The checks keep measuring the tenant as it is.
 - Non-interactive sign-ins come from Log Analytics when the workspace provably holds the whole window. Identical sign-ins are grouped with a count, so numbers stay exact; any gap falls back to Graph for the whole window.
@@ -19,6 +20,7 @@ A Policy impact page, a target policy set for replacing Conditional Access, and 
 
 ### Changed
 
+- `Identity-21` now covers only B2B collaboration guest users and other external users, and counts only the Require multifactor authentication grant control or a block. An authentication strength alone no longer counts, because it applies only to external users who sign in with Microsoft Entra ID. This follows tester feedback and the community "Recommended Two-Policy Split" for guest MFA.
 - Policies and sign-ins are read once per run. The sign-in log is read in one-day slices, five at a time, within the Graph reporting limit. Report-01 reuses the results of checks that already ran.
 - Only `Foundation-04` and `Auth-14` are long-running, so a run with `-AllPacks` still gets the report pages.
 - Report-only policies that require app protection get their own status, App protection: not testable in report-only. Microsoft Learn: report-only does not run that control and logs a failure even when the app would pass. They no longer count as would block.

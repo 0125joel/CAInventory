@@ -117,7 +117,8 @@
       "relatedCheckIds": [
         "Auth-12",
         "Emergency-07",
-        "Identity-21"
+        "Identity-21",
+        "Identity-23"
       ],
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement"
     }
