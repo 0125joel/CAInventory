@@ -67,12 +67,12 @@ function ConvertTo-CAInvUserScope {
         [switch] $NoGroupRead
     )
     $users = Get-CAInvProperty -InputObject $Policy -Path 'conditions.users' -Default $null
-    $includeUsers = Get-CAInvScopeValue -Users $users -Name 'includeUsers'
-    $excludeUsers = Get-CAInvScopeValue -Users $users -Name 'excludeUsers'
-    $includeGroups = Get-CAInvScopeValue -Users $users -Name 'includeGroups'
-    $excludeGroups = Get-CAInvScopeValue -Users $users -Name 'excludeGroups'
-    $includeRoles = Get-CAInvScopeValue -Users $users -Name 'includeRoles'
-    $excludeRoles = Get-CAInvScopeValue -Users $users -Name 'excludeRoles'
+    $includeUsers = @(Get-CAInvScopeValue -Users $users -Name 'includeUsers')
+    $excludeUsers = @(Get-CAInvScopeValue -Users $users -Name 'excludeUsers')
+    $includeGroups = @(Get-CAInvScopeValue -Users $users -Name 'includeGroups')
+    $excludeGroups = @(Get-CAInvScopeValue -Users $users -Name 'excludeGroups')
+    $includeRoles = @(Get-CAInvScopeValue -Users $users -Name 'includeRoles')
+    $excludeRoles = @(Get-CAInvScopeValue -Users $users -Name 'excludeRoles')
     foreach ($groupId in @($includeGroups + $excludeGroups)) {
         if ($Groups.ContainsKey($groupId) -or $NoGroupRead) { continue }
         try {
