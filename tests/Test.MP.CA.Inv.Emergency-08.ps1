@@ -14,7 +14,7 @@ function Test-MpCAInvEmergency08 {
         $permanent = @($ga | Where-Object {
             $_.principalType -like '*user*' -and $_.assignmentType -eq 'Assigned' -and -not $_.endDateTime
         })
-        $expected = 'At least one emergency account has a permanent (not PIM-eligible) Global Administrator assignment, so there is a way in that does not depend on an activation.'
+        $expected = 'Every configured emergency account has a permanent (not PIM-eligible) Global Administrator assignment, so there is a way in that does not depend on an activation.'
         if ($permanent.Count -eq 0) {
             return Complete-CAInvTest -Passed $false -Summary 'No user has a permanent Global Administrator assignment. If every assignment needs a PIM activation and the activation fails, nobody can reach tenant administration.' -Expected $expected
         }
@@ -33,7 +33,12 @@ function Test-MpCAInvEmergency08 {
         if ($matchedIds.Count -eq 0) {
             return Complete-CAInvTest -Passed $false -Summary "None of the $(Format-CAInvCount $emergency.Count 'emergency account') has a permanent Global Administrator assignment. The permanent assignments that exist belong to other accounts." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $matched
         }
-        Complete-CAInvTest -Passed $true -Summary "$($matchedIds.Count) of $(Format-CAInvCount $emergency.Count 'emergency account') $(if ($matchedIds.Count -eq 1) { 'has' } else { 'have' }) a permanent Global Administrator assignment, so there is a way in without a PIM activation." -Table $rows -Evidence $matched
+        $missing = @($emergency | Where-Object { [string]$_.id -notin $matchedIds })
+        if ($missing.Count -gt 0) {
+            $missingAffected = @($missing | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
+            return Complete-CAInvTest -Passed $false -Summary "$($missing.Count) of $(Format-CAInvCount $emergency.Count 'emergency account') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no permanent Global Administrator assignment: $(@($missing | ForEach-Object userPrincipalName) -join ', '). $(if ($missing.Count -eq 1) { 'It depends' } else { 'They depend' }) on a PIM activation to reach tenant administration." -Table $rows -Expected $expected -AffectedObjects $missingAffected -AffectedObjectType Users -Evidence $matched
+        }
+        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $emergency.Count 'emergency account') $(if ($emergency.Count -eq 1) { 'has' } else { 'have' }) a permanent Global Administrator assignment, so there is a way in without a PIM activation." -Table $rows -Evidence $matched
     }
     catch { Complete-CAInvTest -Investigate -Summary "Permanent emergency access could not be assessed: $($_.Exception.Message)" }
 }
