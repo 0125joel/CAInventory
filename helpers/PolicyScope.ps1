@@ -43,6 +43,27 @@ function Get-CAInvMemberIds {
     @($Membership[$GroupId] | Where-Object { $_ } | ForEach-Object { [string]$_ })
 }
 
+function Test-CAInvGroupGone {
+    <#
+    .SYNOPSIS
+    True when the group no longer exists: Graph returns 404 on its transitive members, the rule
+    Read-CAInvIdentityMembership and Test-CAInvGraphNotFound apply for Foundation-05, Identity-06 and Identity-08.
+    .DESCRIPTION
+    The members read along the way go into -Membership (a deleted group has none). Each group is read once into
+    -Cache. Any other read error throws.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)] [string] $GroupId, [hashtable] $Membership = @{}, [hashtable] $Cache = @{})
+    if (-not $Cache.ContainsKey($GroupId)) {
+        $gone = @()
+        $members = Read-CAInvIdentityMembership -GroupIds @($GroupId) -MissingGroupIds ([ref]$gone)
+        if (-not $Membership.ContainsKey($GroupId)) { $Membership[$GroupId] = @($members[$GroupId]) }
+        $Cache[$GroupId] = $GroupId -in @($gone)
+    }
+    [bool]$Cache[$GroupId]
+}
+
 function Get-CAInvRoleHolderIds {
     <#
     .SYNOPSIS
@@ -304,6 +325,9 @@ function Get-CAInvExclusionCoverage {
     Without configured emergency accounts an excluded user or group cannot be told apart from an emergency
     account or a dedicated emergency group, so an uncovered user or group is Investigate; an uncovered role is
     Failed either way. With configured emergency accounts an uncovered user or group is Failed.
+    An excluded group that no longer exists (Test-CAInvGroupGone) excludes nobody, so it is no gap; the table says
+    so and points to MP.CA.Inv.Foundation-05. When it cannot be read whether the group exists, it is Investigate.
+    A deleted group that a compensating policy includes has no members, so it covers nobody.
     'GuestsOrExternalUsers' in excludeUsers is guest-type scope, not a principal, and is left to the check.
     -AdminRoleIds is for checks that measure only these roles: an excluded user or group is then also covered
     when, for every role, another policy includes the role and excludes neither the role nor the principal.
@@ -348,10 +372,15 @@ function Get-CAInvExclusionCoverage {
     $syncRole = 'd29b2b05-8046-44ba-8758-1e26182fcf32'
     $needsEmergency = @($excluded | Where-Object { -not ($_.Type -eq 'Role' -and $_.Id -eq $syncRole) }).Count -gt 0
     $emergency = if (-not $needsEmergency) { @() } else { @(Read-CAInvEmergencyAccount | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '') } | Where-Object { $_ }) }
+    $goneCache = @{}
     $items = @(foreach ($entry in $excluded) {
         $status = $null
-        if ($entry.Type -eq 'Role' -and $entry.Id -eq $syncRole) { $status = 'SyncRole' }
-        elseif ($emergency.Count -gt 0) {
+        if ($entry.Type -eq 'Group') {
+            try { if (Test-CAInvGroupGone -GroupId $entry.Id -Membership $Membership -Cache $goneCache) { $status = 'DeletedGroup' } }
+            catch { $status = 'GroupReadFailed'; Write-Verbose "Group $($entry.Id) could not be read: $($_.Exception.Message)" }
+        }
+        if (-not $status -and $entry.Type -eq 'Role' -and $entry.Id -eq $syncRole) { $status = 'SyncRole' }
+        elseif (-not $status -and $emergency.Count -gt 0) {
             if ($entry.Type -eq 'User' -and $entry.Id -in $emergency) { $status = 'Emergency' }
             elseif ($entry.Type -eq 'Group') {
                 $members = @(Get-CAInvMemberIds -GroupId $entry.Id -Membership $Membership)
@@ -425,6 +454,8 @@ function Get-CAInvExclusionCoverage {
                     'NoGuests' { if ($item.Type -eq 'Group') { 'No guests in this group' } else { 'Not a guest or external user' } }
                     'GuestReadFailed' { 'Could not read whether it holds guests or external users' }
                     'RoleReadFailed' { 'Could not read who actively holds the roles another policy excludes' }
+                    'DeletedGroup' { 'Group no longer exists, excludes nobody (see MP.CA.Inv.Foundation-05)' }
+                    'GroupReadFailed' { 'Could not read whether the group still exists' }
                     default { if ($item.Detail) { "No other policy covers it: $($item.Detail)" } else { 'No other policy covers it' } }
                 }
             }
@@ -439,6 +470,11 @@ function Get-CAInvExclusionCoverage {
         $unread = @($unread) + $roleUnread
         $unreadText = @($unreadText, "For $(Format-CAInvCount $roleUnread.Count 'excluded user, group or role' 'excluded users, groups or roles') it could not be read who actively holds the roles that the other policies exclude, so it is not known whether they cover $(if ($roleUnread.Count -eq 1) { 'it' } else { 'them' }): $(Format-CAInvExclusionList $roleUnread)." | Where-Object { $_ }) -join ' '
     }
+    $groupUnread = @($items | Where-Object Status -eq 'GroupReadFailed')
+    if ($groupUnread.Count -gt 0) {
+        $unread = @($unread) + $groupUnread
+        $unreadText = @($unreadText, "For $(Format-CAInvCount $groupUnread.Count 'excluded group') it could not be read whether $(if ($groupUnread.Count -eq 1) { 'it still exists' } else { 'they still exist' }): $(Format-CAInvExclusionList $groupUnread)." | Where-Object { $_ }) -join ' '
+    }
     $summary = ''
     $verdict = 'Passed'
     if ($uncovered.Count -gt 0) {
@@ -451,7 +487,12 @@ function Get-CAInvExclusionCoverage {
         $verdict = 'Investigate'
         $summary = @($(if ($unknown.Count -gt 0) { "$(Format-CAInvCount $unknown.Count 'excluded user or group' 'excluded users or groups') $(if ($unknown.Count -eq 1) { 'is' } else { 'are' }) not covered by another policy that meets this check: $(Format-CAInvExclusionList $unknown). No emergency accounts are configured, so it cannot be told whether $(if ($unknown.Count -eq 1) { 'this is an emergency account or a group of emergency accounts' } else { 'these are emergency accounts or groups of emergency accounts' }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." }), $unreadText | Where-Object { $_ }) -join ' '
     }
-    $note = if ($verdict -eq 'Passed') { " $(Format-CAInvCount $items.Count 'exclusion') $(if ($items.Count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that meets this check." } else { '' }
+    $deleted = @($items | Where-Object Status -eq 'DeletedGroup')
+    $kept = $items.Count - $deleted.Count
+    $note = if ($verdict -ne 'Passed') { '' } else {
+        @($(if ($kept -gt 0) { " $(Format-CAInvCount $kept 'exclusion') $(if ($kept -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that meets this check." }),
+            $(if ($deleted.Count -gt 0) { " $(Format-CAInvCount $deleted.Count 'excluded group') no longer $(if ($deleted.Count -eq 1) { 'exists' } else { 'exist' }) and $(if ($deleted.Count -eq 1) { 'excludes' } else { 'exclude' }) nobody (see MP.CA.Inv.Foundation-05)." }) | Where-Object { $_ }) -join ''
+    }
     [pscustomobject]@{ Verdict = $verdict; Rows = $rows; Summary = $summary; Note = $note; Expected = $expected; Items = $items; EmergencyConfigured = $emergency.Count -gt 0 }
 }
 

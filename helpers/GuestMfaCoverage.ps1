@@ -178,12 +178,14 @@ function Get-CAInvGuestExclusionCoverage {
         $key = "$($row.Principal)|$($row.Type)|$($row.'Excluded from')|$($row.'Compensated by')"
         if (-not $seen.ContainsKey($key)) { $seen[$key] = $true; $rows.Add($row) }
     }
-    $count = $rows.Count
+    $deleted = @($rows | Where-Object { $_.'Compensated by' -like 'Group no longer exists*' }).Count
+    $count = $rows.Count - $deleted
+    $deletedNote = if ($deleted -gt 0) { " $(Format-CAInvCount $deleted 'excluded group') no longer $(if ($deleted -eq 1) { 'exists' } else { 'exist' }) and $(if ($deleted -eq 1) { 'excludes' } else { 'exclude' }) nobody (see MP.CA.Inv.Foundation-05)." } else { '' }
     [pscustomobject]@{
         Verdict  = if ($worst.Count -gt 0) { $worst[0].Verdict } else { 'Passed' }
         Rows     = $rows.ToArray()
         Summary  = if ($worst.Count -gt 0) { $worst[0].Summary } else { '' }
-        Note     = if ($worst.Count -eq 0 -and $count -gt 0) { " $(Format-CAInvCount $count 'exclusion') $(if ($count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that covers the same guest type." } else { '' }
+        Note     = if ($worst.Count -gt 0) { '' } else { "$(if ($count -gt 0) { " $(Format-CAInvCount $count 'exclusion') $(if ($count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that covers the same guest type." })$deletedNote" }
         Expected = 'Every user, group or role excluded from a policy that covers a guest type is a configured emergency account (or a group of only emergency accounts), the Directory Synchronization Accounts role, or is included, and not excluded, by another enabled policy that covers the same guest type.'
         PerType  = $perType
     }
