@@ -43,6 +43,8 @@ Per policy: state, targets, requirements, since when it is in this state, users 
 | Unknown result | Entra could not decide (mostly `notEnoughInformationReporting`) or returned a value the pack does not know. |
 | App protection: not testable in report-only | The policy requires an app protection policy. Report-only does not run that control: Entra logs `Report-only: Failure` even when the app would pass once the policy is On (Microsoft Learn). The users and apps in scope are listed, with result unknown; check that those apps support app protection and have a policy assigned (`Device-11`). |
 | Cannot be tested in report-only | The policy targets user actions, which report-only does not evaluate. |
+| Report-only for 5 of 14 days: too short to judge | Report-only and no impact seen, but in report-only for fewer days than `CAInventory.ReportOnlyMinimumDays` (default 14). Not yet proof that the policy is ready to switch on. |
+| Report-only start could not be determined: too short to judge | Report-only and no impact seen, but the policy has no change or creation date, so the time in report-only is unknown. |
 | No data | Off, or a policy for workload identities. |
 
 ### Where the sign-ins come from

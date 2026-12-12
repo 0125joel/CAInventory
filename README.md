@@ -26,6 +26,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | `TargetPolicyExclude` | list | `[]` | Policies left out of both pages, also when On. Wins over Include. |
 | `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page. |
 | `ImpactBlockThresholdPercent` | number | `10` | 0 to 100. Block rate at which the Policy impact page marks a policy. |
+| `ReportOnlyMinimumDays` | number | `14` | 1 to 30. Days in report-only before the Policy impact page shows no impact instead of too short to judge. |
 | `WorkspaceId` | text | `""` | Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected subscription does not decide. Not the resource ID. |
 | `TenantId` | text | `""` | Expected tenant. Graph and Azure must both connect to it. |
 | `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins for the checks. |
