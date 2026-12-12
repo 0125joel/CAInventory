@@ -51,8 +51,10 @@ function Test-CAInvPolicyCoversPrincipal {
     -Broad says the policy includes the whole population of the check (All users, or for a guest check every
     user of the guest type), so it covers any principal it does not exclude.
     A user is covered by its id or a group it is a transitive member of; it is excluded by its id or a group it
-    is a transitive member of. Roles are not resolved for a user: an included role does not cover the user and an
-    excluded role does not take the user out. A group or role is covered only by that same group or role.
+    is a transitive member of. Roles are not resolved for a user: an included role does not cover the user, and a
+    policy that excludes a role cannot be proven to apply to the user, so it covers no user and no group. The
+    Directory Synchronization Accounts role is the one exception: its holders are sync service accounts.
+    A group or role is covered only by that same group or role.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -64,6 +66,8 @@ function Test-CAInvPolicyCoversPrincipal {
         [hashtable] $Membership = @{}
     )
     $excludeGroups = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { $_ })
+    $excludeRoles = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ -and $_ -ne 'd29b2b05-8046-44ba-8758-1e26182fcf32' })
+    if ($Type -ne 'Role' -and $excludeRoles.Count -gt 0) { return $false }
     switch ($Type) {
         'User' {
             if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeUsers' -Default @()) -contains $Id) { return $false }
@@ -111,6 +115,60 @@ function Get-CAInvRoleName {
     $result
 }
 
+function Test-CAInvPolicyCoversRoleFor {
+    <#
+    .SYNOPSIS
+    True when the policy applies to holders of the role and does not exclude the user or group: it includes All
+    users or the role, does not exclude the role, and does not exclude the principal directly or through a group.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [AllowNull()] [object] $Policy,
+        [Parameter(Mandatory)] [string] $RoleId,
+        [Parameter(Mandatory)] [string] $Id,
+        [Parameter(Mandatory)] [ValidateSet('User', 'Group')] [string] $Type,
+        [hashtable] $Membership = @{}
+    )
+    if (-not (Test-CAInvPolicyIncludesRoles -Policy $Policy -RoleTemplateIds @($RoleId))) { return $false }
+    $excludeGroups = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { $_ })
+    if ($Type -eq 'Group') { return $excludeGroups -notcontains $Id }
+    if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeUsers' -Default @()) -contains $Id) { return $false }
+    foreach ($groupId in $excludeGroups) {
+        if ($Id -in @(Get-CAInvMemberIds -GroupId $groupId -Membership $Membership)) { return $false }
+    }
+    $true
+}
+
+function Test-CAInvPrincipalHasExternal {
+    <#
+    .SYNOPSIS
+    True when the user is a guest or external user, or the group has one among its transitive members.
+    .DESCRIPTION
+    A guest has userType Guest; an external member (B2B collaboration member) has #EXT# in its user principal
+    name or an externalUserState. Each principal is read once into -Cache. A failed read throws.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)] [string] $Id,
+        [Parameter(Mandatory)] [ValidateSet('User', 'Group')] [string] $Type,
+        [hashtable] $Cache = @{}
+    )
+    $key = "$Type|$Id"
+    if (-not $Cache.ContainsKey($key)) {
+        $select = @{ '$select' = 'id,userType,userPrincipalName,externalUserState' }
+        $objects = if ($Type -eq 'User') { @(Read-CAInvGraph -Uri "users/$([uri]::EscapeDataString($Id))" -QueryParameters $select -ApiVersion v1.0) }
+            else { @(Read-CAInvGraph -Uri "groups/$([uri]::EscapeDataString($Id))/transitiveMembers" -QueryParameters $select -ApiVersion v1.0) }
+        $Cache[$key] = @($objects | Where-Object {
+                $_ -and ([string](Get-CAInvProperty -InputObject $_ -Path 'userType' -Default '') -eq 'Guest' -or
+                    [string](Get-CAInvProperty -InputObject $_ -Path 'userPrincipalName' -Default '') -like '*#EXT#*' -or
+                    [string](Get-CAInvProperty -InputObject $_ -Path 'externalUserState' -Default ''))
+            }).Count -gt 0
+    }
+    [bool]$Cache[$key]
+}
+
 function Get-CAInvExclusionCoverage {
     <#
     .SYNOPSIS
@@ -129,6 +187,10 @@ function Get-CAInvExclusionCoverage {
     Without configured emergency accounts an excluded user cannot be told apart from one, so an uncovered user
     is Investigate; an uncovered group or role is Failed either way.
     'GuestsOrExternalUsers' in excludeUsers is guest-type scope, not a principal, and is left to the check.
+    -AdminRoleIds is for checks that measure only these roles: an excluded user or group is then also covered
+    when, for every role, another policy includes the role and excludes neither the role nor the principal.
+    -GuestsOnly is for checks that measure guests: an excluded user who is not a guest or external user, or a
+    group without one, does not matter. When that cannot be read, the principal is Investigate.
     .OUTPUTS
     Verdict (Passed, Failed or Investigate), Rows for the finding table, Summary (a sentence for Failed and
     Investigate), Note (a sentence for Passed when there are exclusions), Expected, and Items with the details.
@@ -137,7 +199,10 @@ function Get-CAInvExclusionCoverage {
     param(
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Broad,
-        [hashtable] $Membership = @{}
+        [hashtable] $Membership = @{},
+        [string[]] $AdminRoleIds = @(),
+        [switch] $GuestsOnly,
+        [hashtable] $GuestCache = @{}
     )
     $Policies = @($Policies | Where-Object { $_ })
     $broadSet = if ($PSBoundParameters.ContainsKey('Broad')) { @($Broad | Where-Object { $_ }) }
@@ -172,14 +237,29 @@ function Get-CAInvExclusionCoverage {
                 if ($members.Count -gt 0 -and @($members | Where-Object { $_ -notin $emergency }).Count -eq 0) { $status = 'EmergencyGroup' }
             }
         }
+        if (-not $status -and $GuestsOnly -and $entry.Type -ne 'Role') {
+            try { if (-not (Test-CAInvPrincipalHasExternal -Id $entry.Id -Type $entry.Type -Cache $GuestCache)) { $status = 'NoGuests' } }
+            catch { $status = 'GuestReadFailed'; Write-Verbose "Guests in $($entry.Id) could not be read: $($_.Exception.Message)" }
+        }
         $by = @()
         if (-not $status) {
             $by = @($Policies | Where-Object {
                     -not [object]::ReferenceEquals($_, $entry.Policy) -and
                     (Test-CAInvPolicyCoversPrincipal -Policy $_ -Id $entry.Id -Type $entry.Type -Broad:($broadSet -contains $_) -Membership $Membership)
                 })
-            $status = if ($by.Count -gt 0) { 'Compensated' } elseif ($entry.Type -eq 'User' -and $emergency.Count -eq 0) { 'Unknown' } else { 'Uncovered' }
+            if ($by.Count -gt 0) { $status = 'Compensated' }
         }
+        if (-not $status -and $AdminRoleIds.Count -gt 0 -and $entry.Type -ne 'Role') {
+            $others = @($Policies | Where-Object { -not [object]::ReferenceEquals($_, $entry.Policy) })
+            $perRole = @(foreach ($roleId in $AdminRoleIds) {
+                    , @($others | Where-Object { Test-CAInvPolicyCoversRoleFor -Policy $_ -RoleId $roleId -Id $entry.Id -Type $entry.Type -Membership $Membership })
+                })
+            if (@($perRole | Where-Object { $_.Count -eq 0 }).Count -eq 0) {
+                $status = 'AdminCovered'
+                $by = @($perRole | ForEach-Object { $_ } | Select-Object -Unique)
+            }
+        }
+        if (-not $status) { $status = if ($entry.Type -eq 'User' -and $emergency.Count -eq 0) { 'Unknown' } else { 'Uncovered' } }
         [pscustomobject]@{ Policy = $entry.Policy; Id = $entry.Id; Type = $entry.Type; Status = $status; CompensatedBy = $by }
     })
 
@@ -198,6 +278,9 @@ function Get-CAInvExclusionCoverage {
                     'EmergencyGroup' { 'Not needed: only emergency accounts' }
                     'SyncRole' { 'Allowed: Directory Synchronization Accounts (Microsoft template exclusion)' }
                     'Compensated' { @($item.CompensatedBy | ForEach-Object { [string]$_.displayName } | Sort-Object -Unique) -join ', ' }
+                    'AdminCovered' { 'Covered for admins by ' + (@($item.CompensatedBy | ForEach-Object { [string]$_.displayName } | Sort-Object -Unique) -join ', ') }
+                    'NoGuests' { if ($item.Type -eq 'Group') { 'No guests in this group' } else { 'Not a guest or external user' } }
+                    'GuestReadFailed' { 'Could not read whether it holds guests or external users' }
                     default { 'No other policy covers it' }
                 }
             }
@@ -205,16 +288,19 @@ function Get-CAInvExclusionCoverage {
 
     $uncovered = @($items | Where-Object Status -eq 'Uncovered')
     $unknown = @($items | Where-Object Status -eq 'Unknown')
+    $unread = @($items | Where-Object Status -eq 'GuestReadFailed')
+    $unreadText = if ($unread.Count -gt 0) { "For $(Format-CAInvCount $unread.Count 'excluded user or group' 'excluded users or groups') it could not be read whether $(if ($unread.Count -eq 1) { 'it holds' } else { 'they hold' }) guests or external users: $(Format-CAInvExclusionList $unread)." } else { '' }
     $summary = ''
     $verdict = 'Passed'
     if ($uncovered.Count -gt 0) {
         $verdict = 'Failed'
         $summary = "$(Format-CAInvCount $uncovered.Count 'excluded user, group or role' 'excluded users, groups or roles') $(if ($uncovered.Count -eq 1) { 'is' } else { 'are' }) not an emergency account and no other policy that meets this check covers $(if ($uncovered.Count -eq 1) { 'it' } else { 'them' }): $(Format-CAInvExclusionList $uncovered)."
         if ($unknown.Count -gt 0) { $summary += " $(Format-CAInvCount $unknown.Count 'excluded user') could not be told apart from an emergency account, because no emergency accounts are configured." }
+        if ($unreadText) { $summary += " $unreadText" }
     }
-    elseif ($unknown.Count -gt 0) {
+    elseif ($unknown.Count -gt 0 -or $unread.Count -gt 0) {
         $verdict = 'Investigate'
-        $summary = "$(Format-CAInvCount $unknown.Count 'excluded user') $(if ($unknown.Count -eq 1) { 'is' } else { 'are' }) not covered by another policy that meets this check: $(Format-CAInvExclusionList $unknown). No emergency accounts are configured, so it cannot be told whether $(if ($unknown.Count -eq 1) { 'this is an emergency account' } else { 'these are emergency accounts' }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn."
+        $summary = @($(if ($unknown.Count -gt 0) { "$(Format-CAInvCount $unknown.Count 'excluded user') $(if ($unknown.Count -eq 1) { 'is' } else { 'are' }) not covered by another policy that meets this check: $(Format-CAInvExclusionList $unknown). No emergency accounts are configured, so it cannot be told whether $(if ($unknown.Count -eq 1) { 'this is an emergency account' } else { 'these are emergency accounts' }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." }), $unreadText | Where-Object { $_ }) -join ' '
     }
     $note = if ($verdict -eq 'Passed') { " $(Format-CAInvCount $items.Count 'exclusion') $(if ($items.Count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that meets this check." } else { '' }
     [pscustomobject]@{ Verdict = $verdict; Rows = $rows; Summary = $summary; Note = $note; Expected = $expected; Items = $items; EmergencyConfigured = $emergency.Count -gt 0 }

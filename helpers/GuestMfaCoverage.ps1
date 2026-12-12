@@ -152,7 +152,8 @@ function Get-CAInvGuestExclusionCoverage {
     -Entries come from Get-CAInvGuestPolicyReach -IncludeTargeted, filtered on the check's grant control. Every
     policy that covers a type fully reaches every user of that type, so each one counts as broad for it. A
     principal one of them excludes needs an emergency account, another of them, or a targeted policy without
-    gaps that includes it.
+    gaps that includes it. Only guests and external users matter: an excluded user who is not one, or a group
+    without one, is fine.
     .OUTPUTS
     Verdict (the worst over the types), Rows (distinct), Summary and Expected of the worst type, Note, and
     PerType (type -> the Get-CAInvExclusionCoverage result).
@@ -164,11 +165,12 @@ function Get-CAInvGuestExclusionCoverage {
         [hashtable] $Membership = @{}
     )
     $perType = [ordered]@{}
+    $guestCache = @{}
     foreach ($type in $Types) {
         $complete = @($Entries | Where-Object { $_ -and $_.Type -eq $type -and @($_.Gaps | Where-Object { $_ }).Count -eq 0 })
         $full = @($complete | Where-Object { -not $_.Targeted } | ForEach-Object Policy)
         if ($full.Count -eq 0) { continue }
-        $perType[$type] = Get-CAInvExclusionCoverage -Policies @($complete | ForEach-Object Policy) -Broad $full -Membership $Membership
+        $perType[$type] = Get-CAInvExclusionCoverage -Policies @($complete | ForEach-Object Policy) -Broad $full -Membership $Membership -GuestsOnly -GuestCache $guestCache
     }
     $results = @($perType.Values)
     $worst = @($results | Where-Object Verdict -eq 'Failed') + @($results | Where-Object Verdict -eq 'Investigate')
