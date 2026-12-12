@@ -29,7 +29,7 @@ function Test-MpCAInvIdentity23 {
         # Covered entries whose users depend on inbound MFA trust: direct connect always (Learn: MFA trust is
         # required for B2B direct connect), members only with a strength that no resource-tenant method meets.
         $needsTrust = [System.Collections.Generic.List[object]]::new()
-        $entries = @(foreach ($entry in @(Get-CAInvGuestPolicyReach -Policies $policies -Types $types)) {
+        $entries = @(foreach ($entry in @(Get-CAInvGuestPolicyReach -Policies $policies -Types $types -IncludeTargeted)) {
             $policy = $entry.Policy
             if (-not (Test-CAInvPolicyBlocks -Policy $policy)) {
                 # A policy with another control as an OR alternative never requires MFA, so it does not count.
@@ -41,13 +41,14 @@ function Test-MpCAInvIdentity23 {
                     elseif ($info.Phone) { "authentication strength '$($info.Name)', which still accepts SMS or voice" }
                     else { $null }
                 if ($gap) { $entry.Gaps = @($entry.Gaps) + $gap }
-                elseif (@($entry.Gaps).Count -eq 0 -and ($entry.Type -eq 'b2bDirectConnectUser' -or ($entry.Type -eq 'b2bCollaborationMember' -and -not $info.ResourceReach))) {
+                elseif (@($entry.Gaps).Count -eq 0 -and -not $entry.Targeted -and ($entry.Type -eq 'b2bDirectConnectUser' -or ($entry.Type -eq 'b2bCollaborationMember' -and -not $info.ResourceReach))) {
                     $needsTrust.Add([pscustomobject]@{ Type = $entry.Type; Strength = $info.Name; HomeOnly = -not $info.ResourceReach })
                 }
             }
             $entry
         })
-        $coverage = Get-CAInvGuestMfaCoverage -Entries $entries -Types $types
+        # Targeted policies only cover principals that another policy excludes, not a guest type.
+        $coverage = Get-CAInvGuestMfaCoverage -Entries @($entries | Where-Object { -not $_.Targeted }) -Types $types
 
         # Without inbound MFA trust these users cannot meet the requirement and are blocked. That is not an MFA
         # gap, so it is a note and never fails the check.
@@ -79,7 +80,12 @@ function Test-MpCAInvIdentity23 {
         $noteText = if ($notes.Count -gt 0) { " $(Format-CAInvGuestTypeList @($notes.Keys | Sort-Object { $types.IndexOf($_) })) may be blocked instead: see the note." } else { '' }
         $expected = 'Policies that are on require an authentication strength without SMS or voice (for example Phishing-resistant MFA, Passwordless MFA or a custom strength), or block, for B2B collaboration member, B2B direct connect, local guest and service provider users, on all resources, for all tenants and without a condition that narrows them. ''Require multifactor authentication'' and the built-in Multifactor authentication strength still accept SMS and voice.'
         if ($missing.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "B2B collaboration member, B2B direct connect, local guest and service provider users need an authentication strength without SMS or voice, or are blocked, on all resources, through $(Format-CAInvCount $covering.Count 'policy' 'policies').$noteText" -Table $rows -AffectedObjects $used -AffectedObjectType ConditionalAccess -Evidence $used
+            $exclusions = Get-CAInvGuestExclusionCoverage -Entries $entries -Types $types
+            if ($exclusions.Verdict -ne 'Passed') {
+                return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'Not every B2B collaboration member, B2B direct connect, local guest and service provider user has to use an authentication strength without SMS or voice.' -AffectedObjects $used
+            }
+            $rows = Add-CAInvGuestExclusionColumn -Rows $rows -Exclusions $exclusions -Types $types
+            return Complete-CAInvTest -Passed $true -Summary "B2B collaboration member, B2B direct connect, local guest and service provider users need an authentication strength without SMS or voice, or are blocked, on all resources, through $(Format-CAInvCount $covering.Count 'policy' 'policies').$noteText$($exclusions.Note)" -Table $rows -AffectedObjects $used -AffectedObjectType ConditionalAccess -Evidence $used
         }
         Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvGuestTypeList $missing) $(if ($missing.Count -eq 1) { 'is' } else { 'are' }) not fully required to use an authentication strength without SMS or voice. Those users can reach at least some resources with SMS, voice or no MFA at all.$noteText" -Table $rows -Expected $expected -AffectedObjects $used -AffectedObjectType ConditionalAccess -Evidence $used
     }
