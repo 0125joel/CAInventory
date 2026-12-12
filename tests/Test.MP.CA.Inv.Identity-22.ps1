@@ -19,14 +19,14 @@ function Test-MpCAInvIdentity22 {
             $device = ($controls -contains 'compliantDevice' -or $controls -contains 'domainJoinedDevice') -and
                 -not ($operator -eq 'OR' -and @($controls | Where-Object { $_ -notin @('compliantDevice', 'domainJoinedDevice') }).Count -gt 0)
             if (-not ((Test-CAInvPolicyRequiresMfa -Policy $policy) -or (Test-CAInvPolicyBlocks -Policy $policy) -or $device)) { continue }
-            # A trusted-location exclusion is the usual design, so locations do not narrow here; users and risk do.
+            # Microsoft's template excludes all trusted locations, so locations do not narrow here; any other
+            # condition limits the policy to part of the sign-ins, and such a policy neither covers nor compensates.
             $allUsers = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeUsers' -Default @()) -contains 'All'
-            $narrowed = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.signInRiskLevels' -Default @()).Count -gt 0 -or
-                @(Get-CAInvProperty -InputObject $policy -Path 'conditions.userRiskLevels' -Default @()).Count -gt 0
+            $narrowed = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow Locations).Count -gt 0
             if (-not $narrowed) { $qualifying.Add($policy) }
             if ($allUsers -and -not $narrowed) { $protecting.Add($policy) } else { $partial.Add($policy) }
         }
-        $expected = 'An enabled policy targets the register security information user action for all users and requires MFA, a compliant device or a block, so nobody can add a sign-in method without proving who they are.'
+        $expected = 'An enabled policy targets the register security information user action for all users, sets no condition other than locations, and requires MFA, a compliant device or a block, so nobody can add a sign-in method without proving who they are.'
         if ($protecting.Count -gt 0) {
             $exclusions = Get-CAInvExclusionCoverage -Policies $qualifying
             if ($exclusions.Verdict -ne 'Passed') {
@@ -39,8 +39,18 @@ function Test-MpCAInvIdentity22 {
             return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $protecting.Count 'enabled policy' 'enabled policies') protect$(if ($protecting.Count -eq 1) { 's' }) registering security information for all users.$deviceNote$($exclusions.Note)" -Table $rows -AffectedObjects $protecting -AffectedObjectType ConditionalAccess -Evidence $protecting
         }
         if ($partial.Count -gt 0) {
-            $rows = @($partial | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'What is missing' = 'Only some users or risk levels' } })
-            return Complete-CAInvTest -Passed $false -Summary "No policy protects registering security information for all users, so someone with a stolen password can add their own sign-in method. $(Format-CAInvCount $partial.Count 'enabled policy' 'enabled policies') cover$(if ($partial.Count -eq 1) { 's' }) only some users or risk levels." -Table $rows -Expected $expected -AffectedObjects $partial -AffectedObjectType ConditionalAccess -Evidence $partial
+            $narrowedAll = @($partial | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeUsers' -Default @()) -contains 'All' })
+            if ($narrowedAll.Count -eq $partial.Count) {
+                $finding = Get-CAInvNarrowedFinding -Policies $narrowedAll -Allow Locations -Singular 'protects registering security information for all users' -Plural 'protect registering security information for all users'
+                return Complete-CAInvTest -Passed $false -Summary "No policy protects registering security information for all users at every sign-in, so someone with a stolen password can add their own sign-in method. $($finding.Summary)" -Table $finding.Rows -Expected $expected -AffectedObjects $narrowedAll -AffectedObjectType ConditionalAccess -Evidence $narrowedAll
+            }
+            $rows = @($partial | ForEach-Object {
+                    $row = Get-CAInvPolicyRow -Policy $_
+                    $conditions = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow Locations | ForEach-Object Label)
+                    $missing = @($(if (@(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeUsers' -Default @()) -notcontains 'All') { 'Only some users' }), $(if ($conditions.Count) { "Narrowed by $($conditions -join ', ')" }) | Where-Object { $_ }) -join '; '
+                    [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'What is missing' = $missing }
+                })
+            return Complete-CAInvTest -Passed $false -Summary "No policy protects registering security information for all users, so someone with a stolen password can add their own sign-in method. $(Format-CAInvCount $partial.Count 'enabled policy' 'enabled policies') cover$(if ($partial.Count -eq 1) { 's' }) only some users or only part of the sign-ins." -Table $rows -Expected $expected -AffectedObjects $partial -AffectedObjectType ConditionalAccess -Evidence $partial
         }
         if ($registration.Count -gt 0) {
             $rows = @($registration | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'What is missing' = 'Requires no MFA, compliant device or block' } })

@@ -28,12 +28,19 @@ function Test-MpCAInvAuth19 {
         })
 
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
-        $qualifying = @($policies | Where-Object {
+        $requiring = @($policies | Where-Object {
                 (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
                 (Test-CAInvPolicyRequiresMfa -Policy $_ -PhishingResistant -StrengthIds $strengthIds) -and
                 (Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()).Count -eq 0
             })
+        # A policy that applies to only part of the sign-ins (risk, location, platform and so on) neither covers nor compensates.
+        $qualifying = @($requiring | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
+        $narrowed = @($requiring | Where-Object { $_ -notin $qualifying -and (Test-CAInvPolicyIncludesRoles -Policy $_ -RoleTemplateIds @($roleMap.Keys) -Any) })
+        if ($qualifying.Count -eq 0 -and $narrowed.Count -gt 0) {
+            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Singular 'requires administrators to use phishing-resistant MFA' -Plural 'require administrators to use phishing-resistant MFA'
+            return Complete-CAInvTest -Passed $false -Summary "No enabled policy requires phishing-resistant MFA for the administrator roles at every sign-in. $($finding.Summary)" -Table $finding.Rows -Expected 'Every one of these roles is targeted by an enabled policy that requires the Phishing-resistant MFA authentication strength for all resources and sets no risk, location, platform, client app, device filter or authentication flow condition.' -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence @($narrowed | ForEach-Object { [pscustomobject]@{ Id = $_.id; Name = $_.displayName } })
+        }
         $gaps = @(Get-CAInvUncoveredRoles -Policies $qualifying -RoleTemplateIds @($roleMap.Keys))
         $uncovered = @($gaps | Where-Object { -not $_.ReadError -and @($_.HolderIds).Count -eq 0 } | ForEach-Object RoleId)
         $evidence = @($qualifying | ForEach-Object { [pscustomobject]@{ Id = $_.id; Name = $_.displayName } })

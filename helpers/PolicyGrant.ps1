@@ -72,6 +72,86 @@ function Test-CAInvPolicyModernClients {
     return ($types -contains 'browser') -and ($types -contains 'mobileAppsAndDesktopClients')
 }
 
+function Get-CAInvPolicyNarrowing {
+    <#
+    .SYNOPSIS
+    The conditions that make a policy apply to only part of the sign-ins, as objects with Condition and Label.
+    .DESCRIPTION
+    A coverage check counts a policy only when nothing but its users, resources and grant limit where it applies.
+    These conditions narrow it: device platforms, locations, client apps other than all modern clients
+    (Test-CAInvPolicyModernClients), user, sign-in, service principal, insider and agent risk, a device filter and
+    authentication flows. Selecting every user, sign-in, service principal or agent risk level (none, low, medium
+    and high) does not narrow. 'all' platforms, 'All' locations and transfer method 'none' do not narrow.
+    -Allow names the conditions that are the point of the check, so they do not count as narrowing:
+    Platforms, Locations, ClientApps, UserRisk, SignInRisk, ServicePrincipalRisk, InsiderRisk, AgentIdRisk,
+    DeviceFilter and AuthenticationFlows.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowNull()] [object] $Policy,
+        [ValidateSet('Platforms', 'Locations', 'ClientApps', 'UserRisk', 'SignInRisk', 'ServicePrincipalRisk', 'InsiderRisk', 'AgentIdRisk', 'DeviceFilter', 'AuthenticationFlows')]
+        [string[]] $Allow = @()
+    )
+    # Values as a flat list: some conditions are arrays, flags enums such as transferMethods are one string.
+    $value = @{}
+    foreach ($path in @('platforms.includePlatforms', 'platforms.excludePlatforms', 'locations.includeLocations', 'locations.excludeLocations',
+            'userRiskLevels', 'signInRiskLevels', 'servicePrincipalRiskLevels', 'insiderRiskLevels', 'agentIdRiskLevels', 'authenticationFlows.transferMethods')) {
+        $value[$path] = @(@(Get-CAInvProperty -InputObject $Policy -Path "conditions.$path" -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
+    }
+    $allRisk = @('none', 'low', 'medium', 'high')
+    $someRisk = @{}
+    foreach ($path in @('userRiskLevels', 'signInRiskLevels', 'servicePrincipalRiskLevels', 'agentIdRiskLevels')) {
+        $someRisk[$path] = $value[$path].Count -gt 0 -and @($allRisk | Where-Object { $_ -notin $value[$path] }).Count -gt 0
+    }
+    $narrowing = [ordered]@{
+        Platforms            = ($value['platforms.includePlatforms'].Count -gt 0 -and $value['platforms.includePlatforms'] -notcontains 'all') -or @($value['platforms.excludePlatforms'] | Where-Object { $_ -ne 'none' }).Count -gt 0
+        Locations            = ($value['locations.includeLocations'].Count -gt 0 -and $value['locations.includeLocations'] -notcontains 'All') -or @($value['locations.excludeLocations'] | Where-Object { $_ -ne 'none' }).Count -gt 0
+        ClientApps           = -not (Test-CAInvPolicyModernClients -Policy $Policy -IgnoreAuthenticationFlows)
+        UserRisk             = $someRisk['userRiskLevels']
+        SignInRisk           = $someRisk['signInRiskLevels']
+        ServicePrincipalRisk = $someRisk['servicePrincipalRiskLevels']
+        InsiderRisk          = @($value['insiderRiskLevels'] | Where-Object { $_ -ne 'none' }).Count -gt 0
+        AgentIdRisk          = $someRisk['agentIdRiskLevels']
+        DeviceFilter         = [bool](Get-CAInvProperty -InputObject $Policy -Path 'conditions.devices.deviceFilter.rule' -Default '')
+        AuthenticationFlows  = @($value['authenticationFlows.transferMethods'] | Where-Object { $_ -ne 'none' }).Count -gt 0
+    }
+    $labels = @{
+        Platforms = 'device platforms'; Locations = 'locations'; ClientApps = 'client apps'; UserRisk = 'user risk'; SignInRisk = 'sign-in risk'
+        ServicePrincipalRisk = 'service principal risk'; InsiderRisk = 'insider risk'; AgentIdRisk = 'agent risk'; DeviceFilter = 'device filter'
+        AuthenticationFlows = 'authentication flows'
+    }
+    foreach ($condition in $narrowing.Keys) {
+        if ($narrowing[$condition] -and $condition -notin $Allow) { [pscustomobject]@{ Condition = $condition; Label = $labels[$condition] } }
+    }
+}
+
+function Get-CAInvNarrowedFinding {
+    <#
+    .SYNOPSIS
+    Summary sentence and table rows for the policies that would count for a check but are narrowed.
+    .DESCRIPTION
+    -Policies are the narrowed policies, -Allow the conditions the check allows (see Get-CAInvPolicyNarrowing).
+    -Singular and -Plural complete "N policies ..., but only for part of the sign-ins": for example
+    'requires all users to use MFA for Azure management'.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowEmptyCollection()] [object[]] $Policies,
+        [string[]] $Allow = @(),
+        [Parameter(Mandatory)] [string] $Singular,
+        [Parameter(Mandatory)] [string] $Plural
+    )
+    $Policies = @($Policies | Where-Object { $_ })
+    $rows = @($Policies | Sort-Object { [string]$_.displayName } | ForEach-Object {
+            $row = Get-CAInvPolicyRow -Policy $_
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Narrowed by' = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow $Allow | ForEach-Object Label) -join ', ' }
+        })
+    [pscustomobject]@{
+        Summary = "$(Format-CAInvCount $Policies.Count 'policy' 'policies') $(if ($Policies.Count -eq 1) { $Singular } else { $Plural }), but only for part of the sign-ins."
+        Rows    = $rows
+    }
+}
+
 function Test-CAInvPolicyIncludesRoles {
     <#
     .SYNOPSIS

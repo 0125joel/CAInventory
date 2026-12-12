@@ -13,10 +13,17 @@ function Test-MpCAInvDevice12 {
             @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -notcontains 'all' -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All')
         })
+        # Platforms are the point of this check; any other condition limits the policy to part of the sign-ins, so
+        # such a policy neither covers nor compensates.
         # Any user target qualifies as compensation for an exclusion; only an all-users policy counts as coverage.
-        $qualifying = @($matching | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) })
+        $qualifying = @($matching | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow Platforms).Count -eq 0 })
         $candidates = @($matching | Where-Object { @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' })
-        $enforced = @($candidates | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) })
+        $enforced = @($candidates | Where-Object { $_ -in $qualifying })
+        $narrowed = @($candidates | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) -and $_ -notin $qualifying })
+        if ($enforced.Count -eq 0 -and $narrowed.Count -gt 0) {
+            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Allow Platforms -Singular 'blocks unknown and unsupported device platforms for all users' -Plural 'block unknown and unsupported device platforms for all users'
+            return Complete-CAInvTest -Passed $false -Summary "Access from unknown and unsupported device platforms is not blocked at every sign-in. $($finding.Summary)" -Table $finding.Rows -Expected 'An enabled policy for all users and all resources that includes any device platform, excludes the platforms you support, sets no other condition and blocks access.' -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence $narrowed
+        }
         if ($enforced.Count -eq 0) {
             $why = if ($candidates.Count -gt 0) { "$(Format-CAInvCount $candidates.Count 'matching policy' 'matching policies') $(if ($candidates.Count -eq 1) { 'exists' } else { 'exist' }) but none is on (report-only or off)" } else { 'no matching policy exists' }
             $rows = @($candidates | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; $row | Add-Member -NotePropertyName 'Excluded platforms' -NotePropertyValue @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -PassThru })

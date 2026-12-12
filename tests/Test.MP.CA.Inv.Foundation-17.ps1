@@ -9,11 +9,18 @@ function Test-MpCAInvFoundation17 {
         $roleMap = [ordered]@{}
         foreach ($property in @($roleIds.PSObject.Properties)) { $roleMap[[string]$property.Value] = [string]$property.Name }
         # Microsoft-managed policies start in report-only and do not count until they are enabled.
-        $covering = @($policies | Where-Object {
+        $requiring = @($policies | Where-Object {
             (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'MicrosoftAdminPortals') -and
             (Test-CAInvPolicyRequiresMfa -Policy $_)
         })
+        # A policy that applies to only part of the sign-ins (risk, location, platform and so on) neither covers nor compensates.
+        $covering = @($requiring | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
+        $narrowed = @($requiring | Where-Object { $_ -notin $covering -and (Test-CAInvPolicyIncludesRoles -Policy $_ -RoleTemplateIds @($roleMap.Keys) -Any) })
+        if ($covering.Count -eq 0 -and $narrowed.Count -gt 0) {
+            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Singular 'requires admins to use MFA for Microsoft Admin Portals' -Plural 'require admins to use MFA for Microsoft Admin Portals'
+            return Complete-CAInvTest -Passed $false -Summary "No enabled policy requires MFA for Microsoft Admin Portals for the admin roles at every sign-in. $($finding.Summary)" -Table $finding.Rows -Expected 'Every one of these admin roles is covered by an enabled policy that targets Microsoft Admin Portals (or All resources), sets no risk, location, platform, client app, device filter or authentication flow condition, and requires MFA or an authentication strength as its only grant control.' -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence $narrowed
+        }
         # The Microsoft-managed policy covers all 14 roles; together the enabled policies must as well.
         $gaps = @(Get-CAInvUncoveredRoles -Policies $covering -RoleTemplateIds @($roleMap.Keys))
         $uncovered = @($gaps | Where-Object { -not $_.ReadError -and @($_.HolderIds).Count -eq 0 } | ForEach-Object RoleId)

@@ -22,7 +22,8 @@ function Get-CAInvGuestPolicyReach {
     .DESCRIPTION
     A policy reaches a guest type when it includes all users, all guests, or that type, and does not exclude the
     type for all tenants. It covers the type fully when it applies to all resources, all tenants and all sign-ins:
-    no risk, platform, location, device, client app or authentication flow condition narrows it. Selecting every
+    no risk, platform, location, device, client app or authentication flow condition narrows it
+    (Get-CAInvPolicyNarrowing). Selecting every
     risk level, as Microsoft's Zero Trust policy does, does not narrow it. Which grant control counts is up to
     the caller, so this returns every enabled policy that reaches a type, whatever it requires.
     -IncludeTargeted also returns policies that target only users, groups or roles, as if they reached every
@@ -38,8 +39,6 @@ function Get-CAInvGuestPolicyReach {
     )
     # Types that can be limited to specific external tenants.
     $tenantScoped = @('b2bCollaborationGuest', 'b2bCollaborationMember', 'b2bDirectConnectUser', 'serviceProvider')
-    $allRisk = @('none', 'low', 'medium', 'high')
-
     foreach ($policy in @($Policies | Where-Object { $_ })) {
         if (-not (Test-CAInvPolicyEnabled -Policy $policy)) { continue }
         $include = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeUsers' -Default @())
@@ -55,17 +54,16 @@ function Get-CAInvGuestPolicyReach {
         $why = [System.Collections.Generic.List[string]]::new()
         $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
         if ($apps -notcontains 'All' -or @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @()).Count -gt 0) { $why.Add('not all resources') }
-        $signInRisk = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.signInRiskLevels' -Default @())
-        $userRisk = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.userRiskLevels' -Default @())
-        if (($signInRisk.Count -gt 0 -and @($allRisk | Where-Object { $_ -notin $signInRisk }).Count -gt 0) -or
-            ($userRisk.Count -gt 0 -and @($allRisk | Where-Object { $_ -notin $userRisk }).Count -gt 0)) { $why.Add('only at some risk levels') }
-        if (@(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.includePlatforms' -Default @()) | Where-Object { $_ -ne 'all' }).Count -gt 0 -or
-            @(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.excludePlatforms' -Default @()).Count -gt 0 -or
-            @(Get-CAInvProperty -InputObject $policy -Path 'conditions.locations.excludeLocations' -Default @()).Count -gt 0 -or
-            @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.locations.includeLocations' -Default @()) | Where-Object { $_ -ne 'All' }).Count -gt 0 -or
-            [bool](Get-CAInvProperty -InputObject $policy -Path 'conditions.devices.deviceFilter.rule' -Default '')) { $why.Add('limited by a platform, location or device condition') }
-        if (-not (Test-CAInvPolicyModernClients -Policy $policy -IgnoreAuthenticationFlows)) { $why.Add('only some client apps, such as legacy clients') }
-        if ([string](Get-CAInvProperty -InputObject $policy -Path 'conditions.authenticationFlows.transferMethods' -Default '')) { $why.Add('only some authentication flows, such as device code flow') }
+        $groups = [ordered]@{
+            'only at some risk levels'                                = @('UserRisk', 'SignInRisk', 'ServicePrincipalRisk', 'InsiderRisk', 'AgentIdRisk')
+            'limited by a platform, location or device condition'     = @('Platforms', 'Locations', 'DeviceFilter')
+            'only some client apps, such as legacy clients'           = @('ClientApps')
+            'only some authentication flows, such as device code flow' = @('AuthenticationFlows')
+        }
+        $narrowing = @(Get-CAInvPolicyNarrowing -Policy $policy | ForEach-Object Condition)
+        foreach ($reason in $groups.Keys) {
+            if (@($groups[$reason] | Where-Object { $_ -in $narrowing }).Count -gt 0) { $why.Add($reason) }
+        }
 
         foreach ($type in $Types) {
             if (-not $everyone -and -not $targeted -and $type -notin $includeTypes) { continue }
@@ -180,12 +178,14 @@ function Get-CAInvGuestExclusionCoverage {
         $key = "$($row.Principal)|$($row.Type)|$($row.'Excluded from')|$($row.'Compensated by')"
         if (-not $seen.ContainsKey($key)) { $seen[$key] = $true; $rows.Add($row) }
     }
-    $count = $rows.Count
+    $deleted = @($rows | Where-Object { $_.'Compensated by' -like 'Group no longer exists*' }).Count
+    $count = $rows.Count - $deleted
+    $deletedNote = if ($deleted -gt 0) { " $(Format-CAInvCount $deleted 'excluded group') no longer $(if ($deleted -eq 1) { 'exists' } else { 'exist' }) and $(if ($deleted -eq 1) { 'excludes' } else { 'exclude' }) nobody (see MP.CA.Inv.Foundation-05)." } else { '' }
     [pscustomobject]@{
         Verdict  = if ($worst.Count -gt 0) { $worst[0].Verdict } else { 'Passed' }
         Rows     = $rows.ToArray()
         Summary  = if ($worst.Count -gt 0) { $worst[0].Summary } else { '' }
-        Note     = if ($worst.Count -eq 0 -and $count -gt 0) { " $(Format-CAInvCount $count 'exclusion') $(if ($count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that covers the same guest type." } else { '' }
+        Note     = if ($worst.Count -gt 0) { '' } else { "$(if ($count -gt 0) { " $(Format-CAInvCount $count 'exclusion') $(if ($count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that covers the same guest type." })$deletedNote" }
         Expected = 'Every user, group or role excluded from a policy that covers a guest type is a configured emergency account (or a group of only emergency accounts), the Directory Synchronization Accounts role, or is included, and not excluded, by another enabled policy that covers the same guest type.'
         PerType  = $perType
     }
