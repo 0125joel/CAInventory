@@ -21,11 +21,19 @@ function Test-MpCAInvCondition07 {
         }
         $deviceCode = @($policies | Where-Object { (Get-TransferMethod $_) -contains 'deviceCodeFlow' })
         # Any user target qualifies as compensation for an exclusion; only an all-users policy counts as coverage.
-        $qualifying = @($deviceCode | Where-Object {
+        $blockingAny = @($deviceCode | Where-Object {
             (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_ -IgnoreAuthenticationFlows) -and (Test-CAInvPolicyBlocks $_) -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All')
         })
+        # Authentication flows are the point of this check; any other condition limits the policy to part of the
+        # sign-ins, so such a policy neither covers nor compensates.
+        $qualifying = @($blockingAny | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow AuthenticationFlows).Count -eq 0 })
         $blocking = @($qualifying | Where-Object { @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' })
+        $narrowed = @($blockingAny | Where-Object { $_ -notin $qualifying -and @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' })
+        if ($blocking.Count -eq 0 -and $narrowed.Count -gt 0) {
+            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Allow AuthenticationFlows -Singular 'blocks device code flow for all users on all resources' -Plural 'block device code flow for all users on all resources'
+            return Complete-CAInvTest -Passed $false -Summary "Device code flow is not blocked at every sign-in. $($finding.Summary)" -Table $finding.Rows -Expected 'A policy that is on blocks device code flow for all users on all resources and sets no risk, location, platform, client app or device filter condition. Exclude only your emergency accounts.' -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence $narrowed
+        }
         if ($blocking.Count -eq 0) {
             $enabled = @($deviceCode | Where-Object { Test-CAInvPolicyEnabled $_ })
             $reportOnly = @($deviceCode | Where-Object { $_.state -eq 'enabledForReportingButNotEnforced' })

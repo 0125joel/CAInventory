@@ -16,27 +16,15 @@ function Test-MpCAInvFoundation09 {
                 $policy
             }
         })
-        $paths = @('applications.includeApplications', 'platforms.includePlatforms', 'platforms.excludePlatforms', 'locations.includeLocations',
-            'locations.excludeLocations', 'clientAppTypes', 'userRiskLevels', 'signInRiskLevels', 'insiderRiskLevels', 'devices.deviceFilter.rule',
-            'authenticationFlows.transferMethods')
         # The Microsoft template "Require MFA for all users" targets All resources with no other condition, so a
         # policy that narrows the resources or the sign-ins it applies to is not the baseline.
         $allScoped = @(foreach ($policy in $mfaPolicies) {
-            $v = @{}
             # An application filter in include mode narrows the resources; in exclude mode it acts as excluded apps.
             $filterMode = [string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.mode' '')
-            foreach ($path in $paths) { $v[$path] = @(Get-CAInvProperty $policy "conditions.$path" @() | Where-Object { $_ -and $_ -ne 'none' }) }
             $reasons = @(
-                if ($v['applications.includeApplications'] -notcontains 'All') { 'does not target All resources' }
+                if (@(Get-CAInvProperty $policy 'conditions.applications.includeApplications' @()) -notcontains 'All') { 'does not target All resources' }
                 if ($filterMode -eq 'include') { 'application filter' }
-                if (($v['platforms.includePlatforms'].Count -and $v['platforms.includePlatforms'] -notcontains 'all') -or $v['platforms.excludePlatforms'].Count) { 'device platforms' }
-                if (($v['locations.includeLocations'].Count -and $v['locations.includeLocations'] -notcontains 'All') -or $v['locations.excludeLocations'].Count) { 'locations' }
-                if ($v['clientAppTypes'].Count -and $v['clientAppTypes'] -notcontains 'all') { 'client apps' }
-                if ($v['userRiskLevels'].Count) { 'user risk' }
-                if ($v['signInRiskLevels'].Count) { 'sign-in risk' }
-                if ($v['insiderRiskLevels'].Count) { 'insider risk' }
-                if ($v['devices.deviceFilter.rule'].Count) { 'device filter' }
-                if ($v['authenticationFlows.transferMethods'].Count) { 'authentication flows' }
+                Get-CAInvPolicyNarrowing -Policy $policy | ForEach-Object Label
             )
             [pscustomobject]@{
                 Policy = $policy
