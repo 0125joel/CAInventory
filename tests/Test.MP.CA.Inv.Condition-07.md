@@ -3,13 +3,13 @@ Checks whether an enabled CA policy blocks device code flow for all users on all
 **Review question:** Should these authentication flows be allowed?
 
 **How to read the result**
-- **Passed:** an enabled policy has device code flow in its authentication flows condition, includes all users, targets all resources and blocks access.
-- **Failed:** no such policy exists. The summary says whether device code flow is unrestricted, only covered by report-only or disabled policies, or only blocked for a narrow scope.
-- **Investigate:** the policies could not be read.
+- **Passed:** an enabled policy has device code flow in its authentication flows condition, includes all users, targets all resources and blocks access. Every user, group or role that such an all-users policy excludes is a configured emergency account, a group whose members are all configured emergency accounts, or is included, and not excluded, by another enabled policy that meets the same check (it may target a group or role instead of all users). When there are exclusions the table lists each one: principal, type, the policy it is excluded from and the policy that covers it.
+- **Failed:** no such policy exists. The summary says whether device code flow is unrestricted, only covered by report-only or disabled policies, or only blocked for a narrow scope. Also Failed when an excluded group or role, or an excluded user that is not a configured emergency account, is not covered by another enabled policy that meets the same check; the table names it, the policy it is excluded from and 'No other policy covers it'. A covering policy in report-only or off, or one that excludes the same principal, does not count.
+- **Investigate:** An excluded user is not covered by another policy that meets the check and no emergency accounts are configured, so it cannot be told whether it is an emergency account. Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. Also when the policies could not be read.
 
-**Needs:** Graph `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
+**Needs:** Graph `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant). When a policy that counts excludes users, groups or roles, also `users/{id}` for the emergency accounts in `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` (optional), `groups/{id}/transitiveMembers`, and `directoryObjects/{id}` and `roleManagement/directory/roleDefinitions` for the names.
 
-**Not proven:** other conditions on the policy (platform, location, client app, risk), who is excluded, and whether a legitimate device code use such as the Device Registration Service is exempted. Emergency-account exclusions are expected and do not fail the check.
+**Not proven:** other conditions on the policy (platform, location, client app, risk), and whether a legitimate device code use such as the Device Registration Service is exempted. Exclusions are compensated only by direct targeting: an excluded user is covered through its id, a group it is a transitive member of, or all users; role membership of an excluded user is not resolved, so a policy that targets a role does not cover the user and a role excluded from that policy is not subtracted. A group or role is covered only by a policy that includes all users or that same group or role, not by several policies that together include its members. A group counts as emergency-only when all its transitive members are configured emergency accounts; a nested group among them makes it count as an ordinary group. Exclusions of policies that target only groups or roles are not evaluated.
 
 <!--- Results --->
 %TestResult%

@@ -20,11 +20,12 @@ function Test-MpCAInvCondition07 {
             }
         }
         $deviceCode = @($policies | Where-Object { (Get-TransferMethod $_) -contains 'deviceCodeFlow' })
-        $blocking = @($deviceCode | Where-Object {
+        # Any user target qualifies as compensation for an exclusion; only an all-users policy counts as coverage.
+        $qualifying = @($deviceCode | Where-Object {
             (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_ -IgnoreAuthenticationFlows) -and (Test-CAInvPolicyBlocks $_) -and
-            @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All')
         })
+        $blocking = @($qualifying | Where-Object { @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' })
         if ($blocking.Count -eq 0) {
             $enabled = @($deviceCode | Where-Object { Test-CAInvPolicyEnabled $_ })
             $reportOnly = @($deviceCode | Where-Object { $_.state -eq 'enabledForReportingButNotEnforced' })
@@ -35,9 +36,13 @@ function Test-MpCAInvCondition07 {
             $rows = @($deviceCode | Sort-Object displayName | ForEach-Object { Get-FlowRow $_ })
             return Complete-CAInvTest -Passed $false -Summary "Device code flow is not blocked for all users on all resources. $status" -Table $rows -Expected 'A policy that is on blocks device code flow for all users on all resources. Exclude only your emergency accounts.' -AffectedObjects $deviceCode -AffectedObjectType ConditionalAccess -Evidence $deviceCode
         }
+        $exclusions = Get-CAInvExclusionCoverage -Policies $qualifying
+        if ($exclusions.Verdict -ne 'Passed') {
+            return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'Device code flow is not blocked for every user.' -AffectedObjects $blocking
+        }
         $transfer = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_ -IgnoreAuthenticationFlows) -and (Test-CAInvPolicyBlocks $_) -and (Get-TransferMethod $_) -contains 'authenticationTransfer' })
         $transferNote = if ($transfer.Count -gt 0) { "$(Format-CAInvCount $transfer.Count 'policy' 'policies') also $(if ($transfer.Count -eq 1) { 'blocks' } else { 'block' }) authentication transfer." } else { 'Authentication transfer is not blocked, which is fine unless you want to stop users moving a session to a mobile device.' }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) device code flow for all users on all resources. $transferNote" -Table @($blocking | ForEach-Object { Get-FlowRow $_ }) -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) device code flow for all users on all resources. $transferNote$($exclusions.Note)" -Table $(if ($exclusions.Rows.Count -gt 0) { $exclusions.Rows } else { @($blocking | ForEach-Object { Get-FlowRow $_ }) }) -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
     }
     catch { Complete-CAInvTest -Investigate -Summary "Authentication flows could not be read: $($_.Exception.Message)" }
 }
