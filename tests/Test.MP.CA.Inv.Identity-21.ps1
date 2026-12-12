@@ -9,7 +9,7 @@ function Test-MpCAInvIdentity21 {
         # one-time passcode, or not through Entra ID at all. An authentication strength does not apply to them;
         # Microsoft names the 'Require MFA' grant control. Identity-23 covers the four Entra-backed types.
         $types = @('b2bCollaborationGuest', 'otherExternalUser')
-        $entries = @(foreach ($entry in @(Get-CAInvGuestPolicyReach -Policies $policies -Types $types)) {
+        $entries = @(foreach ($entry in @(Get-CAInvGuestPolicyReach -Policies $policies -Types $types -IncludeTargeted)) {
             $policy = $entry.Policy
             if (-not (Test-CAInvPolicyBlocks -Policy $policy)) {
                 if (-not (Test-CAInvPolicyRequiresMfa -Policy $policy)) { continue }
@@ -20,7 +20,8 @@ function Test-MpCAInvIdentity21 {
             }
             $entry
         })
-        $coverage = Get-CAInvGuestMfaCoverage -Entries $entries -Types $types
+        # Targeted policies only cover principals that another policy excludes, not a guest type.
+        $coverage = Get-CAInvGuestMfaCoverage -Entries @($entries | Where-Object { -not $_.Targeted }) -Types $types
         $rows = Get-CAInvGuestCoverageRows -Coverage $coverage -Types $types
         $used = $coverage.Used
         $missing = @($types | Where-Object { $coverage.Full[$_].Count -eq 0 })
@@ -28,7 +29,12 @@ function Test-MpCAInvIdentity21 {
         $covering = @($types | ForEach-Object { $coverage.Full[$_] } | Select-Object -Unique)
         $expected = 'Policies that are on require MFA with the ''Require multifactor authentication'' grant control (or block) for B2B collaboration guest users and other external users, on all resources, for all tenants and without a condition that narrows them. An authentication strength does not count for these types.'
         if ($missing.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "B2B collaboration guest users and other external users have to do MFA on all resources, through $(Format-CAInvCount $covering.Count 'policy' 'policies') with 'Require multifactor authentication' or a block." -Table $rows -AffectedObjects $used -AffectedObjectType ConditionalAccess -Evidence $used
+            $exclusions = Get-CAInvGuestExclusionCoverage -Entries $entries -Types $types
+            if ($exclusions.Verdict -ne 'Passed') {
+                return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'Not every B2B collaboration guest user and other external user has to do MFA.' -AffectedObjects $used
+            }
+            $rows = Add-CAInvGuestExclusionColumn -Rows $rows -Exclusions $exclusions -Types $types
+            return Complete-CAInvTest -Passed $true -Summary "B2B collaboration guest users and other external users have to do MFA on all resources, through $(Format-CAInvCount $covering.Count 'policy' 'policies') with 'Require multifactor authentication' or a block.$($exclusions.Note)" -Table $rows -AffectedObjects $used -AffectedObjectType ConditionalAccess -Evidence $used
         }
         Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvGuestTypeList $missing) $(if ($missing.Count -eq 1) { 'is' } else { 'are' }) not fully required to do MFA. Those users can reach at least some resources without MFA." -Table $rows -Expected $expected -AffectedObjects $used -AffectedObjectType ConditionalAccess -Evidence $used
     }

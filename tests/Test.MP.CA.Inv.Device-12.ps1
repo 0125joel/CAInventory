@@ -6,23 +6,29 @@ function Test-MpCAInvDevice12 {
     try {
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         # Template: include any device, exclude the platforms the organization supports, block.
-        $candidates = @($policies | Where-Object {
+        $matching = @($policies | Where-Object {
             (Test-CAInvPolicyBlocks $_) -and
             @(Get-CAInvProperty $_ 'conditions.platforms.includePlatforms' @()) -contains 'all' -and
             @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()).Count -gt 0 -and
             @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -notcontains 'all' -and
-            @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All')
         })
+        # Any user target qualifies as compensation for an exclusion; only an all-users policy counts as coverage.
+        $qualifying = @($matching | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) })
+        $candidates = @($matching | Where-Object { @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' })
         $enforced = @($candidates | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) })
         if ($enforced.Count -eq 0) {
             $why = if ($candidates.Count -gt 0) { "$(Format-CAInvCount $candidates.Count 'matching policy' 'matching policies') $(if ($candidates.Count -eq 1) { 'exists' } else { 'exist' }) but none is on (report-only or off)" } else { 'no matching policy exists' }
             $rows = @($candidates | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; $row | Add-Member -NotePropertyName 'Excluded platforms' -NotePropertyValue @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -PassThru })
             return Complete-CAInvTest -Passed $false -Summary "Access from unknown and unsupported device platforms is not blocked: $why." -Table $rows -Expected 'An enabled policy for all users and all resources that includes any device platform, excludes the platforms you support and blocks access.' -AffectedObjects $candidates -AffectedObjectType ConditionalAccess -Evidence $candidates
         }
+        $exclusions = Get-CAInvExclusionCoverage -Policies $qualifying
+        if ($exclusions.Verdict -ne 'Passed') {
+            return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'Unknown and unsupported device platforms are not blocked for every user.' -AffectedObjects $enforced
+        }
         $excluded = @($enforced | ForEach-Object { Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @() } | Sort-Object -Unique)
-        $rows = @($enforced | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; $row | Add-Member -NotePropertyName 'Excluded platforms' -NotePropertyValue @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -PassThru })
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $enforced.Count 'enabled policy' 'enabled policies') block$(if ($enforced.Count -eq 1) { 's' }) every device platform except $($excluded -join ', ') for all users on all resources." -Table $rows -AffectedObjects $enforced -AffectedObjectType ConditionalAccess -Evidence $enforced
+        $rows = if ($exclusions.Rows.Count -gt 0) { $exclusions.Rows } else { @($enforced | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; $row | Add-Member -NotePropertyName 'Excluded platforms' -NotePropertyValue @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -PassThru }) }
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $enforced.Count 'enabled policy' 'enabled policies') block$(if ($enforced.Count -eq 1) { 's' }) every device platform except $($excluded -join ', ') for all users on all resources.$($exclusions.Note)" -Table $rows -AffectedObjects $enforced -AffectedObjectType ConditionalAccess -Evidence $enforced
     }
     catch { Complete-CAInvTest -Investigate -Summary "Device platform blocking could not be assessed: $($_.Exception.Message)" }
 }
