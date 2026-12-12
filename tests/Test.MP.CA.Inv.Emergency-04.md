@@ -4,12 +4,12 @@ A CA exclusion does not automatically stop a registration campaign (proof-up). T
 
 **How to read the result**
 - **Passed:** the registration campaign is disabled, or every configured emergency account is directly excluded or outside the campaign targeting.
-- **Investigate:** an account is not directly excluded and is targeted directly or through a nested group (state `default` counts as all users); the campaign state is unknown or missing; a Graph read fails.
+- **Investigate:** an account is not directly excluded and is targeted directly or through a nested group (state `default` counts as all users only without include targets, as in Auth-09; with include targets those targets decide); the campaign state or targeting is unknown or missing; a Graph read fails.
 - **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn).
 
 **Needs:** Graph (`users/{id}`, `policies/authenticationMethodsPolicy` (beta), `groups/{id}/members` and `groups/{id}/transitiveMembers` for targeted groups). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
 
-**Not proven:** a Passed result does not approve any other registration flow. Whether the campaign actually blocks proof-up depends on the method and flow, so an Investigate result is not a proven gap. State `default` means Microsoft-managed: Microsoft decides whom the campaign targets, and this check treats every user as in scope. Nested group membership in a campaign exclusion is not documented as honored, so only a direct exclusion counts.
+**Not proven:** a Passed result does not approve any other registration flow. Whether the campaign actually blocks proof-up depends on the method and flow, so an Investigate result is not a proven gap. State `default` means Microsoft-managed: without include targets Microsoft decides whom the campaign targets, and this check treats every user as in scope; with include targets only those targets count. Nested group membership in a campaign exclusion is not documented as honored, so only a direct exclusion counts.
 
 <!--- Results --->
 %TestResult%

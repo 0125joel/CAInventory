@@ -6,21 +6,19 @@ function Test-MpCAInvEmergency04 {
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
         if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.' }
-        $policies = @(Read-CAInvGraph -Uri 'policies/authenticationMethodsPolicy')
-        if ($policies.Count -ne 1) { throw 'Authentication methods policy was not returned.' }
-        $campaign = Get-CAInvProperty -InputObject $policies[0] -Path 'registrationEnforcement.authenticationMethodsRegistrationCampaign' -Default $null
-        if (-not $campaign) { throw 'Registration campaign configuration absent from the policy response.' }
-        $state = [string](Get-CAInvProperty -InputObject $campaign -Path 'state' -Default '')
-        if ($state -eq 'disabled') { return Complete-CAInvTest -Passed $true -Summary 'The registration campaign is off, so it cannot ask the emergency accounts to register a method.' -Evidence $campaign }
-        if ($state -notin @('enabled','default')) { throw "Unknown registration campaign state: $state." }
-        $include = @(Get-CAInvProperty -InputObject $campaign -Path 'includeTargets' -Default @())
-        $exclude = @(Get-CAInvProperty -InputObject $campaign -Path 'excludeTargets' -Default @())
+        $campaign = Read-CAInvRegistrationCampaign
+        $state = $campaign.State
+        if ($state -eq 'disabled') { return Complete-CAInvTest -Passed $true -Summary 'The registration campaign is off, so it cannot ask the emergency accounts to register a method.' -Evidence $campaign.Raw }
+        $include = @($campaign.Include)
+        $exclude = @($campaign.Exclude)
+        # Same semantics as Auth-09: a Microsoft-managed campaign targets all users only without include targets.
+        $microsoftManaged = $state -eq 'default' -and $include.Count -eq 0
         $includeGroups = @($include | Where-Object { $_.targetType -eq 'group' -and $_.id -ne 'all_users' } | ForEach-Object id)
         $excludeGroups = @($exclude | Where-Object targetType -eq group | ForEach-Object id)
         $direct = Read-CAInvIdentityMembership -GroupIds @($includeGroups + $excludeGroups) -Direct
         $transitive = Read-CAInvIdentityMembership -GroupIds @($includeGroups + $excludeGroups)
         $evidence = @(foreach ($account in $accounts) {
-            $included = $state -eq 'default' -or 'all_users' -in @($include.id) -or
+            $included = $campaign.AllUsers -or
                 $account.id -in @($include | Where-Object targetType -eq user | ForEach-Object id)
             $nestedInclude = $false
             foreach ($id in $includeGroups) {
@@ -49,7 +47,7 @@ function Test-MpCAInvEmergency04 {
         $affected = @($accounts | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
         $review = @($evidence | Where-Object Review -eq $true)
         if ($review.Count -gt 0) {
-            $campaignScope = if ($state -eq 'default') { ' The campaign is Microsoft-managed, so Microsoft decides whom it targets; this check treats every user as in scope.' } else { '' }
+            $campaignScope = if ($microsoftManaged) { ' The campaign is Microsoft-managed, so Microsoft decides whom it targets; this check treats every user as in scope.' } else { '' }
             return Complete-CAInvTest -Investigate -Summary "$($review.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') can be asked by the registration campaign to register a method, because $(if ($review.Count -eq 1) { 'it is' } else { 'they are' }) targeted and not directly excluded.$campaignScope" -Table $rows -Expected 'The registration campaign is off, or every emergency account is excluded from it directly (as a user or through a group the campaign excludes).' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
         Complete-CAInvTest -Passed $true -Summary "Every emergency account is directly excluded from the registration campaign or not targeted by it." -Table $rows -Evidence $evidence
