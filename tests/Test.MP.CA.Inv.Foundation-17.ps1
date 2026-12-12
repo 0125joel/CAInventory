@@ -20,8 +20,13 @@ function Test-MpCAInvFoundation17 {
             $rows = @($uncovered | ForEach-Object { [pscustomobject]@{ 'Admin role without coverage' = $roleMap[$_] } } | Sort-Object 'Admin role without coverage')
             return Complete-CAInvTest -Passed $false -Summary "$($uncovered.Count) of $(Format-CAInvCount $roleMap.Count 'admin role') $(if ($uncovered.Count -eq 1) { 'is' } else { 'are' }) not covered by an enabled policy that requires MFA or an authentication strength for Microsoft Admin Portals, so $(if ($uncovered.Count -eq 1) { 'it is' } else { 'they are' }) not protected by your own MFA policy there. A Microsoft-managed policy in report-only does not count." -Table $rows -Expected 'Every one of these admin roles is covered by an enabled policy that targets Microsoft Admin Portals (or All resources) and requires MFA or an authentication strength as its only grant control.' -Evidence $covering
         }
-        $rows = @($covering | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
-        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $roleMap.Count 'admin role') $(if ($roleMap.Count -eq 1) { 'is' } else { 'are' }) covered by $(Format-CAInvCount $covering.Count 'enabled policy' 'enabled policies') that $(if ($covering.Count -eq 1) { 'requires' } else { 'require' }) MFA or an authentication strength for Microsoft Admin Portals." -Table $rows -AffectedObjects $covering -AffectedObjectType ConditionalAccess -Evidence $covering
+        # An all-users policy covers every role, but not the admins it excludes.
+        $exclusions = Get-CAInvExclusionCoverage -Policies $covering
+        if ($exclusions.Verdict -ne 'Passed') {
+            return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'Not every admin has to use MFA for Microsoft Admin Portals.' -AffectedObjects $covering
+        }
+        $rows = if ($exclusions.Rows.Count -gt 0) { $exclusions.Rows } else { @($covering | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ }) }
+        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $roleMap.Count 'admin role') $(if ($roleMap.Count -eq 1) { 'is' } else { 'are' }) covered by $(Format-CAInvCount $covering.Count 'enabled policy' 'enabled policies') that $(if ($covering.Count -eq 1) { 'requires' } else { 'require' }) MFA or an authentication strength for Microsoft Admin Portals.$($exclusions.Note)" -Table $rows -AffectedObjects $covering -AffectedObjectType ConditionalAccess -Evidence $covering
     }
     catch { Complete-CAInvTest -Investigate -Summary "Admin portal MFA could not be assessed: $($_.Exception.Message)" }
 }

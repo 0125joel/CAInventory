@@ -39,7 +39,13 @@ function Test-MpCAInvAuth19 {
 
         $policyRows = @($qualifying | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
         if ($uncovered.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $roleMap.Count 'administrator role') Microsoft recommends for phishing-resistant MFA are covered by an enabled policy that requires a phishing-resistant authentication strength for all resources." -Table $policyRows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
+            # An all-users policy covers every role, but not the administrators it excludes.
+            $exclusions = Get-CAInvExclusionCoverage -Policies $qualifying
+            if ($exclusions.Verdict -ne 'Passed') {
+                return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'Not every administrator has to use phishing-resistant MFA.' -AffectedObjects $qualifying
+            }
+            if ($exclusions.Rows.Count -gt 0) { $policyRows = $exclusions.Rows }
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $roleMap.Count 'administrator role') Microsoft recommends for phishing-resistant MFA are covered by an enabled policy that requires a phishing-resistant authentication strength for all resources.$($exclusions.Note)" -Table $policyRows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
         }
         $names = @($uncovered | ForEach-Object { $roleMap[$_] })
         $rows = @($names | ForEach-Object { [pscustomobject]@{ Role = $_; Issue = 'No enabled policy requires phishing-resistant MFA for this role' } })

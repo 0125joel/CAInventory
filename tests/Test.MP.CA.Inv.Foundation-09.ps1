@@ -5,13 +5,13 @@ function Test-MpCAInvFoundation09 {
     param()
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
-        $candidates = @(foreach ($policy in $policies) {
-            $users = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeUsers' -Default @())
+        # Any user target qualifies as compensation for an exclusion; only an all-users policy is the baseline.
+        $mfaPolicies = @(foreach ($policy in $policies) {
             $controls = @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.builtInControls' -Default @())
             $strength = [bool](Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength.id' -Default '')
             $operator = Get-CAInvProperty -InputObject $policy -Path 'grantControls.operator' -Default 'AND'
             $controlCount = $controls.Count + [int]$strength
-            if ($policy.state -eq 'enabled' -and $users -contains 'All' -and
+            if ($policy.state -eq 'enabled' -and
                 ($controls -contains 'mfa' -or $strength) -and ($operator -ne 'OR' -or $controlCount -le 1)) {
                 $policy
             }
@@ -21,7 +21,7 @@ function Test-MpCAInvFoundation09 {
             'authenticationFlows.transferMethods')
         # The Microsoft template "Require MFA for all users" targets All resources with no other condition, so a
         # policy that narrows the resources or the sign-ins it applies to is not the baseline.
-        $scoped = @(foreach ($policy in $candidates) {
+        $allScoped = @(foreach ($policy in $mfaPolicies) {
             $v = @{}
             foreach ($path in $paths) { $v[$path] = @(Get-CAInvProperty $policy "conditions.$path" @() | Where-Object { $_ -and $_ -ne 'none' }) }
             $reasons = @(
@@ -41,6 +41,7 @@ function Test-MpCAInvFoundation09 {
                 Requires = if (Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength.id' -Default '') { 'Authentication strength' } else { 'MFA' }
             }
         })
+        $scoped = @($allScoped | Where-Object { @(Get-CAInvProperty -InputObject $_.Policy -Path 'conditions.users.includeUsers' -Default @()) -contains 'All' })
         $notBaseline = @($scoped | Where-Object { $_.Reasons.Count })
         $baseline = @($scoped | Where-Object { -not $_.Reasons.Count } | ForEach-Object Policy)
         $expected = 'An enabled policy includes all users, targets All resources with no other condition, and requires MFA or an authentication strength, without an OR alternative that skips it.'
@@ -72,11 +73,16 @@ function Test-MpCAInvFoundation09 {
             })
             return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $baseline.Count 'enabled policy' 'enabled policies') $(if ($baseline.Count -eq 1) { 'requires' } else { 'require' }) MFA for all users on All resources, but every one excludes applications, so sign-ins to those apps skip the baseline." -Table $rows -Expected 'At least one baseline MFA policy has no application exclusions, or each excluded app is deliberate and covered by another MFA policy.' -AffectedObjects $baseline -AffectedObjectType ConditionalAccess -Evidence $baseline
         }
-        $rows = @($scoped | Where-Object { $_.Policy -in $complete } | Sort-Object { $_.Policy.displayName } | ForEach-Object {
+        $qualifying = @($allScoped | Where-Object { -not $_.Reasons.Count -and -not @(Get-CAInvProperty -InputObject $_.Policy -Path 'conditions.applications.excludeApplications' -Default @()).Count } | ForEach-Object Policy)
+        $exclusions = Get-CAInvExclusionCoverage -Policies $qualifying
+        if ($exclusions.Verdict -ne 'Passed') {
+            return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'The MFA baseline does not reach every user.' -AffectedObjects $complete
+        }
+        $rows = if ($exclusions.Rows.Count -gt 0) { $exclusions.Rows } else { @($scoped | Where-Object { $_.Policy -in $complete } | Sort-Object { $_.Policy.displayName } | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_.Policy
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Requires = $_.Requires }
-        })
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $complete.Count 'enabled policy' 'enabled policies') $(if ($complete.Count -eq 1) { 'includes' } else { 'include' }) all users, $(if ($complete.Count -eq 1) { 'targets' } else { 'target' }) All resources without narrowing conditions and $(if ($complete.Count -eq 1) { 'requires' } else { 'require' }) MFA or an authentication strength." -Table $rows -AffectedObjects $complete -AffectedObjectType ConditionalAccess -Evidence $complete
+        }) }
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $complete.Count 'enabled policy' 'enabled policies') $(if ($complete.Count -eq 1) { 'includes' } else { 'include' }) all users, $(if ($complete.Count -eq 1) { 'targets' } else { 'target' }) All resources without narrowing conditions and $(if ($complete.Count -eq 1) { 'requires' } else { 'require' }) MFA or an authentication strength.$($exclusions.Note)" -Table $rows -AffectedObjects $complete -AffectedObjectType ConditionalAccess -Evidence $complete
     }
     catch {
         Complete-CAInvTest -Investigate -Summary "Could not read baseline MFA policy data: $($_.Exception.Message)"
