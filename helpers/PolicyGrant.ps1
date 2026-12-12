@@ -98,17 +98,47 @@ function Test-CAInvPolicyIncludesRoles {
 }
 
 function Get-CAInvUncoveredRoles {
-    # Role template ids from -RoleTemplateIds that no policy in -Policies covers (see Test-CAInvPolicyIncludesRoles).
+    <#
+    .SYNOPSIS
+    The roles from -RoleTemplateIds that the policies in -Policies do not cover, as objects with RoleId, HolderIds
+    and ReadError.
+    .DESCRIPTION
+    A role that no policy includes (Test-CAInvPolicyIncludesRoles) is uncovered as a whole and has no HolderIds.
+    When every policy that includes the role also excludes roles, the active holders of the excluded roles are read
+    (Get-CAInvRoleHolderIds), and when some user is left out by each of those policies, the holders of the role
+    too: a holder that actively holds a role excluded by each of those policies is not covered, and the role is
+    returned with those HolderIds. A role without active holders is covered by the
+    role-level test. When the holders cannot be read, the role is returned with ReadError.
+    #>
     [CmdletBinding()]
-    [OutputType([string[]])]
     param(
         [AllowNull()] [object[]] $Policies,
-        [Parameter(Mandatory)] [string[]] $RoleTemplateIds
+        [Parameter(Mandatory)] [string[]] $RoleTemplateIds,
+        [hashtable] $Membership = @{}
     )
-    @($RoleTemplateIds | Where-Object {
-            $role = $_
-            -not @($Policies | Where-Object { Test-CAInvPolicyIncludesRoles -Policy $_ -RoleTemplateIds @($role) }).Count
-        })
+    foreach ($role in $RoleTemplateIds) {
+        $including = @($Policies | Where-Object { Test-CAInvPolicyIncludesRoles -Policy $_ -RoleTemplateIds @($role) })
+        if ($including.Count -eq 0) {
+            [pscustomobject]@{ RoleId = $role; HolderIds = @(); ReadError = '' }
+            continue
+        }
+        if (@($including | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ }).Count -eq 0 }).Count -gt 0) { continue }
+        try {
+            # Users that every including policy leaves out through an excluded role; only then are the holders read.
+            $dropped = $null
+            foreach ($policy in $including) {
+                $ids = @(foreach ($excluded in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ })) {
+                        Get-CAInvRoleHolderIds -RoleId ([string]$excluded) -Membership $Membership
+                    })
+                $dropped = @(if ($null -eq $dropped) { $ids | Select-Object -Unique } else { $dropped | Where-Object { $_ -in $ids } })
+                if ($dropped.Count -eq 0) { break }
+            }
+            if ($dropped.Count -eq 0) { continue }
+            $left = @(Get-CAInvRoleHolderIds -RoleId $role -Membership $Membership | Where-Object { $_ -in $dropped })
+            if ($left.Count -gt 0) { [pscustomobject]@{ RoleId = $role; HolderIds = $left; ReadError = '' } }
+        }
+        catch { [pscustomobject]@{ RoleId = $role; HolderIds = @(); ReadError = [string]$_.Exception.Message } }
+    }
 }
 
 function Test-CAInvPolicyIncludesApplication {
