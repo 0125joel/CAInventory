@@ -978,7 +978,7 @@
       "category": "Password protection",
       "title": "Smart lockout configuration",
       "reviewQuestion": "Does this smart lockout setting match your risk?",
-      "description": "Checks whether the lockout threshold is at most 10 attempts and the lockout duration at least 60 seconds, Microsoft's own smart lockout defaults. If the tenant setting itself is missing, Microsoft default values apply (which happen to meet these thresholds); hence Review required instead of Ready.",
+      "description": "Checks whether the lockout threshold is at most 10 attempts and the lockout duration at least 60 seconds, Microsoft's own smart lockout defaults. These are defaults, not a Microsoft recommendation; the check uses them as its bar. If the tenant setting itself is missing, Microsoft default values apply (which happen to meet these thresholds); hence Review required instead of Ready.",
       "reliability": "high",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/howto-password-smart-lockout"
