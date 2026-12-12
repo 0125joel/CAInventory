@@ -191,10 +191,12 @@ AADNonInteractiveUserSignInLogs
     if (($end.UtcDateTime - $latest).TotalHours -gt 24) {
         return New-CAInvImpactFallback NotEligible "the newest non-interactive sign-in in workspace $workspaceName is from $($latest.ToString('yyyy-MM-dd HH:mm', $culture)) UTC" $workspaceName
     }
-    # An hour gap inside a day: every hour in which Graph has interactive sign-ins must have non-interactive ones in
-    # the workspace too, because an interactive sign-in is followed by token requests for the apps it opens. An
-    # hour without any means the export may have stopped, and the read falls back to Graph. The last two hours
-    # are not checked: Log Analytics ingestion runs minutes to hours behind (Learn, data ingestion time).
+    # An hour gap inside a day: every hour in which Graph has successful interactive sign-ins must have
+    # non-interactive ones in the workspace too, because a successful interactive sign-in is followed by token
+    # requests for the apps it opens. A failed one (a wrong password, a blocked or interrupted sign-in, a password
+    # spray at night) gets no tokens, so it proves nothing and is not counted. An hour without any means the export
+    # may have stopped, and the read falls back to Graph. The last two hours are not checked: Log Analytics
+    # ingestion runs minutes to hours behind (Learn, data ingestion time).
     if (-not $PSBoundParameters.ContainsKey('InteractiveRows')) {
         $InteractiveRows = try { @(Read-CAInvSignIn) } catch {
             return New-CAInvImpactFallback NotEligible "the interactive sign-ins, needed to prove the export ran every hour, could not be read ($($_.Exception.Message))" $workspaceName
@@ -204,14 +206,17 @@ AADNonInteractiveUserSignInLogs
     $graphHours = @{}
     foreach ($signIn in @($InteractiveRows)) {
         if ($null -eq $signIn) { continue }
+        $status = $signIn.status
+        if ($null -eq $status -or [string]$status.errorCode -ne '0') { continue }
         $when = ConvertTo-CAInvUtcDate $signIn.createdDateTime
         if ($null -eq $when -or $when -lt $start.UtcDateTime -or $when -ge $checkUntil) { continue }
-        $graphHours[[int][Math]::Floor(($when - $start.UtcDateTime).TotalHours)] = 1 + [int]$graphHours[[int][Math]::Floor(($when - $start.UtcDateTime).TotalHours)]
+        $hourIndex = [int][Math]::Floor(($when - $start.UtcDateTime).TotalHours)
+        $graphHours[$hourIndex] = 1 + [int]$graphHours[$hourIndex]
     }
     foreach ($index in @($graphHours.Keys | Sort-Object)) {
         if ([long]$hours[$index] -eq 0) {
             $hourText = $start.AddHours($index).ToString('yyyy-MM-dd HH:mm', $culture)
-            return New-CAInvImpactFallback NotEligible "workspace $workspaceName has no non-interactive sign-ins in the hour from $hourText UTC, while Graph has $($graphHours[$index]) interactive ones then, so a gap in the export cannot be ruled out" $workspaceName
+            return New-CAInvImpactFallback NotEligible "workspace $workspaceName has no non-interactive sign-ins in the hour from $hourText UTC, while Graph has $($graphHours[$index]) successful interactive ones then, so a gap in the export cannot be ruled out" $workspaceName
         }
     }
     # A day without a single token refresh does not happen in a tenant with users; it means the export stopped.
@@ -351,7 +356,26 @@ function Invoke-CAInvImpactQuery {
     }
     $sent.Enqueue([datetime]::UtcNow)
     $Budget.Count++
-    , @(Read-CAInvLogAnalytics -Query $Query)
+    # A throttled or briefly unavailable service is asked again: giving up would read the whole window from
+    # Graph, which takes most of an hour in a busy tenant. Size and time limits are not retried here; the caller
+    # splits the slice for those.
+    $retries = if ($Budget.ContainsKey('Retries')) { [int]$Budget.Retries } else { 3 }
+    for ($attempt = 0; ; $attempt++) {
+        try { return , @(Read-CAInvLogAnalytics -Query $Query) }
+        catch {
+            $message = [string]$_.Exception.Message
+            $status = 0
+            $response = $_.Exception.Response
+            if ($null -ne $response) { try { $status = [int]$response.StatusCode } catch { $status = 0 } }
+            $transient = $status -in @(429, 500, 502, 503, 504) -or ($status -eq 0 -and $message -match '\b(429|502|503|504)\b|TooManyRequests|ServiceUnavailable|BadGateway|GatewayTimeout')
+            if (-not $transient -or $attempt -ge $retries) { throw }
+            $delay = 5 * [Math]::Pow(2, $attempt)
+            if ($null -ne $response) {
+                try { $after = $response.Headers.RetryAfter; if ($null -ne $after -and $null -ne $after.Delta) { $delay = [Math]::Ceiling($after.Delta.TotalSeconds) } } catch { }
+            }
+            Start-Sleep -Seconds ([int][Math]::Min([Math]::Max($delay, 1), 60))
+        }
+    }
 }
 
 function New-CAInvImpactSignInQuery {

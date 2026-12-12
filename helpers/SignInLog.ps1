@@ -104,7 +104,7 @@ function Read-CAInvSignInSlice {
     5 requests per 10 seconds per app and tenant (Learn, throttling-limits, identity and access reports). Each slice
     has at most one request in flight and a page takes far longer than 10 seconds, so five slices stay at or under
     that budget; a 429 that still comes (another app reading the same tenant) is honoured, not fought. A page that
-    gets 429, 503 or 504 is retried up to five times, after Retry-After or 5 seconds; a page that times out
+    gets 429, 500, 502, 503 or 504 is retried up to five times, after Retry-After or 5 seconds; a page that times out
     (300 s in the Graph SDK) is asked again up to twice. A slice that still fails stops
     the read with an error; no partial result is returned.
 
@@ -198,13 +198,16 @@ function Read-CAInvSignInSlice {
                             $message = [string]$failure.Exception.Message
                             if ($message -match '\b429\b|TooManyRequests') { $status = 429 }
                             elseif ($message -match '\b503\b|ServiceUnavailable') { $status = 503 }
+                            elseif ($message -match '\b502\b|BadGateway') { $status = 502 }
                             elseif ($message -match '\b504\b|GatewayTimeout') { $status = 504 }
                             # The Graph SDK gives up on a page after 300 s (HttpClient.Timeout) and throws a
                             # cancellation without a response. A busy tenant's non-interactive log hits that on
                             # a slow page (measured); asking for the same page again usually returns it.
                             elseif ($message -match 'HttpClient\.Timeout|timed out|TaskCanceled') { $status = 408 }
                         }
-                        if ($status -notin @(408, 429, 503, 504)) { throw $failure }
+                        # 500 and 502 included: the reporting API returns them now and then for a page that
+                        # works when asked again, and one such page would otherwise fail the whole read.
+                        if ($status -notin @(408, 429, 500, 502, 503, 504)) { throw $failure }
                         # Timeouts have their own, smaller budget, so earlier 429s do not use it up.
                         if ($status -eq 408) { if ($timeouts -ge $slice.MaxTimeoutRetries) { throw $failure }; $timeouts++ }
                         elseif ($attempt -ge $slice.MaxRetries) { throw $failure }
