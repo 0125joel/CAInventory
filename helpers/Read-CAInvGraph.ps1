@@ -175,7 +175,14 @@ function Read-CAInvEmergencyAccount {
     foreach ($identifier in $identifiers) {
         $escaped = [uri]::EscapeDataString([string]$identifier)
         # The default user projection omits accountEnabled and onPremisesSyncEnabled.
-        $resolved = @(Read-CAInvGraph -Uri "users/$escaped" -QueryParameters @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled' })
+        try {
+            $resolved = @(Read-CAInvGraph -Uri "users/$escaped" -QueryParameters @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled' })
+        } catch {
+            if (Test-CAInvGraphNotFound $_) {
+                throw "The configured emergency account '$identifier' does not exist in this tenant. Check CAInventory.EmergencyAccountUpn and CAInventory.EmergencyAccountId in maester-config.json."
+            }
+            throw
+        }
         if ($resolved.Count -ne 1 -or -not (Get-CAInvProperty $resolved[0] 'id')) {
             throw "The configured emergency account '$identifier' could not be resolved."
         }
