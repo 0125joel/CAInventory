@@ -246,7 +246,7 @@ function Get-CAInvUserCoverage {
     whose coverage depends on a read that failed is Investigate, never Passed.
     -Narrowed are the policies that would meet the check but apply to only part of the sign-ins: for an uncovered
     user they are named, using only groups already read for -Policies. -Roles maps user ids to their admin roles and
-    adds a Roles column.
+    adds a Roles column. -GuestTypeColumn adds a first column with the guest type of each user.
     .OUTPUTS
     Verdict, Total, Covered, Rows (uncovered, unknown, allowed users and deleted groups), Evidence, Summary (for
     Failed and Investigate), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
@@ -258,7 +258,8 @@ function Get-CAInvUserCoverage {
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Narrowed,
         [string[]] $Allow = @(),
-        [hashtable] $Roles = @{}
+        [hashtable] $Roles = @{},
+        [switch] $GuestTypeColumn
     )
     $Policies = @($Policies | Where-Object { $_ })
     $Users = @($Users | Where-Object { $_ })
@@ -266,7 +267,7 @@ function Get-CAInvUserCoverage {
     $groups = @{}
     $roleSets = @{}
     $scopes = @(foreach ($policy in $Policies) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roleSets })
-    $needsType = @($scopes | Where-Object { $_.IncludeAllGuests -or $_.ExcludeAllGuests -or $_.IncludeTypes.Count -gt 0 -or $_.ExcludeTypes.Count -gt 0 }).Count -gt 0
+    $needsType = $GuestTypeColumn -or @($scopes | Where-Object { $_.IncludeAllGuests -or $_.ExcludeAllGuests -or $_.IncludeTypes.Count -gt 0 -or $_.ExcludeTypes.Count -gt 0 }).Count -gt 0
 
     $covered = 0
     $firstCover = @{}
@@ -370,7 +371,9 @@ function Get-CAInvUserCoverage {
             }
         }
         $result = switch ($item.Status) { 'Uncovered' { 'Not covered' } 'Unknown' { 'Unknown' } default { 'Allowed' } }
-        $row = [ordered]@{ User = Format-CAInvUserName $item.User }
+        $row = [ordered]@{}
+        if ($GuestTypeColumn) { $row['Guest type'] = $(if ($item.GuestType) { $typeNames[$item.GuestType] } else { 'Member' }) }
+        $row['User'] = Format-CAInvUserName $item.User
         if ($Roles.Count -gt 0) { $row['Roles'] = [string]$Roles[$item.Id] }
         $row['Result'] = $result
         $row['Why'] = $why
@@ -378,7 +381,9 @@ function Get-CAInvUserCoverage {
         if ($evidence.Count -lt 500) { $evidence.Add([pscustomobject]@{ Id = $item.Id; UserPrincipalName = [string]$item.User.userPrincipalName; Result = $result; Why = $why }) }
     }
     foreach ($groupId in $gone) {
-        $row = [ordered]@{ User = "$($groupNames[$groupId]) (group)" }
+        $row = [ordered]@{}
+        if ($GuestTypeColumn) { $row['Guest type'] = '' }
+        $row['User'] = "$($groupNames[$groupId]) (group)"
         if ($Roles.Count -gt 0) { $row['Roles'] = '' }
         $row['Result'] = 'Ignored'
         $row['Why'] = 'Group no longer exists (see MP.CA.Inv.Foundation-05), so it includes and excludes nobody'
