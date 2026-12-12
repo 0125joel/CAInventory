@@ -39,8 +39,8 @@ function Test-MpCAInvAuth19 {
 
         $policyRows = @($qualifying | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
         if ($uncovered.Count -eq 0) {
-            # An all-users policy covers every role, but not the administrators it excludes.
-            $exclusions = Get-CAInvExclusionCoverage -Policies $qualifying
+            # An all-users policy covers every role, but not the administrators it excludes; this check measures administrators only.
+            $exclusions = Get-CAInvExclusionCoverage -Policies $qualifying -AdminRoleIds @($roleMap.Keys)
             if ($exclusions.Verdict -ne 'Passed') {
                 return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'Not every administrator has to use phishing-resistant MFA.' -AffectedObjects $qualifying
             }
