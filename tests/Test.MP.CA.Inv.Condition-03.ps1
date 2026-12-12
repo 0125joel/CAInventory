@@ -10,8 +10,9 @@ function Test-MpCAInvCondition03 {
             $policy = $_
             @($controls | Where-Object { Get-CAInvProperty $policy "sessionControls.$_.isEnabled" $false }).Count -gt 0
         })
+        $expected = 'Decide how long a session should last and set sign-in frequency or a persistent browser session in the policies that need it.'
         if ($withControls.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'No policy sets a session control, so every session lasts as long as the defaults allow.' -Expected 'Decide how long a session should last and set sign-in frequency or a persistent browser session in the policies that need it.'
+            return Complete-CAInvTest -Investigate -Summary 'No policy sets a session control, so every session lasts as long as the defaults allow.' -Expected $expected
         }
         function Get-SessionText($Policy) {
             $parts = [System.Collections.Generic.List[string]]::new()
@@ -33,11 +34,20 @@ function Test-MpCAInvCondition03 {
         }
         $rows = @($withControls | Sort-Object @{ Expression = { $_.state -ne 'enabled' } }, displayName | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_
-            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Session controls' = Get-SessionText $_ }
+            [pscustomobject]@{
+                Policy = $row.Policy; State = $row.State; 'Session controls' = Get-SessionText $_
+                Counted = $(if ($_.state -eq 'enabled') { 'Yes' } else { 'No, the policy is not on' })
+            }
         })
-        $on = @($withControls | Where-Object { $_.state -eq 'enabled' }).Count
+        # Only an enabled policy applies its session controls; off and report-only policies are shown but not counted.
+        $on = @($withControls | Where-Object { $_.state -eq 'enabled' })
+        $off = $withControls.Count - $on.Count
         $slim = @($withControls | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName; state = $_.state; sessionControls = $_.sessionControls } })
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $withControls.Count 'policy' 'policies') set session controls, so they decide how long users stay signed in. $on of them $(if ($on -eq 1) { 'is' } else { 'are' }) on." -Table $rows -AffectedObjects $withControls -AffectedObjectType ConditionalAccess -Evidence $slim
+        if ($on.Count -eq 0) {
+            return Complete-CAInvTest -Investigate -Summary "No enabled policy sets a session control, so every session lasts as long as the defaults allow. $(Format-CAInvCount $off 'policy' 'policies') $(if ($off -eq 1) { 'sets' } else { 'set' }) one but $(if ($off -eq 1) { 'is' } else { 'are' }) off or report-only, so $(if ($off -eq 1) { 'it is' } else { 'they are' }) not counted." -Table $rows -Expected $expected -AffectedObjects $withControls -AffectedObjectType ConditionalAccess -Evidence $slim
+        }
+        $offText = if ($off -gt 0) { " $(Format-CAInvCount $off 'other policy' 'other policies') $(if ($off -eq 1) { 'sets' } else { 'set' }) one but $(if ($off -eq 1) { 'is' } else { 'are' }) off or report-only, so $(if ($off -eq 1) { 'it is' } else { 'they are' }) not counted." } else { '' }
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $on.Count 'enabled policy' 'enabled policies') $(if ($on.Count -eq 1) { 'sets' } else { 'set' }) session controls, so $(if ($on.Count -eq 1) { 'it decides' } else { 'they decide' }) how long users stay signed in.$offText" -Table $rows -AffectedObjects $withControls -AffectedObjectType ConditionalAccess -Evidence $slim
     }
     catch { Complete-CAInvTest -Investigate -Summary "Session controls could not be read: $($_.Exception.Message)" }
 }

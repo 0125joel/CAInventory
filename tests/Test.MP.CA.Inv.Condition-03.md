@@ -3,12 +3,12 @@ Summarizes the session controls from the CA policies: sign-in frequency, persist
 **Review question:** Do these session settings match how long a session should last?
 
 **How to read the result**
-- **Passed:** at least one policy, in any state (the finding lists them in plain words), has `signInFrequency`, `persistentBrowser`, `applicationEnforcedRestrictions` or `cloudAppSecurity` enabled as a session control.
-- **Investigate:** no policy has one of these session controls, or the policies could not be read.
+- **Passed:** at least one enabled policy has `signInFrequency`, `persistentBrowser`, `applicationEnforcedRestrictions` or `cloudAppSecurity` enabled as a session control. The finding lists them in plain words. Policies that are off or report-only and set a session control are listed too, marked as not counted.
+- **Investigate:** no enabled policy has one of these session controls (policies that are off or report-only are listed as not counted), or the policies could not be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 
-**Not proven:** enforcement, because non-enabled policies are included.
+**Not proven:** that the session controls fit the users and apps the policy targets, or that the values are right for the organization. Only enabled policies count; a policy that is off or report-only applies no session control.
 
 <!--- Results --->
 %TestResult%
