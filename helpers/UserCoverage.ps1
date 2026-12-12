@@ -89,15 +89,13 @@ function ConvertTo-CAInvUserScope {
     .DESCRIPTION
     Groups go into -Groups (id -> Set, Gone, Error) through Get-CAInvGroupMemberSet and roles into -Roles (id -> Set,
     Error) through Get-CAInvRoleHolderIds, both read once per run. A read error is kept in the entry, so only the
-    users it affects become unknown. -NoGroupRead leaves a group that is not in -Groups yet unread: a policy that
-    should not cause reads (a narrowed one) then cannot prove anything through that group.
+    users it affects become unknown.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [object] $Policy,
         [Parameter(Mandatory)] [hashtable] $Groups,
-        [Parameter(Mandatory)] [hashtable] $Roles,
-        [switch] $NoGroupRead
+        [Parameter(Mandatory)] [hashtable] $Roles
     )
     $users = Get-CAInvProperty -InputObject $Policy -Path 'conditions.users' -Default $null
     $includeUsers = @(Get-CAInvScopeValue -Users $users -Name 'includeUsers')
@@ -107,7 +105,7 @@ function ConvertTo-CAInvUserScope {
     $includeRoles = @(Get-CAInvScopeValue -Users $users -Name 'includeRoles')
     $excludeRoles = @(Get-CAInvScopeValue -Users $users -Name 'excludeRoles')
     foreach ($groupId in @($includeGroups + $excludeGroups)) {
-        if ($Groups.ContainsKey($groupId) -or $NoGroupRead) { continue }
+        if ($Groups.ContainsKey($groupId)) { continue }
         try {
             $members = Get-CAInvGroupMemberSet -GroupId $groupId
             $Groups[$groupId] = @{ Set = $members.Ids; Gone = $members.Gone; Error = '' }
@@ -169,23 +167,28 @@ function Test-CAInvUserInScope {
         [Parameter(Mandatory)] [hashtable] $Roles
     )
     $unknown = $null
-    if ($Scope.ExcludeUsers.Contains($UserId)) { return [pscustomobject]@{ State = 'Excluded'; Via = 'user'; Id = $UserId } }
-    if ($GuestType) {
-        if ($Scope.ExcludeAllGuests) { return [pscustomobject]@{ State = 'Excluded'; Via = 'guest type'; Id = $GuestType } }
-        if ($GuestType -in $Scope.ExcludeTypes) {
-            if ($Scope.ExcludeAllTenants -or $GuestType -eq 'internalGuest') { return [pscustomobject]@{ State = 'Excluded'; Via = 'guest type'; Id = $GuestType } }
-            $unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'tenant'; Id = $GuestType }
+    $excluded = $null
+    if ($Scope.ExcludeUsers.Contains($UserId)) { $excluded = [pscustomobject]@{ State = 'Excluded'; Via = 'user'; Id = $UserId } }
+    if (-not $excluded -and $GuestType) {
+        if ($Scope.ExcludeAllGuests) { $excluded = [pscustomobject]@{ State = 'Excluded'; Via = 'guest type'; Id = $GuestType } }
+        elseif ($GuestType -in $Scope.ExcludeTypes) {
+            if ($Scope.ExcludeAllTenants -or $GuestType -eq 'internalGuest') { $excluded = [pscustomobject]@{ State = 'Excluded'; Via = 'guest type'; Id = $GuestType } }
+            else { $unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'tenant'; Id = $GuestType } }
         }
     }
-    foreach ($groupId in $Scope.ExcludeGroups) {
-        $info = $Groups[$groupId]
-        if ($null -eq $info -or $info.Error) { if (-not $unknown) { $unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'group'; Id = $groupId } }; continue }
-        if ($info.Set.Contains($UserId)) { return [pscustomobject]@{ State = 'Excluded'; Via = 'group'; Id = $groupId } }
+    if (-not $excluded) {
+        foreach ($groupId in $Scope.ExcludeGroups) {
+            $info = $Groups[$groupId]
+            if ($null -eq $info -or $info.Error) { if (-not $unknown) { $unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'group'; Id = $groupId } }; continue }
+            if ($info.Set.Contains($UserId)) { $excluded = [pscustomobject]@{ State = 'Excluded'; Via = 'group'; Id = $groupId }; break }
+        }
     }
-    foreach ($roleId in $Scope.ExcludeRoles) {
-        $info = $Roles[$roleId]
-        if ($null -eq $info -or $info.Error) { if (-not $unknown) { $unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'role'; Id = $roleId } }; continue }
-        if ($info.Set.Contains($UserId)) { return [pscustomobject]@{ State = 'Excluded'; Via = 'role'; Id = $roleId } }
+    if (-not $excluded) {
+        foreach ($roleId in $Scope.ExcludeRoles) {
+            $info = $Roles[$roleId]
+            if ($null -eq $info -or $info.Error) { if (-not $unknown) { $unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'role'; Id = $roleId } }; continue }
+            if ($info.Set.Contains($UserId)) { $excluded = [pscustomobject]@{ State = 'Excluded'; Via = 'role'; Id = $roleId }; break }
+        }
     }
 
     $maybe = $null
@@ -208,6 +211,8 @@ function Test-CAInvUserInScope {
             if ($info.Set.Contains($UserId)) { $included = $true; break }
         }
     }
+    # An exclusion is only reported for a policy that includes the user (or may): it decides nothing otherwise.
+    if ($excluded) { if ($included -or $maybe) { return $excluded }; return [pscustomobject]@{ State = 'NotIncluded'; Via = ''; Id = '' } }
     if ($included) {
         if ($unknown) { return $unknown }
         return [pscustomobject]@{ State = 'Covered'; Via = ''; Id = '' }
@@ -309,11 +314,11 @@ function Get-CAInvUserCoverage {
         }
     }
 
-    # Name the narrowed policies that would cover an uncovered user, without reading groups for them.
+    # Name the narrowed policies that would cover an uncovered user. Their groups are read only now, once per run.
     $uncoveredItems = @($open | Where-Object Status -eq 'Uncovered')
     $narrowedUsed = [System.Collections.Generic.List[string]]::new()
     if ($uncoveredItems.Count -gt 0 -and $Narrowed.Count -gt 0) {
-        $narrowScopes = @(foreach ($policy in $Narrowed) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roleSets -NoGroupRead })
+        $narrowScopes = @(foreach ($policy in $Narrowed) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roleSets })
         foreach ($item in $uncoveredItems) {
             $item.Narrowed = @(foreach ($scope in $narrowScopes) {
                     if ((Test-CAInvUserInScope -Scope $scope -UserId $item.Id -GuestType $item.GuestType -Groups $groups -Roles $roleSets).State -eq 'Covered') {
