@@ -2,6 +2,40 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## 0.3.1
+
+Checks that pass only when the result is true. The coverage checks now judge every user instead of one all-users policy, and several checks that passed too easily now test what they say.
+
+- Validated with `Test-MtPack` (valid, `Low` risk), the local Pester regression suite with no known failures, an independent review of every change, and end-to-end runs in a test tenant and a production tenant, checked against the raw Graph data.
+
+### Added
+
+- `CAInventory.ReportOnlyMinimumDays` (default 14, 1 to 30): on the Policy impact page, a report-only policy with no impact that has been in report-only for fewer days, or since an unknown date, shows **too short to judge** instead of looking ready to switch on.
+
+### Changed
+
+- **Coverage per user.** `Foundation-09`, `-16`, `-17`, `Auth-19`, `Identity-21`, `-22`, `-23`, `Condition-07` and `Device-12` used to pass on any enabled policy for all users, whoever it excluded. They now judge each user: a user is covered when at least one enabled policy that meets the check, without narrowing conditions, includes the user (all users, directly, through a group, through an actively held role or through the guest type) and does not exclude them, because exclude wins over include (Microsoft Learn). So a tenant built on personas or groups passes as well as one built on All users, as long as everyone ends up covered. Population: all enabled users for `Foundation-09`, `-16`, `Identity-22`, `Condition-07` and `Device-12`; every active holder of the admin roles for `Foundation-17` and `Auth-19`; guest users for `Identity-21` and `-23`, and guest types without a user object per type. Uncovered emergency accounts and Directory Synchronization Accounts holders are allowed. Anyone else uncovered fails the check and is named; without configured emergency accounts it gives Investigate. A user whose coverage depends on a failed read never counts as covered. Users, group members and role holders are read once per run and shared between checks. Basis: Microsoft Learn on users and groups and emergency access, Zero Trust ("an exclusion group as a temporary solution only").
+- `Foundation-09` also requires All resources and no narrowing condition (platform, location, client apps, risk, device filter, authentication flows), as in the Microsoft template "Require MFA for all users". Excluded apps and an application filter in exclude mode give Investigate.
+- `Identity-09` counts every person with Global Administrator, permanent, active and eligible, groups included: fewer than five passes, five or more fails. Microsoft recommends fewer than five. Title: Number of Global Admins.
+- `Identity-11` tells the PIM authentication context cases apart. With no policy on the context, Entra falls back to plain MFA only as a safety net for a configuration mistake, so it still fails, now with that explanation. A policy that excludes eligible users of the role also fails.
+- `Device-03` passes only when every managed device is compliant; otherwise Investigate with the percentage and the devices.
+- `Device-07` fails above 10 devices per user (CIS Microsoft 365 Foundations Benchmark 5.1.4.2; Microsoft's default is 50).
+- `Condition-12` passes when Global Secure Access signaling for Conditional Access is enabled. It could not pass before.
+- `Emergency-08` passes only when every emergency account has a permanent Global Administrator assignment, not one of them.
+- `Device-06`, `Foundation-11` and `Auth-17` say where their values come from: Microsoft's defaults, the documented limit of 240 policies, or the pack's own margin.
+
+### Fixed
+
+- `Emergency-03` and `Foundation-10` counted every enabled policy, also policies that do not include the emergency accounts, such as policies for agents, guests or workload identities. They now count only policies that include the account.
+- `Condition-03` passed on a session control in a policy that is off or report-only.
+- `Emergency-04` treated a Microsoft-managed registration campaign as covering all users, also when it has include targets (fixed earlier for `Auth-09`).
+- `Foundation-09` looked up app keywords such as `MicrosoftAdminPortals` as an app id.
+- `Foundation-16` and `-17` counted a policy narrowed to, for example, medium sign-in risk as coverage. Narrowed policies no longer count, except the narrowing a check is about (platforms for `Device-12`, authentication flows for `Condition-07`, locations for `Identity-22`).
+- A deleted group that a policy still references (shown as a GUID) gave a false Failed or Investigate. It now includes and excludes nobody.
+- A group with only emergency accounts was not recognised when no emergency accounts were configured.
+- A configured emergency account that does not exist in the tenant gave a bare "NotFound". The checks now name the account and the setting to fix.
+- In the coverage tables, an exclusion is named only for a policy that includes the user; a policy that never included the user no longer shows as "Excluded by". A narrowed policy with an exclude group is now named for an uncovered user too.
+
 ## 0.3.0
 
 A Policy impact page, a target policy set for replacing Conditional Access, and much faster runs in busy tenants.

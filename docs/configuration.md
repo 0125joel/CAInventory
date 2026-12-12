@@ -4,7 +4,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. `Install-MtPack -Sc
 
 ## All settings
 
-The settings table is in the [README](https://github.com/0125joel/CAInventory/blob/v0.3.0/README.md#configuration--settings). The checks themselves always measure the tenant as it is; the target set only changes the two report pages.
+The settings table is in the [README](https://github.com/0125joel/CAInventory/blob/v0.3.1/README.md#configuration--settings). The checks themselves always measure the tenant as it is; the target set only changes the two report pages.
 
 ## Full example
 
