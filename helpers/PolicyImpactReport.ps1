@@ -269,12 +269,14 @@ function Get-CAInvPolicyImpactScript {
 function Get-CAInvPolicyImpactStatus {
     [CmdletBinding()]
     [OutputType([hashtable])]
-    param([string] $Status, [string] $State)
+    param([string] $Status, [string] $State, [AllowNull()] [object] $ReportOnlyDays, [int] $MinimumDays = 14)
     # Returns label, pill class, filter group and sort rank for a policy status.
     switch ($Status) {
         'block' { @{ Label = $(if ($State -eq 'enabled') { 'Blocked' } else { 'Would block' }); Class = 's-fail'; Group = 'block'; Rank = 0 } }
         'prompt' { @{ Label = 'Would prompt'; Class = 's-inv'; Group = 'prompt'; Rank = 1 } }
         'unknown' { @{ Label = 'Unknown result'; Class = 's-inv out'; Group = 'unknown'; Rank = 2 } }
+        'reportonlyshort' { @{ Label = "Report-only for $([int]$ReportOnlyDays) of $MinimumDays days: too short to judge"; Class = 's-skip out'; Group = 'nodata'; Rank = 3 } }
+        'reportonlynostart' { @{ Label = 'Report-only start could not be determined: too short to judge'; Class = 's-skip out'; Group = 'nodata'; Rank = 3 } }
         'short' { @{ Label = 'Too little data'; Class = 's-skip out'; Group = 'nodata'; Rank = 3 } }
         'appprotection' { @{ Label = 'App protection: not testable in report-only'; Class = 's-inv out'; Group = 'unknown'; Rank = 2 } }
         'notest' { @{ Label = 'Cannot be tested in report-only'; Class = 's-skip out'; Group = 'nodata'; Rank = 4 } }
@@ -325,6 +327,8 @@ function New-CAInvPolicyImpactHtml {
     $threshold = Get-CAInvReportValue $Model 'BlockThresholdPercent'
     $threshold = if ($null -eq $threshold) { 10.0 } else { [double]$threshold }
     $thresholdText = $threshold.ToString('0.##', $inv)
+    $minimumDays = Get-CAInvReportValue $Model 'ReportOnlyMinimumDays'
+    $minimumDays = if ($null -eq $minimumDays) { 14 } else { [int]$minimumDays }
 
     $header = Get-CAInvReportHeader -Title 'Policy impact' -Meta $Meta `
         -Source 'Results come from the Conditional Access results in the Entra sign-in logs, not from the MP.CA.Inv tests.' `
@@ -360,6 +364,7 @@ function New-CAInvPolicyImpactHtml {
         $wText = '<b>Window:</b> '
         if ($from -and $to) { $wText += (ConvertTo-CAInvHtmlText "$from to $to") + ' ' }
         if ($null -ne $days) { $wText += '(' + (ConvertTo-CAInvHtmlText $days) + ' days requested)' }
+        $wText += ' &middot; <b>Report-only minimum:</b> ' + $minimumDays + ' days'
         $availRaw = Get-CAInvReportValue $window 'AvailableFrom'
         $fromRaw = Get-CAInvReportValue $window 'From'
         if ($availRaw -and $fromRaw -and (Get-CAInvReportDate $availRaw) -gt (Get-CAInvReportDate $fromRaw)) {
@@ -418,6 +423,9 @@ function New-CAInvPolicyImpactHtml {
         [void]$banners.AppendLine('<div class="callout fail" role="alert"><b>The sign-in logs could not be read:</b> ' + (ConvertTo-CAInvHtmlText $readError) + '<br>Impact is not measured. The policies are listed, but no result on this page means a policy has no impact.</div>')
     }
     $unmatched = @(Get-CAInvReportValue $scope 'Unmatched' @() | Where-Object { $_ })
+    foreach ($note in @(Get-CAInvReportValue $Model 'Notes' @() | Where-Object { $_ })) {
+        [void]$banners.AppendLine('<div class="callout">' + (ConvertTo-CAInvHtmlText $note) + '</div>')
+    }
     if ($unmatched.Count) {
         $list = ($unmatched | ForEach-Object { '<code>' + (ConvertTo-CAInvHtmlText $_) + '</code>' }) -join ', '
         [void]$banners.AppendLine('<div class="callout fail" role="alert"><b>' + $unmatched.Count + ' include or exclude ' + $(if ($unmatched.Count -eq 1) { 'entry' } else { 'entries' }) + ' matched no policy:</b> ' + $list + '. Check the spelling in CAInventory.TargetPolicyInclude and CAInventory.TargetPolicyExclude.</div>')
@@ -428,7 +436,7 @@ function New-CAInvPolicyImpactHtml {
         $state = [string](Get-CAInvReportValue $p 'State' '')
         $status = [string](Get-CAInvReportValue $p 'Status' 'unknown')
         if ($readError) { $status = 'error' }
-        $info = if ($status -eq 'error') { @{ Label = 'Not measured'; Class = 's-skip out'; Group = 'error'; Rank = 0 } } else { Get-CAInvPolicyImpactStatus -Status $status -State $state }
+        $info = if ($status -eq 'error') { @{ Label = 'Not measured'; Class = 's-skip out'; Group = 'error'; Rank = 0 } } else { Get-CAInvPolicyImpactStatus -Status $status -State $state -ReportOnlyDays (Get-CAInvReportValue $p 'ReportOnlyDays') -MinimumDays $minimumDays }
         [pscustomobject]@{ Policy = $p; State = $state; Status = $status; Info = $info
             Blocked = $(if ($readError) { 0 } else { [long](Get-CAInvReportValue $p 'Blocked' 0) }); Prompted = $(if ($readError) { 0 } else { [long](Get-CAInvReportValue $p 'Prompted' 0) })
             Name = [string](Get-CAInvReportValue $p 'Name' '') }
@@ -492,7 +500,7 @@ function New-CAInvPolicyImpactHtml {
         if ($sinceRaw) {
             $since = Get-CAInvReportDate $sinceRaw
             $sinceDays = [int][math]::Floor(($now - $since).TotalDays)
-            $sinceCell = '<td class="num nowrap' + $(if ($sinceDays -lt 7) { ' unk' } else { '' }) + '">' + (ConvertTo-CAInvHtmlText $since.ToString('d MMM yyyy', $inv)) + '<span class="rate">' + $sinceDays + ' days</span></td>'
+            $sinceCell = '<td class="num nowrap' + $(if ($sinceDays -lt 7 -or $row.Status -eq 'reportonlyshort') { ' unk' } else { '' }) + '">' + (ConvertTo-CAInvHtmlText $since.ToString('d MMM yyyy', $inv)) + '<span class="rate">' + $sinceDays + ' days</span></td>'
         }
         else {
             $sinceCell = '<td class="num unk">Unknown</td>'
@@ -557,7 +565,7 @@ function New-CAInvPolicyImpactHtml {
         }
         [void]$legend.Append('</span><span class="viewbar" role="group" aria-label="View"><span class="flabel">View</span><button type="button" class="btn" id="v-pol" aria-pressed="true">Per policy</button><button type="button" class="btn" id="v-usr" aria-pressed="false">Per user</button></span></div>')
 
-        $explain = '<div class="callout" style="max-width:none"><b>Blocked</b> (policy On) = <code>failure</code>: this really happened to the user. <b>Would block</b> (Report-only) = <code>reportOnlyFailure</code>: the user could not have met the policy (no compliant device, blocked location, legacy client). <b>Would prompt</b> = <code>reportOnlyInterrupted</code>: the user would get an extra step (MFA, terms of use) and could probably pass it. A report-only token protection failure with status code 1004, or 1003 on macOS or iOS, also counts as a prompt (only for sign-ins read from Log Analytics; Graph does not return the code): the user upgrades the device registration once at the next sign-in (Microsoft Learn). A policy that is On has no prompt result: a passed prompt is logged as <code>success</code>. <b>Unknown result</b>: Entra could not decide, mostly <code>notEnoughInformationReporting</code> (it lacked the device or other information to evaluate the policy, often with error 50097), or the log returned a result this pack does not know. It proves neither impact nor no impact; check the sign-ins in Entra. <b>App protection: not testable in report-only</b>: report-only does not run <i>Require app protection policy</i>, so Entra logs <code>reportOnlyFailure</code> even for apps that would pass once the policy is On (Microsoft Learn). The users and apps in scope are listed as unknown, not as a block. A red edge marks a block rate at or above ' + $thresholdText + '% of evaluated sign-ins. Click a policy for its users.</div>'
+        $explain = '<div class="callout" style="max-width:none"><b>Blocked</b> (policy On) = <code>failure</code>: this really happened to the user. <b>Would block</b> (Report-only) = <code>reportOnlyFailure</code>: the user could not have met the policy (no compliant device, blocked location, legacy client). <b>Would prompt</b> = <code>reportOnlyInterrupted</code>: the user would get an extra step (MFA, terms of use) and could probably pass it. A report-only token protection failure with status code 1004, or 1003 on macOS or iOS, also counts as a prompt (only for sign-ins read from Log Analytics; Graph does not return the code): the user upgrades the device registration once at the next sign-in (Microsoft Learn). A policy that is On has no prompt result: a passed prompt is logged as <code>success</code>. <b>Unknown result</b>: Entra could not decide, mostly <code>notEnoughInformationReporting</code> (it lacked the device or other information to evaluate the policy, often with error 50097), or the log returned a result this pack does not know. It proves neither impact nor no impact; check the sign-ins in Entra. <b>App protection: not testable in report-only</b>: report-only does not run <i>Require app protection policy</i>, so Entra logs <code>reportOnlyFailure</code> even for apps that would pass once the policy is On (Microsoft Learn). The users and apps in scope are listed as unknown, not as a block. <b>Too short to judge</b>: a report-only policy without impact seen that has been in report-only for less than ' + $minimumDays + ' days (<code>CAInventory.ReportOnlyMinimumDays</code>), or since a date that could not be determined. No impact seen in that time does not make it ready to switch on. A red edge marks a block rate at or above ' + $thresholdText + '% of evaluated sign-ins. Click a policy for its users.</div>'
 
         $polView = '<section id="polview"><div class="tablewrap"><table id="pol" class="impact"><thead><tr><th class="c-pol">Policy</th><th>State</th><th>Targets</th><th>Requires</th><th class="num">In this state since</th><th class="num">(Would) block</th><th class="num">Would prompt</th><th class="num">Sign-ins evaluated</th><th>Status</th></tr></thead><tbody>' + "`n" + $tb.ToString() + '</tbody></table></div><p class="none" id="polnone" hidden>No policies with the selected status.</p></section>'
 
