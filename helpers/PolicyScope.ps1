@@ -120,6 +120,9 @@ function Test-CAInvPolicyCoversRoleFor {
     .SYNOPSIS
     True when the policy applies to holders of the role and does not exclude the user or group: it includes All
     users or the role, does not exclude the role, and does not exclude the principal directly or through a group.
+    .DESCRIPTION
+    Roles of users are not resolved, so a policy that also excludes a role outside -AdminRoleIds (other than
+    Directory Synchronization Accounts) cannot be proven to apply to the principal and does not count.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -128,9 +131,14 @@ function Test-CAInvPolicyCoversRoleFor {
         [Parameter(Mandatory)] [string] $RoleId,
         [Parameter(Mandatory)] [string] $Id,
         [Parameter(Mandatory)] [ValidateSet('User', 'Group')] [string] $Type,
+        [string[]] $AdminRoleIds = @(),
         [hashtable] $Membership = @{}
     )
     if (-not (Test-CAInvPolicyIncludesRoles -Policy $Policy -RoleTemplateIds @($RoleId))) { return $false }
+    $otherRoles = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object {
+            $_ -and $_ -ne 'd29b2b05-8046-44ba-8758-1e26182fcf32' -and $_ -notin $AdminRoleIds -and $_ -ne $RoleId
+        })
+    if ($otherRoles.Count -gt 0) { return $false }
     $excludeGroups = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { $_ })
     if ($Type -eq 'Group') { return $excludeGroups -notcontains $Id }
     if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeUsers' -Default @()) -contains $Id) { return $false }
@@ -252,7 +260,7 @@ function Get-CAInvExclusionCoverage {
         if (-not $status -and $AdminRoleIds.Count -gt 0 -and $entry.Type -ne 'Role') {
             $others = @($Policies | Where-Object { -not [object]::ReferenceEquals($_, $entry.Policy) })
             $perRole = @(foreach ($roleId in $AdminRoleIds) {
-                    , @($others | Where-Object { Test-CAInvPolicyCoversRoleFor -Policy $_ -RoleId $roleId -Id $entry.Id -Type $entry.Type -Membership $Membership })
+                    , @($others | Where-Object { Test-CAInvPolicyCoversRoleFor -Policy $_ -RoleId $roleId -Id $entry.Id -Type $entry.Type -AdminRoleIds $AdminRoleIds -Membership $Membership })
                 })
             if (@($perRole | Where-Object { $_.Count -eq 0 }).Count -eq 0) {
                 $status = 'AdminCovered'
