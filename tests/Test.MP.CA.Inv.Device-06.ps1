@@ -14,9 +14,9 @@ function Test-MpCAInvDevice06 {
         if ($null -eq $value) { return Complete-CAInvTest -Skipped -Summary 'The compliance check-in threshold was not returned.' }
         $days = [int]::Parse([string]$value)
         if ($days -gt 30) {
-            return Complete-CAInvTest -Investigate -Summary "A device that has not checked in for $days days is still treated as compliant. This check accepts up to 30 days." -Expected 'The compliance status validity period is 30 days or less, or you have decided that the longer period is acceptable.'
+            return Complete-CAInvTest -Investigate -Summary "The compliance status validity period is $days days, above the Microsoft default of 30. A device that stops checking in keeps counting as compliant for up to $days days." -Expected 'The compliance status validity period is at the Microsoft default of 30 days or less, or you have decided that the longer period is acceptable. No published norm sets a stricter value.'
         }
-        Complete-CAInvTest -Passed $true -Summary "A device that has not checked in for $days days is treated as not compliant. This check accepts up to 30 days."
+        Complete-CAInvTest -Passed $true -Summary "The compliance status validity period is $days days, at or below the Microsoft default of 30. A device that has not checked in within $days days is treated as not compliant."
     }
     catch { Complete-CAInvTest -Investigate -Summary "Compliance validity could not be assessed: $($_.Exception.Message)" }
 }

@@ -11,7 +11,7 @@ Install-MtPack 0125joel/CAInventory
 
 How to connect and run is at the top of the [pack page](https://packs.maester.cloud/p/ca.inv).
 
-> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs of 0.3.0 in a test tenant and two production tenants (one with about 500,000 non-interactive sign-ins in 14 days), with an independent review of the changes. The checks of 0.2.0 ran in five tenants. Not a complete readiness or compliance assessment.
+> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs of 0.3.1 in a test tenant and a production tenant, checked against the raw Graph data, with an independent review of every change. 0.3.0 ran in a test tenant and two production tenants (one with about 500,000 non-interactive sign-ins in 14 days). The checks of 0.2.0 ran in five tenants. Not a complete readiness or compliance assessment.
 
 ## Configuration & Settings
 
@@ -19,24 +19,25 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 
 | Setting | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. |
+| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered user gives Investigate. |
 | `EmergencyAccountId` | list | `[]` | Object IDs of the emergency accounts, instead of UPNs. |
 | `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Emergency-06` and `Govern-02`. The test passes for 365 days. |
 | `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Report-only policies in this set count as On on the Rollout waves page. Also limits the Policy impact page. |
 | `TargetPolicyExclude` | list | `[]` | Policies left out of both pages, also when On. Wins over Include. |
 | `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page. |
 | `ImpactBlockThresholdPercent` | number | `10` | 0 to 100. Block rate at which the Policy impact page marks a policy. |
+| `ReportOnlyMinimumDays` | number | `14` | 1 to 30. Days in report-only before the Policy impact page shows no impact instead of too short to judge. |
 | `WorkspaceId` | text | `""` | Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected subscription does not decide. Not the resource ID. |
 | `TenantId` | text | `""` | Expected tenant. Graph and Azure must both connect to it. |
 | `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins for the checks. |
 | `IncludeSensitiveMethodDetails` | true/false | `false` | Lets `Auth-14` read each user's methods. The output lists users. |
 | `AttachReport` | true/false | `true` | `false` leaves the three report pages out. |
 
-Connector, permissions and run options: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.0/docs/configuration.md).
+Connector, permissions and run options: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.1/docs/configuration.md).
 
 ### Emergency accounts
 
-The `Emergency` checks need to know which accounts are your emergency accounts. Use UPNs, object IDs, or both; an account listed in both counts once.
+The `Emergency` checks need to know which accounts are your emergency accounts. The nine coverage checks use them too: an emergency account that no policy covers is allowed, and without this setting an uncovered user gives Investigate instead of Failed. Use UPNs, object IDs, or both; an account listed in both counts once.
 
 ```json
 {
@@ -115,7 +116,7 @@ Some checks cannot be read from the tenant. Record the date you reviewed them; t
 - **Registration & methods**: every member user with registration status and methods, and observed method use.
 - **Policy impact**: per policy, which users it blocked, or would block or prompt in report-only, from interactive and non-interactive sign-ins.
 
-The pages list users. Treat the report as confidential. Details: [report pages](https://github.com/0125joel/CAInventory/blob/v0.3.0/docs/report-pages.md).
+The pages list users. Treat the report as confidential. Details: [report pages](https://github.com/0125joel/CAInventory/blob/v0.3.1/docs/report-pages.md).
 
 ## Test Families & Coverage
 
@@ -131,4 +132,4 @@ The pages list users. Treat the report as confidential. Details: [report pages](
 | Govern | `01, 02, 04, 05` | 4 | Change governance, Microsoft lifecycle dates, test metadata | Graph |
 | Report | `01` | 1 | The three report pages (not a control) | Graph; Log Analytics for the method matrix and, optionally, Policy impact |
 
-Test IDs are `MP.CA.Inv.<Family>-<number>`, for example `MP.CA.Inv.Auth-05`. What the results mean, filtering and framework mappings: [tests](https://github.com/0125joel/CAInventory/blob/v0.3.0/docs/tests.md). Something not working: [troubleshooting](https://github.com/0125joel/CAInventory/blob/v0.3.0/docs/troubleshooting.md).
+Test IDs are `MP.CA.Inv.<Family>-<number>`, for example `MP.CA.Inv.Auth-05`. What the results mean, filtering and framework mappings: [tests](https://github.com/0125joel/CAInventory/blob/v0.3.1/docs/tests.md). Something not working: [troubleshooting](https://github.com/0125joel/CAInventory/blob/v0.3.1/docs/troubleshooting.md).

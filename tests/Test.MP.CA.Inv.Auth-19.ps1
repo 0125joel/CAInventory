@@ -28,23 +28,39 @@ function Test-MpCAInvAuth19 {
         })
 
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
-        $qualifying = @($policies | Where-Object {
+        $requiring = @($policies | Where-Object {
                 (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
                 (Test-CAInvPolicyRequiresMfa -Policy $_ -PhishingResistant -StrengthIds $strengthIds) -and
                 (Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()).Count -eq 0
             })
-        $uncovered = @(Get-CAInvUncoveredRoles -Policies $qualifying -RoleTemplateIds @($roleMap.Keys))
-        $evidence = @($qualifying | ForEach-Object { [pscustomobject]@{ Id = $_.id; Name = $_.displayName } })
-
-        $policyRows = @($qualifying | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
-        if ($uncovered.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $roleMap.Count 'administrator role') Microsoft recommends for phishing-resistant MFA are covered by an enabled policy that requires a phishing-resistant authentication strength for all resources." -Table $policyRows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
+        # A policy that applies to only part of the sign-ins (risk, location, platform and so on) does not count.
+        # Which users a policy targets does not matter: every active holder of these roles must end up covered.
+        $qualifying = @($requiring | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
+        $narrowed = @($requiring | Where-Object { $_ -notin $qualifying })
+        $expected = 'Every enabled user who actively holds one of these roles is included, and not excluded, by an enabled policy that requires the Phishing-resistant MFA authentication strength (or a custom strength with only phishing-resistant methods) for all resources and sets no risk, location, platform, client app, device filter or authentication flow condition. Only configured emergency accounts and Directory Synchronization Accounts may be left out.'
+        if ($qualifying.Count -eq 0 -and $narrowed.Count -gt 0) {
+            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Singular 'requires phishing-resistant MFA' -Plural 'require phishing-resistant MFA'
+            return Complete-CAInvTest -Passed $false -Summary "No enabled policy requires phishing-resistant MFA at every sign-in. $($finding.Summary)" -Table $finding.Rows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence @($narrowed | ForEach-Object { [pscustomobject]@{ Id = $_.id; Name = $_.displayName } })
         }
-        $names = @($uncovered | ForEach-Object { $roleMap[$_] })
-        $rows = @($names | ForEach-Object { [pscustomobject]@{ Role = $_; Issue = 'No enabled policy requires phishing-resistant MFA for this role' } })
-        $summary = "$($uncovered.Count) of $(Format-CAInvCount $roleMap.Count 'administrator role') $(if ($uncovered.Count -eq 1) { 'is' } else { 'are' }) not covered by an enabled policy that requires phishing-resistant MFA for all resources, so a phished password and MFA code is enough to take over those accounts."
-        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every one of these roles is targeted by an enabled policy that requires the Phishing-resistant MFA authentication strength for all resources.' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
+        if ($qualifying.Count -eq 0) {
+            return Complete-CAInvTest -Passed $false -Summary 'No enabled policy requires phishing-resistant MFA for all resources, so a phished password and MFA code is enough to take over an administrator account.' -Expected $expected
+        }
+        $evidence = @($qualifying | ForEach-Object { [pscustomobject]@{ Id = $_.id; Name = $_.displayName } })
+        $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap
+        $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
+        $unreadText = if ($holders.Unread.Count -gt 0) { " The active holders of $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read, so it is not known whether they are covered: $($holders.Unread -join ', ')." } else { '' }
+        if ($coverage.Verdict -ne 'Passed') {
+            $roles = @($coverage.Uncovered | ForEach-Object { $holders.Roles[$_.Id] -split ', ' } | Where-Object { $_ } | Sort-Object -Unique)
+            $roleText = if ($roles.Count -gt 0) { " Roles with uncovered holders: $($roles -join ', ')." } else { '' }
+            $coverage.Summary = "$($coverage.Summary)$roleText$unreadText"
+            return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every administrator has to use phishing-resistant MFA.' -Expected $expected -AffectedObjects $qualifying
+        }
+        if ($holders.Unread.Count -gt 0) {
+            return Complete-CAInvTest -Investigate -Summary "Every administrator that could be read has to use phishing-resistant MFA.$unreadText" -Table $coverage.Rows -Expected 'The active role assignments can be read (roleManagement/directory/roleAssignmentScheduleInstances, permission RoleManagement.Read.Directory).' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
+        }
+        $rows = if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | ForEach-Object { Get-CAInvPolicyRow -Policy $_ }) }
+        Complete-CAInvTest -Passed $true -Summary "Every active holder of the $(Format-CAInvCount $roleMap.Count 'administrator role') Microsoft recommends for phishing-resistant MFA has to use a phishing-resistant authentication strength for all resources, through $(Format-CAInvCount $qualifying.Count 'enabled policy' 'enabled policies').$($coverage.Note)" -Table $rows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Phishing-resistant MFA for administrators could not be checked: $($_.Exception.Message)" -Expected 'The Conditional Access policies, authentication strengths and role list can be read.' }
 }

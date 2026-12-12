@@ -8,6 +8,8 @@ function Get-CAInvImpactSetting {
     <#
     .SYNOPSIS
     Reads and checks CAInventory.ImpactLookbackDays (1 to 30) and CAInventory.ImpactBlockThresholdPercent (0 to 100).
+    CAInventory.ReportOnlyMinimumDays (1 to 30) falls back to 14 when it is not a whole number in range; Notes then
+    says so, for the page to show.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -22,7 +24,14 @@ function Get-CAInvImpactSetting {
     if (-not $isNumber -or $threshold -lt 0 -or $threshold -gt 100) {
         throw 'CAInventory.ImpactBlockThresholdPercent must be a number between 0 and 100.'
     }
-    [pscustomobject]@{ Days = [int]$days; ThresholdPercent = [double]$threshold }
+    $notes = [System.Collections.Generic.List[string]]::new()
+    $minimum = Get-MtSetting -Name 'CAInventory.ReportOnlyMinimumDays' -Default 14
+    $isWholeMinimum = ($minimum -is [int] -or $minimum -is [long]) -or (($minimum -is [double] -or $minimum -is [decimal]) -and [math]::Floor($minimum) -eq $minimum)
+    if (-not $isWholeMinimum -or $minimum -lt 1 -or $minimum -gt 30) {
+        $notes.Add("CAInventory.ReportOnlyMinimumDays is '$minimum', not a whole number of days between 1 and 30, so the default of 14 days is used.")
+        $minimum = 14
+    }
+    [pscustomobject]@{ Days = [int]$days; ThresholdPercent = [double]$threshold; ReportOnlyMinimumDays = [int]$minimum; Notes = [string[]]$notes.ToArray() }
 }
 
 function ConvertTo-CAInvUtcDate {
@@ -328,6 +337,7 @@ function Get-CAInvPolicyImpact {
         [AllowNull()] [AllowEmptyCollection()] [object[]] $NonInteractiveRows,
         [Parameter(Mandatory)] [ValidateRange(1, 30)] [int] $WindowDays,
         [ValidateRange(0, 100)] [double] $BlockThresholdPercent = 10,
+        [ValidateRange(1, 30)] [int] $ReportOnlyMinimumDays = 14,
         [AllowNull()] [object] $TargetSet,
         [datetime] $Now = [datetime]::UtcNow
     )
@@ -508,6 +518,9 @@ function Get-CAInvPolicyImpact {
 
         $userActions = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeUserActions' -Default @() | Where-Object { $_ })
         $servicePrincipals = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.clientApplications.includeServicePrincipals' -Default @() | Where-Object { $_ })
+        # Whole days in report-only, or $null when the start is unknown. Below the minimum, no impact seen does not
+        # mean the policy is ready to switch on: too few sign-ins (monthly users, rare apps) were evaluated.
+        $reportOnlyDays = if ($state -eq 'enabledForReportingButNotEnforced' -and $null -ne $since) { [int][math]::Floor(($Now - $since).TotalDays) } else { $null }
         $status = if ($state -eq 'disabled') { 'off' }
             # Microsoft does not evaluate user actions in report-only, so no data is no proof of no impact.
             elseif ($state -eq 'enabledForReportingButNotEnforced' -and $userActions.Count) { 'notest' }
@@ -517,6 +530,8 @@ function Get-CAInvPolicyImpact {
             elseif ($blocked -gt 0) { 'block' }
             elseif ($prompted -gt 0) { 'prompt' }
             elseif ($unknown -gt 0) { 'unknown' }
+            elseif ($state -eq 'enabledForReportingButNotEnforced' -and $null -eq $since) { 'reportonlynostart' }
+            elseif ($null -ne $reportOnlyDays -and $reportOnlyDays -lt $ReportOnlyMinimumDays) { 'reportonlyshort' }
             elseif ($null -ne $since -and ($Now - $since).TotalDays -lt 7) { 'short' }
             else { 'none' }
 
@@ -531,6 +546,7 @@ function Get-CAInvPolicyImpact {
             Targets          = Get-CAInvPolicyTargetText -Policy $policy
             Requires         = Get-CAInvPolicyRequiresText -Policy $policy
             StateSince       = $(if ($since) { $since.ToString('o', $invariant) } else { $null })
+            ReportOnlyDays   = $reportOnlyDays
             Status           = $status
             Blocked          = $blocked
             Prompted         = $prompted
@@ -573,6 +589,8 @@ function Get-CAInvPolicyImpact {
             Source             = 'Graph'
         }
         BlockThresholdPercent = $BlockThresholdPercent
+        ReportOnlyMinimumDays = $ReportOnlyMinimumDays
+        Notes                 = [string[]]@()
         Error                 = $errorText
         Policies              = @($models)
     }
@@ -633,8 +651,10 @@ function Get-CAInvPolicyImpactReport {
         }
     }
 
+    $minimumDays = [int](Get-CAInvProperty -InputObject $Setting -Path 'ReportOnlyMinimumDays' -Default 14)
     $model = Get-CAInvPolicyImpact -Policies $policies -InteractiveRows $interactive -NonInteractiveRows $nonInteractive `
-        -WindowDays $days -BlockThresholdPercent $Setting.ThresholdPercent -TargetSet $targetSet -Now $now
+        -WindowDays $days -BlockThresholdPercent $Setting.ThresholdPercent -ReportOnlyMinimumDays $minimumDays -TargetSet $targetSet -Now $now
+    $model.Notes = [string[]]@(Get-CAInvProperty -InputObject $Setting -Path 'Notes' -Default @() | Where-Object { $_ })
     # Which source served the non-interactive rows, also on a failed read, so the page can say what was tried.
     $nonStats = if ($nonAttempted) { try { Get-CAInvSignInReadStats -Kind NonInteractive } catch { $null } } else { $null }
     $nonSource = [string](Get-CAInvProperty -InputObject $nonStats -Path 'Source' -Default 'Graph')

@@ -33,7 +33,8 @@
       { "Name": "CAInventory.TargetPolicyInclude", "Text": "Policy ids or names (* allowed, for example NEW-*) to measure as the new set. Included report-only policies count as On on the Rollout waves page." },
       { "Name": "CAInventory.TargetPolicyExclude", "Text": "Policy ids or names (* allowed, for example OLD-*) to leave out of the Rollout waves and Policy impact pages, also when On." },
       { "Name": "CAInventory.ImpactLookbackDays", "Default": "14", "Text": "Days of sign-ins the Policy impact page reads, 1 to 30." },
-      { "Name": "CAInventory.ImpactBlockThresholdPercent", "Default": "10", "Text": "Block rate (percent of evaluated sign-ins) at which a policy is marked on the Policy impact page." }
+      { "Name": "CAInventory.ImpactBlockThresholdPercent", "Default": "10", "Text": "Block rate (percent of evaluated sign-ins) at which a policy is marked on the Policy impact page." },
+      { "Name": "CAInventory.ReportOnlyMinimumDays", "Default": "14", "Text": "Days in report-only, 1 to 30, before the Policy impact page shows a policy as having no impact. Shorter or unknown shows as too short to judge." }
     ],
     "Notes": [
       "Configuration examples per scenario are in the README below.",

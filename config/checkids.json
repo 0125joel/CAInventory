@@ -137,9 +137,9 @@
       "layer": 1,
       "domain": "6.13",
       "category": "Roles and administrators",
-      "title": "Number of permanent Global Admins",
-      "reviewQuestion": "Are all of these permanent Global Administrators actually needed?",
-      "description": "Counts the users with a standing Global Administrator role, i.e. not the temporary ones via PIM. Too many standing admins enlarges your attack surface. Microsoft recommends assigning the role to fewer than five people and itself shows a warning card on the Entra overview page from five assignments onward; this check follows that threshold and treats one to four permanent Global Admins as OK. How many of these admins are day-to-day admins and how many are emergency accounts is worked out by Identity-19, which runs later and does know the confirmed emergency account set. For the day-to-day admins: preferably eligible via PIM.",
+      "title": "Number of Global Admins",
+      "reviewQuestion": "Do all of these people need the Global Administrator role?",
+      "description": "Counts the people who hold the Global Administrator role: permanent, active time-bound and eligible assignments together, directly or through a group. Microsoft recommends that you assign the Global Administrator role to fewer than five people in your organization, so this check passes on one to four users and fails from five onward. Eligible assignments count too, because an eligible admin can activate the role at any time. Group assignments are expanded to their members, transitively; service principals with the role are listed but not counted as people. How many of these admins are emergency accounts is worked out by Identity-19, which knows the confirmed emergency account set. For the day-to-day admins: preferably eligible via PIM.",
       "reliability": "high",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/best-practices"
@@ -565,7 +565,7 @@
       "domain": "6.13",
       "category": "Privileged Identity Management",
       "title": "Day-to-day admins with a permanent Global Admin role",
-      "description": "Subtracts the confirmed emergency accounts from the number of permanent Global Administrators, so you can see how many people work day in, day out with a standing Global Admin role. Identity-09 counts the total and its text assumes two of those are emergency accounts; that check cannot verify that assumption, since it runs before the emergency accounts are determined. This check does the subtraction for real. It passes no judgment of its own: Microsoft draws its line at the total assignment count, not at this derived figure, so a threshold of its own would be a guess. Without confirmed emergency accounts the outcome stays Not assessed, because an unconfirmed set is different from an empty set. If there are zero permanent assignments, the outcome is simply zero: the subtraction is then moot and there is nothing to confirm.",
+      "description": "Subtracts the confirmed emergency accounts from the number of permanent Global Administrators, so you can see how many people work day in, day out with a standing Global Admin role. Identity-09 counts every person with Global Administrator, permanent and eligible, against Microsoft's fewer than five. This check does the subtraction for real. It passes no judgment of its own: Microsoft draws its line at the total assignment count, not at this derived figure, so a threshold of its own would be a guess. Without confirmed emergency accounts the outcome stays Not assessed, because an unconfirmed set is different from an empty set. If there are zero permanent assignments, the outcome is simply zero: the subtraction is then moot and there is nothing to confirm.",
       "reliability": "high",
       "defaultSeverity": "Info",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/best-practices"
@@ -624,7 +624,7 @@
       "domain": "6.18",
       "category": "Intune compliance policies",
       "title": "Compliance status of devices",
-      "description": "Counts how many Intune-managed devices are compliant. Based solely on /deviceManagement/managedDevices (literally Intune's own complianceState), so only actually managed devices count. Gap when no managed device is compliant: a policy requiring a compliant device would then lock out every user.",
+      "description": "Counts how many Intune-managed devices are compliant. Based solely on /deviceManagement/managedDevices (literally Intune's own complianceState), so only actually managed devices count. Every managed device that is not compliant can be blocked by a policy that requires a compliant device. Microsoft gives no percentage that is good enough, so this check does not fail: it passes only when every managed device is compliant and otherwise asks for review, with the compliant percentage and the devices that are not compliant.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"
@@ -689,7 +689,7 @@
       "category": "Global Secure Access",
       "title": "Global Secure Access and compliant network",
       "reviewQuestion": "Do you want to use Global Secure Access as a compliant network?",
-      "description": "Checks whether the compliant network condition (Global Secure Access) is enabled and used by CA. Precheck via the automatically created named location \"All Compliant Network Locations\": if it's missing, the condition was never enabled and this check shows Ready instead of a forced Review required. If it does exist, this check never fails hard on the GSA endpoint itself; parts are preview or portal-only and vary by target cloud.",
+      "description": "Checks whether the compliant network condition (Global Secure Access) is enabled and used by CA. Precheck via the automatically created named location \"All Compliant Network Locations\": if it's missing, the condition was never enabled and the check is skipped. If it exists, the check passes when Global Secure Access signaling for Conditional Access is enabled and fails when it is disabled; the enabled policies that use the location are listed as context. The settings endpoint is preview and varies by target cloud, so an unreadable or unknown value asks for review.",
       "reliability": "medium",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/global-secure-access/how-to-compliant-network"
@@ -873,7 +873,7 @@
       "domain": "6.2",
       "category": "Conditional Access",
       "title": "Baseline MFA policy for all users",
-      "description": "Checks whether there is an enabled CA policy that enforces MFA (or an authentication strength) for all users. This is the most fundamental CA/Secure Score recommendation and a different question from Foundation-07: that one flags the absence of exclusions, this one flags the absence of the baseline itself.",
+      "description": "Checks whether there is an enabled CA policy that enforces MFA (or an authentication strength) for all users on All resources, without conditions that narrow it, as in the Microsoft template \"Require MFA for all users\". This is the most fundamental CA/Secure Score recommendation and a different question from Foundation-07: that one flags the absence of exclusions, this one flags the absence of the baseline itself.",
       "reliability": "high",
       "defaultSeverity": "High",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-mfa-strength"
@@ -897,10 +897,10 @@
       "category": "Conditional Access",
       "title": "Number of CA policies against the tenant limit",
       "reviewQuestion": "Is there room for the policies you still need to create?",
-      "description": "A tenant can hold at most 240 Conditional Access policies. Report-only and disabled policies count toward that just as much as enabled ones, and that's the trap: a migration project stacks temporary report-only policies on top of the existing set and hits a ceiling nobody accounted for. At the limit, no more policies fit. The 80 percent warning threshold is this module's own judgment call; the limit itself is Microsoft's statement.",
+      "description": "A tenant can hold at most 240 Conditional Access policies. Report-only and disabled policies count toward that just as much as enabled ones, and that's the trap: a migration project stacks temporary report-only policies on top of the existing set and hits a ceiling nobody accounted for. At the limit, no more policies fit. Microsoft documents a limit of 240 policies per tenant. The warning from 192 policies is 80 percent of that limit; this margin is CAInventory's own judgment, not a Microsoft number.",
       "reliability": "high",
       "defaultSeverity": "Medium",
-      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/users/directory-service-limits-restrictions"
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/plan-conditional-access#minimize-the-number-of-conditional-access-policies"
     },
     {
       "checkId": "Identity-11",
@@ -978,7 +978,7 @@
       "category": "Password protection",
       "title": "Smart lockout configuration",
       "reviewQuestion": "Does this smart lockout setting match your risk?",
-      "description": "Checks whether the lockout threshold is at most 10 attempts and the lockout duration at least 60 seconds, Microsoft's own smart lockout defaults. If the tenant setting itself is missing, Microsoft default values apply (which happen to meet these thresholds); hence Review required instead of Ready.",
+      "description": "Checks whether the lockout threshold is at most 10 attempts and the lockout duration at least 60 seconds, Microsoft's own smart lockout defaults. These are defaults, not a Microsoft recommendation; the check uses them as its bar. If the tenant setting itself is missing, Microsoft default values apply (which happen to meet these thresholds); hence Review required instead of Ready.",
       "reliability": "high",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/howto-password-smart-lockout"

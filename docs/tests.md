@@ -28,7 +28,7 @@ Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Feature conditional-access
 
 Tests reference CIS Microsoft 365 Foundations v7.0.0, CISA SCuBA, NIST SP 800-53 Rev. 5 and Microsoft Cloud Security Benchmark v2 (preview, defined in `tests/frameworks/mcsb-v2.json`).
 
-A reference means the test gives evidence for part of the control, not that the control is met. Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric). Examples: `Condition-10` checks a block for at least one legacy client type, not all of them; `Condition-07` checks one all-users block of device code flow, not its exclusions. An ATT&CK technique is one the check addresses, not evidence of an attack.
+A reference means the test gives evidence for part of the control, not that the control is met. Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric). Examples: `Condition-10` checks a block for at least one legacy client type, not all of them; `Condition-07` checks the device code flow block for the users at run time, not that it stays in place. An ATT&CK technique is one the check addresses, not evidence of an attack.
 
 ## Notes per area
 

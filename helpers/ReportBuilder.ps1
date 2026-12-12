@@ -180,7 +180,7 @@ th.num.sortable button{justify-content:flex-end}
 .rate{display:block;font-size:11.5px;font-weight:400;color:var(--mt-ink-3);white-space:nowrap}
 .rate.over{color:var(--mt-fail-ink);font-weight:600}
 .impact .c-st{white-space:nowrap}
-tr.over td:first-child{box-shadow:inset 3px 0 0 var(--mt-fail)}
+tr.over td:first-child{border-left:3px solid var(--mt-fail);padding-left:12.5px}
 .detail>td{background:var(--mt-canvas)!important;padding:14px 18px 18px}
 .detail table{background:var(--mt-paper);font-size:12.5px}
 .detail .tablewrap{border-radius:10px;width:0;min-width:100%}

@@ -3,13 +3,14 @@ Microsoft creates Conditional Access policies in the tenant itself, in report-on
 **Review question:** Do you want to leave this Microsoft-managed policy as is?
 
 **How to read the result**
-- **Passed:** No policy matches the Microsoft-managed name prefix or Baseline security mode names, or every enabled sign-in-restricting match excludes the configured emergency accounts and none is report-only.
+- **Passed:** No policy matches the Microsoft-managed name prefix or Baseline security mode names, or every enabled sign-in-restricting match that includes a configured emergency account excludes it and none is report-only.
 - **Investigate:** A match is report-only, an exclusion depends on roles, no emergency accounts are configured, or data cannot be read.
-- **Failed:** A configured emergency account lacks a user or group exclusion from an enabled restricting match that has no role exclusions (a policy with role exclusions gives Investigate, since role membership is not resolved).
+- **Skipped:** No enabled sign-in-restricting match includes a configured emergency account (it targets other users or groups, guests, or agent or workload identities) and none is report-only.
+- **Failed:** A configured emergency account lacks a user or group exclusion from an enabled restricting match that includes it and has no role exclusions (a policy with role exclusions gives Investigate, since role membership is not resolved).
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}/transitiveMembers`, `users/{id}` (Read-CAInvGraph). Settings `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn`, `CAInventory.TenantId`.
 
-**Not proven:** Origin is classified by name, not authoritatively. Graph v1.0 does not expose the managed origin, so a policy can share a recognized name without being Microsoft-managed, and finding no match is not a shortcoming.
+**Not proven:** Origin is classified by name, not authoritatively. Graph v1.0 does not expose the managed origin, so a policy can share a recognized name without being Microsoft-managed, and finding no match is not a shortcoming. A match counts as including an emergency account through all users, the account itself, a group it is a transitive member of, or any directory role; role membership is not resolved, so a role include counts on the safe side. A match without a user include (agent identities, agent users, guests only, workload identities) is not checked for exclusions.
 
 <!--- Results --->
 %TestResult%
