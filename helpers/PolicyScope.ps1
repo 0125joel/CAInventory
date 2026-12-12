@@ -43,6 +43,69 @@ function Get-CAInvMemberIds {
     @($Membership[$GroupId] | Where-Object { $_ } | ForEach-Object { [string]$_ })
 }
 
+function Get-CAInvRoleHolderIds {
+    <#
+    .SYNOPSIS
+    Ids of the users that actively hold a directory role at tenant scope, with group principals expanded to their
+    transitive members.
+    .DESCRIPTION
+    Conditional Access targets users actively assigned a role (Microsoft Learn), so eligible assignments that are
+    not activated, administrative-unit scoped assignments and service principals are left out. Reads
+    roleManagement/directory/roleAssignmentScheduleInstances filtered on roleDefinitionId once per role and run
+    (run store RoleHolders); a failed read is kept for the run as well and throws on every call.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)] [string] $RoleId, [hashtable] $Membership = @{})
+    $store = Get-CAInvRunStore -Name RoleHolders
+    if (-not $store.ContainsKey($RoleId)) {
+        try {
+            $ids = [System.Collections.Generic.List[string]]::new()
+            $filter = "roleDefinitionId eq '$($RoleId -replace "'", "''")'"
+            foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances' -Filter $filter -QueryParameters @{ '$expand' = 'principal' } -ApiVersion v1.0)) {
+                if (-not $instance -or [string](Get-CAInvProperty -InputObject $instance -Path 'directoryScopeId' -Default '') -ne '/') { continue }
+                $principalId = [string](Get-CAInvProperty -InputObject $instance -Path 'principalId' -Default '')
+                switch ([string](Get-CAInvProperty -InputObject $instance -Path 'principal.@odata.type' -Default '')) {
+                    '#microsoft.graph.user' { $ids.Add($principalId) }
+                    '#microsoft.graph.group' { foreach ($member in @(Get-CAInvMemberIds -GroupId $principalId -Membership $Membership)) { $ids.Add($member) } }
+                    '#microsoft.graph.servicePrincipal' { }
+                    default { throw "The principal type of an assignment of role $RoleId could not be read." }
+                }
+            }
+            $store[$RoleId] = @{ Ids = @($ids | Where-Object { $_ } | Select-Object -Unique); Error = '' }
+        }
+        catch { $store[$RoleId] = @{ Ids = @(); Error = [string]$_.Exception.Message } }
+    }
+    if ($store[$RoleId].Error) { throw "The active holders of role $RoleId could not be read: $($store[$RoleId].Error)" }
+    @($store[$RoleId].Ids)
+}
+
+function Get-CAInvPolicyRoleExcludedIds {
+    # The ids among -UserIds that the policy leaves out because they actively hold a role in its excludeRoles.
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [AllowNull()] [object] $Policy,
+        [AllowNull()] [AllowEmptyCollection()] [string[]] $UserIds,
+        [hashtable] $Membership = @{}
+    )
+    $ids = @($UserIds | Where-Object { $_ })
+    if ($ids.Count -eq 0) { return @() }
+    $dropped = @(foreach ($roleId in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ })) {
+            $holders = @(Get-CAInvRoleHolderIds -RoleId ([string]$roleId) -Membership $Membership)
+            $ids | Where-Object { $_ -in $holders }
+        })
+    @($dropped | Select-Object -Unique)
+}
+
+function Test-CAInvPolicyExcludesRoles {
+    # True when the policy excludes at least one directory role.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy)
+    @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ }).Count -gt 0
+}
+
 function Test-CAInvPolicyCoversPrincipal {
     <#
     .SYNOPSIS
@@ -51,10 +114,11 @@ function Test-CAInvPolicyCoversPrincipal {
     -Broad says the policy includes the whole population of the check (All users, or for a guest check every
     user of the guest type), so it covers any principal it does not exclude.
     A user is covered by its id or a group it is a transitive member of; it is excluded by its id or a group it
-    is a transitive member of. Roles are not resolved for a user: an included role does not cover the user, and a
-    policy that excludes a role cannot be proven to apply to the user, so it covers no user and no group. The
-    Directory Synchronization Accounts role is the one exception: its holders are sync service accounts.
-    A group or role is covered only by that same group or role.
+    is a transitive member of. An included role does not cover a user. A group or role is covered only by that
+    same group or role.
+    Excluded roles are resolved from active assignments (Get-CAInvRoleHolderIds): the policy does not cover a user
+    who actively holds a role it excludes, a group with such a transitive member, or a role with such a holder.
+    -RoleGap, when given, receives the policy name and the ids it leaves out that way. A failed read throws.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -63,28 +127,38 @@ function Test-CAInvPolicyCoversPrincipal {
         [Parameter(Mandatory)] [string] $Id,
         [Parameter(Mandatory)] [ValidateSet('User', 'Group', 'Role')] [string] $Type,
         [switch] $Broad,
-        [hashtable] $Membership = @{}
+        [hashtable] $Membership = @{},
+        [hashtable] $RoleGap
     )
     $excludeGroups = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { $_ })
-    $excludeRoles = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ -and $_ -ne 'd29b2b05-8046-44ba-8758-1e26182fcf32' })
-    if ($Type -ne 'Role' -and $excludeRoles.Count -gt 0) { return $false }
+    $excludeRoles = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ })
     switch ($Type) {
         'User' {
             if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeUsers' -Default @()) -contains $Id) { return $false }
             foreach ($groupId in $excludeGroups) {
                 if ($Id -in @(Get-CAInvMemberIds -GroupId $groupId -Membership $Membership)) { return $false }
             }
-            return [bool]$Broad -or (Test-CAInvPolicyIncludesUser -Policy $Policy -UserId $Id -Membership $Membership -IgnoreRoles)
+            if (-not ([bool]$Broad -or (Test-CAInvPolicyIncludesUser -Policy $Policy -UserId $Id -Membership $Membership -IgnoreRoles))) { return $false }
         }
         'Group' {
             if ($excludeGroups -contains $Id) { return $false }
-            return [bool]$Broad -or @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeGroups' -Default @()) -contains $Id
+            if (-not ([bool]$Broad -or @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeGroups' -Default @()) -contains $Id)) { return $false }
         }
         'Role' {
-            if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @()) -contains $Id) { return $false }
-            return [bool]$Broad -or @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeRoles' -Default @()) -contains $Id
+            if ($excludeRoles -contains $Id) { return $false }
+            if (-not ([bool]$Broad -or @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeRoles' -Default @()) -contains $Id)) { return $false }
         }
     }
+    if ($excludeRoles.Count -eq 0) { return $true }
+    $userIds = switch ($Type) {
+        'User' { @($Id) }
+        'Group' { @(Get-CAInvMemberIds -GroupId $Id -Membership $Membership) }
+        'Role' { @(Get-CAInvRoleHolderIds -RoleId $Id -Membership $Membership) }
+    }
+    $dropped = @(Get-CAInvPolicyRoleExcludedIds -Policy $Policy -UserIds $userIds -Membership $Membership)
+    if ($dropped.Count -eq 0) { return $true }
+    if ($null -ne $RoleGap) { $RoleGap[[string]$Policy.displayName] = $dropped }
+    $false
 }
 
 function Get-CAInvRoleName {
@@ -121,8 +195,9 @@ function Test-CAInvPolicyCoversRoleFor {
     True when the policy applies to holders of the role and does not exclude the user or group: it includes All
     users or the role, does not exclude the role, and does not exclude the principal directly or through a group.
     .DESCRIPTION
-    Roles of users are not resolved, so a policy that also excludes a role outside -AdminRoleIds (other than
-    Directory Synchronization Accounts) cannot be proven to apply to the principal and does not count.
+    Excluded roles are resolved from active assignments: the policy does not count for a user who actively holds a
+    role it excludes, or for a group with such a transitive member. -RoleGap, when given, receives the policy name
+    and the ids it leaves out that way. A failed read throws.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -131,21 +206,55 @@ function Test-CAInvPolicyCoversRoleFor {
         [Parameter(Mandatory)] [string] $RoleId,
         [Parameter(Mandatory)] [string] $Id,
         [Parameter(Mandatory)] [ValidateSet('User', 'Group')] [string] $Type,
-        [string[]] $AdminRoleIds = @(),
-        [hashtable] $Membership = @{}
+        [hashtable] $Membership = @{},
+        [hashtable] $RoleGap
     )
     if (-not (Test-CAInvPolicyIncludesRoles -Policy $Policy -RoleTemplateIds @($RoleId))) { return $false }
-    $otherRoles = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object {
-            $_ -and $_ -ne 'd29b2b05-8046-44ba-8758-1e26182fcf32' -and $_ -notin $AdminRoleIds -and $_ -ne $RoleId
-        })
-    if ($otherRoles.Count -gt 0) { return $false }
     $excludeGroups = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { $_ })
-    if ($Type -eq 'Group') { return $excludeGroups -notcontains $Id }
-    if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeUsers' -Default @()) -contains $Id) { return $false }
-    foreach ($groupId in $excludeGroups) {
-        if ($Id -in @(Get-CAInvMemberIds -GroupId $groupId -Membership $Membership)) { return $false }
+    if ($Type -eq 'Group') {
+        if ($excludeGroups -contains $Id) { return $false }
     }
-    $true
+    else {
+        if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeUsers' -Default @()) -contains $Id) { return $false }
+        foreach ($groupId in $excludeGroups) {
+            if ($Id -in @(Get-CAInvMemberIds -GroupId $groupId -Membership $Membership)) { return $false }
+        }
+    }
+    if (-not (Test-CAInvPolicyExcludesRoles -Policy $Policy)) { return $true }
+    $userIds = if ($Type -eq 'Group') { @(Get-CAInvMemberIds -GroupId $Id -Membership $Membership) } else { @($Id) }
+    $dropped = @(Get-CAInvPolicyRoleExcludedIds -Policy $Policy -UserIds $userIds -Membership $Membership)
+    if ($dropped.Count -eq 0) { return $true }
+    if ($null -ne $RoleGap) { $RoleGap[[string]$Policy.displayName] = $dropped }
+    $false
+}
+
+function Get-CAInvRoleHolderGap {
+    <#
+    .SYNOPSIS
+    Rows and a sentence for the roles from Get-CAInvUncoveredRoles that are covered, but not for every active holder.
+    .DESCRIPTION
+    Text names each such role and its holders; Unread names the roles whose holders could not be read.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Gaps,
+        [Parameter(Mandatory)] [System.Collections.IDictionary] $RoleMap
+    )
+    $withHolders = @($Gaps | Where-Object { $_ -and @($_.HolderIds).Count -gt 0 })
+    $names = if ($withHolders.Count -gt 0) { Resolve-CAInvName -Id @($withHolders | ForEach-Object { $_.HolderIds }) -Max 50 } else { @{} }
+    $found = @($withHolders | ForEach-Object {
+            [pscustomobject]@{ Role = [string]$RoleMap[$_.RoleId]; Holders = @($_.HolderIds | ForEach-Object { $names[$_] } | Sort-Object) }
+        } | Sort-Object Role)
+    $rows = @(foreach ($entry in $found) {
+            [pscustomobject][ordered]@{
+                Role                       = $entry.Role
+                'Holders without coverage' = $entry.Holders -join ', '
+                Issue                      = 'Each policy that covers this role excludes another role that these holders actively hold'
+            }
+        })
+    $text = @($found | ForEach-Object { "$($_.Role) ($(Format-CAInvNameList $_.Holders))" }) -join '; '
+    $unread = @($Gaps | Where-Object { $_ -and $_.ReadError } | ForEach-Object { [string]$RoleMap[$_.RoleId] } | Sort-Object)
+    [pscustomobject]@{ Rows = $rows; Text = $text; Unread = $unread }
 }
 
 function Test-CAInvPrincipalHasExternal {
@@ -199,6 +308,9 @@ function Get-CAInvExclusionCoverage {
     when, for every role, another policy includes the role and excludes neither the role nor the principal.
     -GuestsOnly is for checks that measure guests: an excluded user who is not a guest or external user, or a
     group without one, does not matter. When that cannot be read, the principal is Investigate.
+    Roles that another policy excludes are resolved from active assignments: that policy does not cover a user who
+    actively holds such a role, a group with such a member or a role with such a holder, and the finding names them.
+    When the holders cannot be read and no other policy covers the principal, it is Investigate.
     .OUTPUTS
     Verdict (Passed, Failed or Investigate), Rows for the finding table, Summary (a sentence for Failed and
     Investigate), Note (a sentence for Passed when there are exclusions), Expected, and Items with the details.
@@ -227,7 +339,7 @@ function Get-CAInvExclusionCoverage {
             [pscustomobject]@{ Policy = $policy; Id = [string]$id; Type = 'Role' }
         }
     })
-    $expected = 'Every user, group or role excluded from an all-users policy that meets this check is a configured emergency account (or a group of only emergency accounts), the Directory Synchronization Accounts role, or is included, and not excluded, by another enabled policy that meets the same check.'
+    $expected = 'Every user, group or role excluded from an all-users policy that meets this check is a configured emergency account (or a group of only emergency accounts), the Directory Synchronization Accounts role, or is included, and not excluded, by another enabled policy that meets the same check. That policy does not exclude a role that the user, a member of the group or a holder of the role actively holds.'
     if ($excluded.Count -eq 0) {
         return [pscustomobject]@{ Verdict = 'Passed'; Rows = @(); Summary = ''; Note = ''; Expected = $expected; Items = @(); EmergencyConfigured = $false }
     }
@@ -250,31 +362,53 @@ function Get-CAInvExclusionCoverage {
             catch { $status = 'GuestReadFailed'; Write-Verbose "Guests in $($entry.Id) could not be read: $($_.Exception.Message)" }
         }
         $by = @()
+        # Policies that would cover the principal but leave out some of its users through an excluded role they hold.
+        $roleGap = @{}
+        $readError = ''
         if (-not $status) {
-            $by = @($Policies | Where-Object {
-                    -not [object]::ReferenceEquals($_, $entry.Policy) -and
-                    (Test-CAInvPolicyCoversPrincipal -Policy $_ -Id $entry.Id -Type $entry.Type -Broad:($broadSet -contains $_) -Membership $Membership)
+            $others = @($Policies | Where-Object { -not [object]::ReferenceEquals($_, $entry.Policy) })
+            $by = @(foreach ($candidate in $others) {
+                    try {
+                        if (Test-CAInvPolicyCoversPrincipal -Policy $candidate -Id $entry.Id -Type $entry.Type -Broad:($broadSet -contains $candidate) -Membership $Membership -RoleGap $roleGap) { $candidate }
+                    }
+                    catch {
+                        if (-not (Test-CAInvPolicyExcludesRoles -Policy $candidate)) { throw }
+                        $readError = $_.Exception.Message
+                    }
                 })
             if ($by.Count -gt 0) { $status = 'Compensated' }
         }
         if (-not $status -and $AdminRoleIds.Count -gt 0 -and $entry.Type -ne 'Role') {
-            $others = @($Policies | Where-Object { -not [object]::ReferenceEquals($_, $entry.Policy) })
             $perRole = @(foreach ($roleId in $AdminRoleIds) {
-                    , @($others | Where-Object { Test-CAInvPolicyCoversRoleFor -Policy $_ -RoleId $roleId -Id $entry.Id -Type $entry.Type -AdminRoleIds $AdminRoleIds -Membership $Membership })
+                    , @(foreach ($candidate in $others) {
+                            try {
+                                if (Test-CAInvPolicyCoversRoleFor -Policy $candidate -RoleId $roleId -Id $entry.Id -Type $entry.Type -Membership $Membership -RoleGap $roleGap) { $candidate }
+                            }
+                            catch {
+                                if (-not (Test-CAInvPolicyExcludesRoles -Policy $candidate)) { throw }
+                                $readError = $_.Exception.Message
+                            }
+                        })
                 })
             if (@($perRole | Where-Object { $_.Count -eq 0 }).Count -eq 0) {
                 $status = 'AdminCovered'
                 $by = @($perRole | ForEach-Object { $_ } | Select-Object -Unique)
             }
         }
+        if (-not $status -and $readError) { $status = 'RoleReadFailed'; Write-Verbose "Role holders for $($entry.Id) could not be read: $readError" }
         if (-not $status) { $status = if ($entry.Type -eq 'User' -and $emergency.Count -eq 0) { 'Unknown' } else { 'Uncovered' } }
-        [pscustomobject]@{ Policy = $entry.Policy; Id = $entry.Id; Type = $entry.Type; Status = $status; CompensatedBy = $by }
+        [pscustomobject]@{ Policy = $entry.Policy; Id = $entry.Id; Type = $entry.Type; Status = $status; CompensatedBy = $by; RoleGap = $(if ($status -in @('Uncovered', 'Unknown')) { $roleGap } else { @{} }); Detail = '' }
     })
 
-    $names = Resolve-CAInvName -Id @($items | Where-Object Type -ne 'Role' | ForEach-Object Id) -Max 50
+    $gapIds = @($items | ForEach-Object { $_.RoleGap.Values } | ForEach-Object { $_ })
+    $names = Resolve-CAInvName -Id @(@($items | Where-Object Type -ne 'Role' | ForEach-Object Id) + $gapIds) -Max 50
     $roleNames = if (@($items | Where-Object Type -eq 'Role').Count -gt 0) { Get-CAInvRoleName -Id @($items | Where-Object Type -eq 'Role' | ForEach-Object Id) } else { @{} }
     foreach ($item in $items) {
         $item | Add-Member -NotePropertyName Name -NotePropertyValue $(if ($item.Type -eq 'Role') { $roleNames[$item.Id] } else { $names[$item.Id] })
+        $item.Detail = @(foreach ($policyName in @($item.RoleGap.Keys | Sort-Object)) {
+                $holders = @($item.RoleGap[$policyName] | ForEach-Object { $names[$_] } | Sort-Object)
+                "'$policyName' excludes a role that $(Format-CAInvNameList $holders) actively $(if ($holders.Count -eq 1) { 'holds' } else { 'hold' })"
+            }) -join '; '
     }
     $rows = @(foreach ($item in $items) {
             [pscustomobject][ordered]@{
@@ -289,7 +423,8 @@ function Get-CAInvExclusionCoverage {
                     'AdminCovered' { 'Covered for admins by ' + (@($item.CompensatedBy | ForEach-Object { [string]$_.displayName } | Sort-Object -Unique) -join ', ') }
                     'NoGuests' { if ($item.Type -eq 'Group') { 'No guests in this group' } else { 'Not a guest or external user' } }
                     'GuestReadFailed' { 'Could not read whether it holds guests or external users' }
-                    default { 'No other policy covers it' }
+                    'RoleReadFailed' { 'Could not read who actively holds the roles another policy excludes' }
+                    default { if ($item.Detail) { "No other policy covers it: $($item.Detail)" } else { 'No other policy covers it' } }
                 }
             }
         })
@@ -298,6 +433,11 @@ function Get-CAInvExclusionCoverage {
     $unknown = @($items | Where-Object Status -eq 'Unknown')
     $unread = @($items | Where-Object Status -eq 'GuestReadFailed')
     $unreadText = if ($unread.Count -gt 0) { "For $(Format-CAInvCount $unread.Count 'excluded user or group' 'excluded users or groups') it could not be read whether $(if ($unread.Count -eq 1) { 'it holds' } else { 'they hold' }) guests or external users: $(Format-CAInvExclusionList $unread)." } else { '' }
+    $roleUnread = @($items | Where-Object Status -eq 'RoleReadFailed')
+    if ($roleUnread.Count -gt 0) {
+        $unread = @($unread) + $roleUnread
+        $unreadText = @($unreadText, "For $(Format-CAInvCount $roleUnread.Count 'excluded user, group or role' 'excluded users, groups or roles') it could not be read who actively holds the roles that the other policies exclude, so it is not known whether they cover $(if ($roleUnread.Count -eq 1) { 'it' } else { 'them' }): $(Format-CAInvExclusionList $roleUnread)." | Where-Object { $_ }) -join ' '
+    }
     $summary = ''
     $verdict = 'Passed'
     if ($uncovered.Count -gt 0) {
@@ -314,12 +454,23 @@ function Get-CAInvExclusionCoverage {
     [pscustomobject]@{ Verdict = $verdict; Rows = $rows; Summary = $summary; Note = $note; Expected = $expected; Items = $items; EmergencyConfigured = $emergency.Count -gt 0 }
 }
 
+function Format-CAInvNameList {
+    # "a, b and c" for the first three names, then how many more.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowEmptyCollection()] [string[]] $Names)
+    $shown = @($Names | Select-Object -First 3)
+    $text = if ($shown.Count -le 1) { [string]($shown -join '') } else { "$(@($shown | Select-Object -First ($shown.Count - 1)) -join ', ') and $($shown[-1])" }
+    if ($Names.Count -gt 3) { $text = "$(@($shown) -join ', ') and $($Names.Count - 3) more" }
+    $text
+}
+
 function Format-CAInvExclusionList {
     # "Name (group, excluded from 'Policy')" for the first three items, then how many more.
     [CmdletBinding()]
     [OutputType([string])]
     param([AllowEmptyCollection()] [object[]] $Items)
-    $text = @($Items | Select-Object -First 3 | ForEach-Object { "$($_.Name) ($($_.Type.ToLower()), excluded from '$($_.Policy.displayName)')" }) -join '; '
+    $text = @($Items | Select-Object -First 3 | ForEach-Object { "$($_.Name) ($($_.Type.ToLower()), excluded from '$($_.Policy.displayName)'$(if ($_.Detail) { "; $($_.Detail)" }))" }) -join '; '
     if ($Items.Count -gt 3) { $text += "; and $($Items.Count - 3) more" }
     $text
 }

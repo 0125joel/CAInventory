@@ -34,15 +34,24 @@ function Test-MpCAInvAuth19 {
                 (Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()).Count -eq 0
             })
-        $uncovered = @(Get-CAInvUncoveredRoles -Policies $qualifying -RoleTemplateIds @($roleMap.Keys))
+        $gaps = @(Get-CAInvUncoveredRoles -Policies $qualifying -RoleTemplateIds @($roleMap.Keys))
+        $uncovered = @($gaps | Where-Object { -not $_.ReadError -and @($_.HolderIds).Count -eq 0 } | ForEach-Object RoleId)
         $evidence = @($qualifying | ForEach-Object { [pscustomobject]@{ Id = $_.id; Name = $_.displayName } })
 
         $policyRows = @($qualifying | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
         if ($uncovered.Count -eq 0) {
+            # A policy that covers a role does not cover the holders who actively hold a role it excludes.
+            $holderGap = Get-CAInvRoleHolderGap -Gaps $gaps -RoleMap $roleMap
+            if ($holderGap.Rows.Count -gt 0) {
+                return Complete-CAInvTest -Passed $false -Summary "Not every administrator has to use phishing-resistant MFA. Each enabled policy that covers $(if ($holderGap.Rows.Count -eq 1) { 'this role' } else { 'these roles' }) excludes another role that some of $(if ($holderGap.Rows.Count -eq 1) { 'its' } else { 'their' }) holders actively hold: $($holderGap.Text)." -Table $holderGap.Rows -Expected 'Every active holder of these roles is targeted by an enabled policy that requires the Phishing-resistant MFA authentication strength for all resources and does not exclude a role the holder actively holds.' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
+            }
             # An all-users policy covers every role, but not the administrators it excludes; this check measures administrators only.
             $exclusions = Get-CAInvExclusionCoverage -Policies $qualifying -AdminRoleIds @($roleMap.Keys)
             if ($exclusions.Verdict -ne 'Passed') {
                 return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'Not every administrator has to use phishing-resistant MFA.' -AffectedObjects $qualifying
+            }
+            if ($holderGap.Unread.Count -gt 0) {
+                return Complete-CAInvTest -Investigate -Summary "Every enabled policy that requires phishing-resistant MFA for $(Format-CAInvCount $holderGap.Unread.Count 'administrator role') also excludes other roles, and the active holders could not be read, so it is not known whether every administrator is covered: $($holderGap.Unread -join ', ')." -Expected 'The active role assignments can be read (roleManagement/directory/roleAssignmentScheduleInstances, permission RoleManagement.Read.Directory).' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
             }
             if ($exclusions.Rows.Count -gt 0) { $policyRows = $exclusions.Rows }
             return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $roleMap.Count 'administrator role') Microsoft recommends for phishing-resistant MFA are covered by an enabled policy that requires a phishing-resistant authentication strength for all resources.$($exclusions.Note)" -Table $policyRows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence
