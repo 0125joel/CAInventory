@@ -16,10 +16,20 @@ function Test-MpCAInvEmergency03 {
             $policy
         })
         if ($restricting.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled policy restricts sign-in, so there is nothing to exclude the emergency accounts from.' }
-        $groupIds = @(foreach ($policy in $restricting) { Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @() })
+        $groupIds = @(foreach ($policy in $restricting) {
+            Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @()
+            Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @()
+        })
         $members = Read-CAInvIdentityMembership -GroupIds $groupIds
+        # A policy that does not include the account (agents, guests, workload identities, another group) can never block it.
+        $scope = @{}
+        foreach ($account in $accounts) {
+            $scope[$account.id] = @($restricting | Where-Object { Test-CAInvPolicyIncludesUser -Policy $_ -UserId $account.id -Membership $members })
+        }
+        $applicable = @($restricting | Where-Object { $candidate = $_; @($accounts | Where-Object { $scope[$_.id] -contains $candidate }).Count -gt 0 })
+        if ($applicable.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy includes the emergency accounts' -Summary "None of the $(Format-CAInvCount $restricting.Count 'enabled policy' 'enabled policies') that $(if ($restricting.Count -eq 1) { 'restricts' } else { 'restrict' }) sign-in includes an emergency account (they target other users or groups, guests, or agent or workload identities), so there is nothing to exclude the emergency accounts from." }
         $evidence = @(foreach ($account in $accounts) {
-            foreach ($policy in $restricting) {
+            foreach ($policy in $scope[$account.id]) {
                 if ($account.id -in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @())) { continue }
                 $excluded = $false
                 foreach ($id in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())) {
@@ -47,8 +57,8 @@ function Test-MpCAInvEmergency03 {
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $firmUsers 'emergency account') $(if ($firmUsers -eq 1) { 'is' } else { 'are' }) not excluded from $(Format-CAInvCount $firmPolicies 'policy' 'policies') that $(if ($firmPolicies -eq 1) { 'restricts' } else { 'restrict' }) sign-in, so $(if ($firmPolicies -eq 1) { 'that policy' } else { 'those policies' }) can block $(if ($firmUsers -eq 1) { 'it' } else { 'them' }) when you need access most.$maybeNote" -Table $rows -Expected $expected -AffectedObjects $gapPolicies -AffectedObjectType ConditionalAccess -Evidence $evidence
         }
         if ($evidence.Count -gt 0) { return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount @($evidence.Policy | Select-Object -Unique).Count 'sign-in-restricting policy' 'sign-in-restricting policies') do not exclude every emergency account by name, but also use role exclusions that may cover them. Confirm which applies." -Table $rows -Expected $expected -AffectedObjects $gapPolicies -AffectedObjectType ConditionalAccess -Evidence $evidence }
-        $proof = @($accounts | ForEach-Object { [pscustomobject]@{ User = $_.userPrincipalName; 'Excluded from' = Format-CAInvCount $restricting.Count 'policy' 'policies' } })
-        Complete-CAInvTest -Passed $true -Summary "Every emergency account is excluded, directly or through a group, from $(Format-CAInvCount $restricting.Count 'enabled policy' 'enabled policies') that $(if ($restricting.Count -eq 1) { 'restricts' } else { 'restrict' }) sign-in." -Table $proof -Evidence $accounts
+        $proof = @($accounts | ForEach-Object { [pscustomobject]@{ User = $_.userPrincipalName; 'Excluded from' = Format-CAInvCount @($scope[$_.id]).Count 'policy' 'policies' } })
+        Complete-CAInvTest -Passed $true -Summary "Every emergency account is excluded, directly or through a group, from the $(Format-CAInvCount $applicable.Count 'enabled policy' 'enabled policies') that $(if ($applicable.Count -eq 1) { 'restricts' } else { 'restrict' }) their sign-in." -Table $proof -Evidence $accounts
     }
     catch { Complete-CAInvTest -Investigate -Summary "Emergency CA exclusions could not be fully resolved: $($_.Exception.Message)" }
 }

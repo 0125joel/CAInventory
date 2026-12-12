@@ -26,10 +26,19 @@ function Test-MpCAInvFoundation10 {
             $policy
         })
         $accounts = if ($restricting.Count -gt 0) { @(Read-CAInvEmergencyAccount) } else { @() }
-        $groupIds = @(foreach ($policy in $restricting) { Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @() })
+        $groupIds = @(foreach ($policy in $restricting) {
+            Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @()
+            Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @()
+        })
         $members = Read-CAInvIdentityMembership -GroupIds $groupIds
+        # A policy that does not include the account (agents, guests, workload identities, another group) can never block it.
+        $scope = @{}
+        foreach ($account in $accounts) {
+            $scope[$account.id] = @($restricting | Where-Object { Test-CAInvPolicyIncludesUser -Policy $_ -UserId $account.id -Membership $members })
+        }
+        $notApplicable = ($accounts.Count -gt 0 -and @($accounts | Where-Object { @($scope[$_.id]).Count -gt 0 }).Count -eq 0)
         $exposure = @(foreach ($account in $accounts) {
-            foreach ($policy in $restricting) {
+            foreach ($policy in $scope[$account.id]) {
                 if ($account.id -in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @())) { continue }
                 $excluded = $false
                 foreach ($id in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())) {
@@ -72,7 +81,10 @@ function Test-MpCAInvFoundation10 {
             )
             return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $managed.Count 'policy' 'policies') $(if ($managed.Count -eq 1) { 'is' } else { 'are' }) named like Microsoft-managed or Baseline security mode: $($parts -join '; ')." -Table $rows -Expected "Each of these policies is deliberately left to switch on or set to Off, and excludes your emergency accounts.$(if ($noAccounts) { ' Set CAInventory.EmergencyAccountUpn so the exclusion can be checked.' })" -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
         }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $managed.Count 'policy' 'policies') $(if ($managed.Count -eq 1) { 'is' } else { 'are' }) named like Microsoft-managed or Baseline security mode, and the enabled ones that restrict sign-in exclude your emergency accounts." -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
+        if ($notApplicable) {
+            return Complete-CAInvTest -Skipped -SkipReason 'No managed policy includes the emergency accounts' -Summary "None of the $(Format-CAInvCount $restricting.Count 'enabled policy' 'enabled policies') named like Microsoft-managed or Baseline security mode that $(if ($restricting.Count -eq 1) { 'restricts' } else { 'restrict' }) sign-in includes an emergency account (they target other users or groups, guests, or agent or workload identities), so there is no exclusion to check." -Table $rows
+        }
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $managed.Count 'policy' 'policies') $(if ($managed.Count -eq 1) { 'is' } else { 'are' }) named like Microsoft-managed or Baseline security mode, and the enabled ones that restrict sign-in for your emergency accounts exclude them." -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Managed-policy inventory/exclusion assessment incomplete: $($_.Exception.Message)" }
 }
