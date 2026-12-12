@@ -43,7 +43,7 @@
     "name": "Conditions per policy type",
     "intro": "Same logic as the waves, but not persona-ordered: every policy that requires something other than a verification method assumes a state that must exist first.",
     "conditions": [
-      { "label": "Require Compliant or Hybrid Joined Device", "why": "There must be a compliance policy per platform, devices without a policy must be set to not compliant, and there must be at least one genuinely compliant device.", "checkIds": ["Device-02", "Device-04", "Device-03"] },
+      { "label": "Require Compliant or Hybrid Joined Device", "why": "There must be a compliance policy per platform, devices without a policy must be set to not compliant, and every managed device should be compliant before the grant is enforced.", "checkIds": ["Device-02", "Device-04", "Device-03"] },
       { "label": "Require App Protection Policy", "why": "Without an assigned app protection policy, no user can satisfy the control, no matter what they do. Device-09 reads the iOS and Android policies and checks whether they're actually assigned; existing without an assignment looks handled in the portal. Device-11 then weighs the policy's target audience against the policy's assignments, per platform: assigned to the pilot group while the policy targets everyone locks out everyone else.", "checkIds": ["Device-09", "Device-11"] },
       { "label": "Terms of use", "why": "The document must be uploaded in the right languages and the policy must point to the correct agreement id.", "checkIds": ["Foundation-15"] },
       { "label": "Require Token Protection", "why": "The pilot group must have run without an incompatible client; there's no exhaustive list, so you have to observe this yourself.", "checkIds": ["Condition-04"] },

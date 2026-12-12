@@ -3,13 +3,14 @@ Checks whether the compliant network condition (Global Secure Access) is enabled
 **Review question:** Do you want to use Global Secure Access as a compliant network?
 
 **How to read the result**
-- **Passed:** this test does not return Passed.
+- **Passed:** a compliant network location exists and Global Secure Access signaling for Conditional Access (`signalingStatus`) is `enabled`. The table adds, as context, the enabled policies that include or exclude the compliant network location; that list does not change the verdict.
+- **Failed:** a compliant network location exists, but `signalingStatus` is `disabled`.
 - **Skipped:** no compliant-network named location exists.
-- **Investigate:** a compliant-network location exists (review its use and scope in CA policies), including when Global Secure Access settings return no data, or the data could not be read.
+- **Investigate:** a compliant-network location exists, but the Global Secure Access settings return no `signalingStatus` or a value other than `enabled` or `disabled`, or the data could not be read.
 
-**Needs:** Graph `identity/conditionalAccess/namedLocations` (beta: the compliant network location is a beta-only type) and `networkAccess/settings/conditionalAccess` (beta, `signalingStatus`); `CAInventory.TenantId` (optional, checked against the connected tenant).
+**Needs:** Graph `identity/conditionalAccess/namedLocations` (beta: the compliant network location is a beta-only type), `networkAccess/settings/conditionalAccess` (beta, `signalingStatus`) and `identity/conditionalAccess/policies` (beta, for the context list); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
-**Not proven:** the test does not check compliant-network use in CA policies; that stays a review item.
+**Not proven:** whether the policies that use the compliant network location cover the users and resources you intend, and whether your traffic actually goes through Global Secure Access; the policy list is context, and reviewing it stays a review item. Report-only and disabled policies are not listed.
 
 <!--- Results --->
 %TestResult%
