@@ -4,7 +4,7 @@
   "Guid": "33ff9682-fb51-4c32-8e9e-a8e67c1fb8ba",
   "Name": "CAInventory",
   "Description": "Check your tenant's readiness for Conditional Access and see rollout gaps, user registration and authentication methods in one Maester report.",
-  "Version": "0.2.0",
+  "Version": "0.3.0",
   "Publisher": "0125joel",
   "License": "MIT",
   "Homepage": "https://github.com/0125joel/CAInventory",
@@ -109,7 +109,27 @@
     "CAInventory.AttachReport": {
       "Type": "bool",
       "Default": true,
-      "Description": "Attach the Rollout waves and Registration & methods pages to the Maester report. The Registration page lists every member user with admin status and authentication methods."
+      "Description": "Attach the Rollout waves, Registration & methods and Policy impact pages to the Maester report. The Registration and Policy impact pages list users by name."
+    },
+    "CAInventory.TargetPolicyInclude": {
+      "Type": "string[]",
+      "Default": [],
+      "Description": "Target policy set for the Rollout waves page: policy ids or display names, * allowed as a wildcard (for example 'NEW-*'). An included report-only policy counts as On for the waves; the checks' own rows keep measuring the real state. Also sets the policies on the Policy impact page."
+    },
+    "CAInventory.TargetPolicyExclude": {
+      "Type": "string[]",
+      "Default": [],
+      "Description": "Policies to leave out of the Rollout waves and Policy impact pages, also when they are On: policy ids or display names, * allowed as a wildcard (for example 'OLD-*'). Exclude wins over Include."
+    },
+    "CAInventory.ImpactLookbackDays": {
+      "Type": "int",
+      "Default": 14,
+      "Description": "Days of interactive and non-interactive sign-ins the Policy impact page reads (1 to 30). A longer window reads more non-interactive sign-ins and takes longer."
+    },
+    "CAInventory.ImpactBlockThresholdPercent": {
+      "Type": "int",
+      "Default": 10,
+      "Description": "Percentage of evaluated sign-ins (0 to 100) at which the Policy impact page marks a policy's block rate."
     }
   },
   "Report": {
@@ -148,6 +168,12 @@
             "Id": "registration",
             "View": "attachment",
             "Attachment": "CAInventory Registration & methods"
+          },
+          {
+            "Title": "Policy impact",
+            "Id": "policy-impact",
+            "View": "attachment",
+            "Attachment": "CAInventory Policy impact"
           }
         ]
       },

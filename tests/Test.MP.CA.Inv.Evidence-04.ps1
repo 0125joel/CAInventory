@@ -49,11 +49,26 @@ function Test-MpCAInvEvidence04 {
                 EnabledCategories=$categories
             }
         })
+        $selectedBy = $null
         if ($workspaces.Count -gt 1) {
+            # The workspace the other checks read: CAInventory.WorkspaceId, or the one in the selected subscription.
+            $chosenId = [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId
+            $match = @($workspaces | Where-Object { $chosenId -and [string]$_.CustomerId -eq $chosenId })
+            if ($match.Count -eq 1) {
+                $receiveBoth = @($workspaces | Where-Object { 'SignInLogs' -in @($_.EnabledCategories) -and 'NonInteractiveUserSignInLogs' -in @($_.EnabledCategories) })
+                $connection = Get-MtConnectionState -Service 'CA.Inv.LogAnalytics'
+                $selectedBy = if ([string](Get-MtSetting -Name 'CAInventory.WorkspaceId' -Default '')) { 'CAInventory.WorkspaceId names it' }
+                    elseif ($connection -and [string]$connection.WorkspaceId) { 'the CA.Inv.LogAnalytics connection names it' }
+                    elseif ($receiveBoth.Count -eq 1) { 'it is the only one that receives both sign-in logs' }
+                    else { 'it is in the subscription selected in Azure' }
+                $workspaces = @($match[0]) + @($workspaces | Where-Object { $_ -ne $match[0] })
+            }
+        }
+        if ($workspaces.Count -gt 1 -and -not $selectedBy) {
             $multiRows = @($workspaces | ForEach-Object {
                 [pscustomobject]@{ Workspace = ([string]$_.WorkspaceResourceId -split '/')[-1]; 'Sign-in log retention' = "$($_.EffectiveSignInRetentionDays) days"; 'SignInLogs sent' = ('SignInLogs' -in @($_.EnabledCategories)) }
             })
-            return Complete-CAInvTest -Investigate -Summary "$($workspaces.Count) diagnostic workspaces receive Entra logs, and this check does not choose between them." -Table $multiRows -Expected 'One diagnostic workspace receives the Entra sign-in logs, or CAInventory.WorkspaceId names the one to use.' -Evidence $workspaces
+            return Complete-CAInvTest -Investigate -Summary "$($workspaces.Count) diagnostic workspaces receive Entra logs, and this check does not choose between them." -Table $multiRows -Expected 'One diagnostic workspace receives the Entra sign-in logs, or the selected subscription or CAInventory.WorkspaceId names the one to use.' -Evidence $workspaces
         }
         $one = $workspaces[0]
         $desired = 90
@@ -65,7 +80,12 @@ function Test-MpCAInvEvidence04 {
             [pscustomobject]@{ Setting = 'Sign-in log retention'; Value = "$($one.EffectiveSignInRetentionDays) days ($($one.RetentionSource))"; Wanted = "At least $desired days (your lookback)" }
             [pscustomobject]@{ Setting = 'SignInLogs sent to the workspace'; Value = $hasSignIn; Wanted = 'Yes (Evidence-06 checks this)' }
         )
-        Complete-CAInvTest -Passed $true -Summary "Entra logs go to the Log Analytics workspace $name, which keeps sign-in logs for $($one.EffectiveSignInRetentionDays) days." -Table $rows -Evidence $workspaces
+        $summary = "Entra logs go to the Log Analytics workspace $name, which keeps sign-in logs for $($one.EffectiveSignInRetentionDays) days."
+        if ($selectedBy) {
+            $rows[0].Value = "$name (chosen because $selectedBy; $($workspaces.Count) workspaces receive Entra logs)"
+            $summary = "$($workspaces.Count) workspaces receive Entra logs; the pack reads $name, because $selectedBy. It keeps sign-in logs for $($one.EffectiveSignInRetentionDays) days."
+        }
+        Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Evidence $workspaces
     }
     catch { Complete-CAInvTest -Investigate -Summary "Entra diagnostic settings could not be completely assessed: $($_.Exception.Message)" }
 }

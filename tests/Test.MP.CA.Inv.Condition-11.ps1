@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition11 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-11',Title='Legacy authentication drilldown (user/app/device type)',Product='entra',RelatedProduct='azure',Feature='monitoring',Area='authentication',ResourceType='User',Severity='Info',Mitre='None',Service='Graph',LongRunning=$true,Tag='Condition',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-11',Title='Legacy authentication drilldown (user/app/device type)',Product='entra',RelatedProduct='azure',Feature='monitoring',Area='authentication',ResourceType='User',Severity='Info',Mitre='None',Service='Graph',Tag='Condition',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -11,13 +11,15 @@ function Test-MpCAInvCondition11 {
         $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
         if ($days -lt 1 -or $days -gt 90) { throw 'CAInventory.LookbackDays must be between 1 and 90.' }
         $clients = @((Get-CAInvLegacyClientApp) | ForEach-Object { ConvertTo-Json -InputObject $_ -Compress }) -join ','
+        # Log Analytics can ingest the same sign-in twice (same Id, minutes apart), so each Id is counted once.
         $query = @"
 let legacyClients = dynamic([$clients]);
 union
   (SigninLogs | where TimeGenerated >= ago(${days}d) | where ResultType == "0" | where ClientAppUsed in~ (legacyClients)
-   | project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, DeviceDetail = todynamic(DeviceDetail)),
+   | project Id, TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, DeviceDetail = todynamic(DeviceDetail)),
   (AADNonInteractiveUserSignInLogs | where TimeGenerated >= ago(${days}d) | where ResultType == "0" | where ClientAppUsed in~ (legacyClients)
-   | project TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, DeviceDetail = todynamic(DeviceDetail))
+   | project Id, TimeGenerated, UserPrincipalName, AppDisplayName, ClientAppUsed, DeviceDetail = todynamic(DeviceDetail))
+| summarize arg_max(TimeGenerated, *) by Id
 | extend DeviceOS = tostring(DeviceDetail.operatingSystem)
 | summarize Count = count(), LastSeen = max(TimeGenerated) by UserPrincipalName, AppDisplayName, ClientAppUsed, DeviceOS
 | top 200 by Count desc

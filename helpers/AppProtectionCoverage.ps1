@@ -18,7 +18,10 @@ function Get-CAInvUserIdSet {
     if ($IncludeUsers -contains 'GuestsOrExternalUsers') {
         throw 'Guest/external-user targeting cannot be resolved completely from the available audience.'
     }
-    if ($IncludeUsers -contains 'None') { throw 'A Conditional Access include scope uses the None marker.' }
+    # 'None' is how Entra stores a policy that targets no users: it reaches nobody, which is a complete answer.
+    if ($IncludeUsers -contains 'None' -and $IncludeGroups.Count -eq 0) {
+        return [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    }
     if ($TenantUsers.Count -eq 0) { throw 'The tenant user population is empty or unavailable.' }
     if ($null -ne $KnownUserIds) {
         $knownUsers = $KnownUserIds

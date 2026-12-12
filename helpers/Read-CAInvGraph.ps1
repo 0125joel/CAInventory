@@ -32,15 +32,25 @@ function Read-CAInvGraph {
     # v1.0 returns a compliance policy of a type it does not know as the bare base type, without @odata.type, so its
     # platform is unknown (observed in a customer tenant; MP.CA.Inv.Device-10 already read beta and saw every type).
     if ($relative -match '^deviceManagement/deviceCompliancePolicies(\?|$)') { $ApiVersion = 'beta' }
-    # The cache is only set while MP.CA.Inv.Report-01 runs; the pack module lives for the whole session.
+    # About 45 checks read the full policy list, so it is read once per run and tenant for each combination of query
+    # and headers (the Prefer header changes enum values, so those are separate entries). The objects are shared
+    # between checks and must be treated as read-only; each call still gets a new array.
+    # Any other read is only cached while MP.CA.Inv.Report-01 runs; the pack module lives for the whole session.
+    $isPolicyList = $relative -in @('identity/conditionalAccess/policies')
+    $cache = if ($isPolicyList) { Get-CAInvRunStore -Name Graph } else { $script:CAInvReadCache }
     $cacheKey = $null
-    if ($script:CAInvReadCache) {
+    if ($null -ne $cache) {
         $query = if ($QueryParameters) {
             ($QueryParameters.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '&'
         }
         else { '' }
         $cacheKey = 'graph|' + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query + '|' + $(if ($Headers) { ($Headers.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';' })
-        if ($script:CAInvReadCache.ContainsKey($cacheKey)) { return $script:CAInvReadCache[$cacheKey] }
+        if ($cache.ContainsKey($cacheKey)) {
+            # MP.CA.Inv.Report-01 evaluates the wave checks under the target policy set (TargetPolicies.ps1). The view
+            # returns a transformed list and leaves the cached objects as they are.
+            if ($isPolicyList -and $script:CAInvPolicyView) { return ConvertTo-CAInvPolicyView -Policies $cache[$cacheKey] }
+            return $cache[$cacheKey]
+        }
     }
     $result = @(
         if ($Headers) {
@@ -69,7 +79,9 @@ function Read-CAInvGraph {
             Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Method GET -DisableBatching -ErrorAction Stop
         }
     )
-    if ($cacheKey) { $script:CAInvReadCache[$cacheKey] = $result }
+    # Stored only after a successful read, so an error never leaves a half-filled cache behind.
+    if ($cacheKey) { $cache[$cacheKey] = $result }
+    if ($isPolicyList -and $script:CAInvPolicyView) { return ConvertTo-CAInvPolicyView -Policies $result }
     $result
 }
 
@@ -171,28 +183,4 @@ function Read-CAInvEmergencyAccount {
         $accounts[[string]$user.id] = $user
     }
     $accounts.Values
-}
-
-function Read-CAInvSignIn {
-    [CmdletBinding()]
-    param()
-    $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
-    if ($days -lt 1 -or $days -gt 90) {
-        throw 'CAInventory.LookbackDays must be between 1 and 90.'
-    }
-    # Five checks read the same sign-in log, and paging through it takes minutes in a busy tenant. Read it once per
-    # run and reuse it for the same tenant and window for up to 30 minutes.
-    $tenantId = [string](Get-MgContext -ErrorAction SilentlyContinue).TenantId
-    $cached = $script:CAInvSignInCache
-    if ($cached -and $cached.TenantId -eq $tenantId -and $cached.Days -eq $days -and ([datetime]::UtcNow - $cached.ReadAt) -lt [timespan]::FromMinutes(30)) {
-        return $cached.Rows
-    }
-    $since = [datetimeoffset]::UtcNow.AddDays(-$days).ToString('yyyy-MM-ddTHH:mm:ssZ')
-    # Only the fields the checks use; the full sign-in object is large. Without the Prefer header Graph returns
-    # reportOnly* results as unknownFutureValue.
-    $rows = @(Read-CAInvGraph -Uri 'auditLogs/signIns' -Filter "createdDateTime ge $since" -Headers @{ Prefer = 'include-unknown-enum-members' } `
-        -QueryParameters @{ '$select' = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName' })
-    # Stored only after a successful read, so an error never leaves a half-filled cache behind.
-    $script:CAInvSignInCache = @{ TenantId = $tenantId; Days = $days; ReadAt = [datetime]::UtcNow; Rows = $rows }
-    $rows
 }

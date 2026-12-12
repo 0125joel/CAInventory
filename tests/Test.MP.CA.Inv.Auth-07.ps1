@@ -1,5 +1,5 @@
 function Test-MpCAInvAuth07 {
-    [MaesterTest(Id='MP.CA.Inv.Auth-07',Title='Used but not strength-eligible',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='Policy',Severity='High',UserImpact='High',ImplementationCost='Medium',Mitre='None',Service='Graph',LongRunning=$true,Tag=('Auth','Wave-Admins','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strengths',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Auth-07',Title='Used but not strength-eligible',Product='entra',Feature='authentication-methods',Area='authentication',ResourceType='Policy',Severity='High',UserImpact='High',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag=('Auth','Wave-Admins','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strengths',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

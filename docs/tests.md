@@ -1,0 +1,40 @@
+# Tests
+
+Each test has a `.md` file next to it (`tests/Test.MP.CA.Inv.<ID>.md`) with what it measures, why, and how to fix it.
+
+## Results
+
+- **Passed**: the condition is met and the data was complete.
+- **Failed**: a concrete gap was found.
+- **Investigate**: a person has to look, or the data was incomplete. The pack does not pass on incomplete data.
+- **Skipped**: a license, setting or connection is missing, or there was nothing to assess.
+
+## Filtering
+
+Every test carries Maester's metadata:
+
+- **Product** is where you fix a `Failed` result: `entra`, or `intune` for `Device-01..06` and `Device-08..11`. `RelatedProduct` names a second product, such as `azure` for the workspace.
+- **Tag** holds the family, the wave (`Wave-Emergency`, `Wave-Admins`, `Wave-Users`) and `Rollout` for every wave condition.
+
+```powershell
+Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Tag 'Wave-Emergency'
+Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Product intune
+Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Feature conditional-access
+```
+
+`Govern-05` fails when a test lacks product, feature, area or resource type.
+
+## Frameworks and MITRE ATT&CK
+
+Tests reference CIS Microsoft 365 Foundations v7.0.0, CISA SCuBA, NIST SP 800-53 Rev. 5 and Microsoft Cloud Security Benchmark v2 (preview, defined in `tests/frameworks/mcsb-v2.json`).
+
+A reference means the test gives evidence for part of the control, not that the control is met. Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric). Examples: `Condition-10` checks a block for at least one legacy client type, not all of them; `Condition-07` checks one all-users block of device code flow, not its exclusions. An ATT&CK technique is one the check addresses, not evidence of an attack.
+
+## Notes per area
+
+- **Method matrix (`Auth-05..07`)**: Graph method names are mapped in `config/policy-method-mode-map.json`, sign-in values in `config/kql-auth-method-map.json`. Unknown values give `Investigate`. Without observed use, `Auth-07` is `Skipped`.
+- **App protection (`Device-11`)**: report-only policies count, disabled ones do not, deleted groups count as empty. Assignment filters are not evaluated.
+- **Log window (`Evidence-04..06`)**: uses the retention of the `SigninLogs` table. Retention and diagnostic settings do not prove that every log arrived.
+- **Emergency accounts (`Emergency-01..09`)**: need `EmergencyAccountUpn` or `EmergencyAccountId`. An account without sign-in activity counts as never signed in.
+- **Lifecycle (`Govern-04`)**: lists Microsoft lifecycle dates. Whether each one affects the tenant shows in the related checks.
+- **Legacy sign-ins (`Condition-11`)**: each sign-in ID counts once, because Log Analytics can hold the same sign-in twice.
