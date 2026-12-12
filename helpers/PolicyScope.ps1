@@ -51,8 +51,10 @@ function Test-CAInvPolicyCoversPrincipal {
     -Broad says the policy includes the whole population of the check (All users, or for a guest check every
     user of the guest type), so it covers any principal it does not exclude.
     A user is covered by its id or a group it is a transitive member of; it is excluded by its id or a group it
-    is a transitive member of. Roles are not resolved for a user: an included role does not cover the user and an
-    excluded role does not take the user out. A group or role is covered only by that same group or role.
+    is a transitive member of. Roles are not resolved for a user: an included role does not cover the user, and a
+    policy that excludes a role cannot be proven to apply to the user, so it covers no user and no group. The
+    Directory Synchronization Accounts role is the one exception: its holders are sync service accounts.
+    A group or role is covered only by that same group or role.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -64,6 +66,8 @@ function Test-CAInvPolicyCoversPrincipal {
         [hashtable] $Membership = @{}
     )
     $excludeGroups = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { $_ })
+    $excludeRoles = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ -and $_ -ne 'd29b2b05-8046-44ba-8758-1e26182fcf32' })
+    if ($Type -ne 'Role' -and $excludeRoles.Count -gt 0) { return $false }
     switch ($Type) {
         'User' {
             if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeUsers' -Default @()) -contains $Id) { return $false }
