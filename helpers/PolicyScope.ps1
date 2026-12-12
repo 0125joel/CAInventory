@@ -73,11 +73,12 @@ function Get-CAInvRoleHolderIds {
     Conditional Access targets users actively assigned a role (Microsoft Learn), so eligible assignments that are
     not activated, administrative-unit scoped assignments and service principals are left out. Reads
     roleManagement/directory/roleAssignmentScheduleInstances filtered on roleDefinitionId once per role and run
-    (run store RoleHolders); a failed read is kept for the run as well and throws on every call.
+    (run store RoleHolders); a failed read is kept for the run as well and throws on every call. Group members come
+    from Get-CAInvGroupMemberSet, so a group is read once per run whatever reads it.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
-    param([Parameter(Mandatory)] [string] $RoleId, [hashtable] $Membership = @{})
+    param([Parameter(Mandatory)] [string] $RoleId)
     $store = Get-CAInvRunStore -Name RoleHolders
     if (-not $store.ContainsKey($RoleId)) {
         try {
@@ -88,7 +89,7 @@ function Get-CAInvRoleHolderIds {
                 $principalId = [string](Get-CAInvProperty -InputObject $instance -Path 'principalId' -Default '')
                 switch ([string](Get-CAInvProperty -InputObject $instance -Path 'principal.@odata.type' -Default '')) {
                     '#microsoft.graph.user' { $ids.Add($principalId) }
-                    '#microsoft.graph.group' { foreach ($member in @(Get-CAInvMemberIds -GroupId $principalId -Membership $Membership)) { $ids.Add($member) } }
+                    '#microsoft.graph.group' { foreach ($member in @((Get-CAInvGroupMemberSet -GroupId $principalId).Ids)) { $ids.Add([string]$member) } }
                     '#microsoft.graph.servicePrincipal' { }
                     default { throw "The principal type of an assignment of role $RoleId could not be read." }
                 }
@@ -113,7 +114,7 @@ function Get-CAInvPolicyRoleExcludedIds {
     $ids = @($UserIds | Where-Object { $_ })
     if ($ids.Count -eq 0) { return @() }
     $dropped = @(foreach ($roleId in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ })) {
-            $holders = @(Get-CAInvRoleHolderIds -RoleId ([string]$roleId) -Membership $Membership)
+            $holders = @(Get-CAInvRoleHolderIds -RoleId ([string]$roleId))
             $ids | Where-Object { $_ -in $holders }
         })
     @($dropped | Select-Object -Unique)
@@ -174,7 +175,7 @@ function Test-CAInvPolicyCoversPrincipal {
     $userIds = switch ($Type) {
         'User' { @($Id) }
         'Group' { @(Get-CAInvMemberIds -GroupId $Id -Membership $Membership) }
-        'Role' { @(Get-CAInvRoleHolderIds -RoleId $Id -Membership $Membership) }
+        'Role' { @(Get-CAInvRoleHolderIds -RoleId $Id) }
     }
     $dropped = @(Get-CAInvPolicyRoleExcludedIds -Policy $Policy -UserIds $userIds -Membership $Membership)
     if ($dropped.Count -eq 0) { return $true }

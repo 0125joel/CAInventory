@@ -4,6 +4,57 @@ function Read-CAInvIdentityUser {
     Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity' -ApiVersion v1.0
 }
 
+function Read-CAInvDirectoryUser {
+    <#
+    .SYNOPSIS
+    Every user object with the fields the coverage checks need, read once per run (run store Directory).
+    .DESCRIPTION
+    The same users read as Read-CAInvIdentityUser, without signInActivity (which needs AuditLog.Read.All and
+    Microsoft Entra ID P1) and with the fields that tell a guest or external user apart. A failed read is kept for
+    the run and throws on every call, so each coverage check reports it the same way.
+    #>
+    [CmdletBinding()]
+    param()
+    $store = Get-CAInvRunStore -Name Directory
+    if (-not $store.ContainsKey('users')) {
+        try {
+            $select = @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,externalUserState,creationType' }
+            $store['users'] = @{ Users = @(Read-CAInvGraph -Uri 'users' -QueryParameters $select -ApiVersion v1.0); Error = '' }
+        }
+        catch { $store['users'] = @{ Users = @(); Error = [string]$_.Exception.Message } }
+    }
+    if ($store['users'].Error) { throw "The users could not be read: $($store['users'].Error)" }
+    $store['users'].Users
+}
+
+function Get-CAInvGroupMemberSet {
+    <#
+    .SYNOPSIS
+    The transitive member ids of a group as a set, read once per group and run (run store Directory).
+    .DESCRIPTION
+    Returns Ids (a case-insensitive HashSet) and Gone. A group that returns 404 no longer exists: Gone is true and
+    it has no members, the rule Read-CAInvIdentityMembership applies for MP.CA.Inv.Foundation-05. Any other read
+    error is kept for the run and throws on every call.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $GroupId)
+    $store = Get-CAInvRunStore -Name Directory
+    $key = "members|$GroupId"
+    if (-not $store.ContainsKey($key)) {
+        try {
+            $gone = @()
+            $members = Read-CAInvIdentityMembership -GroupIds @($GroupId) -MissingGroupIds ([ref]$gone)
+            $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($id in @($members[$GroupId])) { if ($id) { [void]$ids.Add([string]$id) } }
+            $store[$key] = @{ Ids = $ids; Gone = $GroupId -in @($gone); Error = '' }
+        }
+        catch { $store[$key] = @{ Ids = $null; Gone = $false; Error = [string]$_.Exception.Message } }
+    }
+    $entry = $store[$key]
+    if ($entry.Error) { throw "The members of group $GroupId could not be read: $($entry.Error)" }
+    [pscustomobject]@{ Ids = $entry.Ids; Gone = [bool]$entry.Gone }
+}
+
 function Read-CAInvIdentityRole {
     [CmdletBinding()]
     param([switch] $IncludeEligible)

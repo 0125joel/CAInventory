@@ -208,13 +208,13 @@ function Get-CAInvUncoveredRoles {
             $dropped = $null
             foreach ($policy in $including) {
                 $ids = @(foreach ($excluded in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ })) {
-                        Get-CAInvRoleHolderIds -RoleId ([string]$excluded) -Membership $Membership
+                        Get-CAInvRoleHolderIds -RoleId ([string]$excluded)
                     })
                 $dropped = @(if ($null -eq $dropped) { $ids | Select-Object -Unique } else { $dropped | Where-Object { $_ -in $ids } })
                 if ($dropped.Count -eq 0) { break }
             }
             if ($dropped.Count -eq 0) { continue }
-            $left = @(Get-CAInvRoleHolderIds -RoleId $role -Membership $Membership | Where-Object { $_ -in $dropped })
+            $left = @(Get-CAInvRoleHolderIds -RoleId $role | Where-Object { $_ -in $dropped })
             if ($left.Count -gt 0) { [pscustomobject]@{ RoleId = $role; HolderIds = $left; ReadError = '' } }
         }
         catch { [pscustomobject]@{ RoleId = $role; HolderIds = @(); ReadError = [string]$_.Exception.Message } }
