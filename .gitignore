@@ -4,3 +4,10 @@ test-results/
 results/
 maester-config.json
 maester-packs.lock.json
+
+# Local AI agent setup: never committed (see .ai/decisions/ADR-0002)
+AGENTS.md
+CLAUDE.md
+.ai/
+.agents/
+.claude/
