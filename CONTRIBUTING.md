@@ -10,14 +10,18 @@ Thanks for looking at CAInventory. Bug reports, questions and pull requests are 
 ## Pull requests
 
 - Keep the change focused. One problem per pull request.
-- Validate the pack:
+- Commit your change, then validate a clean export of it:
 
   ```powershell
+  $dir = Join-Path ([IO.Path]::GetTempPath()) 'cainventory-pack'
+  Remove-Item $dir, "$dir.zip" -Recurse -Force -ErrorAction SilentlyContinue
+  git archive --format=zip -o "$dir.zip" HEAD
+  Expand-Archive "$dir.zip" -DestinationPath $dir
   Import-Module Maester -MinimumVersion 3.0.0 -Force
-  Test-MtPack -Path .
+  Test-MtPack -Path $dir | Select-Object IsValid, Risk, Errors, Warnings
   ```
 
-  It must stay valid with `Low` risk and no errors or warnings.
+  It must show `IsValid` `True`, `Risk` `Low` and no errors or warnings. Validate the export, not your working folder: `Test-MtPack` scans every file in the folder, including local files that git ignores (test results, `maester-config.json`), and can then fail on size or risk. `Test-MtPack` returns the result as an object and does not fail the command, so read the fields.
 
 - Keep test IDs (`MP.CA.Inv.*`) stable. Never reuse an ID.
 - If you change behavior that users see, update `README.md` or the matching page in `docs/` in the same pull request. The README is shown on the pack page, under what `maester-pack.guide.json` already shows; do not repeat the guide in it.
