@@ -624,7 +624,7 @@
       "domain": "6.18",
       "category": "Intune compliance policies",
       "title": "Compliance status of devices",
-      "description": "Counts how many Intune-managed devices are compliant. Based solely on /deviceManagement/managedDevices (literally Intune's own complianceState), so only actually managed devices count. Gap when no managed device is compliant: a policy requiring a compliant device would then lock out every user.",
+      "description": "Counts how many Intune-managed devices are compliant. Based solely on /deviceManagement/managedDevices (literally Intune's own complianceState), so only actually managed devices count. Every managed device that is not compliant can be blocked by a policy that requires a compliant device. Microsoft gives no percentage that is good enough, so this check does not fail: it passes only when every managed device is compliant and otherwise asks for review, with the compliant percentage and the devices that are not compliant.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"
