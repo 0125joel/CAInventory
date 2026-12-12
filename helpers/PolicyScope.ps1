@@ -123,6 +123,7 @@ function Get-CAInvExclusionCoverage {
     - a configured emergency account (CAInventory.EmergencyAccountId or EmergencyAccountUpn), or a group whose
       transitive members are all configured emergency accounts;
     - or another policy in -Policies that covers it (Test-CAInvPolicyCoversPrincipal).
+    - or the Directory Synchronization Accounts role, which Microsoft's Conditional Access templates exclude.
     Microsoft Learn asks to exclude emergency accounts from policies that restrict sign-in; CISA SCuBA
     MS.AAD.2.3 asks that every other excluded user or group is targeted by a policy that meets the requirement.
     Without configured emergency accounts an excluded user cannot be told apart from one, so an uncovered user
@@ -153,15 +154,18 @@ function Get-CAInvExclusionCoverage {
             [pscustomobject]@{ Policy = $policy; Id = [string]$id; Type = 'Role' }
         }
     })
-    $expected = 'Every user, group or role excluded from an all-users policy that meets this check is a configured emergency account (or a group of only emergency accounts), or is included, and not excluded, by another enabled policy that meets the same check.'
+    $expected = 'Every user, group or role excluded from an all-users policy that meets this check is a configured emergency account (or a group of only emergency accounts), the Directory Synchronization Accounts role, or is included, and not excluded, by another enabled policy that meets the same check.'
     if ($excluded.Count -eq 0) {
         return [pscustomobject]@{ Verdict = 'Passed'; Rows = @(); Summary = ''; Note = ''; Expected = $expected; Items = @(); EmergencyConfigured = $false }
     }
 
-    $emergency = @(Read-CAInvEmergencyAccount | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '') } | Where-Object { $_ })
+    $syncRole = 'd29b2b05-8046-44ba-8758-1e26182fcf32'
+    $needsEmergency = @($excluded | Where-Object { -not ($_.Type -eq 'Role' -and $_.Id -eq $syncRole) }).Count -gt 0
+    $emergency = if (-not $needsEmergency) { @() } else { @(Read-CAInvEmergencyAccount | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '') } | Where-Object { $_ }) }
     $items = @(foreach ($entry in $excluded) {
         $status = $null
-        if ($emergency.Count -gt 0) {
+        if ($entry.Type -eq 'Role' -and $entry.Id -eq $syncRole) { $status = 'SyncRole' }
+        elseif ($emergency.Count -gt 0) {
             if ($entry.Type -eq 'User' -and $entry.Id -in $emergency) { $status = 'Emergency' }
             elseif ($entry.Type -eq 'Group') {
                 $members = @(Get-CAInvMemberIds -GroupId $entry.Id -Membership $Membership)
@@ -192,6 +196,7 @@ function Get-CAInvExclusionCoverage {
                 'Compensated by' = switch ($item.Status) {
                     'Emergency' { 'Not needed: emergency account' }
                     'EmergencyGroup' { 'Not needed: only emergency accounts' }
+                    'SyncRole' { 'Allowed: Directory Synchronization Accounts (Microsoft template exclusion)' }
                     'Compensated' { @($item.CompensatedBy | ForEach-Object { [string]$_.displayName } | Sort-Object -Unique) -join ', ' }
                     default { 'No other policy covers it' }
                 }
@@ -211,7 +216,7 @@ function Get-CAInvExclusionCoverage {
         $verdict = 'Investigate'
         $summary = "$(Format-CAInvCount $unknown.Count 'excluded user') $(if ($unknown.Count -eq 1) { 'is' } else { 'are' }) not covered by another policy that meets this check: $(Format-CAInvExclusionList $unknown). No emergency accounts are configured, so it cannot be told whether $(if ($unknown.Count -eq 1) { 'this is an emergency account' } else { 'these are emergency accounts' }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn."
     }
-    $note = if ($verdict -eq 'Passed') { " $(Format-CAInvCount $items.Count 'exclusion') $(if ($items.Count -eq 1) { 'is an emergency account or is' } else { 'are emergency accounts or are' }) covered by another policy that meets this check." } else { '' }
+    $note = if ($verdict -eq 'Passed') { " $(Format-CAInvCount $items.Count 'exclusion') $(if ($items.Count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that meets this check." } else { '' }
     [pscustomobject]@{ Verdict = $verdict; Rows = $rows; Summary = $summary; Note = $note; Expected = $expected; Items = $items; EmergencyConfigured = $emergency.Count -gt 0 }
 }
 

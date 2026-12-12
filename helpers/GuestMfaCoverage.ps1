@@ -183,8 +183,8 @@ function Get-CAInvGuestExclusionCoverage {
         Verdict  = if ($worst.Count -gt 0) { $worst[0].Verdict } else { 'Passed' }
         Rows     = $rows.ToArray()
         Summary  = if ($worst.Count -gt 0) { $worst[0].Summary } else { '' }
-        Note     = if ($worst.Count -eq 0 -and $count -gt 0) { " $(Format-CAInvCount $count 'exclusion') $(if ($count -eq 1) { 'is an emergency account or is' } else { 'are emergency accounts or are' }) covered by another policy that covers the same guest type." } else { '' }
-        Expected = 'Every user, group or role excluded from a policy that covers a guest type is a configured emergency account (or a group of only emergency accounts), or is included, and not excluded, by another enabled policy that covers the same guest type.'
+        Note     = if ($worst.Count -eq 0 -and $count -gt 0) { " $(Format-CAInvCount $count 'exclusion') $(if ($count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that covers the same guest type." } else { '' }
+        Expected = 'Every user, group or role excluded from a policy that covers a guest type is a configured emergency account (or a group of only emergency accounts), the Directory Synchronization Accounts role, or is included, and not excluded, by another enabled policy that covers the same guest type.'
         PerType  = $perType
     }
 }
