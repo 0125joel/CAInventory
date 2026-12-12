@@ -19,7 +19,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 
 | Setting | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. |
+| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered user gives Investigate. |
 | `EmergencyAccountId` | list | `[]` | Object IDs of the emergency accounts, instead of UPNs. |
 | `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Emergency-06` and `Govern-02`. The test passes for 365 days. |
 | `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Report-only policies in this set count as On on the Rollout waves page. Also limits the Policy impact page. |
@@ -37,7 +37,7 @@ Connector, permissions and run options: [configuration](https://github.com/0125j
 
 ### Emergency accounts
 
-The `Emergency` checks need to know which accounts are your emergency accounts. Use UPNs, object IDs, or both; an account listed in both counts once.
+The `Emergency` checks need to know which accounts are your emergency accounts. The nine coverage checks use them too: an emergency account that no policy covers is allowed, and without this setting an uncovered user gives Investigate instead of Failed. Use UPNs, object IDs, or both; an account listed in both counts once.
 
 ```json
 {
