@@ -26,16 +26,15 @@ function Get-CAInvGuestPolicyReach {
     (Get-CAInvPolicyNarrowing). Selecting every
     risk level, as Microsoft's Zero Trust policy does, does not narrow it. Which grant control counts is up to
     the caller, so this returns every enabled policy that reaches a type, whatever it requires.
-    -IncludeTargeted also returns policies that target only users, groups or roles, as if they reached every
-    type, with Targeted set: they can cover a principal another policy excludes, not the type itself.
+    This judges a guest type as a whole, for the types that have no user object in the tenant (B2B direct connect,
+    service provider and other external users). Types with user objects are judged per user (Get-CAInvUserCoverage).
     .OUTPUTS
-    One object per policy and type: Policy, Type, Gaps (the reasons; none when nothing narrows it) and Targeted.
+    One object per policy and type: Policy, Type and Gaps (the reasons; none when nothing narrows it).
     #>
     [CmdletBinding()]
     param(
         [AllowEmptyCollection()] [object[]] $Policies,
-        [Parameter(Mandatory)] [string[]] $Types,
-        [switch] $IncludeTargeted
+        [Parameter(Mandatory)] [string[]] $Types
     )
     # Types that can be limited to specific external tenants.
     $tenantScoped = @('b2bCollaborationGuest', 'b2bCollaborationMember', 'b2bDirectConnectUser', 'serviceProvider')
@@ -48,8 +47,7 @@ function Get-CAInvGuestPolicyReach {
         $excludeTypes = @(([string](Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes' -Default '')) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' })
         $excludeKind = [string](Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGuestsOrExternalUsers.externalTenants.membershipKind' -Default 'all')
         $everyone = $include -contains 'All' -or $include -contains 'GuestsOrExternalUsers'
-        $targeted = -not $everyone -and $includeTypes.Count -eq 0
-        if ($targeted -and -not $IncludeTargeted) { continue }
+        if (-not $everyone -and $includeTypes.Count -eq 0) { continue }
 
         $why = [System.Collections.Generic.List[string]]::new()
         $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
@@ -66,13 +64,13 @@ function Get-CAInvGuestPolicyReach {
         }
 
         foreach ($type in $Types) {
-            if (-not $everyone -and -not $targeted -and $type -notin $includeTypes) { continue }
+            if (-not $everyone -and $type -notin $includeTypes) { continue }
             if ($type -in $excludeTypes -and $excludeKind -eq 'all') { continue }
             $gaps = [System.Collections.Generic.List[string]]::new()
             foreach ($reason in $why) { $gaps.Add($reason) }
-            if (-not $everyone -and -not $targeted -and $includeKind -ne 'all' -and $type -in $tenantScoped) { $gaps.Add('only specific tenants') }
+            if (-not $everyone -and $includeKind -ne 'all' -and $type -in $tenantScoped) { $gaps.Add('only specific tenants') }
             if ($type -in $excludeTypes) { $gaps.Add('some tenants excluded') }
-            [pscustomobject]@{ Policy = $policy; Type = $type; Gaps = $gaps.ToArray(); Targeted = $targeted }
+            [pscustomobject]@{ Policy = $policy; Type = $type; Gaps = $gaps.ToArray() }
         }
     }
 }
@@ -106,30 +104,6 @@ function Get-CAInvGuestMfaCoverage {
     [pscustomobject]@{ Full = $full; Partial = $partial; Used = $used.ToArray() }
 }
 
-function Get-CAInvGuestCoverageRows {
-    <#
-    .SYNOPSIS
-    One finding row per guest type: Covered or Not covered, with the policies that cover it or what falls short.
-    #>
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)] [object] $Coverage,
-        [Parameter(Mandatory)] [string[]] $Types,
-        [hashtable] $Notes = @{}
-    )
-    $names = Get-CAInvGuestTypeNames
-    @($Types | ForEach-Object {
-        $covered = $Coverage.Full[$_].Count -gt 0
-        $row = [ordered]@{
-            'Guest type' = $names[$_]
-            Result       = $(if ($covered) { 'Covered' } else { 'Not covered' })
-            'Covered by' = $(if ($covered) { $Coverage.Full[$_] -join ', ' } elseif ($Coverage.Partial[$_].Count -gt 0) { 'Only partly: ' + ($Coverage.Partial[$_] -join ', ') } else { 'No policy' })
-        }
-        if ($Notes.Count -gt 0) { $row['Note'] = [string]$Notes[$_] }
-        [pscustomobject]$row
-    })
-}
-
 function Format-CAInvGuestTypeList {
     # "A", "A and B" or "A, B and C", with the portal names of the guest types.
     [CmdletBinding()]
@@ -142,68 +116,45 @@ function Format-CAInvGuestTypeList {
     (@($list[0..($list.Count - 2)]) -join ', ') + ' and ' + $list[-1]
 }
 
-function Get-CAInvGuestExclusionCoverage {
+function Get-CAInvGuestTypeRow {
     <#
     .SYNOPSIS
-    Get-CAInvExclusionCoverage per guest type, over the policies that cover that type fully.
+    One finding row per guest type, in the columns of Get-CAInvUserCoverage -GuestTypeColumn: Guest type, User,
+    Result and Why.
     .DESCRIPTION
-    -Entries come from Get-CAInvGuestPolicyReach -IncludeTargeted, filtered on the check's grant control. Every
-    policy that covers a type fully reaches every user of that type, so each one counts as broad for it. A
-    principal one of them excludes needs an emergency account, another of them, or a targeted policy without
-    gaps that includes it. Only guests and external users matter: an excluded user who is not one, or a group
-    without one, is fine.
-    .OUTPUTS
-    Verdict (the worst over the types), Rows (distinct), Summary and Expected of the worst type, Note, and
-    PerType (type -> the Get-CAInvExclusionCoverage result).
+    A type in -PolicyTypes has no user objects and is judged as a whole from -Coverage (Get-CAInvGuestMfaCoverage).
+    Any other type sums up -UserCoverage for its users in -Users: how many are covered, and by which policies.
+    -Notes adds a Note column.
     #>
     [CmdletBinding()]
     param(
-        [AllowEmptyCollection()] [object[]] $Entries,
         [Parameter(Mandatory)] [string[]] $Types,
-        [hashtable] $Membership = @{}
+        [AllowEmptyCollection()] [string[]] $PolicyTypes = @(),
+        [Parameter(Mandatory)] [object] $Coverage,
+        [Parameter(Mandatory)] [object] $UserCoverage,
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
+        [hashtable] $Notes = @{}
     )
-    $perType = [ordered]@{}
-    $guestCache = @{}
+    $names = Get-CAInvGuestTypeNames
     foreach ($type in $Types) {
-        $complete = @($Entries | Where-Object { $_ -and $_.Type -eq $type -and @($_.Gaps | Where-Object { $_ }).Count -eq 0 })
-        $full = @($complete | Where-Object { -not $_.Targeted } | ForEach-Object Policy)
-        if ($full.Count -eq 0) { continue }
-        $perType[$type] = Get-CAInvExclusionCoverage -Policies @($complete | ForEach-Object Policy) -Broad $full -Membership $Membership -GuestsOnly -GuestCache $guestCache
+        $row = [ordered]@{ 'Guest type' = $names[$type] }
+        if ($type -in $PolicyTypes) {
+            $covered = $Coverage.Full[$type].Count -gt 0
+            $row['User'] = 'No user objects; judged per guest type'
+            $row['Result'] = if ($covered) { 'Covered' } else { 'Not covered' }
+            $row['Why'] = if ($covered) { 'Covered by ' + ($Coverage.Full[$type] -join ', ') } elseif ($Coverage.Partial[$type].Count -gt 0) { 'Only partly: ' + ($Coverage.Partial[$type] -join ', ') } else { 'No policy' }
+        }
+        else {
+            $ids = @($Users | Where-Object { $_ -and (Get-CAInvUserGuestType -User $_) -eq $type } | ForEach-Object { [string]$_.id })
+            $by = @($ids | Where-Object { $UserCoverage.FirstCover.ContainsKey($_) } | ForEach-Object { [string]$UserCoverage.FirstCover[$_].displayName } | Sort-Object -Unique)
+            $coveredCount = @($ids | Where-Object { $UserCoverage.FirstCover.ContainsKey($_) }).Count
+            $allowed = @($UserCoverage.Allowed | Where-Object GuestType -eq $type).Count
+            $row['User'] = if ($ids.Count -eq 0) { 'No users of this type' } else { "$coveredCount of $(Format-CAInvCount $ids.Count 'user') covered$(if ($allowed -gt 0) { ", $allowed allowed" })" }
+            $row['Result'] = if (@($UserCoverage.Uncovered | Where-Object GuestType -eq $type).Count -gt 0) { 'Not covered' }
+                elseif (@($UserCoverage.Unknown | Where-Object GuestType -eq $type).Count -gt 0) { 'Unknown' } else { 'Covered' }
+            $row['Why'] = if ($by.Count -gt 0) { 'Covered by ' + ($by -join ', ') } elseif ($ids.Count -eq 0) { 'Nothing to cover' } else { 'No policy covers these users' }
+        }
+        if ($Notes.Count -gt 0) { $row['Note'] = [string]$Notes[$type] }
+        [pscustomobject]$row
     }
-    $results = @($perType.Values)
-    $worst = @($results | Where-Object Verdict -eq 'Failed') + @($results | Where-Object Verdict -eq 'Investigate')
-    $rows = [System.Collections.Generic.List[object]]::new()
-    $seen = @{}
-    foreach ($row in @($results | ForEach-Object { $_.Rows })) {
-        $key = "$($row.Principal)|$($row.Type)|$($row.'Excluded from')|$($row.'Compensated by')"
-        if (-not $seen.ContainsKey($key)) { $seen[$key] = $true; $rows.Add($row) }
-    }
-    $deleted = @($rows | Where-Object { $_.'Compensated by' -like 'Group no longer exists*' }).Count
-    $count = $rows.Count - $deleted
-    $deletedNote = if ($deleted -gt 0) { " $(Format-CAInvCount $deleted 'excluded group') no longer $(if ($deleted -eq 1) { 'exists' } else { 'exist' }) and $(if ($deleted -eq 1) { 'excludes' } else { 'exclude' }) nobody (see MP.CA.Inv.Foundation-05)." } else { '' }
-    [pscustomobject]@{
-        Verdict  = if ($worst.Count -gt 0) { $worst[0].Verdict } else { 'Passed' }
-        Rows     = $rows.ToArray()
-        Summary  = if ($worst.Count -gt 0) { $worst[0].Summary } else { '' }
-        Note     = if ($worst.Count -gt 0) { '' } else { "$(if ($count -gt 0) { " $(Format-CAInvCount $count 'exclusion') $(if ($count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that covers the same guest type." })$deletedNote" }
-        Expected = 'Every user, group or role excluded from a policy that covers a guest type is a configured emergency account (or a group of only emergency accounts), the Directory Synchronization Accounts role, or is included, and not excluded, by another enabled policy that covers the same guest type.'
-        PerType  = $perType
-    }
-}
-
-function Add-CAInvGuestExclusionColumn {
-    # Adds 'Exclusions' to the guest type rows: per type, each excluded principal and why that is fine.
-    [CmdletBinding()]
-    param(
-        [AllowEmptyCollection()] [object[]] $Rows,
-        [Parameter(Mandatory)] [object] $Exclusions,
-        [Parameter(Mandatory)] [string[]] $Types
-    )
-    if ($Exclusions.Rows.Count -eq 0) { return $Rows }
-    for ($i = 0; $i -lt $Types.Count -and $i -lt $Rows.Count; $i++) {
-        $result = $Exclusions.PerType[$Types[$i]]
-        $text = if ($result) { @($result.Rows | ForEach-Object { "$($_.Principal) ($($_.Type.ToLower()), excluded from '$($_.'Excluded from')'): $($_.'Compensated by')" }) -join '; ' } else { '' }
-        $Rows[$i] | Add-Member -NotePropertyName 'Exclusions' -NotePropertyValue $text -Force
-    }
-    $Rows
 }

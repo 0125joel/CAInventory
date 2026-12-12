@@ -14,35 +14,32 @@ function Test-MpCAInvFoundation17 {
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'MicrosoftAdminPortals') -and
             (Test-CAInvPolicyRequiresMfa -Policy $_)
         })
-        # A policy that applies to only part of the sign-ins (risk, location, platform and so on) neither covers nor compensates.
-        $covering = @($requiring | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
-        $narrowed = @($requiring | Where-Object { $_ -notin $covering -and (Test-CAInvPolicyIncludesRoles -Policy $_ -RoleTemplateIds @($roleMap.Keys) -Any) })
-        if ($covering.Count -eq 0 -and $narrowed.Count -gt 0) {
-            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Singular 'requires admins to use MFA for Microsoft Admin Portals' -Plural 'require admins to use MFA for Microsoft Admin Portals'
-            return Complete-CAInvTest -Passed $false -Summary "No enabled policy requires MFA for Microsoft Admin Portals for the admin roles at every sign-in. $($finding.Summary)" -Table $finding.Rows -Expected 'Every one of these admin roles is covered by an enabled policy that targets Microsoft Admin Portals (or All resources), sets no risk, location, platform, client app, device filter or authentication flow condition, and requires MFA or an authentication strength as its only grant control.' -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence $narrowed
+        # A policy that applies to only part of the sign-ins (risk, location, platform and so on) does not count.
+        # Which users a policy targets does not matter: every active holder of these roles must end up covered.
+        $qualifying = @($requiring | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
+        $narrowed = @($requiring | Where-Object { $_ -notin $qualifying })
+        $expected = 'Every enabled user who actively holds one of these admin roles is included, and not excluded, by an enabled policy that targets Microsoft Admin Portals (or All resources), sets no risk, location, platform, client app, device filter or authentication flow condition, and requires MFA or an authentication strength as its only grant control. Only configured emergency accounts and Directory Synchronization Accounts may be left out.'
+        if ($qualifying.Count -eq 0 -and $narrowed.Count -gt 0) {
+            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Singular 'requires MFA for Microsoft Admin Portals' -Plural 'require MFA for Microsoft Admin Portals'
+            return Complete-CAInvTest -Passed $false -Summary "No enabled policy requires MFA for Microsoft Admin Portals at every sign-in. $($finding.Summary)" -Table $finding.Rows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence $narrowed
         }
-        # The Microsoft-managed policy covers all 14 roles; together the enabled policies must as well.
-        $gaps = @(Get-CAInvUncoveredRoles -Policies $covering -RoleTemplateIds @($roleMap.Keys))
-        $uncovered = @($gaps | Where-Object { -not $_.ReadError -and @($_.HolderIds).Count -eq 0 } | ForEach-Object RoleId)
-        if ($uncovered.Count -gt 0) {
-            $rows = @($uncovered | ForEach-Object { [pscustomobject]@{ 'Admin role without coverage' = $roleMap[$_] } } | Sort-Object 'Admin role without coverage')
-            return Complete-CAInvTest -Passed $false -Summary "$($uncovered.Count) of $(Format-CAInvCount $roleMap.Count 'admin role') $(if ($uncovered.Count -eq 1) { 'is' } else { 'are' }) not covered by an enabled policy that requires MFA or an authentication strength for Microsoft Admin Portals, so $(if ($uncovered.Count -eq 1) { 'it is' } else { 'they are' }) not protected by your own MFA policy there. A Microsoft-managed policy in report-only does not count." -Table $rows -Expected 'Every one of these admin roles is covered by an enabled policy that targets Microsoft Admin Portals (or All resources) and requires MFA or an authentication strength as its only grant control.' -Evidence $covering
+        if ($qualifying.Count -eq 0) {
+            return Complete-CAInvTest -Passed $false -Summary 'No enabled policy requires MFA or an authentication strength for Microsoft Admin Portals. A Microsoft-managed policy in report-only does not count.' -Expected $expected
         }
-        # A policy that covers a role does not cover the holders who actively hold a role it excludes.
-        $holderGap = Get-CAInvRoleHolderGap -Gaps $gaps -RoleMap $roleMap
-        if ($holderGap.Rows.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary "Not every admin has to use MFA for Microsoft Admin Portals. Each enabled policy that covers $(if ($holderGap.Rows.Count -eq 1) { 'this role' } else { 'these roles' }) there excludes another role that some of $(if ($holderGap.Rows.Count -eq 1) { 'its' } else { 'their' }) holders actively hold: $($holderGap.Text)." -Table $holderGap.Rows -Expected 'Every active holder of these admin roles is covered by an enabled policy that targets Microsoft Admin Portals (or All resources), requires MFA or an authentication strength, and does not exclude a role the holder actively holds.' -AffectedObjects $covering -AffectedObjectType ConditionalAccess -Evidence $covering
+        $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap
+        $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
+        $unreadText = if ($holders.Unread.Count -gt 0) { " The active holders of $(Format-CAInvCount $holders.Unread.Count 'admin role') could not be read, so it is not known whether they are covered: $($holders.Unread -join ', ')." } else { '' }
+        if ($coverage.Verdict -ne 'Passed') {
+            $roles = @($coverage.Uncovered | ForEach-Object { $holders.Roles[$_.Id] -split ', ' } | Where-Object { $_ } | Sort-Object -Unique)
+            $roleText = if ($roles.Count -gt 0) { " Roles with uncovered holders: $($roles -join ', ')." } else { '' }
+            $coverage.Summary = "$($coverage.Summary)$roleText$unreadText"
+            return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every admin has to use MFA for Microsoft Admin Portals.' -Expected $expected -AffectedObjects $qualifying
         }
-        # An all-users policy covers every role, but not the admins it excludes; this check measures admins only.
-        $exclusions = Get-CAInvExclusionCoverage -Policies $covering -AdminRoleIds @($roleMap.Keys)
-        if ($exclusions.Verdict -ne 'Passed') {
-            return Complete-CAInvExclusionGap -Coverage $exclusions -Lead 'Not every admin has to use MFA for Microsoft Admin Portals.' -AffectedObjects $covering
+        if ($holders.Unread.Count -gt 0) {
+            return Complete-CAInvTest -Investigate -Summary "Every admin that could be read has to use MFA for Microsoft Admin Portals.$unreadText" -Table $coverage.Rows -Expected 'The active role assignments can be read (roleManagement/directory/roleAssignmentScheduleInstances, permission RoleManagement.Read.Directory).' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
         }
-        if ($holderGap.Unread.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "Every enabled policy that covers $(Format-CAInvCount $holderGap.Unread.Count 'admin role') for Microsoft Admin Portals also excludes other roles, and the active holders could not be read, so it is not known whether every admin is covered: $($holderGap.Unread -join ', ')." -Expected 'The active role assignments can be read (roleManagement/directory/roleAssignmentScheduleInstances, permission RoleManagement.Read.Directory).' -AffectedObjects $covering -AffectedObjectType ConditionalAccess -Evidence $covering
-        }
-        $rows = if ($exclusions.Rows.Count -gt 0) { $exclusions.Rows } else { @($covering | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ }) }
-        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $roleMap.Count 'admin role') $(if ($roleMap.Count -eq 1) { 'is' } else { 'are' }) covered by $(Format-CAInvCount $covering.Count 'enabled policy' 'enabled policies') that $(if ($covering.Count -eq 1) { 'requires' } else { 'require' }) MFA or an authentication strength for Microsoft Admin Portals.$($exclusions.Note)" -Table $rows -AffectedObjects $covering -AffectedObjectType ConditionalAccess -Evidence $covering
+        $rows = if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ }) }
+        Complete-CAInvTest -Passed $true -Summary "Every active holder of the $(Format-CAInvCount $roleMap.Count 'admin role') has to use MFA or an authentication strength for Microsoft Admin Portals, through $(Format-CAInvCount $qualifying.Count 'enabled policy' 'enabled policies').$($coverage.Note)" -Table $rows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
     }
     catch { Complete-CAInvTest -Investigate -Summary "Admin portal MFA could not be assessed: $($_.Exception.Message)" }
 }
