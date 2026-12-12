@@ -301,8 +301,9 @@ function Get-CAInvExclusionCoverage {
     - or the Directory Synchronization Accounts role, which Microsoft's Conditional Access templates exclude.
     Microsoft Learn asks to exclude emergency accounts from policies that restrict sign-in; CISA SCuBA
     MS.AAD.2.3 asks that every other excluded user or group is targeted by a policy that meets the requirement.
-    Without configured emergency accounts an excluded user cannot be told apart from one, so an uncovered user
-    is Investigate; an uncovered group or role is Failed either way.
+    Without configured emergency accounts an excluded user or group cannot be told apart from an emergency
+    account or a dedicated emergency group, so an uncovered user or group is Investigate; an uncovered role is
+    Failed either way. With configured emergency accounts an uncovered user or group is Failed.
     'GuestsOrExternalUsers' in excludeUsers is guest-type scope, not a principal, and is left to the check.
     -AdminRoleIds is for checks that measure only these roles: an excluded user or group is then also covered
     when, for every role, another policy includes the role and excludes neither the role nor the principal.
@@ -396,7 +397,7 @@ function Get-CAInvExclusionCoverage {
             }
         }
         if (-not $status -and $readError) { $status = 'RoleReadFailed'; Write-Verbose "Role holders for $($entry.Id) could not be read: $readError" }
-        if (-not $status) { $status = if ($entry.Type -eq 'User' -and $emergency.Count -eq 0) { 'Unknown' } else { 'Uncovered' } }
+        if (-not $status) { $status = if ($entry.Type -in @('User', 'Group') -and $emergency.Count -eq 0) { 'Unknown' } else { 'Uncovered' } }
         [pscustomobject]@{ Policy = $entry.Policy; Id = $entry.Id; Type = $entry.Type; Status = $status; CompensatedBy = $by; RoleGap = $(if ($status -in @('Uncovered', 'Unknown')) { $roleGap } else { @{} }); Detail = '' }
     })
 
@@ -443,12 +444,12 @@ function Get-CAInvExclusionCoverage {
     if ($uncovered.Count -gt 0) {
         $verdict = 'Failed'
         $summary = "$(Format-CAInvCount $uncovered.Count 'excluded user, group or role' 'excluded users, groups or roles') $(if ($uncovered.Count -eq 1) { 'is' } else { 'are' }) not an emergency account and no other policy that meets this check covers $(if ($uncovered.Count -eq 1) { 'it' } else { 'them' }): $(Format-CAInvExclusionList $uncovered)."
-        if ($unknown.Count -gt 0) { $summary += " $(Format-CAInvCount $unknown.Count 'excluded user') could not be told apart from an emergency account, because no emergency accounts are configured." }
+        if ($unknown.Count -gt 0) { $summary += " $(Format-CAInvCount $unknown.Count 'excluded user or group' 'excluded users or groups') could not be told apart from an emergency account or emergency group, because no emergency accounts are configured: $(Format-CAInvExclusionList $unknown). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." }
         if ($unreadText) { $summary += " $unreadText" }
     }
     elseif ($unknown.Count -gt 0 -or $unread.Count -gt 0) {
         $verdict = 'Investigate'
-        $summary = @($(if ($unknown.Count -gt 0) { "$(Format-CAInvCount $unknown.Count 'excluded user') $(if ($unknown.Count -eq 1) { 'is' } else { 'are' }) not covered by another policy that meets this check: $(Format-CAInvExclusionList $unknown). No emergency accounts are configured, so it cannot be told whether $(if ($unknown.Count -eq 1) { 'this is an emergency account' } else { 'these are emergency accounts' }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." }), $unreadText | Where-Object { $_ }) -join ' '
+        $summary = @($(if ($unknown.Count -gt 0) { "$(Format-CAInvCount $unknown.Count 'excluded user or group' 'excluded users or groups') $(if ($unknown.Count -eq 1) { 'is' } else { 'are' }) not covered by another policy that meets this check: $(Format-CAInvExclusionList $unknown). No emergency accounts are configured, so it cannot be told whether $(if ($unknown.Count -eq 1) { 'this is an emergency account or a group of emergency accounts' } else { 'these are emergency accounts or groups of emergency accounts' }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." }), $unreadText | Where-Object { $_ }) -join ' '
     }
     $note = if ($verdict -eq 'Passed') { " $(Format-CAInvCount $items.Count 'exclusion') $(if ($items.Count -eq 1) { 'is allowed or' } else { 'are allowed or' }) covered by another policy that meets this check." } else { '' }
     [pscustomobject]@{ Verdict = $verdict; Rows = $rows; Summary = $summary; Note = $note; Expected = $expected; Items = $items; EmergencyConfigured = $emergency.Count -gt 0 }
