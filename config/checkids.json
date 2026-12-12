@@ -689,7 +689,7 @@
       "category": "Global Secure Access",
       "title": "Global Secure Access and compliant network",
       "reviewQuestion": "Do you want to use Global Secure Access as a compliant network?",
-      "description": "Checks whether the compliant network condition (Global Secure Access) is enabled and used by CA. Precheck via the automatically created named location \"All Compliant Network Locations\": if it's missing, the condition was never enabled and this check shows Ready instead of a forced Review required. If it does exist, this check never fails hard on the GSA endpoint itself; parts are preview or portal-only and vary by target cloud.",
+      "description": "Checks whether the compliant network condition (Global Secure Access) is enabled and used by CA. Precheck via the automatically created named location \"All Compliant Network Locations\": if it's missing, the condition was never enabled and the check is skipped. If it exists, the check passes when Global Secure Access signaling for Conditional Access is enabled and fails when it is disabled; the enabled policies that use the location are listed as context. The settings endpoint is preview and varies by target cloud, so an unreadable or unknown value asks for review.",
       "reliability": "medium",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/global-secure-access/how-to-compliant-network"

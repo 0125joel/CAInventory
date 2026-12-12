@@ -21,7 +21,27 @@ function Test-MpCAInvCondition12 {
         if ($signaling -eq 'disabled') {
             return Complete-CAInvTest -Passed $false -Summary 'A compliant network location exists, but Global Secure Access signaling for Conditional Access is disabled, so policies that use it cannot work correctly.' -Table $table -Expected 'Conditional Access signaling is enabled in Global Secure Access whenever a policy uses the compliant network location.' -Evidence $settings
         }
-        Complete-CAInvTest -Investigate -Summary "Global Secure Access signaling for Conditional Access is $signaling. Check which policies use the compliant network and who they cover." -Table $table -Expected 'Every policy that uses the compliant network location covers the users and resources you intend.' -Evidence $compliant
+        if ($signaling -eq 'enabled') {
+            $locationIds = @($compliant | ForEach-Object { [string]$_.id })
+            # Context only: the verdict rests on the signaling setting, so a failed policy read does not change it.
+            $usage = @()
+            $readError = ''
+            try {
+                $usage = @(foreach ($policy in @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' | Where-Object { $_.state -eq 'enabled' })) {
+                    $included = @(Get-CAInvProperty $policy 'conditions.locations.includeLocations' @() | Where-Object { [string]$_ -in $locationIds })
+                    $excluded = @(Get-CAInvProperty $policy 'conditions.locations.excludeLocations' @() | Where-Object { [string]$_ -in $locationIds })
+                    if ($included.Count -or $excluded.Count) {
+                        $how = @($(if ($included.Count) { 'includes' }), $(if ($excluded.Count) { 'excludes' }) | Where-Object { $_ }) -join ' and '
+                        [pscustomobject]@{ Setting = 'Enabled policy'; Value = "$($policy.displayName) ($how the location)"; Wanted = 'Context' }
+                    }
+                })
+            }
+            catch { $readError = $_.Exception.Message }
+            $context = if ($readError) { "The policies that use it could not be read: $readError" }
+                else { "$(Format-CAInvCount $usage.Count 'enabled policy' 'enabled policies') $(if ($usage.Count -eq 1) { 'uses' } else { 'use' }) the compliant network location." }
+            return Complete-CAInvTest -Passed $true -Summary "Global Secure Access signaling for Conditional Access is enabled. $context" -Table @($table + $usage) -Evidence $settings
+        }
+        Complete-CAInvTest -Investigate -Summary "Global Secure Access signaling for Conditional Access is $signaling, which this check does not recognise. Check the setting in Global Secure Access." -Table $table -Expected 'Conditional Access signaling is enabled in Global Secure Access whenever a policy uses the compliant network location.' -Evidence $settings
     }
     catch { Complete-CAInvTest -Investigate -Summary "Global Secure Access could not be assessed: $($_.Exception.Message)" }
 }
