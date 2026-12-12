@@ -41,6 +41,39 @@ function Get-CAInvCoverageUser {
     $users
 }
 
+function Get-CAInvRoleHolderUser {
+    <#
+    .SYNOPSIS
+    The enabled users that actively hold one of the roles in -RoleMap (template id -> name), with their roles.
+    .DESCRIPTION
+    Holders come from Get-CAInvRoleHolderIds (active assignments at tenant scope, groups expanded), once per role
+    and run. Eligible assignments count only once activated, as Conditional Access sees them.
+    .OUTPUTS
+    Users (Get-CAInvCoverageUser objects), Roles (user id -> 'Role A, Role B') and Unread (names of the roles
+    whose holders could not be read).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $RoleMap)
+    $held = @{}
+    $unread = [System.Collections.Generic.List[string]]::new()
+    foreach ($roleId in @($RoleMap.Keys)) {
+        try {
+            foreach ($id in @(Get-CAInvRoleHolderIds -RoleId ([string]$roleId))) {
+                if (-not $held.ContainsKey($id)) { $held[$id] = [System.Collections.Generic.List[string]]::new() }
+                $held[$id].Add([string]$RoleMap[$roleId])
+            }
+        }
+        catch {
+            Write-Verbose "Holders of $($RoleMap[$roleId]) could not be read: $($_.Exception.Message)"
+            $unread.Add([string]$RoleMap[$roleId])
+        }
+    }
+    $users = if ($held.Count -gt 0) { @(Get-CAInvCoverageUser -Id @($held.Keys)) } else { @() }
+    $roles = @{}
+    foreach ($user in $users) { $roles[[string]$user.id] = @($held[[string]$user.id] | Sort-Object -Unique) -join ', ' }
+    [pscustomobject]@{ Users = $users; Roles = $roles; Unread = @($unread | Sort-Object) }
+}
+
 function Get-CAInvScopeValue {
     # The values of a user condition list as strings, without empty entries.
     [CmdletBinding()]
@@ -356,7 +389,7 @@ function Get-CAInvUserCoverage {
     $unknownItems = @($open | Where-Object Status -eq 'Unknown')
     $allowed = @($open | Where-Object { $_.Status -in @('Emergency', 'Sync') })
     $total = $Users.Count
-    $count = "$covered of $(Format-CAInvCount $total 'user') $(if ($total -eq 1) { 'is' } else { 'are' }) covered."
+    $count = "$covered of $(Format-CAInvCount $total 'user') $(if ($covered -eq 1) { 'is' } else { 'are' }) covered."
     $names = Format-CAInvNameList -Names @($uncovered | Sort-Object { Format-CAInvUserName $_.User } | ForEach-Object { Format-CAInvUserName $_.User })
     $parts = [System.Collections.Generic.List[string]]::new()
     $parts.Add($count)
