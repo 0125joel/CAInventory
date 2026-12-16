@@ -14,14 +14,19 @@ Per wave (emergency accounts, admins, end users): the conditions, their status (
 
 ### Target policy set
 
-When you replace Conditional Access, the new set is usually in report-only next to the old set that is still On. With `CAInventory.TargetPolicyInclude` and `CAInventory.TargetPolicyExclude`, the waves measure the new set:
+When you replace Conditional Access, the new set is usually in report-only next to the old set that is still On. With `CAInventory.TargetPolicyInclude` and `CAInventory.TargetPolicyExclude` you choose which policies are judged, by every check that reads policies and by the report pages:
 
-- an included report-only policy counts as On;
-- an excluded policy is left out, also when On;
-- an included Off policy stays Off;
-- every other policy keeps its state.
+- only Include: just those policies;
+- only Exclude: every other policy;
+- both: Include without Exclude;
+- a report-only policy in the set counts as On, an Off policy stays Off;
+- a policy outside the set does not exist for the checks, also when it is On.
 
-The page shows which set it used and names entries that matched no policy. Checks that read sign-in history (`Condition-09..11`, `Evidence-01..02`) still show what really happened.
+A check that passes only because report-only policies count as On gives **Investigate**: the configuration is in order, but it is not turned on yet. The result names the policies to switch on. So does a pass when no policy in the set is On, and a set that matches no policy. Two groups of checks can still pass then: `Device-07` and `Identity-11`, on a setting outside Conditional Access, and `Foundation-05`, `-12`, `-14`, `-15`, `Condition-08` and `Govern-01`, which do not depend on the policy state. In the raw data of a result, a report-only policy that counts as On has `state` `enabled` and `caiInvPromoted` `true`. `Condition-12` judges the Global Secure Access setting, so its result does not depend on the set.
+
+Exceptions: `Foundation-11` counts every policy, because the limit is tenant-wide. `Foundation-06` shows the real states of the policies in the set. `Evidence-02` and the other checks that read sign-in history show what really happened. The Policy impact page keeps the real states, so it can tell blocked from would block.
+
+The results and pages say which set they used and name entries that matched no policy.
 
 ## Registration & methods
 

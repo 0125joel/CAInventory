@@ -30,6 +30,8 @@ function Test-MpCAInvDevice04 {
                 })
             }
             $excluded = @(foreach ($item in $exclude) {
+                # Linux is not one of the platforms judged here, so excluding it changes nothing.
+                if ([string]$item -eq 'linux') { continue }
                 if (-not $names.ContainsKey([string]$item)) { throw "Unknown excluded platform '$item'." }
                 $names[[string]$item]
             })

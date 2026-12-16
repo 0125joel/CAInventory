@@ -4,7 +4,7 @@
   "Guid": "33ff9682-fb51-4c32-8e9e-a8e67c1fb8ba",
   "Name": "CAInventory",
   "Description": "Check your tenant's readiness for Conditional Access and see rollout gaps, user registration and authentication methods in one Maester report.",
-  "Version": "0.3.1",
+  "Version": "0.3.2",
   "Publisher": "0125joel",
   "License": "MIT",
   "Homepage": "https://github.com/0125joel/CAInventory",
@@ -114,12 +114,12 @@
     "CAInventory.TargetPolicyInclude": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Target policy set for the Rollout waves page: policy ids or display names, * allowed as a wildcard (for example 'NEW-*'). An included report-only policy counts as On for the waves; the checks' own rows keep measuring the real state. Also sets the policies on the Policy impact page."
+      "Description": "Target policy set: policy ids or display names, * allowed as a wildcard (for example 'NEW-*'). The checks and report pages judge only these policies, and report-only ones count as On. A check that passes only because of report-only policies gives Investigate."
     },
     "CAInventory.TargetPolicyExclude": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Policies to leave out of the Rollout waves and Policy impact pages, also when they are On: policy ids or display names, * allowed as a wildcard (for example 'OLD-*'). Exclude wins over Include."
+      "Description": "Policies to leave out of the checks and report pages, also when they are On: policy ids or display names, * allowed as a wildcard (for example 'OLD-*'). All other policies are judged, and report-only ones count as On. Exclude wins over Include."
     },
     "CAInventory.ImpactLookbackDays": {
       "Type": "int",

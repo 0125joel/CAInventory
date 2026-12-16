@@ -12,6 +12,8 @@ function Get-CAInvTargetPolicySetting {
     foreach ($name in 'Include', 'Exclude') {
         $setting = "CAInventory.TargetPolicy$name"
         $raw = Get-MtSetting -Name $setting -Default @()
+        # A setting left as an empty text is not set. An empty entry inside a list still throws.
+        if ($raw -is [string] -and [string]::IsNullOrWhiteSpace($raw)) { $raw = @() }
         $entries = [System.Collections.Generic.List[string]]::new()
         foreach ($entry in @($raw)) {
             if ($null -eq $entry) { continue }
@@ -55,7 +57,9 @@ function Resolve-CAInvTargetPolicySet {
     .SYNOPSIS
     Resolves the target policy set (CAInventory.TargetPolicyInclude/Exclude) against the tenant's policy list.
     .DESCRIPTION
-    Exclude wins over Include. An empty Include with a non-empty Exclude means "every policy except these".
+    Exclude wins over Include. An empty Include with a non-empty Exclude means "every policy except these". With a
+    configured set, only the policies in scope exist for the checks, and their ids are in IncludedIds: a
+    report-only policy among them counts as On.
     Without either setting the set is not configured and every policy is in scope, which is the behaviour of
     earlier versions. Entries that match no policy are returned in Unmatched, so the pages can name them instead
     of ignoring them. -Include and -Exclude override the settings (used by the tests of this helper).
@@ -82,6 +86,7 @@ function Resolve-CAInvTargetPolicySet {
     $excluded = [System.Collections.Generic.List[object]]::new()
     $includedIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $excludedIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $leftOut = 0
     foreach ($policy in $all) {
         $isExcluded = $false
         foreach ($entry in $Exclude) {
@@ -94,13 +99,14 @@ function Resolve-CAInvTargetPolicySet {
         $id = [string](Get-CAInvProperty -InputObject $policy -Path 'id' -Default '')
         if ($isExcluded) {
             $excluded.Add($policy)
+            $leftOut++
             if ($id) { [void]$excludedIds.Add($id) }
         }
         elseif ($isIncluded) {
             $inScope.Add($policy)
-            # Only an explicit Include turns report-only into On for the waves; "everything except" does not.
-            if ($id -and $Include.Count -gt 0) { [void]$includedIds.Add($id) }
+            if ($id -and $configured) { [void]$includedIds.Add($id) }
         }
+        else { $leftOut++ }
     }
     $unmatched = [string[]]@(
         @($Include | Where-Object { -not $used.Contains("i|$_") })
@@ -115,6 +121,7 @@ function Resolve-CAInvTargetPolicySet {
         Excluded    = $excluded.ToArray()
         IncludedIds = $includedIds
         ExcludedIds = $excludedIds
+        LeftOut     = $leftOut
     }
 }
 
@@ -123,13 +130,12 @@ function Enable-CAInvPolicyView {
     .SYNOPSIS
     Makes Read-CAInvGraph return the CA policy list as the target set describes it (see ConvertTo-CAInvPolicyView).
     .DESCRIPTION
-    Only MP.CA.Inv.Report-01 turns the view on, around the evaluation of the wave checks, and always turns it off
-    again in a finally block (Disable-CAInvPolicyView). The regular checks never run under it: their own rows
-    measure the tenant as it is (decided for 0.3.0).
+    MP.CA.Inv.Report-01 turns this view on around the evaluation of the wave checks and always turns it off again
+    in a finally block (Disable-CAInvPolicyView). Every other check gets its view from Get-CAInvActivePolicyView.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [object] $TargetSet)
-    $script:CAInvPolicyView = [pscustomobject]@{ IncludedIds = $TargetSet.IncludedIds; ExcludedIds = $TargetSet.ExcludedIds }
+    $script:CAInvPolicyView = [pscustomobject]@{ Set = $TargetSet; Promote = $true }
 }
 
 function Disable-CAInvPolicyView {
@@ -138,34 +144,166 @@ function Disable-CAInvPolicyView {
     $script:CAInvPolicyView = $null
 }
 
+function Clear-CAInvOwnedReadCache {
+    <#
+    .SYNOPSIS
+    Drops the read cache a check made for its two evaluations.
+    .DESCRIPTION
+    Complete-CAInvTest calls this with -Force. A check that was aborted (a timeout) never gets there, so every read
+    calls it too: a cache of another check or another run is dropped before it can serve old data.
+    #>
+    [CmdletBinding()]
+    param([switch] $Force)
+    $owned = $script:CAInvOwnedReadCache
+    if (-not $owned) { return }
+    if (-not $Force -and $owned.CheckId -eq [string](Get-CAInvCurrentCheckId) -and [object]::ReferenceEquals($owned.Token, (Get-CAInvRunToken))) { return }
+    if ([object]::ReferenceEquals($script:CAInvReadCache, $owned.Cache)) { $script:CAInvReadCache = $null }
+    $script:CAInvOwnedReadCache = $null
+}
+
+function Get-CAInvActivePolicyView {
+    <#
+    .SYNOPSIS
+    Returns the policy view that applies to this read, or $null when the policy list must stay as it is.
+    .DESCRIPTION
+    With CAInventory.TargetPolicyInclude or CAInventory.TargetPolicyExclude set, every MP.CA.Inv check sees only the
+    policies in that set, and report-only policies in it count as On. Exceptions: Foundation-11 (the tenant limit
+    counts every policy) and Evidence-02 (sign-in evidence of what really happened) see the tenant as it is,
+    Foundation-06 (policy status) sees the set with the real states, and Report-01 turns its own view on.
+    Complete-CAInvTest sets $script:CAInvRealState to evaluate a passed check again with the real states.
+    What was applied is kept in $script:CAInvPolicyUse, so Complete-CAInvTest can say so in the result.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policies)
+    $checkId = [string](Get-CAInvCurrentCheckId)
+    $view = $script:CAInvPolicyView
+    if (-not $view) {
+        if (-not $checkId -or $checkId -in @('Report-01', 'Foundation-11', 'Evidence-02')) { return $null }
+        $setting = Get-CAInvTargetPolicySetting
+        if (($setting.Include.Count + $setting.Exclude.Count) -eq 0) { return $null }
+        $set = Resolve-CAInvTargetPolicySet -Policies $Policies -Include $setting.Include -Exclude $setting.Exclude
+        $view = [pscustomobject]@{ Set = $set; Promote = ($checkId -ne 'Foundation-06') }
+        # A passed check is evaluated twice; cache its other reads so the second pass does not repeat them.
+        if ($null -eq $script:CAInvReadCache) {
+            $script:CAInvReadCache = @{}
+            $script:CAInvOwnedReadCache = @{ CheckId = $checkId; Token = (Get-CAInvRunToken); Cache = $script:CAInvReadCache }
+        }
+    }
+    $script:CAInvPolicyUse = [pscustomobject]@{ CheckId = $checkId; Token = (Get-CAInvRunToken); Set = $view.Set; Promote = $view.Promote }
+    if ($script:CAInvRealState) { return [pscustomobject]@{ Set = $view.Set; Promote = $false } }
+    $view
+}
+
 function ConvertTo-CAInvPolicyView {
     <#
     .SYNOPSIS
-    Returns the policy list as seen under the active policy view, or the list unchanged when no view is active.
+    Returns the policy list as seen under a policy view, or the list unchanged without one.
     .DESCRIPTION
-    Excluded policies are left out, also when they are On. An included report-only policy is returned as if it
-    were On. An included policy that is Off stays Off, and every other policy keeps its real state.
-    The cached policy objects are shared by every check in the run, so they are never changed: an included
-    report-only policy is returned as a shallow copy with only its state replaced.
+    Only the policies in the target set are returned. With Promote, a report-only policy in the set is returned as
+    if it were On and marked with caiInvPromoted. A policy that is Off stays Off.
+    The cached policy objects are shared by every check in the run, so they are never changed: a promoted policy is
+    returned as a shallow copy.
     #>
     [CmdletBinding()]
-    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policies)
-    $view = $script:CAInvPolicyView
-    if ($null -eq $view) { return $Policies }
+    param(
+        [AllowNull()] [AllowEmptyCollection()] [object[]] $Policies,
+        [AllowNull()] [object] $View = $script:CAInvPolicyView
+    )
+    if ($null -eq $View -or -not $View.Set.Configured) { return $Policies }
     @(foreach ($policy in $Policies) {
             if ($null -eq $policy) { continue }
             $id = [string](Get-CAInvProperty -InputObject $policy -Path 'id' -Default '')
-            if ($id -and $view.ExcludedIds.Contains($id)) { continue }
+            if (-not $View.Set.IncludedIds.Contains($id)) { continue }
             $state = [string](Get-CAInvProperty -InputObject $policy -Path 'state' -Default '')
-            if ($id -and $state -eq 'enabledForReportingButNotEnforced' -and $view.IncludedIds.Contains($id)) {
+            if ($View.Promote -and $state -eq 'enabledForReportingButNotEnforced') {
                 $copy = [ordered]@{}
                 if ($policy -is [System.Collections.IDictionary]) { foreach ($key in $policy.Keys) { $copy[$key] = $policy[$key] } }
                 else { foreach ($property in $policy.PSObject.Properties) { $copy[$property.Name] = $property.Value } }
                 $copy['state'] = 'enabled'
+                $copy['caiInvPromoted'] = $true
                 [pscustomobject]$copy
             }
             else { $policy }
         })
+}
+
+function Resolve-CAInvTargetSetOutcome {
+    <#
+    .SYNOPSIS
+    Adjusts the verdict of a check that read the policy list under a target set.
+    .DESCRIPTION
+    Nothing in the set: Investigate, never a pass on an empty list. Passed only because report-only policies count
+    as On (the check does not pass on the real states, or no policy in the set is On): Investigate, with the
+    policies that still have to be switched on. Checks that do not depend on the policy state keep their verdict. Every result says it was measured against the set.
+    -NoRealState skips the second evaluation (used by the waves, which count report-only policies as On).
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)] [object] $Use,
+        [Parameter(Mandatory)] [ValidateSet('Verdict', 'Investigate', 'Skipped')] [string] $Kind,
+        [bool] $Passed,
+        [Parameter(Mandatory)] [string] $Summary,
+        [AllowNull()] [object[]] $AffectedObjects,
+        [switch] $NoRealState
+    )
+    $set = $Use.Set
+    $outcome = [pscustomobject]@{ Kind = $Kind; Passed = $Passed; Summary = $Summary; Note = '' }
+    $inScope = @($set.Policies | Where-Object { $null -ne $_ })
+    # Condition-12 judges the Global Secure Access setting; it reads the policies only to list who uses it.
+    $restsOnPolicies = $Use.CheckId -ne 'Condition-12'
+    if ($inScope.Count -eq 0 -and $restsOnPolicies) {
+        $outcome.Kind = 'Investigate'
+        $outcome.Passed = $false
+        $outcome.Summary = 'No policy matched your target set, so there is nothing to judge. Check CAInventory.TargetPolicyInclude and CAInventory.TargetPolicyExclude.'
+        return $outcome
+    }
+    $reportOnly = @($inScope | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -eq 'enabledForReportingButNotEnforced' })
+    $note = 'Measured against your target set (CAInventory.TargetPolicyInclude and CAInventory.TargetPolicyExclude), not the whole tenant.'
+    if ($Use.Promote -and $reportOnly.Count -gt 0) {
+        $note += " $(Format-CAInvCount -Count $reportOnly.Count -Singular 'report-only policy in the set counts' -Plural 'report-only policies in the set count') as On, also where this result says a policy is on or enabled."
+    }
+    if (@($set.Unmatched).Count -gt 0) { $note += " These entries matched no policy: $(@($set.Unmatched) -join ', ')." }
+    $outcome.Note = $note
+
+    if ($NoRealState -or -not $Use.Promote -or -not $restsOnPolicies -or $Kind -ne 'Verdict' -or -not $Passed) { return $outcome }
+    # These judge a policy the same whether it is On or report-only, so there is nothing to switch on.
+    if ($Use.CheckId -in @('Foundation-05', 'Foundation-12', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01')) { return $outcome }
+
+    $anyOn = @($inScope | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -eq 'enabled' }).Count -gt 0
+    # Device-07 and Identity-11 can pass on a setting outside Conditional Access, so only their second run can tell.
+    $settingCanPass = $Use.CheckId -in @('Device-07', 'Identity-11')
+    if ($reportOnly.Count -eq 0) {
+        if ($anyOn -or $settingCanPass) { return $outcome }
+        $outcome.Kind = 'Investigate'
+        $outcome.Passed = $false
+        $outcome.Summary = "No policy in your target set is On, so nothing is enforced. Without that: $Summary"
+        return $outcome
+    }
+    $real = $null
+    if ($anyOn -or $settingCanPass) {
+        $script:CAInvRealState = $true
+        try { $real = Invoke-CAInvCheckVerdict -CheckId $Use.CheckId -NoReuse }
+        finally { $script:CAInvRealState = $false }
+        if ($real.Status -eq 'Ready') { return $outcome }
+    }
+
+    # Name the policies this result rests on; without them, every report-only policy of the set.
+    $reportOnlyIds = @($reportOnly | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '') })
+    $cited = @($AffectedObjects | Where-Object { $_ -and [string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '') -in $reportOnlyIds })
+    $named = if ($cited.Count -gt 0) { $cited } else { $reportOnly }
+    $names = @($named | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'displayName' -Default '') } | Sort-Object -Unique)
+    $list = (@($names | Select-Object -First 10) -join ', ') + $(if ($names.Count -gt 10) { " and $($names.Count - 10) more" })
+    $headline = if (-not $anyOn) { 'The configuration is in order, but it is not turned on yet.' }
+    elseif ($real.Status -eq 'Gap') { 'The configuration is in order, but part of it is not turned on yet: with only the policies that are On, this check does not pass.' }
+    else { "The configuration is in order with report-only policies counted as On, but with only the policies that are On the check could not confirm it: $($real.Summary)" }
+    $advice = if ($Use.CheckId -eq 'Foundation-10') { 'and Microsoft can switch its managed policies on by itself, so decide to switch it On, leave it in report-only or set it Off' }
+    else { 'so switch it to On to enforce it' }
+    $outcome.Kind = 'Investigate'
+    $outcome.Passed = $false
+    $outcome.Summary = "$headline Still in report-only: $list. A report-only policy only logs what it would do, $advice. Once it is On: $Summary"
+    $outcome
 }
 
 function Get-CAInvTargetSetDescription {
@@ -191,7 +329,7 @@ function Get-CAInvTargetSetDescription {
         }).Count
     $text = 'Target set: ' + ($parts -join '; ') + '. ' +
         (Format-CAInvCount -Count $counted -Singular 'included report-only policy counts' -Plural 'included report-only policies count') + ' as On (an included Off policy stays Off); ' +
-        (Format-CAInvCount -Count @($TargetSet.Excluded).Count -Singular 'policy is' -Plural 'policies are') + ' left out, also when On. ' +
+        (Format-CAInvCount -Count $TargetSet.LeftOut -Singular 'policy is' -Plural 'policies are') + ' left out, also when On. ' +
         'Sign-in history in the checks still reflects the real state.'
     [pscustomobject]@{ Text = $text; Unmatched = [string[]]@($TargetSet.Unmatched) }
 }

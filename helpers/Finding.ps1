@@ -123,5 +123,6 @@ function Get-CAInvPolicyRow {
         'disabled' { 'Off' }
         default { [string]$_ }
     }
+    if (Get-CAInvProperty -InputObject $Policy -Path 'caiInvPromoted' -Default $false) { $state = 'On (report-only in tenant)' }
     [pscustomobject]@{ Policy = [string](Get-CAInvProperty -InputObject $Policy -Path 'displayName' -Default ''); State = $state }
 }
