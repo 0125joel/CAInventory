@@ -260,7 +260,7 @@ function Resolve-CAInvTargetSetOutcome {
     $reportOnly = @($inScope | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -eq 'enabledForReportingButNotEnforced' })
     $note = 'Measured against your target set (CAInventory.TargetPolicyInclude and CAInventory.TargetPolicyExclude), not the whole tenant.'
     if ($Use.Promote -and $reportOnly.Count -gt 0) {
-        $note += " $(Format-CAInvCount -Count $reportOnly.Count -Singular 'report-only policy in the set counts' -Plural 'report-only policies in the set count') as On."
+        $note += " $(Format-CAInvCount -Count $reportOnly.Count -Singular 'report-only policy in the set counts' -Plural 'report-only policies in the set count') as On, also where this result says a policy is on or enabled."
     }
     if (@($set.Unmatched).Count -gt 0) { $note += " These entries matched no policy: $(@($set.Unmatched) -join ', ')." }
     $outcome.Note = $note

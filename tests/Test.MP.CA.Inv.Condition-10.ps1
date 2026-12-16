@@ -11,8 +11,15 @@ function Test-MpCAInvCondition10 {
             @(@(Get-CAInvProperty $_ 'conditions.clientAppTypes' @()) | Where-Object { $_ -in @('exchangeActiveSync', 'other') }).Count -gt 0 -and
             @(Get-CAInvProperty $_ 'grantControls.builtInControls' @()) -contains 'block'
         })
+        # A block for one authentication flow, location, platform or risk level leaves the other legacy sign-ins open.
+        $narrowed = @($blocking | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow 'ClientApps').Count -gt 0 })
+        $blocking = @($blocking | Where-Object { $_ -notin $narrowed })
         if ($blocking.Count -eq 0) {
-            return Complete-CAInvTest -Passed $false -Summary 'No policy that is on blocks legacy authentication for all users, so legacy clients such as IMAP, POP and SMTP can still sign in without MFA.' -Expected 'A policy that is on blocks Exchange ActiveSync clients and other legacy clients for all users. Exclude only your emergency accounts.'
+            $summary = 'No policy that is on blocks legacy authentication for all users, so legacy clients such as IMAP, POP and SMTP can still sign in without MFA.'
+            $expected = 'A policy that is on blocks Exchange ActiveSync clients and other legacy clients for all users, without another condition. Exclude only your emergency accounts.'
+            if ($narrowed.Count -eq 0) { return Complete-CAInvTest -Passed $false -Summary $summary -Expected $expected }
+            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Allow 'ClientApps' -Singular 'blocks legacy clients' -Plural 'block legacy clients'
+            return Complete-CAInvTest -Passed $false -Summary "$summary $($finding.Summary)" -Table $finding.Rows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence $narrowed
         }
         $policyRows = @($blocking | Sort-Object displayName | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_

@@ -9,9 +9,18 @@ function Test-MpCAInvIdentity05 {
         $holders = @($roles | Where-Object { $_.roleTemplate -eq $syncTemplate -or $_.roleName -eq 'Directory Synchronization Accounts' })
         if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No account holds the Directory Synchronization Accounts role. That is normal for tenants without Entra Connect or Cloud Sync.' }
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        $includeGroupIds = @(foreach ($policy in $policies) { if ($policy.state -eq 'enabled') { Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @() } })
+        $members = Read-CAInvIdentityMembership -GroupIds $includeGroupIds
         $evidence = @(foreach ($holder in $holders) {
+            $heldRoles = @($roles | Where-Object { $_.principalId -eq $holder.principalId } | ForEach-Object { $_.roleTemplate })
             foreach ($policy in $policies) {
                 if ($policy.state -ne 'enabled') { continue }
+                # A policy that does not include the account cannot block it, whatever it excludes.
+                $includeUsers = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeUsers' -Default @())
+                $included = $includeUsers -contains 'All' -or $includeUsers -contains $holder.principalId -or
+                    @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeRoles' -Default @()) | Where-Object { $_ -in $heldRoles }).Count -gt 0 -or
+                    @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @()) | Where-Object { @($members[$_]) -contains $holder.principalId }).Count -gt 0
+                if (-not $included) { continue }
                 $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
                 $stepUps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @()) +
                     @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeUserActions' -Default @())
@@ -40,7 +49,7 @@ function Test-MpCAInvIdentity05 {
             return Complete-CAInvTest -Passed $false -Summary "$accountText not excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') that $(if ($policyCount -eq 1) { 'restricts' } else { 'restrict' }) sign-in, so directory synchronization can be blocked." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
         if ($evidence.Count -gt 0) { return Complete-CAInvTest -Investigate -Summary "$accountText excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') only through a group, which this check cannot confirm." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $holders.Count 'synchronization account') $(if ($holders.Count -eq 1) { 'is' } else { 'are' }) excluded, directly or through the role, from every enabled policy that restricts sign-in." -Evidence $holders
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $holders.Count 'synchronization account') $(if ($holders.Count -eq 1) { 'is' } else { 'are' }) excluded from, or not included in, every enabled policy that restricts sign-in." -Evidence $holders
     }
     catch { Complete-CAInvTest -Investigate -Summary "Sync-account exclusion data unavailable: $($_.Exception.Message)" }
 }
