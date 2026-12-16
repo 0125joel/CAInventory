@@ -8,7 +8,8 @@ function Read-CAInvLogAnalytics {
             [System.InvalidOperationException]::new('Log Analytics cannot be read: connect Azure to the tenant; when several workspaces receive sign-in logs, select the subscription of one or set CAInventory.WorkspaceId.'),
             'CAInvNotConnectedLogAnalytics', 'ConnectionError', $null)
     }
-    # The cache is only set while MP.CA.Inv.Report-01 runs; the key includes the workspace.
+    # The cache is set while MP.CA.Inv.Report-01 or a check under a target set runs; the key includes the workspace.
+    Clear-CAInvOwnedReadCache
     $cacheKey = $null
     if ($script:CAInvReadCache) {
         $cacheKey = 'law|' + $state.WorkspaceId + '|' + $Query

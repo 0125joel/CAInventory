@@ -142,6 +142,23 @@ function Disable-CAInvPolicyView {
     $script:CAInvPolicyView = $null
 }
 
+function Clear-CAInvOwnedReadCache {
+    <#
+    .SYNOPSIS
+    Drops the read cache a check made for its two evaluations.
+    .DESCRIPTION
+    Complete-CAInvTest calls this with -Force. A check that was aborted (a timeout) never gets there, so every read
+    calls it too: a cache of another check or another run is dropped before it can serve old data.
+    #>
+    [CmdletBinding()]
+    param([switch] $Force)
+    $owned = $script:CAInvOwnedReadCache
+    if (-not $owned) { return }
+    if (-not $Force -and $owned.CheckId -eq [string](Get-CAInvCurrentCheckId) -and [object]::ReferenceEquals($owned.Token, (Get-CAInvRunToken))) { return }
+    if ([object]::ReferenceEquals($script:CAInvReadCache, $owned.Cache)) { $script:CAInvReadCache = $null }
+    $script:CAInvOwnedReadCache = $null
+}
+
 function Get-CAInvActivePolicyView {
     <#
     .SYNOPSIS
@@ -166,9 +183,12 @@ function Get-CAInvActivePolicyView {
         $set = Resolve-CAInvTargetPolicySet -Policies $Policies -Include $setting.Include -Exclude $setting.Exclude
         $view = [pscustomobject]@{ Set = $set; Promote = ($checkId -ne 'Foundation-06') }
         # A passed check is evaluated twice; cache its other reads so the second pass does not repeat them.
-        if ($null -eq $script:CAInvReadCache) { $script:CAInvReadCache = @{}; $script:CAInvOwnsReadCache = $true }
+        if ($null -eq $script:CAInvReadCache) {
+            $script:CAInvReadCache = @{}
+            $script:CAInvOwnedReadCache = @{ CheckId = $checkId; Token = (Get-CAInvRunToken); Cache = $script:CAInvReadCache }
+        }
     }
-    $script:CAInvPolicyUse = [pscustomobject]@{ CheckId = $checkId; Set = $view.Set; Promote = $view.Promote }
+    $script:CAInvPolicyUse = [pscustomobject]@{ CheckId = $checkId; Token = (Get-CAInvRunToken); Set = $view.Set; Promote = $view.Promote }
     if ($script:CAInvRealState) { return [pscustomobject]@{ Set = $view.Set; Promote = $false } }
     $view
 }
@@ -220,7 +240,7 @@ function Resolve-CAInvTargetSetOutcome {
     [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory)] [object] $Use,
-        [Parameter(Mandatory)] [ValidateSet('Verdict', 'Investigate')] [string] $Kind,
+        [Parameter(Mandatory)] [ValidateSet('Verdict', 'Investigate', 'Skipped')] [string] $Kind,
         [bool] $Passed,
         [Parameter(Mandatory)] [string] $Summary,
         [AllowNull()] [object[]] $AffectedObjects,
@@ -229,7 +249,9 @@ function Resolve-CAInvTargetSetOutcome {
     $set = $Use.Set
     $outcome = [pscustomobject]@{ Kind = $Kind; Passed = $Passed; Summary = $Summary; Note = '' }
     $inScope = @($set.Policies | Where-Object { $null -ne $_ })
-    if ($inScope.Count -eq 0) {
+    # Condition-12 judges the Global Secure Access setting; it reads the policies only to list who uses it.
+    $restsOnPolicies = $Use.CheckId -ne 'Condition-12'
+    if ($inScope.Count -eq 0 -and $restsOnPolicies) {
         $outcome.Kind = 'Investigate'
         $outcome.Passed = $false
         $outcome.Summary = 'No policy matched your target set, so there is nothing to judge. Check CAInventory.TargetPolicyInclude and CAInventory.TargetPolicyExclude.'
@@ -243,10 +265,20 @@ function Resolve-CAInvTargetSetOutcome {
     if (@($set.Unmatched).Count -gt 0) { $note += " These entries matched no policy: $(@($set.Unmatched) -join ', ')." }
     $outcome.Note = $note
 
-    if ($NoRealState -or -not $Use.Promote -or $reportOnly.Count -eq 0 -or $Kind -ne 'Verdict' -or -not $Passed) { return $outcome }
+    if ($NoRealState -or -not $Use.Promote -or -not $restsOnPolicies -or $Kind -ne 'Verdict' -or -not $Passed) { return $outcome }
 
     $anyOn = @($inScope | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -eq 'enabled' }).Count -gt 0
-    if ($anyOn) {
+    # Device-07 and Identity-11 can pass on a setting outside Conditional Access, so only their second run can tell.
+    $settingCanPass = $Use.CheckId -in @('Device-07', 'Identity-11')
+    if ($reportOnly.Count -eq 0) {
+        if ($anyOn -or $settingCanPass) { return $outcome }
+        $outcome.Kind = 'Investigate'
+        $outcome.Passed = $false
+        $outcome.Summary = "No policy in your target set is On, so nothing is enforced. Without that: $Summary"
+        return $outcome
+    }
+    $real = $null
+    if ($anyOn -or $settingCanPass) {
         $script:CAInvRealState = $true
         try { $real = Invoke-CAInvCheckVerdict -CheckId $Use.CheckId -NoReuse }
         finally { $script:CAInvRealState = $false }
@@ -259,11 +291,14 @@ function Resolve-CAInvTargetSetOutcome {
     $named = if ($cited.Count -gt 0) { $cited } else { $reportOnly }
     $names = @($named | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'displayName' -Default '') } | Sort-Object -Unique)
     $list = (@($names | Select-Object -First 10) -join ', ') + $(if ($names.Count -gt 10) { " and $($names.Count - 10) more" })
-    $headline = if ($anyOn) { 'The configuration is in order, but part of it is not turned on yet: with only the policies that are On, this check does not pass.' }
-    else { 'The configuration is in order, but it is not turned on yet.' }
+    $headline = if (-not $anyOn) { 'The configuration is in order, but it is not turned on yet.' }
+    elseif ($real.Status -eq 'Gap') { 'The configuration is in order, but part of it is not turned on yet: with only the policies that are On, this check does not pass.' }
+    else { "The configuration is in order with report-only policies counted as On, but with only the policies that are On the check could not confirm it: $($real.Summary)" }
+    $advice = if ($Use.CheckId -eq 'Foundation-10') { 'and Microsoft can switch its managed policies on by itself, so decide to switch it On, leave it in report-only or set it Off' }
+    else { 'so switch it to On to enforce it' }
     $outcome.Kind = 'Investigate'
     $outcome.Passed = $false
-    $outcome.Summary = "$headline Still in report-only: $list. A report-only policy only logs what it would do, so switch it to On to enforce it. Once it is On: $Summary"
+    $outcome.Summary = "$headline Still in report-only: $list. A report-only policy only logs what it would do, $advice. Once it is On: $Summary"
     $outcome
 }
 

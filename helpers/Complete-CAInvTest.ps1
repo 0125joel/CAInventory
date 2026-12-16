@@ -64,18 +64,18 @@ function Complete-CAInvTest {
     $note = ''
     if (-not $script:CAInvRealState) {
         $use = $script:CAInvPolicyUse
-        if ($use -and $use.CheckId -eq [string](Get-CAInvCurrentCheckId)) {
+        $script:CAInvPolicyUse = $null
+        # Report-01 reports that its pages are attached; that skip is not a verdict about the policies.
+        if ($use -and $use.CheckId -eq [string](Get-CAInvCurrentCheckId) -and [object]::ReferenceEquals($use.Token, (Get-CAInvRunToken)) -and
+            -not ($use.CheckId -eq 'Report-01' -and $kind -eq 'Skipped')) {
+            $outcome = Resolve-CAInvTargetSetOutcome -Use $use -Kind $kind -Passed $Passed -Summary $Summary -AffectedObjects $AffectedObjects -NoRealState:([bool]$script:CAInvCapture)
             $script:CAInvPolicyUse = $null
-            if ($kind -ne 'Skipped') {
-                $outcome = Resolve-CAInvTargetSetOutcome -Use $use -Kind $kind -Passed $Passed -Summary $Summary -AffectedObjects $AffectedObjects -NoRealState:([bool]$script:CAInvCapture)
-                $script:CAInvPolicyUse = $null
-                $kind = $outcome.Kind
-                $Passed = $outcome.Passed
-                $Summary = $outcome.Summary
-                $note = $outcome.Note
-            }
+            $kind = $outcome.Kind
+            $Passed = $outcome.Passed
+            $Summary = $outcome.Summary
+            $note = $outcome.Note
         }
-        if ($script:CAInvOwnsReadCache -and -not $script:CAInvCapture) { $script:CAInvReadCache = $null; $script:CAInvOwnsReadCache = $false }
+        if (-not $script:CAInvCapture) { Clear-CAInvOwnedReadCache -Force }
     }
 
     $verdict = [pscustomobject]@{
