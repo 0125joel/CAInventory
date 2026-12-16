@@ -2,7 +2,11 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
-## Unreleased
+## 0.3.2
+
+The target policy set now applies to every check, and three checks that could report something untrue are fixed.
+
+- Validated with `Test-MtPack` (valid, `Low` risk), the local Pester regression suite with no known failures, an independent review of the changes, and end-to-end runs in a test tenant with and without a target set, checked against the raw Graph data.
 
 ### Changed
 
