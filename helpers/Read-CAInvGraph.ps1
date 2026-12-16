@@ -35,7 +35,7 @@ function Read-CAInvGraph {
     # About 45 checks read the full policy list, so it is read once per run and tenant for each combination of query
     # and headers (the Prefer header changes enum values, so those are separate entries). The objects are shared
     # between checks and must be treated as read-only; each call still gets a new array.
-    # Any other read is only cached while MP.CA.Inv.Report-01 runs; the pack module lives for the whole session.
+    # Any other read is only cached while MP.CA.Inv.Report-01 or a check under a target set runs; the pack module lives for the whole session.
     $isPolicyList = $relative -in @('identity/conditionalAccess/policies')
     Clear-CAInvOwnedReadCache
     $cache = if ($isPolicyList) { Get-CAInvRunStore -Name Graph } else { $script:CAInvReadCache }

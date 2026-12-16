@@ -56,7 +56,7 @@ The `Emergency` checks need to know which accounts are your emergency accounts. 
 
 ### Replacing Conditional Access
 
-The new set is usually in report-only next to the old set that is still On. Name both sets, and the Rollout waves and Policy impact pages measure the new one. Use display names with `*`, policy ids, or a mix; Exclude wins.
+The new set is usually in report-only next to the old set that is still On. Name both sets, and the checks and the report pages measure the new one. Use display names with `*`, policy ids, or a mix; Exclude wins.
 
 ```json
 {
@@ -73,7 +73,7 @@ The new set is usually in report-only next to the old set that is still On. Name
 }
 ```
 
-The checks keep measuring the tenant as it is.
+With a target set, every check judges only that set and report-only policies in it count as On. A check that passes only because of that gives **Investigate**. `Foundation-11` and `Evidence-02` still use every policy.
 
 ### Log Analytics workspace
 

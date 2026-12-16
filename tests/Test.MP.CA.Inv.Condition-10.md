@@ -7,7 +7,7 @@ Checks whether there is an enabled CA policy that blocks legacy authentication (
 
 **Needs:** Graph `identity/conditionalAccess/policies` and `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
-**Not proven:** coverage of every application. Protocols turned off in Exchange Online instead of blocked by Conditional Access are not seen.
+**Not proven:** coverage of every application. Protocols turned off in Exchange Online instead of blocked by Conditional Access are not seen. A block that excludes users, groups or applications, or that targets only some applications, still counts.
 
 <!--- Results --->
 %TestResult%
