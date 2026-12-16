@@ -22,8 +22,8 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered user gives Investigate. |
 | `EmergencyAccountId` | list | `[]` | Object IDs of the emergency accounts, instead of UPNs. |
 | `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Emergency-06` and `Govern-02`. The test passes for 365 days. |
-| `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Report-only policies in this set count as On on the Rollout waves page. Also limits the Policy impact page. |
-| `TargetPolicyExclude` | list | `[]` | Policies left out of both pages, also when On. Wins over Include. |
+| `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Only these policies are judged, by the checks and the report pages, and report-only ones count as On. |
+| `TargetPolicyExclude` | list | `[]` | All policies except these are judged, and report-only ones count as On. Left out also when On. Wins over Include. |
 | `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page. |
 | `ImpactBlockThresholdPercent` | number | `10` | 0 to 100. Block rate at which the Policy impact page marks a policy. |
 | `ReportOnlyMinimumDays` | number | `14` | 1 to 30. Days in report-only before the Policy impact page shows no impact instead of too short to judge. |

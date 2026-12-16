@@ -2,6 +2,12 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## Unreleased
+
+### Changed
+
+- **Target policy set in every check.** `CAInventory.TargetPolicyInclude` and `CAInventory.TargetPolicyExclude` now decide which policies every check judges, not only the report pages. Include means only these, Exclude means all others, and report-only policies in the set count as On. Until now the checks measured the tenant as it is, and on the Rollout waves page Include did not leave out other policies that were On. A check that passes only because report-only policies count as On gives Investigate and names them. `Foundation-11` and `Evidence-02` still use every policy, and `Foundation-06` shows the real states of the set. Without a target set nothing changes.
+
 ## 0.3.1
 
 Checks that pass only when the result is true. The coverage checks now judge every user instead of one all-users policy, and several checks that passed too easily now test what they say.

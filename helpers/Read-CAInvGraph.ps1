@@ -46,9 +46,11 @@ function Read-CAInvGraph {
         else { '' }
         $cacheKey = 'graph|' + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query + '|' + $(if ($Headers) { ($Headers.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';' })
         if ($cache.ContainsKey($cacheKey)) {
-            # MP.CA.Inv.Report-01 evaluates the wave checks under the target policy set (TargetPolicies.ps1). The view
-            # returns a transformed list and leaves the cached objects as they are.
-            if ($isPolicyList -and $script:CAInvPolicyView) { return ConvertTo-CAInvPolicyView -Policies $cache[$cacheKey] }
+            # Under a target policy set (TargetPolicies.ps1) the checks get a transformed list; the cached objects stay as they are.
+            if ($isPolicyList) {
+                $view = Get-CAInvActivePolicyView -Policies $cache[$cacheKey]
+                if ($view) { return ConvertTo-CAInvPolicyView -Policies $cache[$cacheKey] -View $view }
+            }
             return $cache[$cacheKey]
         }
     }
@@ -81,7 +83,10 @@ function Read-CAInvGraph {
     )
     # Stored only after a successful read, so an error never leaves a half-filled cache behind.
     if ($cacheKey) { $cache[$cacheKey] = $result }
-    if ($isPolicyList -and $script:CAInvPolicyView) { return ConvertTo-CAInvPolicyView -Policies $result }
+    if ($isPolicyList) {
+        $view = Get-CAInvActivePolicyView -Policies $result
+        if ($view) { return ConvertTo-CAInvPolicyView -Policies $result -View $view }
+    }
     $result
 }
 

@@ -59,21 +59,40 @@ function Complete-CAInvTest {
         }
     }
 
+    # A check that read the policy list under a target set: say so, and never pass on report-only policies alone.
+    $kind = $PSCmdlet.ParameterSetName
+    $note = ''
+    if (-not $script:CAInvRealState) {
+        $use = $script:CAInvPolicyUse
+        if ($use -and $use.CheckId -eq [string](Get-CAInvCurrentCheckId)) {
+            $script:CAInvPolicyUse = $null
+            if ($kind -ne 'Skipped') {
+                $outcome = Resolve-CAInvTargetSetOutcome -Use $use -Kind $kind -Passed $Passed -Summary $Summary -AffectedObjects $AffectedObjects -NoRealState:([bool]$script:CAInvCapture)
+                $script:CAInvPolicyUse = $null
+                $kind = $outcome.Kind
+                $Passed = $outcome.Passed
+                $Summary = $outcome.Summary
+                $note = $outcome.Note
+            }
+        }
+        if ($script:CAInvOwnsReadCache -and -not $script:CAInvCapture) { $script:CAInvReadCache = $null; $script:CAInvOwnsReadCache = $false }
+    }
+
     $verdict = [pscustomobject]@{
-        Kind    = $PSCmdlet.ParameterSetName
-        Passed  = if ($PSCmdlet.ParameterSetName -eq 'Verdict') { $Passed } else { $null }
+        Kind    = $kind
+        Passed  = if ($kind -eq 'Verdict') { $Passed } else { $null }
         Summary = $Summary
     }
 
     # Capture mode (Invoke-CAInvCheckVerdict): record the first verdict instead of writing a Maester result.
     if ($script:CAInvCapture) {
         if (-not $script:CAInvCapture.Verdict) { $script:CAInvCapture.Verdict = $verdict }
-        if ($PSCmdlet.ParameterSetName -eq 'Skipped') {
+        if ($kind -eq 'Skipped') {
             # A skip ends the test, as it does under Maester.
             throw [System.Management.Automation.ErrorRecord]::new(
                 [System.Exception]::new("CAInvCaptureSkip: $Summary"), 'CAInvCaptureSkip', 'NotSpecified', $null)
         }
-        if ($PSCmdlet.ParameterSetName -eq 'Verdict') { return $Passed }
+        if ($kind -eq 'Verdict') { return $Passed }
         return $null
     }
 
@@ -87,15 +106,16 @@ function Complete-CAInvTest {
     }
 
     $detail = $Summary
+    if ($note) { $detail += "`n`n$note" }
     $table = ConvertTo-CAInvMarkdownTable -Rows $Table -MaxRows $MaxRows
     if ($table) { $detail += "`n`n$table" }
-    if ($Expected -and ($PSCmdlet.ParameterSetName -eq 'Investigate' -or ($PSCmdlet.ParameterSetName -eq 'Verdict' -and -not $Passed))) {
+    if ($Expected -and ($kind -eq 'Investigate' -or ($kind -eq 'Verdict' -and -not $Passed))) {
         $detail += "`n`n**Expected:** $Expected"
     }
     $graphObjects = @($AffectedObjects | Where-Object { $_ } | Select-Object -First $MaxRows)
     $linkType = if ($graphObjects.Count -gt 0 -and $AffectedObjectType) { $AffectedObjectType } else { $null }
     # Links help where there is something to fix; a passed result only names its proof in the table.
-    if ($linkType -and $PSCmdlet.ParameterSetName -ne 'Skipped' -and -not ($PSCmdlet.ParameterSetName -eq 'Verdict' -and $Passed)) {
+    if ($linkType -and $kind -ne 'Skipped' -and -not ($kind -eq 'Verdict' -and $Passed)) {
         $detail += "`n`n**Open in the portal:**`n`n%TestResult%"
     }
     if ($null -ne $Evidence -and $Evidence.Count -gt 0) {
@@ -105,7 +125,7 @@ function Complete-CAInvTest {
     }
     $graph = @{}
     if ($linkType) { $graph = @{ GraphObjects = $graphObjects; GraphObjectType = $linkType } }
-    switch ($PSCmdlet.ParameterSetName) {
+    switch ($kind) {
         'Investigate' {
             Add-MtTestResultDetail -Result $detail -Investigate @graph
             return $null
@@ -180,33 +200,65 @@ function Invoke-CAInvRolloutCheck {
     Calls the native test function of a rollout check by a fixed name.
     .DESCRIPTION
     Static on purpose: Test-MtPack rates a command whose name is computed at run time as dynamic code. The list
-    must contain every CheckId in config/rollout-waves.json; a Pester test keeps them equal.
+    must contain every CheckId in config/rollout-waves.json and every check that reads the policy list under a
+    target set (Resolve-CAInvTargetSetOutcome); a Pester test checks both.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $CheckId)
     switch ($CheckId) {
         'Auth-01' { Test-MpCAInvAuth01 }
         'Auth-03' { Test-MpCAInvAuth03 }
+        'Auth-04' { Test-MpCAInvAuth04 }
         'Auth-07' { Test-MpCAInvAuth07 }
         'Auth-08' { Test-MpCAInvAuth08 }
         'Auth-11' { Test-MpCAInvAuth11 }
         'Auth-12' { Test-MpCAInvAuth12 }
+        'Auth-19' { Test-MpCAInvAuth19 }
         'Condition-01' { Test-MpCAInvCondition01 }
         'Condition-02' { Test-MpCAInvCondition02 }
+        'Condition-03' { Test-MpCAInvCondition03 }
         'Condition-04' { Test-MpCAInvCondition04 }
+        'Condition-05' { Test-MpCAInvCondition05 }
         'Condition-06' { Test-MpCAInvCondition06 }
+        'Condition-07' { Test-MpCAInvCondition07 }
+        'Condition-08' { Test-MpCAInvCondition08 }
+        'Condition-10' { Test-MpCAInvCondition10 }
+        'Condition-12' { Test-MpCAInvCondition12 }
         'Device-02' { Test-MpCAInvDevice02 }
         'Device-03' { Test-MpCAInvDevice03 }
         'Device-04' { Test-MpCAInvDevice04 }
+        'Device-07' { Test-MpCAInvDevice07 }
         'Device-09' { Test-MpCAInvDevice09 }
         'Device-11' { Test-MpCAInvDevice11 }
+        'Device-12' { Test-MpCAInvDevice12 }
         'Emergency-01' { Test-MpCAInvEmergency01 }
         'Emergency-02' { Test-MpCAInvEmergency02 }
         'Emergency-03' { Test-MpCAInvEmergency03 }
         'Emergency-05' { Test-MpCAInvEmergency05 }
         'Emergency-06' { Test-MpCAInvEmergency06 }
         'Emergency-07' { Test-MpCAInvEmergency07 }
+        'Evidence-09' { Test-MpCAInvEvidence09 }
+        'Foundation-05' { Test-MpCAInvFoundation05 }
+        'Foundation-07' { Test-MpCAInvFoundation07 }
+        'Foundation-09' { Test-MpCAInvFoundation09 }
+        'Foundation-10' { Test-MpCAInvFoundation10 }
+        'Foundation-12' { Test-MpCAInvFoundation12 }
+        'Foundation-14' { Test-MpCAInvFoundation14 }
         'Foundation-15' { Test-MpCAInvFoundation15 }
+        'Foundation-16' { Test-MpCAInvFoundation16 }
+        'Foundation-17' { Test-MpCAInvFoundation17 }
+        'Govern-01' { Test-MpCAInvGovern01 }
+        'Identity-03' { Test-MpCAInvIdentity03 }
+        'Identity-04' { Test-MpCAInvIdentity04 }
+        'Identity-05' { Test-MpCAInvIdentity05 }
+        'Identity-06' { Test-MpCAInvIdentity06 }
+        'Identity-08' { Test-MpCAInvIdentity08 }
+        'Identity-10' { Test-MpCAInvIdentity10 }
+        'Identity-11' { Test-MpCAInvIdentity11 }
+        'Identity-20' { Test-MpCAInvIdentity20 }
+        'Identity-21' { Test-MpCAInvIdentity21 }
+        'Identity-22' { Test-MpCAInvIdentity22 }
+        'Identity-23' { Test-MpCAInvIdentity23 }
         default {
             throw [System.Management.Automation.ErrorRecord]::new(
                 [System.Exception]::new("No native test function for $CheckId."), 'CAInvNoCheckFunction', 'ObjectNotFound', $CheckId)
