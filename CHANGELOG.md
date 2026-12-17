@@ -6,9 +6,13 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 The sign-in log is condensed while it is read, so it takes much less memory and time. Results are more often a fact (Passed, Failed or Skipped) and less often Investigate.
 
-**Expect different results after this update.** Some checks that gave Investigate are now Failed: with a target set `Foundation-06` fails until every policy in the set is on, `Emergency-01` fails on an account that does not exist, and `Evidence-02` shows coverage gaps it used to hold back. Many others become Skipped or Passed. Your tenant did not change; the verdicts did.
+**Expect different results after this update.** Some checks that gave Investigate are now Failed: with a target set `Foundation-06` fails until every policy in the set is on, `Emergency-01` fails on an account that does not exist, and `Evidence-02` shows coverage gaps it used to hold back. `Device-03`, `Device-08`, `Evidence-04`, `Foundation-10`, `Foundation-12`, `Govern-01`, `Govern-04`, `Identity-03`, `Identity-08` and `Identity-10` can now fail as well. Many others become Skipped or Passed. Your tenant did not change; the verdicts did.
 
 - Validated with `Test-MtPack` (valid, `Low` risk), the local Pester regression suite, two independent reviews of the sign-in changes, and end-to-end runs in a production tenant (about 118,000 non-interactive sign-ins from Graph) and a test tenant (Log Analytics). In the test tenant every verdict was the same as with 0.3.2. In the production tenant the run took 10 minutes and at most 2.8 GB; there is no 0.3.2 run there to compare with. The workspace message below was added after those runs.
+
+### Added
+
+- `CAInventory.AcceptedFindings`: accept one object for one check with the date of your decision, as `TestId|object=yyyy-MM-dd`. For `Device-08` (a platform), `Foundation-12` (an application) and `Govern-01` (an excluded user, group or role). Valid for 365 days, because CIS asks to review exceptions every year. An entry with a wrong form, a future date or an old date does not count and is named in the result.
 
 ### Fixed
 
@@ -22,6 +26,21 @@ The sign-in log is condensed while it is read, so it takes much less memory and 
 - **Not measured is Skipped.** A check that could not read its data, or got incomplete data, gave Investigate. It is now Skipped with the reason, and with the missing permission when that is known (for example `Agreement.Read.All` for `Foundation-15`). An unexpected error in a check itself stays Investigate and says so. `Device-04`, `Emergency-01`, `Emergency-05`, `Emergency-07`, `Foundation-05`, `Foundation-14` and `Identity-06` keep a proven gap as Failed when another item could not be read.
 - **A target policy set is judged on its design.** A check that passes only because report-only policies count as On gave Investigate. It is now Passed, its first line says `By design, not enforced yet`, and it names the policies to switch on. `Foundation-06` is Failed while a policy in the set is not on. A set that matches no policy, or holds only policies that are Off, gives Skipped instead of Investigate.
 - `Emergency-01` is Failed when a configured emergency account does not exist in the tenant, and names it. The other checks no longer stop on such an account: they use the accounts that exist.
+- **Coverage checks without emergency accounts in the settings** gave Investigate on every uncovered user. They now fail, unless every uncovered user holds a permanent Global Administrator assignment: such a user may be an emergency account, so then the result is Skipped.
+- `Device-03` fails when a noncompliant device that was used in the last 30 days is on a platform where a policy requires a compliant device. The grace period does not count. There is no norm for this line; it is our own choice.
+- `Device-08` follows CIS 4.2: the default restriction blocks personal devices on every platform. One blocked platform used to be enough.
+- `Emergency-01` fails without configured accounts when fewer than two users can be one, and is Skipped otherwise. It passes when the configured accounts are in order and lists other Global Administrators.
+- `Emergency-06`: a confirmation is valid for 90 days instead of 365, because Microsoft asks for a test at least every 90 days.
+- `Evidence-04` checks the 15 log categories of Microsoft's Zero Trust Assessment (test 21860), with any destination, and fails on a category that goes nowhere or a workspace that no longer exists. Several workspaces are fine.
+- `Foundation-10` fails when an emergency account is not excluded from a Microsoft-managed policy in report-only, because Microsoft switches those on itself. Excluded roles are resolved.
+- `Foundation-12` judges each excluded application: allowed in a policy that blocks everything else, covered by another policy, or a gap. The MFA baseline for all users always fails with an excluded application (CIS 5.2.2.2).
+- `Foundation-15` only needs a list that a policy refers to.
+- `Govern-01` fails on an excluded user, group or role that nothing accounts for. Emergency accounts, the synchronization account, groups in an active access review and accepted objects are accounted for.
+- `Govern-04` runs the checks related to a Microsoft change and fails only when one of them fails.
+- `Identity-03` fails on every member who cannot do MFA (CIS 5.2.3.4) and resolves excluded roles.
+- `Identity-08` fails on a group that is not protected, and accepts a restricted management administrative unit.
+- `Identity-10` allows emergency accounts and the synchronization account in an exclusion group and fails on any other admin.
+- `Auth-05`, `Auth-06` and `Auth-07` are Skipped, and name the value, when the pack does not know a method or sign-in value. `Auth-18` still judges the other domains when one cannot be read.
 - Sign-ins from Graph are read as JSON and only new values are turned into objects. With 28,000 made-up sign-ins and 80 policies this took 5 seconds instead of 50 to 70, without the time Graph needs to answer.
 - The raw sign-ins shown below a finding are condensed: one row per group of identical sign-ins, with `signIns`, `firstSeen` and `lastSeen`, and without the sign-in `id` and unused fields such as the city.
 - After a successful read the sign-ins are kept for the whole Maester run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.

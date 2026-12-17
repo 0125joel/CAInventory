@@ -19,9 +19,10 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 
 | Setting | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered user gives Investigate. |
+| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered permanent Global Administrator gives Skipped, because it may be one. |
 | `EmergencyAccountId` | list | `[]` | Object IDs of the emergency accounts, instead of UPNs. |
-| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Emergency-06` and `Govern-02`. The test passes for 365 days. |
+| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Emergency-06` and `Govern-02`. The test passes for 365 days, `Emergency-06` for 90 days. |
+| `AcceptedFindings` | list | `[]` | `TestId\|object=yyyy-MM-dd` for `Device-08` (platform), `Foundation-12` (app id or name) and `Govern-01` (id or name of an excluded user, group or role). Valid for 365 days. The result keeps naming what you accepted. |
 | `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Only these policies are judged, by the checks and the report pages, and report-only ones count as On. |
 | `TargetPolicyExclude` | list | `[]` | All policies except these are judged, and report-only ones count as On. Left out also when On. Wins over Include. |
 | `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page. |
@@ -37,7 +38,7 @@ Connector, permissions and run options: [configuration](https://github.com/0125j
 
 ### Emergency accounts
 
-The `Emergency` checks need to know which accounts are your emergency accounts. The nine coverage checks use them too: an emergency account that no policy covers is allowed, and without this setting an uncovered user gives Investigate instead of Failed. Use UPNs, object IDs, or both; an account listed in both counts once.
+The `Emergency` checks need to know which accounts are your emergency accounts. The nine coverage checks use them too: an emergency account that no policy covers is allowed, and without this setting the result is Skipped when only permanent Global Administrators are uncovered, because one of those may be an emergency account. Use UPNs, object IDs, or both; an account listed in both counts once.
 
 ```json
 {

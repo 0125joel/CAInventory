@@ -13,6 +13,7 @@ The settings table is in the [README](https://github.com/0125joel/CAInventory/bl
   "GlobalSettings": {
     "CAInventory.EmergencyAccountUpn": [ "breakglass1@contoso.onmicrosoft.com", "breakglass2@contoso.onmicrosoft.com" ],
     "CAInventory.ManualConfirmations": [ "MP.CA.Inv.Auth-15=2026-12-06" ],
+    "CAInventory.AcceptedFindings": [ "MP.CA.Inv.Device-08|iOS=2026-12-06" ],
     "CAInventory.TargetPolicyInclude": [ "NEW-*" ],
     "CAInventory.TargetPolicyExclude": [ "OLD-*" ],
     "CAInventory.WorkspaceId": "11111111-1111-1111-1111-111111111111",

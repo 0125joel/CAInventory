@@ -5,7 +5,7 @@ For a federated domain, federatedIdpMfaBehavior determines whether Entra trusts 
 **How to read the result**
 - **Passed:** There are no federated domains, or every federation configuration has `federatedIdpMfaBehavior` set to `rejectMfaByFederatedIdp`. The result lists each federated domain with its behavior in plain words.
 - **Investigate:** No domains were returned, or a federated domain has another or unrecognized behavior.
-- **Skipped:** Federation data could not be read.
+- **Skipped:** Federation data could not be read. When one domain cannot be read, the others are still judged.
 
 **Needs:** Graph `domains` and `domains/{id}/federationConfiguration`; optional setting `CAInventory.TenantId`.
 

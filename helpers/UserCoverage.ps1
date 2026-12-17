@@ -253,9 +253,9 @@ function Get-CAInvUserCoverage {
     read once per run; a group that no longer exists includes and excludes nobody (MP.CA.Inv.Foundation-05).
     A user that no policy covers is allowed when it holds Directory Synchronization Accounts (Microsoft's
     Conditional Access templates exclude that role, see MP.CA.Inv.Identity-05) or is a configured emergency account
-    (CAInventory.EmergencyAccountId or EmergencyAccountUpn). Any other uncovered user fails the check; without
-    configured emergency accounts it is Investigate, because a break-glass account cannot be told apart. A user
-    whose coverage depends on a read that failed is Investigate, never Passed.
+    (CAInventory.EmergencyAccountId or EmergencyAccountUpn). Any other uncovered user fails the check. Without
+    configured emergency accounts, an uncovered permanent Global Administrator may be one: when only those are
+    left the result is Skipped. A user whose coverage depends on a read that failed is never Passed.
     -Narrowed are the policies that would meet the check but apply to only part of the sign-ins: for an uncovered
     user they are named, using only groups already read for -Policies. -Roles maps user ids to their admin roles and
     adds a Roles column. -GuestTypeColumn adds a first column with the guest type of each user.
@@ -319,6 +319,17 @@ function Get-CAInvUserCoverage {
             $emergency = @(Read-CAInvEmergencyAccount | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '') } | Where-Object { $_ })
             $emergencyConfigured = $emergency.Count -gt 0
             foreach ($item in $open) { if ($item.Status -in @('Uncovered', 'Unknown') -and $item.Id -in $emergency) { $item.Status = 'Emergency' } }
+        }
+    }
+
+    # Without configured emergency accounts, only a permanent Global Administrator can be one that nobody named.
+    $candidates = @()
+    if (-not $emergencyConfigured -and @($open | Where-Object Status -eq 'Uncovered').Count -gt 0) {
+        try { $candidates = @(Get-CAInvEmergencyCandidateId) }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            Write-Verbose "The Global Administrators could not be read: $($_.Exception.Message)"
+            $candidates = @($open | ForEach-Object Id)
         }
     }
 
@@ -413,9 +424,11 @@ function Get-CAInvUserCoverage {
     $parts.Add($count)
     if ($uncovered.Count -gt 0) {
         $isAre = if ($uncovered.Count -eq 1) { 'is' } else { 'are' }
-        if ($emergencyConfigured) { $parts.Add("$(Format-CAInvCount $uncovered.Count 'user') $isAre not covered and not an emergency account: $names.") }
-        else {
-            $parts.Add("$(Format-CAInvCount $uncovered.Count 'user') $isAre not covered: $names. No emergency accounts are configured, so it cannot be told whether $(if ($uncovered.Count -eq 1) { 'this is an emergency account' } else { 'these are emergency accounts' }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.")
+        $maybe = @($uncovered | Where-Object { -not $emergencyConfigured -and $_.Id -in $candidates })
+        $parts.Add("$(Format-CAInvCount $uncovered.Count 'user') $isAre not covered$(if ($emergencyConfigured) { ' and not an emergency account' }): $names.")
+        if (-not $emergencyConfigured) {
+            $who = if ($maybe.Count -eq $uncovered.Count) { $(if ($maybe.Count -eq 1) { 'this is an emergency account' } else { 'these are emergency accounts' }) } else { "$($maybe.Count) of them $(if ($maybe.Count -eq 1) { 'is an emergency account' } else { 'are emergency accounts' })" }
+            $parts.Add("No emergency accounts are configured$(if ($maybe.Count -gt 0) { ", so it cannot be told whether $who" }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.")
         }
         $byNarrowed = @($uncovered | Where-Object { @($_.Narrowed).Count -gt 0 })
         if ($byNarrowed.Count -gt 0) {
@@ -433,7 +446,11 @@ function Get-CAInvUserCoverage {
     # Only a failed read stands between these users and a verdict: not measured, so Skipped. A policy for specific
     # external tenants ('tenant') is something a person can look up, so that stays Investigate.
     $unreadOnly = $unknownItems.Count -gt 0 -and @($unknownItems | Where-Object { $_.Unknown.Via -eq 'tenant' }).Count -eq 0
-    $verdict = if ($uncovered.Count -gt 0 -and $emergencyConfigured) { 'Failed' } elseif ($uncovered.Count -eq 0 -and $unreadOnly) { 'Skipped' } elseif ($uncovered.Count -gt 0 -or $unknownItems.Count -gt 0) { 'Investigate' } else { 'Passed' }
+    $proven = @($uncovered | Where-Object { $emergencyConfigured -or $_.Id -notin $candidates })
+    $verdict = if ($proven.Count -gt 0) { 'Failed' }
+        elseif ($unknownItems.Count -gt 0 -and -not $unreadOnly) { 'Investigate' }
+        elseif ($uncovered.Count -gt 0 -or $unknownItems.Count -gt 0) { 'Skipped' }
+        else { 'Passed' }
     $goneText = if ($gone.Count -gt 0) { " $(Format-CAInvCount $gone.Count 'group') that a policy uses no longer $(if ($gone.Count -eq 1) { 'exists' } else { 'exist' }) and $(if ($gone.Count -eq 1) { 'includes or excludes' } else { 'include or exclude' }) nobody (see MP.CA.Inv.Foundation-05)." } else { '' }
     $note = if ($verdict -ne 'Passed') { '' } else {
         " $count" + $(if ($allowed.Count -gt 0) { " $(Format-CAInvCount $allowed.Count 'user') $(if ($allowed.Count -eq 1) { 'is' } else { 'are' }) left out as allowed: emergency accounts or Directory Synchronization Accounts." }) + $goneText

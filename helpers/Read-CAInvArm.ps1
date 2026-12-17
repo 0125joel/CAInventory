@@ -23,7 +23,13 @@ function Read-CAInvArm {
     if ($null -eq $response -or $response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
         $status = Get-CAInvProperty $response 'StatusCode'
         $hint = if ($status -eq 404) { ' It was deleted or moved, or this account has no access to it.' } else { '' }
-        throw "ARM could not read '$Path': HTTP $status.$hint"
+        $code = try { [string](Get-CAInvProperty ($response.Content | ConvertFrom-Json -ErrorAction Stop) 'error.code' '') } catch { '' }
+        $failure = [System.InvalidOperationException]::new("ARM could not read '$Path': HTTP $status.$hint")
+        $failure.Data['CAInvRead'] = $true
+        # Azure answers these two only to an account that may look there; without access it answers 403 or
+        # SubscriptionNotFound. So only these prove that the resource is gone.
+        $failure.Data['CAInvArmGone'] = $status -eq 404 -and $code -in @('ResourceNotFound', 'ResourceGroupNotFound')
+        throw $failure
     }
     if ([string]::IsNullOrWhiteSpace($response.Content)) { throw "ARM returned no content for '$Path'." }
     $result = $response.Content | ConvertFrom-Json -Depth 50 -ErrorAction Stop

@@ -26,6 +26,9 @@ function Test-MpCAInvIdentity03 {
             foreach ($uid in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @())) {
                 if (-not [string]::IsNullOrEmpty([string]$uid)) { [void]$excludedIds.Add([string]$uid) }
             }
+            foreach ($roleId in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ })) {
+                foreach ($holder in @(Get-CAInvRoleHolderIds -RoleId $roleId)) { [void]$excludedIds.Add([string]$holder) }
+            }
             foreach ($gid in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())) {
                 if ($gid -and $members.ContainsKey($gid)) {
                     foreach ($mid in @($members[$gid])) {
@@ -36,17 +39,14 @@ function Test-MpCAInvIdentity03 {
             [pscustomobject]@{
                 Id = $policy.id
                 ExcludedIds = $excludedIds
-                HasExcludedRoles = (@(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @()).Count -gt 0)
             }
         })
         $missingRegistration = [System.Collections.Generic.HashSet[string]]::new()
-        $roleExclusionPolicies = [System.Collections.Generic.HashSet[string]]::new()
         $candidates = @(foreach ($user in $users) {
             $userId = [string]$user.id
             if ($syncIds.Contains($userId)) { continue }
             foreach ($scope in $policyScopes) {
                 if ($scope.ExcludedIds.Contains($userId)) { continue }
-                if ($scope.HasExcludedRoles) { [void]$roleExclusionPolicies.Add([string]$scope.Id) }
                 $detail = $regById[$userId]
                 if (-not $detail -or $null -eq $detail.isMfaCapable) { [void]$missingRegistration.Add($userId); continue }
                 if (-not $detail.isMfaCapable) { $user; break }
@@ -59,12 +59,12 @@ function Test-MpCAInvIdentity03 {
                 ActivityClassification=(Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn)
             }
         })
-        if ($evidence.Count -gt 0 -or $missingRegistration.Count -gt 0 -or $roleExclusionPolicies.Count -gt 0) {
+        if ($evidence.Count -gt 0 -or $missingRegistration.Count -gt 0) {
             $parts = @()
             if ($evidence.Count -gt 0) { $parts += "$(Format-CAInvCount $evidence.Count 'member') cannot do MFA yet, so $(if ($evidence.Count -eq 1) { 'that member gets' } else { 'they get' }) stuck once an all-users policy requires MFA." }
             if ($missingRegistration.Count -gt 0) { $parts += "$(Format-CAInvCount $missingRegistration.Count 'member') $(if ($missingRegistration.Count -eq 1) { 'has' } else { 'have' }) no registration data, so MFA readiness is unknown." }
-            if ($roleExclusionPolicies.Count -gt 0) { $parts += "$(Format-CAInvCount $roleExclusionPolicies.Count 'policy' 'policies') $(if ($roleExclusionPolicies.Count -eq 1) { 'excludes' } else { 'exclude' }) directory roles that this check does not expand, so a member may be excluded after all." }
-            $rows = @(foreach ($row in $activity.Rows) {
+            # Every member counts (CIS 5.2.3.4); the ones in use come first, because they get stuck first.
+            $rows = @(foreach ($row in @($activity.Rows | Sort-Object @{ Expression = { if ($_.LastSignIn) { $_.LastSignIn } else { [datetimeoffset]::MinValue } }; Descending = $true }, @{ Expression = { $_.User.userPrincipalName } })) {
                 $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
                 [pscustomobject]@{
                     Member = $row.User.userPrincipalName
@@ -72,7 +72,10 @@ function Test-MpCAInvIdentity03 {
                     Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
                 }
             })
-            return Complete-CAInvTest -Investigate -Summary ($parts -join ' ') -Table $rows -Expected 'Every enabled member in scope of an all-users policy can do MFA. Ask these members to register a method, or clean up the accounts that are no longer used, before a policy requires MFA.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $evidence
+            if ($evidence.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary ($parts -join ' ') }
+            $activeCount = @($evidence | Where-Object ActivityClassification -eq 'active').Count
+            if ($activity.HasActivityData) { $parts += "$activeCount of them signed in during the last 90 days." }
+            return Complete-CAInvTest -Passed $false -Summary ($parts -join ' ') -Table $rows -Expected 'Every enabled member in scope of an all-users policy can do MFA. Ask these members to register a method, or clean up the accounts that are no longer used, before a policy requires MFA.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $evidence
         }
         Complete-CAInvTest -Passed $true -Summary 'Every enabled member who falls in scope of an all-users policy can do MFA.' -Evidence ([pscustomobject]@{ Members=$users.Count; Policies=$policies.Count })
     }

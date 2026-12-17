@@ -9,7 +9,11 @@ function Test-MpCAInvIdentity10 {
             if ($policy.state -eq 'enabled') { Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @() }
         }) | Where-Object { $_ } | Select-Object -Unique)
         if ($ids.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled CA policies exclude groups.' }
+        # Emergency accounts and the directory synchronization account belong outside these policies.
         $privileged = @(Read-CAInvIdentityRole -IncludeEligible)
+        $emergency = @(Read-CAInvEmergencyAccount | ForEach-Object { [string]$_.id })
+        $sync = @($privileged | Where-Object { $_.roleTemplate -eq 'd29b2b05-8046-44ba-8758-1e26182fcf32' } | ForEach-Object { [string]$_.principalId })
+        $candidates = if ($emergency.Count -eq 0) { @(Get-CAInvPermanentGlobalAdminId -Roles $privileged -UsersOnly) } else { @() }
         $missing = @()
         $members = Read-CAInvIdentityMembership -GroupIds $ids -MissingGroupIds ([ref]$missing)
         $names = @{}
@@ -19,7 +23,7 @@ function Test-MpCAInvIdentity10 {
         if ($missing.Count -eq $ids.Count) {
             return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') excluded from enabled policies no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }), so their members cannot be checked. MP.CA.Inv.Foundation-05 reports them." -Table $deletedRows
         }
-        $exposed = @(foreach ($id in $ids) {
+        $found = @(foreach ($id in $ids) {
             $memberSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($memberId in @($members[$id])) {
                 if ($null -ne $memberId) { [void]$memberSet.Add([string]$memberId) }
@@ -31,6 +35,9 @@ function Test-MpCAInvIdentity10 {
                 }
             }
         })
+        $exposed = @($found | Where-Object { [string]$_.Principal -notin $emergency -and [string]$_.Principal -notin $sync })
+        $allowed = @($found | Where-Object { $_ -notin $exposed } | ForEach-Object { [string]$_.Principal } | Select-Object -Unique).Count
+        $allowedNote = if ($allowed -gt 0) { " $(Format-CAInvCount $allowed 'excluded account') $(if ($allowed -eq 1) { 'is' } else { 'are' }) allowed: emergency accounts or Directory Synchronization Accounts." } else { '' }
         $groupNames = Resolve-CAInvName -Id @($ids | Where-Object { $_ -notin $missing }) -Max 50
         if ($exposed.Count -gt 0) {
             $rows = @($exposed | Sort-Object Role | ForEach-Object {
@@ -45,11 +52,15 @@ function Test-MpCAInvIdentity10 {
             $groupCount = @($exposed | ForEach-Object { [string]$_.ExclusionGroup } | Select-Object -Unique).Count
             $affected = @($exposed | Sort-Object Principal -Unique | ForEach-Object { [pscustomobject]@{ id = $_.Principal; displayName = $(if ($_.PrincipalName) { $_.PrincipalName } else { $_.Principal }) } })
             $summary = "$(Format-CAInvCount $accountCount 'account') with an admin role (active or eligible) $(if ($accountCount -eq 1) { 'is' } else { 'are' }) a member of $(Format-CAInvCount $groupCount 'group') excluded from enabled policies, so $(if ($accountCount -eq 1) { 'it skips' } else { 'they skip' }) those policies.$deletedNote"
-            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'No account with an admin role is excluded from a policy by accident. Remove the account from the group, or confirm the exception is intended.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $exposed
+            # An account that nobody named can only be an emergency account when it is a permanent Global Administrator.
+            if (@($exposed | Where-Object { [string]$_.Principal -notin $candidates }).Count -eq 0) {
+                return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "$summary $(if ($accountCount -eq 1) { 'It is a permanent Global Administrator' } else { 'All are permanent Global Administrators' }), and no emergency accounts are configured, so it cannot be told whether $(if ($accountCount -eq 1) { 'it is' } else { 'they are' }) meant to be excluded. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." -Table $rows -Evidence $exposed
+            }
+            return Complete-CAInvTest -Passed $false -Summary "$summary$allowedNote" -Table $rows -Expected 'Only emergency accounts and Directory Synchronization Accounts with an admin role are in a group that a policy excludes.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $exposed
         }
         $checked = @($ids | Where-Object { $_ -notin $missing })
-        $rows = @(@($checked | ForEach-Object { [pscustomobject]@{ Group = ([string]$groupNames[[string]$_]) -replace ' \(deleted\)$', ''; Status = 'No admin role holders' } } | Sort-Object Group) + $deletedRows)
-        Complete-CAInvTest -Passed $true -Summary "No account with an admin role (active or eligible) is a member of the $(Format-CAInvCount $checked.Count 'group') excluded from enabled policies.$deletedNote" -Table $rows -Evidence $checked
+        $rows = @(@($checked | ForEach-Object { [pscustomobject]@{ Group = ([string]$groupNames[[string]$_]) -replace ' \(deleted\)$', ''; Status = if (@($found | Where-Object ExclusionGroup -eq $_).Count -gt 0) { 'Only allowed admin accounts' } else { 'No admin role holders' } } } | Sort-Object Group) + $deletedRows)
+        Complete-CAInvTest -Passed $true -Summary "No account with an admin role (active or eligible) is a member of the $(Format-CAInvCount $checked.Count 'group') excluded from enabled policies$(if ($allowed -gt 0) { ', other than accounts that belong there' }).$allowedNote$deletedNote" -Table $rows -Evidence $checked
     }
     catch { Complete-CAInvTest -Investigate -Summary "Privileged exclusion cross-check incomplete: $($_.Exception.Message)" }
 }

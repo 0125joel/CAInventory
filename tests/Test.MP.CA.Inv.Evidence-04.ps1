@@ -9,83 +9,59 @@ function Test-MpCAInvEvidence04 {
             throw 'The diagnostic settings response has no value array.'
         }
         $settings = @($response.value)
-        if ($settings.Count -eq 0) { return Complete-CAInvTest -Passed $false -Summary 'No Entra diagnostic settings exist, so sign-in and audit logs are only kept for the short period Entra itself holds them.' -Expected 'A diagnostic setting sends the Entra sign-in and audit logs to a Log Analytics workspace.' }
-        $settingsByWorkspace = @{}
-        foreach ($setting in $settings) {
-            $workspaceId = Get-CAInvProperty $setting 'properties.workspaceId' ''
-            if (-not $workspaceId) { continue }
-            $key = [string]$workspaceId
-            if (-not $settingsByWorkspace.ContainsKey($key)) {
-                $settingsByWorkspace[$key] = [System.Collections.Generic.List[object]]::new()
+        # The categories Microsoft's Zero Trust Assessment asks for (test 21860), wherever they are sent.
+        $required = @('AuditLogs', 'SignInLogs', 'NonInteractiveUserSignInLogs', 'ServicePrincipalSignInLogs', 'ManagedIdentitySignInLogs', 'ProvisioningLogs',
+            'ADFSSignInLogs', 'RiskyUsers', 'UserRiskEvents', 'RiskyServicePrincipals', 'ServicePrincipalRiskEvents', 'NetworkAccessTrafficLogs',
+            'RemoteNetworkHealthLogs', 'EnrichedOffice365AuditLogs', 'MicrosoftGraphActivityLogs')
+        $expected = 'A diagnostic setting sends every Entra log category to a destination that exists: a Log Analytics workspace, a storage account, an event hub or a partner solution.'
+        if ($settings.Count -eq 0) { return Complete-CAInvTest -Passed $false -Summary 'No Entra diagnostic settings exist, so sign-in and audit logs are only kept for the short period Entra itself holds them.' -Expected $expected }
+        $workspaces = @{}
+        $gone = [System.Collections.Generic.List[string]]::new()
+        $unread = [System.Collections.Generic.List[string]]::new()
+        $evidence = @(foreach ($setting in $settings) {
+            $name = [string](Get-CAInvProperty $setting 'name' 'Diagnostic setting')
+            $sent = [System.Collections.Generic.List[string]]::new()
+            $unsure = [System.Collections.Generic.List[string]]::new()
+            foreach ($kind in @(@('storageAccountId', 'storage account'), @('eventHubAuthorizationRuleId', 'event hub'), @('marketplacePartnerId', 'partner solution'))) {
+                if (Get-CAInvProperty $setting "properties.$($kind[0])" '') { $sent.Add($kind[1]) }
             }
-            $settingsByWorkspace[$key].Add($setting)
-        }
-        if ($settingsByWorkspace.Count -eq 0) { return Complete-CAInvTest -Investigate -Summary 'Diagnostic settings exist, but none sends logs to a Log Analytics workspace.' -Expected 'A diagnostic setting sends the Entra sign-in and audit logs to a Log Analytics workspace.' }
-        $ids = @($settingsByWorkspace.Keys | Sort-Object)
-        $workspaces = @(foreach ($id in $ids) {
-            if ($id -notmatch '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.OperationalInsights/workspaces/[^/]+$') {
-                throw "Invalid Log Analytics workspace resource ID '$id'."
+            $workspaceId = [string](Get-CAInvProperty $setting 'properties.workspaceId' '')
+            if ($workspaceId) {
+                $label = "workspace $(($workspaceId -split '/')[-1])"
+                if (-not $workspaces.ContainsKey($workspaceId)) {
+                    $workspaces[$workspaceId] = try {
+                        if ($workspaceId -notmatch '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.OperationalInsights/workspaces/[^/]+$') { throw "Invalid Log Analytics workspace resource ID '$workspaceId'." }
+                        $null = Read-CAInvArm -Path $workspaceId -ApiVersion '2023-09-01'
+                        'Exists'
+                    }
+                    catch {
+                        if (-not (Test-CAInvReadError $_)) { throw }
+                        if ($_.Exception.Data['CAInvArmGone'] -eq $true) { $gone.Add($label); 'Gone' } else { $unread.Add($_.Exception.Message); 'Unread' }
+                    }
+                }
+                if ($workspaces[$workspaceId] -eq 'Exists') { $sent.Add($label) }
+                elseif ($workspaces[$workspaceId] -eq 'Unread') { $unsure.Add($label) }
             }
-            $workspace = Read-CAInvArm -Path $id -ApiVersion '2023-09-01'
-            $retention = Get-CAInvProperty $workspace 'properties.retentionInDays'
-            $customerId = Get-CAInvProperty $workspace 'properties.customerId'
-            if (-not $customerId) { throw "Workspace '$id' has no readable customer ID." }
-            $table = Read-CAInvArm -Path "$id/tables/SigninLogs" -ApiVersion '2022-10-01'
-            $tableRetention = Get-CAInvProperty $table 'properties.retentionInDays'
-            $retentionSource = 'SignInLogs table'
-            if ($null -eq $tableRetention) {
-                if ($null -eq $retention) { throw "Neither the SigninLogs table nor workspace '$id' has a readable retention." }
-                $tableRetention = $retention
-                $retentionSource = 'workspace default (table inherits)'
-            }
-            $totalRetention = Get-CAInvProperty $table 'properties.totalRetentionInDays'
-            $categories = @($settingsByWorkspace[$id] |
-                ForEach-Object { @(Get-CAInvProperty $_ 'properties.logs' @()) } |
-                Where-Object { $_.enabled -eq $true } | ForEach-Object { $_.category } | Sort-Object -Unique)
-            [pscustomobject]@{
-                WorkspaceResourceId=$id; CustomerId=$customerId; DefaultRetentionDays=$retention
-                EffectiveSignInRetentionDays=$tableRetention; RetentionSource=$retentionSource
-                SignInTotalRetentionDays=$totalRetention
-                EnabledCategories=$categories
-            }
+            $categories = @(@(Get-CAInvProperty $setting 'properties.logs' @()) | Where-Object { $_.enabled -eq $true } | ForEach-Object { if ([string](Get-CAInvProperty $_ 'categoryGroup' '') -eq 'allLogs') { $required } else { [string]$_.category } } | Where-Object { $_ } | Select-Object -Unique)
+            [pscustomobject]@{ Setting = $name; Categories = $categories; Destinations = $sent.ToArray(); NotChecked = $unsure.ToArray(); Workspace = $workspaceId }
         })
-        $selectedBy = $null
-        if ($workspaces.Count -gt 1) {
-            # The workspace the other checks read: CAInventory.WorkspaceId, or the one in the selected subscription.
-            $chosenId = [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId
-            $match = @($workspaces | Where-Object { $chosenId -and [string]$_.CustomerId -eq $chosenId })
-            if ($match.Count -eq 1) {
-                $receiveBoth = @($workspaces | Where-Object { 'SignInLogs' -in @($_.EnabledCategories) -and 'NonInteractiveUserSignInLogs' -in @($_.EnabledCategories) })
-                $connection = Get-MtConnectionState -Service 'CA.Inv.LogAnalytics'
-                $selectedBy = if ([string](Get-MtSetting -Name 'CAInventory.WorkspaceId' -Default '')) { 'CAInventory.WorkspaceId names it' }
-                    elseif ($connection -and [string]$connection.WorkspaceId) { 'the CA.Inv.LogAnalytics connection names it' }
-                    elseif ($receiveBoth.Count -eq 1) { 'it is the only one that receives both sign-in logs' }
-                    else { 'it is in the subscription selected in Azure' }
-                $workspaces = @($match[0]) + @($workspaces | Where-Object { $_ -ne $match[0] })
-            }
+        $rows = @(foreach ($category in $required) {
+            $senders = @($evidence | Where-Object { $category -in $_.Categories })
+            $to = @($senders | ForEach-Object { $_.Destinations } | Select-Object -Unique)
+            $maybe = @($senders | ForEach-Object { $_.NotChecked } | Select-Object -Unique)
+            [pscustomobject]@{ Category = $category; 'Sent to' = $(if ($to.Count -gt 0) { $to } elseif ($maybe.Count -gt 0) { "$($maybe -join ', ') (could not be checked)" } else { 'Nowhere' }) }
+        })
+        $missing = @($rows | Where-Object 'Sent to' -eq 'Nowhere' | ForEach-Object Category)
+        $goneText = if ($gone.Count -gt 0) { "$(Format-CAInvCount $gone.Count 'workspace') that a diagnostic setting sends logs to no longer $(if ($gone.Count -eq 1) { 'exists' } else { 'exist' }): $(@($gone | ForEach-Object { $_ -replace '^workspace ', '' }) -join ', ')." } else { '' }
+        if ($gone.Count -gt 0 -or $missing.Count -gt 0) {
+            $parts = @(
+                if ($goneText) { $goneText }
+                if ($missing.Count -gt 0) { "$($missing.Count) of $($required.Count) Entra log categories $(if ($missing.Count -eq 1) { 'is' } else { 'are' }) sent nowhere: $($missing -join ', ')." }
+            )
+            return Complete-CAInvTest -Passed $false -Summary "$($parts -join ' ')$(Format-CAInvUnreadNote -Reasons $unread -Singular 'workspace')" -Table $rows -Expected $expected -Evidence $evidence
         }
-        if ($workspaces.Count -gt 1 -and -not $selectedBy) {
-            $multiRows = @($workspaces | ForEach-Object {
-                [pscustomobject]@{ Workspace = ([string]$_.WorkspaceResourceId -split '/')[-1]; 'Sign-in log retention' = "$($_.EffectiveSignInRetentionDays) days"; 'SignInLogs sent' = ('SignInLogs' -in @($_.EnabledCategories)) }
-            })
-            return Complete-CAInvTest -Investigate -Summary "$($workspaces.Count) diagnostic workspaces receive Entra logs, and this check does not choose between them." -Table $multiRows -Expected 'One diagnostic workspace receives the Entra sign-in logs, or the selected subscription or CAInventory.WorkspaceId names the one to use.' -Evidence $workspaces
-        }
-        $one = $workspaces[0]
-        $desired = 90
-        try { $desired = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90) } catch { $desired = 90 }
-        $name = ([string]$one.WorkspaceResourceId -split '/')[-1]
-        $hasSignIn = 'SignInLogs' -in @($one.EnabledCategories)
-        $rows = @(
-            [pscustomobject]@{ Setting = 'Workspace'; Value = $name; Wanted = 'One workspace receives the Entra logs' }
-            [pscustomobject]@{ Setting = 'Sign-in log retention'; Value = "$($one.EffectiveSignInRetentionDays) days ($($one.RetentionSource))"; Wanted = "At least $desired days (your lookback)" }
-            [pscustomobject]@{ Setting = 'SignInLogs sent to the workspace'; Value = $hasSignIn; Wanted = 'Yes (Evidence-06 checks this)' }
-        )
-        $summary = "Entra logs go to the Log Analytics workspace $name, which keeps sign-in logs for $($one.EffectiveSignInRetentionDays) days."
-        if ($selectedBy) {
-            $rows[0].Value = "$name (chosen because $selectedBy; $($workspaces.Count) workspaces receive Entra logs)"
-            $summary = "$($workspaces.Count) workspaces receive Entra logs; the pack reads $name, because $selectedBy. It keeps sign-in logs for $($one.EffectiveSignInRetentionDays) days."
-        }
-        Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Evidence $workspaces
+        if (@($rows | Where-Object 'Sent to' -like '*(could not be checked)').Count -gt 0) { throw $unread[0] }
+        Complete-CAInvTest -Passed $true -Summary "All $($required.Count) Entra log categories are sent to at least one destination.$(Format-CAInvUnreadNote -Reasons $unread -Singular 'workspace')" -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Entra diagnostic settings could not be completely assessed: $($_.Exception.Message)" }
 }

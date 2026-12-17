@@ -3,7 +3,7 @@ function Test-MpCAInvEmergency06 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
-    $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Emergency-06'
+    $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Emergency-06' -ValidDays 90
     if ($confirmation.Valid) {
         return Complete-CAInvTest -Passed $true -Summary "The emergency access procedure was confirmed on $($confirmation.Date). The confirmation expires on $($confirmation.Expires)."
     }

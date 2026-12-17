@@ -22,7 +22,8 @@ function Test-MpCAInvAuth07 {
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every method people sign in with can satisfy at least one authentication strength. Move those people to a method that can, or accept that they are blocked.' -Evidence $gaps
         }
         if ($unknown.Count -gt 0 -or $matrix.UnknownMethods.Count -gt 0 -or $matrix.UnmatchedUsage.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Some sign-in methods or strength mappings are not recognized, so it is unclear whether people can still sign in under a strength.' -Table $rows -Expected 'Every sign-in method is recognized and has a known strength mapping.' -Evidence (@($unknown) + @($matrix.UnknownMethods) + @($matrix.UnmatchedUsage))
+            $names = @(@($unknown | ForEach-Object { $_.Method }) + @($matrix.UnknownMethods) + @($matrix.UnmatchedUsage | ForEach-Object { $_.Method }) | Where-Object { $_ } | Select-Object -Unique)
+            return Complete-CAInvTest -Skipped -SkipReason 'Unknown sign-in methods' -Summary "No method in use is proven to be outside every strength, but for $(Format-CAInvCount $names.Count 'method or sign-in value' 'methods or sign-in values') it is not known: $($names -join ', ')." -Table $rows
         }
         if ($observed.Count -eq 0) {
             return Complete-CAInvTest -Skipped -SkipReason "No authentication method use was observed in the last $days days" -Summary "No sign-ins with a known authentication method were found in the last $days days, so there is nothing to compare with the authentication strengths."

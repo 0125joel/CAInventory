@@ -2,7 +2,7 @@ Inventories Terms of Use and authentication contexts, and checks whether CA poin
 
 **How to read the result**
 - **Passed:** Every Terms of Use and authentication context referenced by any CA policy exists.
-- **Skipped:** Any of the three lists cannot be read.
+- **Skipped:** The policies cannot be read, or a list that a policy refers to cannot be read. A list that no policy uses does not matter, and a reference that is proven to be missing stays Failed.
 - **Failed:** At least one CA policy references a Terms of Use agreement or authentication context that is not returned.
 
 **Needs:** Graph `identityGovernance/termsOfUse/agreements`, `identity/conditionalAccess/authenticationContextClassReferences`, `identity/conditionalAccess/policies` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

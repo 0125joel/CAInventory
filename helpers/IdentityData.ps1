@@ -165,6 +165,21 @@ function Get-CAInvPermanentGlobalAdminId {
     return [string[]]$ids.ToArray()
 }
 
+function Get-CAInvEmergencyCandidateId {
+    <#
+    .SYNOPSIS
+    Ids of the users that could be an emergency account while none is configured, read once per run.
+    .DESCRIPTION
+    Microsoft asks for a permanent Global Administrator assignment, so any other user cannot be one.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+    $store = Get-CAInvRunStore -Name Directory
+    if (-not $store.ContainsKey('emergencyCandidates')) { $store['emergencyCandidates'] = @(Get-CAInvPermanentGlobalAdminId -UsersOnly) }
+    @($store['emergencyCandidates'])
+}
+
 function Get-CAInvUserActivityBucket {
     [CmdletBinding()]
     [OutputType([string])]

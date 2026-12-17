@@ -32,7 +32,7 @@ A reference means the test gives evidence for part of the control, not that the 
 
 ## Notes per area
 
-- **Method matrix (`Auth-05..07`)**: Graph method names are mapped in `config/policy-method-mode-map.json`, sign-in values in `config/kql-auth-method-map.json`. Unknown values give `Investigate`. Without observed use, `Auth-07` is `Skipped`.
+- **Method matrix (`Auth-05..07`)**: Graph method names are mapped in `config/policy-method-mode-map.json`, sign-in values in `config/kql-auth-method-map.json`. Unknown values give `Skipped` and are named. Without observed use, `Auth-07` is `Skipped`.
 - **App protection (`Device-11`)**: report-only policies count, disabled ones do not, deleted groups count as empty. Assignment filters are not evaluated.
 - **Log window (`Evidence-04..06`)**: uses the retention of the `SigninLogs` table. Retention and diagnostic settings do not prove that every log arrived.
 - **Emergency accounts (`Emergency-01..09`)**: need `EmergencyAccountUpn` or `EmergencyAccountId`. An account without sign-in activity counts as never signed in.

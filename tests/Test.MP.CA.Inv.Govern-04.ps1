@@ -1,5 +1,5 @@
 function Test-MpCAInvGovern04 {
-    [MaesterTest(Id='MP.CA.Inv.Govern-04',Title='Expiring Microsoft functionality',Product='entra',Feature='conditional-access',Area='infrastructure',ResourceType='Tenant',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='None',Tag='Govern',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Govern-04',Title='Expiring Microsoft functionality',Product='entra',Feature='conditional-access',Area='infrastructure',ResourceType='Tenant',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Govern',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -40,15 +40,30 @@ function Test-MpCAInvGovern04 {
             }
         }
         if ($review.Count -gt 0) {
+            # The related checks tell whether a change touches this tenant. One that already ran is not run again.
+            $verdicts = @{}
+            foreach ($checkId in @($review | ForEach-Object { $_.RelatedCheckIds } | Select-Object -Unique)) { $verdicts[$checkId] = Invoke-CAInvCheckVerdict -CheckId $checkId }
             $rows = @($review | Sort-Object Date | ForEach-Object {
+                $item = $_
+                $gaps = @($item.RelatedCheckIds | Where-Object { $verdicts[$_].Status -eq 'Gap' })
+                $decided = @($item.RelatedCheckIds | Where-Object { $verdicts[$_].Status -in @('Gap', 'Ready') })
                 [pscustomobject]@{
-                    Date = $_.Date
-                    Change = $_.Label
-                    'Related checks' = $_.RelatedCheckIds
-                    Days = $(if ($_.DaysFromToday -lt 0) { "Passed $(Format-CAInvCount (-$_.DaysFromToday) 'day') ago" } elseif ($_.DaysFromToday -eq 0) { 'Today' } else { "In $(Format-CAInvCount $_.DaysFromToday 'day')" })
+                    Date = $item.Date
+                    Change = $item.Label
+                    'Affects you' = $(if ($gaps.Count -gt 0) { "Yes: $($gaps -join ', ') failed" } elseif ($decided.Count -gt 0) { 'No related check failed' } else { 'Not known: no related check gave a verdict' })
+                    'Related checks' = $item.RelatedCheckIds
+                    Days = $(if ($item.DaysFromToday -lt 0) { "Passed $(Format-CAInvCount (-$item.DaysFromToday) 'day') ago" } elseif ($item.DaysFromToday -eq 0) { 'Today' } else { "In $(Format-CAInvCount $item.DaysFromToday 'day')" })
                 }
             })
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $review.Count 'Microsoft change') $(if ($review.Count -eq 1) { 'has' } else { 'have' }) happened or happen within $warnDays days. Whether each one affects this tenant depends on your setup; the related checks show it." -Table $rows -Expected 'For each change, you have checked the related checks and know whether it affects your tenant.' -Evidence $review.ToArray()
+            $lead = "$(Format-CAInvCount $review.Count 'Microsoft change') $(if ($review.Count -eq 1) { 'has' } else { 'have' }) happened or happen within $warnDays days"
+            $hit = @($rows | Where-Object 'Affects you' -like 'Yes*').Count
+            $open = @($rows | Where-Object 'Affects you' -like 'Not known*').Count
+            $openNote = if ($open -gt 0) { " For $open it is not known, because no related check gave a verdict." } else { '' }
+            if ($hit -gt 0) {
+                return Complete-CAInvTest -Passed $false -Summary "$lead, and for $hit of them a related check failed in this tenant.$openNote" -Table $rows -Expected 'No check that is related to a past or coming Microsoft change fails.' -Evidence $review
+            }
+            if ($open -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'Related checks gave no verdict' -Summary "$lead.$openNote No related check failed for the others." -Table $rows -Evidence $review }
+            return Complete-CAInvTest -Passed $true -Summary "$lead, and no related check failed in this tenant." -Table $rows -Evidence $review
         }
         Complete-CAInvTest -Passed $true -Summary "No Microsoft change date in the catalog has passed or falls within the next $warnDays days."
     }

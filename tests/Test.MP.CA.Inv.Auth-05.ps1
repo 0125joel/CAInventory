@@ -16,19 +16,24 @@ function Test-MpCAInvAuth05 {
         })
         $unknownModes = @($matrix.Rows | Where-Object { $null -eq $_.StrengthEligible })
         if ($matrix.UnknownMethods.Count -gt 0 -or $unknownModes.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Some sign-in methods or strength mappings could not be matched, so the matrix is incomplete.' -Table $rows -Expected 'Every method in the matrix has a known strength mapping and every sign-in method is recognized.' -Evidence $matrix
+            $names = @(@($matrix.UnknownMethods) + @($unknownModes | ForEach-Object { $_.Method }) | Select-Object -Unique)
+            return Complete-CAInvTest -Skipped -SkipReason 'Matrix incomplete' -Summary "The matrix is incomplete, because this pack does not know $(Format-CAInvCount $names.Count 'method or sign-in value' 'methods or sign-in values'): $($names -join ', ')." -Table $rows -Evidence $matrix
         }
-        if ($matrix.UnmatchedUsage.Count -gt 0 -or $matrix.UsersWithoutPreferredMethodField -gt 0) {
-            $summary = "The matrix is incomplete: $(Format-CAInvCount $matrix.UnmatchedUsage.Count 'sign-in method has' 'sign-in methods have') no row in the methods policy and $(Format-CAInvCount $matrix.UsersWithoutPreferredMethodField 'user has' 'users have') no preferred method in the registration report."
-            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Every method seen in sign-ins has a row in the methods policy, and every user has a preferred method in the registration report.' -Evidence $matrix
-        }
+        # Facts about the matrix, not gaps in it: they are named, and the sign-ins get a row.
+        $rows += @(foreach ($usage in $matrix.UnmatchedUsage) {
+            [pscustomobject]@{ Method = (Get-CAInvMethodLabel $usage.Method); Status = 'Not in the methods policy'; 'Registered users' = 'Unknown'; 'In a strength' = 'Unknown'; 'Sign-ins' = $usage.Observed }
+        })
+        $notes = @(
+            if ($matrix.UnmatchedUsage.Count -gt 0) { " $(Format-CAInvCount $matrix.UnmatchedUsage.Count 'sign-in method has' 'sign-in methods have') no row in the methods policy." }
+            if ($matrix.UsersWithoutPreferredMethodField -gt 0) { " $(Format-CAInvCount $matrix.UsersWithoutPreferredMethodField 'user has' 'users have') no preferred method in the registration report." }
+        ) -join ''
         # Password and methods managed outside the methods policy (Windows Hello for Business) are listed, not counted.
         $countable = @($matrix.Rows | Where-Object { $_.Method -ne 'password' -and $_.State -ne 'managedOutsidePolicy' })
         $onCount = @($countable | Where-Object { $_.State -eq 'enabled' }).Count
         $listed = @(@($matrix.Rows | Where-Object { $_.Method -eq 'password' -or $_.State -eq 'managedOutsidePolicy' }) | ForEach-Object { if ($_.Method -eq 'password') { 'password' } else { Get-CAInvMethodLabel $_.Method } })
         $listedNote = if ($listed.Count -gt 0) { "; $($listed -join ' and ') $(if ($listed.Count -eq 1) { 'is' } else { 'are' }) listed but not counted" } else { '' }
         $migrationText = switch (([string]$matrix.MigrationState).ToLowerInvariant()) { 'migrationcomplete' { 'complete' } 'migrationinprogress' { 'in progress' } 'premigration' { 'not started' } default { 'unknown' } }
-        Complete-CAInvTest -Passed $true -Summary "Matrix of $(Format-CAInvCount $countable.Count 'authentication method') ($onCount on$listedNote), with registrations, strength eligibility and sign-ins of the last $($matrix.Window.Effective) days. Migration from the legacy MFA and SSPR policies is $migrationText." -Table $rows -Evidence $matrix
+        Complete-CAInvTest -Passed $true -Summary "Matrix of $(Format-CAInvCount $countable.Count 'authentication method') ($onCount on$listedNote), with registrations, strength eligibility and sign-ins of the last $($matrix.Window.Effective) days. Migration from the legacy MFA and SSPR policies is $migrationText.$notes" -Table $rows -Evidence $matrix
     }
     catch { Complete-CAInvTest -Investigate -Summary "The method matrix could not be built: $($_.Exception.Message)" -Expected 'The methods policy, registration report and sign-in logs can all be read.' }
 }

@@ -20,7 +20,7 @@ function Test-MpCAInvAuth06 {
             return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Each method that is on is either in use or turned off. Check that nobody uses it only occasionally before you turn it off.' -Evidence $candidates
         }
         if ($matrix.UnknownMethods.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Some sign-in methods could not be matched to a method in the policy, so unused methods cannot be identified reliably.' -Expected 'Every sign-in method is recognized and matched to a method in the policy.' -Evidence $matrix.UnknownMethods
+            return Complete-CAInvTest -Skipped -SkipReason 'Unknown sign-in values' -Summary "Unused methods cannot be identified, because this pack does not know these sign-in values: $(@($matrix.UnknownMethods) -join ', ')."
         }
         Complete-CAInvTest -Passed $true -Summary "Every method that is on and registered was used to sign in at least once in the last $days days."
     }
