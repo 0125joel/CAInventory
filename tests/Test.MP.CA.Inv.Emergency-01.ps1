@@ -11,8 +11,9 @@ function Test-MpCAInvEmergency01 {
                 @($found.Missing | ForEach-Object { [pscustomobject]@{ Account = $_; Status = 'Configured, but does not exist in this tenant' } })
                 @($accounts | ForEach-Object { [pscustomobject]@{ Account = $_.userPrincipalName; Status = 'Configured emergency account' } })
             )
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $found.Missing.Count 'configured emergency account') $(if ($found.Missing.Count -eq 1) { 'does' } else { 'do' }) not exist in this tenant: $($found.Missing -join ', '). $(Format-CAInvCount $accounts.Count 'configured account') $(if ($accounts.Count -eq 1) { 'does' } else { 'do' }) exist. The other checks use only the accounts that exist." -Table $rows -Expected 'Every account in CAInventory.EmergencyAccountId and CAInventory.EmergencyAccountUpn exists in this tenant, and there are at least two.' -Evidence $rows
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $found.Missing.Count 'configured emergency account') $(if ($found.Missing.Count -eq 1) { 'does' } else { 'do' }) not exist in this tenant: $($found.Missing -join ', '). $(Format-CAInvCount $accounts.Count 'configured account') $(if ($accounts.Count -eq 1) { 'does' } else { 'do' }) exist.$(if ($found.ReadError) { Format-CAInvUnreadNote -Reasons $found.ReadError.Exception.Message -Singular 'configured account' }) The other checks use only the accounts that exist." -Table $rows -Expected 'Every account in CAInventory.EmergencyAccountId and CAInventory.EmergencyAccountUpn exists in this tenant, and there are at least two.' -Evidence $rows
         }
+        if ($found.ReadError) { throw $found.ReadError }
         $roles = @(Read-CAInvIdentityRole)
         $ga = @($roles | Where-Object { $_.roleTemplate -eq '62e90394-69f5-4237-9190-012177145e10' -or $_.roleName -eq 'Global Administrator' })
         $permanentIds = @(Get-CAInvPermanentGlobalAdminId -Roles $roles)

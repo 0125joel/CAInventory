@@ -5,7 +5,7 @@ The account Entra Connect or Cloud Sync uses to synchronize carries the Director
 **How to read the result**
 - **Passed:** No enabled policy that targets applications reaches a Directory Synchronization Accounts role holder: the holder is excluded directly or through the role, or is not included. A policy includes the holder through all users, the account itself, one of its roles or a group. Grant controls are not evaluated; policies that only target authentication contexts or user actions are skipped.
 - **Investigate:** A holder lacks that exclusion but the policy has group exclusions.
-- **Skipped:** No role holder exists. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** No role holder exists. Also when data cannot be read.
 - **Failed:** A holder lacks the exclusion and the policy has no group exclusions.
 
 **Needs:** Graph directory role definitions, active and eligible role schedule instances, `identity/conditionalAccess/policies` (Read-CAInvGraph), `groups/{id}/transitiveMembers` for included groups. Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

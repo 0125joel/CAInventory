@@ -176,7 +176,7 @@ function Get-CAInvLicense {
 function Resolve-CAInvEmergencyAccount {
     <#
     .SYNOPSIS
-    Looks up the configured emergency accounts: the ones that exist (Accounts) and the entries that do not (Missing).
+    Looks up the configured emergency accounts: the ones that exist (Accounts), the entries that do not (Missing), and the first other read error (ReadError).
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -187,13 +187,17 @@ function Resolve-CAInvEmergencyAccount {
     ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique
     $accounts = @{}
     $missing = [System.Collections.Generic.List[string]]::new()
+    $readError = $null
     foreach ($identifier in $identifiers) {
         $escaped = [uri]::EscapeDataString([string]$identifier)
         # The default user projection omits accountEnabled and onPremisesSyncEnabled.
         try {
             $resolved = @(Read-CAInvGraph -Uri "users/$escaped" -QueryParameters @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled' })
         } catch {
-            if (-not (Test-CAInvGraphNotFound $_)) { throw }
+            if (-not (Test-CAInvGraphNotFound $_)) {
+                if (-not $readError) { $readError = $_ }
+                continue
+            }
             $missing.Add([string]$identifier)
             continue
         }
@@ -203,7 +207,7 @@ function Resolve-CAInvEmergencyAccount {
         $user = $resolved[0]
         $accounts[[string]$user.id] = $user
     }
-    [pscustomobject]@{ Accounts = @($accounts.Values); Missing = $missing.ToArray() }
+    [pscustomobject]@{ Accounts = @($accounts.Values); Missing = $missing.ToArray(); ReadError = $readError }
 }
 
 function Read-CAInvEmergencyAccount {
@@ -214,6 +218,7 @@ function Read-CAInvEmergencyAccount {
     [CmdletBinding()]
     param()
     $found = Resolve-CAInvEmergencyAccount
+    if ($found.ReadError) { throw $found.ReadError }
     # Without this a typo would read as 'no emergency accounts are configured'.
     if ($found.Accounts.Count -eq 0 -and $found.Missing.Count -gt 0) {
         throw "None of the configured emergency accounts exists in this tenant: $($found.Missing -join ', '). Check CAInventory.EmergencyAccountUpn and CAInventory.EmergencyAccountId in maester-config.json."

@@ -42,23 +42,25 @@ function Test-MpCAInvEvidence02 {
             $name = [string](Get-CAInvProperty $signin 'appDisplayName' '')
             $key = if ($appId) { $appId } elseif ($name) { $name } else { '(unknown)' }
             if (-not $groups.ContainsKey($key)) {
-                $groups[$key] = [pscustomobject]@{ App = $key; AppName = $name; SignIns = 0; Evaluated = 0; ReportOnly = 0; OnlyDisabled = 0; Unknown = 0; Assessment = '' }
+                $groups[$key] = [pscustomobject]@{ App = $key; AppName = $name; SignIns = 0; NoPolicy = 0; ReportOnly = 0; OnlyDisabled = 0; Unknown = 0; NotMatched = 0; Assessment = '' }
             }
             $group = $groups[$key]
             $group.SignIns += $weight
             $evaluated = @(Get-CAInvProperty $signin 'appliedConditionalAccessPolicies' @())
-            if ($evaluated.Count -eq 0) { continue }
-            $group.Evaluated += $weight
+            # Each sign-in is judged on its own, so one that was evaluated never hides one of the same app that was not.
+            if ($evaluated.Count -eq 0) { $group.NoPolicy += $weight; continue }
             # reportOnlyNotApplied means the report-only policy did not match either; only these three would have acted.
             $reportOnly = @($evaluated | Where-Object { $_.result -in 'reportOnlySuccess', 'reportOnlyFailure', 'reportOnlyInterrupted' }).Count -gt 0
             $enabled = @($evaluated | Where-Object { $_.result -notlike 'reportOnly*' -and $_.result -notlike '*Reporting' -and $_.result -ne 'notEnabled' }).Count -gt 0
-            if ($reportOnly) { $group.ReportOnly += $weight }
             $unknown = @($evaluated | ForEach-Object { [string](Get-CAInvProperty $_ 'result' '') } | Where-Object { $_ -notin $knownResults -and $_ -notlike 'reportOnly*' -and $_ -notlike '*Reporting' })
-            if ($unknown.Count -gt 0) {
+            if ($reportOnly) { $group.ReportOnly += $weight }
+            elseif ($unknown.Count -gt 0) {
                 $group.Unknown += $weight
+                $unknownSignIns += $weight
                 foreach ($value in $unknown) { [void]$unknownValues.Add($(if ($value) { $value } else { '(no result)' })) }
             }
-            if (-not $reportOnly -and -not $enabled) { $group.OnlyDisabled += $weight }
+            elseif ($enabled) { $group.NotMatched += $weight }
+            else { $group.OnlyDisabled += $weight }
         }
         $windowsNote = if ($windowsSignIns -gt 0) { " $(Format-CAInvCount $windowsSignIns 'sign-in') to Windows itself (Windows Sign In) $(if ($windowsSignIns -eq 1) { 'is' } else { 'are' }) not counted, because Conditional Access cannot cover those." } else { '' }
         if ($groups.Count -eq 0 -and $unknownSignIns -eq 0) {
@@ -79,11 +81,13 @@ function Test-MpCAInvEvidence02 {
         }
         $gap = $false
         foreach ($group in $groups.Values) {
-            if ($group.Evaluated -eq 0) { $group.Assessment = 'No evaluated policy'; $gap = $true }
-            elseif ($group.ReportOnly -gt 0) { $group.Assessment = 'Report-only evaluation'; $gap = $true }
-            elseif ($group.OnlyDisabled -eq $group.Evaluated) { $group.Assessment = 'Only disabled policies'; $gap = $true }
-            elseif ($group.Unknown -gt 0) { $group.Assessment = 'Unknown result'; $unknownSignIns += $group.Unknown }
-            else { $group.Assessment = 'Policy conditions not met' }
+            $why = @(
+                [pscustomobject]@{ Name = 'No evaluated policy'; Count = $group.NoPolicy }
+                [pscustomobject]@{ Name = 'Report-only evaluation'; Count = $group.ReportOnly }
+                [pscustomobject]@{ Name = 'Only disabled policies'; Count = $group.OnlyDisabled }
+            ) | Where-Object { $_.Count -gt 0 } | Sort-Object Count -Descending -Stable | Select-Object -First 1
+            $group.Assessment = if ($why) { $why.Name } elseif ($group.Unknown -gt 0) { 'Unknown result' } else { 'Policy conditions not met' }
+            if ($why) { $gap = $true }
         }
         $unknownNote = if ($unknownSignIns -gt 0) { " For $(Format-CAInvCount $unknownSignIns 'sign-in') it is not known, because Graph returned a Conditional Access value this check does not recognize: $($unknownValues -join ', ')." } else { '' }
         $reason = @{
@@ -107,7 +111,7 @@ function Test-MpCAInvEvidence02 {
         if ($gap) {
             $gaps = @($all | Where-Object { $_.Assessment -notin @('Policy conditions not met', 'Unknown result') })
             $rows = @($gaps | ForEach-Object {
-                [pscustomobject]@{ App = if ($_.AppName) { $_.AppName } else { $_.App }; 'Sign-ins' = $_.SignIns; 'Why not enforced' = $reason[$_.Assessment] }
+                [pscustomobject]@{ App = if ($_.AppName) { $_.AppName } else { $_.App }; 'Sign-ins' = $_.NoPolicy + $_.ReportOnly + $_.OnlyDisabled; 'Why not enforced' = $reason[$_.Assessment] }
             })
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'application') had sign-ins that no Conditional Access policy enforced, so those sign-ins were not subject to your policies.$unknownNote$windowsNote" -Table $rows -Expected 'Every application is covered by at least one policy that is on, or the exception is deliberate.' -Evidence $all
         }

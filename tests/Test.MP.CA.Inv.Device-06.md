@@ -4,7 +4,7 @@ If a device doesn't report its compliance status within the configured period, I
 
 **How to read the result**
 - **Passed:** the compliance check-in validity period (`deviceComplianceCheckinThresholdDays`) is 30 days or less, the Microsoft default or stricter. A device that has not reported within that many days is treated as not compliant.
-- **Skipped:** the Intune Plan 1 capability was not detected, or the value was not returned. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** the Intune Plan 1 capability was not detected, or the value was not returned. Also when data cannot be read.
 - **Investigate:** the period is longer than 30 days. The tenant raised the Microsoft default, so a device that stops checking in keeps counting as compliant for longer. Judge whether that is intended.
 
 **Needs:** Graph `subscribedSkus` and `deviceManagement/settings` (beta); `CAInventory.TenantId` (optional).

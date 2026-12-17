@@ -5,7 +5,7 @@ A protected action ties an authentication context to a permission, so someone mu
 **How to read the result**
 - **Passed:** Every attachable CA-management action has an authentication context.
 - **Failed:** At least one attachable CA-management action has no authentication context.
-- **Skipped:** No Entra ID P1. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** No Entra ID P1. Also when no attachable CA actions are returned, or the licenses or actions cannot be read.
 
 **Needs:** Graph `subscribedSkus` and beta `roleManagement/directory/resourceNamespaces/microsoft.directory/resourceActions` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

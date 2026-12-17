@@ -1,6 +1,8 @@
 function Get-CAInvImpactReadHint {
     # Names the permission and license only when Graph refused access; a timeout or throttling has other causes.
     param([string] $Message)
+    # The sign-in log already adds the hint to its own error.
+    if ($Message -match 'needs AuditLog\.Read\.All') { return '' }
     if ($Message -match '\b40[13]\b|Forbidden|Unauthorized|Authorization_RequestDenied') { ' (needs AuditLog.Read.All and Microsoft Entra ID P1)' } else { '' }
 }
 

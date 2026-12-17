@@ -10,14 +10,22 @@ function Test-MpCAInvFoundation14 {
         $appIds = @(@(foreach ($policy in $policies) {
             Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @()
         }) | Where-Object { $_ -and $_ -ne 'Office365' } | Select-Object -Unique)
+        # An item that could not be read never hides a gap in the others.
+        $unread = [System.Collections.Generic.List[string]]::new()
         $evidence = @(foreach ($appId in $appIds) {
-            $safeId = ([string]$appId).Replace("'", "''")
-            $principals = @(Read-CAInvGraph -Uri "servicePrincipals?`$filter=appId eq '$safeId'&`$select=id,appId,displayName,appOwnerOrganizationId" -ApiVersion v1.0)
-            if ($principals.Count -ne 1) { throw "Excluded app $appId did not resolve uniquely." }
-            $sp = $principals[0]
-            $foreign = $sp.appOwnerOrganizationId -and $sp.appOwnerOrganizationId -ne $organizations[0].id
-            $owners = @(if (-not $foreign) { Read-CAInvGraph -Uri "servicePrincipals/$($sp.id)/owners?`$select=id" -ApiVersion v1.0 })
-            [pscustomobject]@{ AppId=$appId; Name=$sp.displayName; Foreign=[bool]$foreign; OwnerCount=$owners.Count }
+            try {
+                $safeId = ([string]$appId).Replace("'", "''")
+                $principals = @(Read-CAInvGraph -Uri "servicePrincipals?`$filter=appId eq '$safeId'&`$select=id,appId,displayName,appOwnerOrganizationId" -ApiVersion v1.0)
+                if ($principals.Count -ne 1) { throw "Excluded app $appId did not resolve uniquely." }
+                $sp = $principals[0]
+                $foreign = $sp.appOwnerOrganizationId -and $sp.appOwnerOrganizationId -ne $organizations[0].id
+                $owners = @(if (-not $foreign) { Read-CAInvGraph -Uri "servicePrincipals/$($sp.id)/owners?`$select=id" -ApiVersion v1.0 })
+                [pscustomobject]@{ AppId=$appId; Name=$sp.displayName; Foreign=[bool]$foreign; OwnerCount=$owners.Count }
+            }
+            catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
+                $unread.Add($_.Exception.Message)
+            }
         })
         $gaps = @($evidence | Where-Object { -not $_.Foreign -and $_.OwnerCount -eq 0 })
         $local = @($evidence | Where-Object { -not $_.Foreign })
@@ -36,8 +44,9 @@ function Test-MpCAInvFoundation14 {
         if ($gaps.Count -gt 0) {
             $rows = @($gaps | Sort-Object Name | ForEach-Object { ConvertTo-AppRow $policies $_ })
             $affected = @($gaps | ForEach-Object { Get-ExcludingPolicy $policies $_.AppId } | Sort-Object id -Unique)
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'application') excluded from Conditional Access and managed in your tenant $(if ($gaps.Count -eq 1) { 'has' } else { 'have' }) no owner, so nobody is accountable for the exclusion." -Table $rows -Expected 'Every locally managed app that a policy excludes has an owner. Assign an owner, or remove the exclusion.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'application') excluded from Conditional Access and managed in your tenant $(if ($gaps.Count -eq 1) { 'has' } else { 'have' }) no owner, so nobody is accountable for the exclusion.$(Format-CAInvUnreadNote -Reasons $unread -Singular 'excluded application' -Plural 'excluded applications')" -Table $rows -Expected 'Every locally managed app that a policy excludes has an owner. Assign an owner, or remove the exclusion.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
         }
+        if ($unread.Count -gt 0) { throw $unread[0] }
         if ($evidence.Count -eq 0) {
             return Complete-CAInvTest -Passed $true -Summary 'No application is excluded from Conditional Access, so there are no owners to check.'
         }

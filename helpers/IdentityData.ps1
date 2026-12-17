@@ -21,7 +21,10 @@ function Read-CAInvDirectoryUser {
             $select = @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,externalUserState,creationType' }
             $store['users'] = @{ Users = @(Read-CAInvGraph -Uri 'users' -QueryParameters $select -ApiVersion v1.0); Error = '' }
         }
-        catch { $store['users'] = @{ Users = @(); Error = [string]$_.Exception.Message } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $store['users'] = @{ Users = @(); Error = [string]$_.Exception.Message }
+        }
     }
     if ($store['users'].Error) { throw "The users could not be read: $($store['users'].Error)" }
     $store['users'].Users
@@ -48,7 +51,10 @@ function Get-CAInvGroupMemberSet {
             foreach ($id in @($members[$GroupId])) { if ($id) { [void]$ids.Add([string]$id) } }
             $store[$key] = @{ Ids = $ids; Gone = $GroupId -in @($gone); Error = '' }
         }
-        catch { $store[$key] = @{ Ids = $null; Gone = $false; Error = [string]$_.Exception.Message } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $store[$key] = @{ Ids = $null; Gone = $false; Error = [string]$_.Exception.Message }
+        }
     }
     $entry = $store[$key]
     if ($entry.Error) { throw "The members of group $GroupId could not be read: $($entry.Error)" }

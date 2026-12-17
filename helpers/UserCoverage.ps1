@@ -64,6 +64,7 @@ function Get-CAInvRoleHolderUser {
             }
         }
         catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
             Write-Verbose "Holders of $($RoleMap[$roleId]) could not be read: $($_.Exception.Message)"
             $unread.Add([string]$RoleMap[$roleId])
         }
@@ -110,7 +111,10 @@ function ConvertTo-CAInvUserScope {
             $members = Get-CAInvGroupMemberSet -GroupId $groupId
             $Groups[$groupId] = @{ Set = $members.Ids; Gone = $members.Gone; Error = '' }
         }
-        catch { $Groups[$groupId] = @{ Set = $null; Gone = $false; Error = [string]$_.Exception.Message } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $Groups[$groupId] = @{ Set = $null; Gone = $false; Error = [string]$_.Exception.Message }
+        }
     }
     foreach ($roleId in @($includeRoles + $excludeRoles)) {
         if ($Roles.ContainsKey($roleId)) { continue }
@@ -118,7 +122,10 @@ function ConvertTo-CAInvUserScope {
             $holders = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-CAInvRoleHolderIds -RoleId $roleId), [System.StringComparer]::OrdinalIgnoreCase)
             $Roles[$roleId] = @{ Set = $holders; Error = '' }
         }
-        catch { $Roles[$roleId] = @{ Set = $null; Error = [string]$_.Exception.Message } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $Roles[$roleId] = @{ Set = $null; Error = [string]$_.Exception.Message }
+        }
     }
     $keywords = @('All', 'None', 'GuestsOrExternalUsers', 'AllAgentIdUsers')
     $guestPath = @{}
@@ -304,6 +311,7 @@ function Get-CAInvUserCoverage {
             foreach ($item in $open) { if ($sync.Contains($item.Id)) { $item.Status = 'Sync' } }
         }
         catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
             Write-Verbose "Directory Synchronization Accounts holders could not be read: $($_.Exception.Message)"
             foreach ($item in @($open | Where-Object Status -eq 'Uncovered')) { $item.Status = 'Unknown'; $item.Unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'sync'; Id = $syncRole } }
         }

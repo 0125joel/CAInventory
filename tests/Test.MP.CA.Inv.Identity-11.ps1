@@ -66,7 +66,10 @@ function Test-MpCAInvIdentity11 {
                 $excluded = @($excludedIds | ForEach-Object { if ($userNames[$_]) { $userNames[$_] } else { $resolved[$_] } })
                 [pscustomobject]@{ Status = 'ExcludesEligible'; Excluded = $excluded }
             }
-            catch { [pscustomobject]@{ Status = 'ExclusionUnknown'; Excluded = @(); Error = $_.Exception.Message } }
+            catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
+                [pscustomobject]@{ Status = 'ExclusionUnknown'; Excluded = @(); Error = $_.Exception.Message }
+            }
         }
         $unreadable = [System.Collections.Generic.List[string]]::new()
         $firstError = $null
@@ -77,6 +80,7 @@ function Test-MpCAInvIdentity11 {
                         -QueryParameters @{ '$expand' = 'policy($expand=rules)' })
             }
             catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
                 $unreadable.Add([string]$target.displayName)
                 if (-not $firstError) { $firstError = $_.Exception.Message }
                 continue

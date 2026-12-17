@@ -5,7 +5,7 @@ Since MFA became mandatory for the admin portals, an emergency account is no lon
 **How to read the result**
 - **Passed:** every configured emergency account has a registered method with catalog weight 5 and `mfaStrength` true, and no two accounts have an identical strong-method set.
 - **Investigate:** an account has only an ambiguous method (for example certificate MFA), or accounts share the same strong-method set.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when the method map or a registration report is unavailable, and no other account has a proven gap.
 - **Failed:** an account has neither a catalog-mapped phishing-resistant MFA method nor an ambiguous one.
 
 **Needs:** Graph (`users/{id}`, `reports/authenticationMethods/userRegistrationDetails/{id}`) and the shipped method-strength map. Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.

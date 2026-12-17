@@ -2,7 +2,7 @@ A Conditional Access policy references a group that no longer exists or is soft-
 
 **How to read the result**
 - **Passed:** Every group ID in the include or exclude groups of any CA policy (all states) resolves to an existing group.
-- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** A group reference cannot be resolved authoritatively, for example a read error other than not found, and no other reference is proven to be gone.
 - **Failed:** At least one referenced group is not in the group list and cannot be read directly; deleted-group state is recorded as evidence.
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups`, `groups/{id}` and, for unresolved IDs, `directory/deletedItems/microsoft.graph.group` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

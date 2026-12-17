@@ -4,7 +4,7 @@ Checks whether there is an enabled CA policy that blocks legacy authentication (
 - **Passed:** enabled all-users policies with a block grant, and no condition besides client apps, cover both `exchangeActiveSync` and `other` (in one policy or spread over several), sign-ins were returned, and no successful known legacy-client sign-in was observed.
 - **Failed:** no such policy exists, the only blocks are narrowed by another condition such as an authentication flow or a location (the table names them), or the policies block only one of the two legacy client types. Microsoft's template blocks both.
 - **Investigate:** sign-ins were not returned, or successful legacy sign-ins were observed despite the policy.
-- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** Data cannot be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies` and `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90); `CAInventory.TenantId` (optional, checked against the connected tenant).
 

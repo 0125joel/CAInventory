@@ -29,16 +29,24 @@ function Test-MpCAInvEmergency07 {
             elseif ($null -eq $mfa) { $ambiguous += $name }
         }
         if ($resistant.Count -eq 0) { throw 'No unambiguous phishing-resistant MFA methods defined by the catalog.' }
+        # An item that could not be read never hides a gap in the others.
+        $unread = [System.Collections.Generic.List[string]]::new()
         $evidence = @(foreach ($account in $accounts) {
-            $details = @(Read-CAInvGraph -Uri "reports/authenticationMethods/userRegistrationDetails/$($account.id)" -ApiVersion v1.0)
-            if ($details.Count -ne 1) { throw "Registration report unavailable for $($account.id)." }
-            $methods = @(Get-CAInvProperty -InputObject $details[0] -Path 'methodsRegistered' -Default @())
-            $strong = @($methods | Where-Object { $_ -in $resistant } | Sort-Object -Unique)
-            $unclear = @($methods | Where-Object { $_ -in $ambiguous })
-            [pscustomobject]@{
-                User=$account.userPrincipalName; Methods=$methods; Strong=$strong
-                MethodSet=($strong -join '|'); Ambiguous=$unclear
-                Missing=($strong.Count -eq 0 -and $unclear.Count -eq 0)
+            try {
+                $details = @(Read-CAInvGraph -Uri "reports/authenticationMethods/userRegistrationDetails/$($account.id)" -ApiVersion v1.0)
+                if ($details.Count -ne 1) { throw "Registration report unavailable for $($account.id)." }
+                $methods = @(Get-CAInvProperty -InputObject $details[0] -Path 'methodsRegistered' -Default @())
+                $strong = @($methods | Where-Object { $_ -in $resistant } | Sort-Object -Unique)
+                $unclear = @($methods | Where-Object { $_ -in $ambiguous })
+                [pscustomobject]@{
+                    User=$account.userPrincipalName; Methods=$methods; Strong=$strong
+                    MethodSet=($strong -join '|'); Ambiguous=$unclear
+                    Missing=($strong.Count -eq 0 -and $unclear.Count -eq 0)
+                }
+            }
+            catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
+                $unread.Add($_.Exception.Message)
             }
         })
         $unclearAccounts = @($evidence | Where-Object { $_.Strong.Count -eq 0 })
@@ -55,8 +63,9 @@ function Test-MpCAInvEmergency07 {
         $expected = 'Every emergency account has its own phishing-resistant method registered, such as a passkey (FIDO2), and the accounts do not all rely on the same method.'
         $missing = @($evidence | Where-Object Missing -eq $true)
         if ($missing.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary "$($missing.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no phishing-resistant method registered, so $(if ($missing.Count -eq 1) { 'it' } else { 'they' }) cannot sign in once MFA is required." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            return Complete-CAInvTest -Passed $false -Summary "$($missing.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no phishing-resistant method registered, so $(if ($missing.Count -eq 1) { 'it' } else { 'they' }) cannot sign in once MFA is required.$(Format-CAInvUnreadNote -Reasons $unread -Singular 'emergency account' -Plural 'emergency accounts')" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
+        if ($unread.Count -gt 0) { throw $unread[0] }
         if ($unclearAccounts.Count -gt 0 -or $sameMethods.Count -gt 0) {
             $parts = @()
             if ($unclearAccounts.Count -gt 0) { $parts += "$(Format-CAInvCount $unclearAccounts.Count 'emergency account') only $(if ($unclearAccounts.Count -eq 1) { 'has' } else { 'have' }) a certificate method that may or may not be multifactor" }

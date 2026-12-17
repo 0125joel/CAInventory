@@ -2,7 +2,7 @@ Reads the PIM role policy (end-user activation rules) of each role Microsoft nam
 
 **How to read the result**
 - **Passed:** The table shows, per role, whether MFA, an authentication context and a justification are required. Every assessed recommended privileged role requires MFA, or an authentication context enforced by an enabled CA policy, and a justification on PIM activation.
-- **Skipped:** No Entra ID P2 or Governance, or no role policy could be read at all. Also when every readable role policy is fine but some role policies could not be read, or the eligible users of a role could not be read to check the exclusions of the enforcing CA policy. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** No Entra ID P2 or Governance, or no role policy could be read at all. Also when every readable role policy is fine but some role policies could not be read, or the eligible users of a role could not be read to check the exclusions of the enforcing CA policy. Also when the licenses, role definitions or CA policies cannot be read.
 - **Failed:** A role requires neither MFA nor an enforced authentication context, or requires no justification. The authentication context column tells the cases apart:
   - no Conditional Access policy targets the context: no policy enforces what PIM is set to require; Entra falls back to plain MFA only as a safety net for that configuration mistake;
   - every policy that targets the context is off or report-only, or none requires MFA or an authentication strength: no safety net, so activation needs no MFA unless the PIM MFA rule is on;

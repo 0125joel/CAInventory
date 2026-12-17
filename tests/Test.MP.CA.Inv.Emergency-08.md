@@ -3,7 +3,7 @@ Checks whether there is still a way in that does not depend on a PIM activation.
 **How to read the result**
 - **Passed:** every configured emergency account has a permanent active Global Administrator assignment.
 - **Investigate:** some Global Administrator assignments have no principal type.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a Graph read fails.
 - **Failed:** no user has a permanent active Global Administrator assignment, or at least one configured account has none. The finding names the accounts without one.
 
 **Needs:** Graph (directory role definitions and role assignment schedule instances; `users/{id}` for configured accounts). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.

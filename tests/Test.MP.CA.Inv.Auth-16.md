@@ -5,7 +5,7 @@ Microsoft's global banned password list applies to every tenant and cannot be tu
 **How to read the result**
 - **Passed:** Enforce custom list is on and the list holds at least one term.
 - **Failed:** No Password Rule Settings exist, Enforce custom list is off, or the list is empty. Only the global list applies then.
-- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** More than one Password Rule Settings object exists, or a value could not be parsed.
 
 **Needs:** Graph beta `settings` (Password Rule Settings template `5cf42378-d67d-4f36-ba46-e8b86229381d`; `EnableBannedPasswordCheck` is the custom list toggle, default true); optional setting `CAInventory.TenantId`. The custom list needs Entra ID P1.
 

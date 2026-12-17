@@ -269,7 +269,7 @@ function Resolve-CAInvTargetSetOutcome {
     if (@($set.Unmatched).Count -gt 0) { $note += " These entries matched no policy: $(@($set.Unmatched) -join ', ')." }
     $outcome.Note = $note
 
-    if ($NoRealState -or -not $Use.Promote -or -not $restsOnPolicies -or $Kind -ne 'Verdict' -or -not $Passed) { return $outcome }
+    if (-not $Use.Promote -or -not $restsOnPolicies -or $Kind -ne 'Verdict' -or -not $Passed) { return $outcome }
     # These judge a policy the same whether it is On or report-only, so there is nothing to switch on.
     if ($Use.CheckId -in @('Foundation-05', 'Foundation-12', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01')) { return $outcome }
 
@@ -283,6 +283,7 @@ function Resolve-CAInvTargetSetOutcome {
         $outcome.Summary = 'Every policy in your target set is Off, so there is no design to judge. Set the policies to report-only or On first.'
         return $outcome
     }
+    if ($NoRealState) { return $outcome }
     $real = $null
     if ($anyOn -or $settingCanPass) {
         $script:CAInvRealState = $true
@@ -300,8 +301,8 @@ function Resolve-CAInvTargetSetOutcome {
     $advice = if ($Use.CheckId -eq 'Foundation-10') { 'and Microsoft can switch its managed policies on by itself, so decide to switch it On, leave it in report-only or set it Off' }
     else { 'so switch it to On to enforce it' }
     $still = "Still in report-only: $list. A report-only policy only logs what it would do, $advice."
-    # Only a second run that fails proves that the policies that are On do not carry the check.
-    $outcome.Summary = if ($null -eq $real -or $real.Status -eq 'Gap') { "By design, not enforced yet: $Summary $still" }
+    # A second run that ended in a verdict other than Passed proves that the policies that are On do not carry it.
+    $outcome.Summary = if ($null -eq $real -or $real.Status -in @('Gap', 'Review required')) { "By design, not enforced yet: $Summary $still" }
     else { "By design: $Summary Whether the policies that are On already enforce it could not be confirmed: $($real.Summary) $still" }
     $outcome
 }

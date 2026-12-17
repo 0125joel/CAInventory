@@ -2,7 +2,7 @@ Checks whether security defaults are on. Security defaults and Conditional Acces
 
 **How to read the result**
 - **Passed:** Security defaults `isEnabled` is false.
-- **Skipped:** `isEnabled` is absent or not a boolean. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** `isEnabled` is absent or not a boolean. Also when the policy cannot be read or does not return exactly one object.
 - **Failed:** Security defaults `isEnabled` is true.
 
 **Needs:** Graph `policies/identitySecurityDefaultsEnforcementPolicy` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

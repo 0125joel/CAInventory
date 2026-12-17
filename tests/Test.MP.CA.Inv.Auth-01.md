@@ -5,7 +5,7 @@ Records per authentication method whether it is on or off and how the targeting 
 **How to read the result**
 - **Passed:** The authentication methods policy returned one or more method settings. The result lists each method as On or Off with the groups it targets.
 - **Investigate:** No method settings were returned.
-- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** The policy could not be read.
 
 **Needs:** Graph `policies/authenticationMethodsPolicy` (beta: v1.0 leaves out hardware OATH tokens, password and federated identity credentials); optional setting `CAInventory.TenantId`.
 

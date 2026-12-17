@@ -12,14 +12,14 @@ The sign-in log is condensed while it is read, so it takes much less memory and 
 
 ### Fixed
 
-- `Evidence-02` gave Investigate for the whole tenant when one sign-in had a Conditional Access value it did not know. It now reports the gaps that the other sign-ins prove, and names the unknown value.
+- `Evidence-02` gave Investigate for the whole tenant when one sign-in had a Conditional Access value it did not know. It now reports the gaps that the other sign-ins prove, and names the unknown value. It also judges every sign-in on its own: an app with one evaluated sign-in used to hide other sign-ins that no policy evaluated.
 - `Evidence-02` no longer counts sign-ins to Windows itself as a coverage gap, because Conditional Access does not apply to them.
 - Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Identical sign-ins are now counted together while reading, only the fields the pack uses are kept, and equal values are stored once. With made-up sign-ins the checks and the Policy impact page gave the same results as 0.3.2. Memory still grows with the number of different sign-ins, about 3 KB each.
 - When the workspace in the Entra diagnostic settings was deleted or could not be read, the Policy impact page said that no workspace was selected. It now gives the real reason, and an `HTTP 404` from Azure is explained.
 
 ### Changed
 
-- **Not measured is Skipped.** A check that could not read its data, or got incomplete data, gave Investigate. It is now Skipped with the reason, and with the missing permission when that is known (for example `Agreement.Read.All` for `Foundation-15`). An unexpected error in a check itself stays Investigate and says so.
+- **Not measured is Skipped.** A check that could not read its data, or got incomplete data, gave Investigate. It is now Skipped with the reason, and with the missing permission when that is known (for example `Agreement.Read.All` for `Foundation-15`). An unexpected error in a check itself stays Investigate and says so. `Device-04`, `Emergency-01`, `Emergency-05`, `Emergency-07`, `Foundation-05`, `Foundation-14` and `Identity-06` keep a proven gap as Failed when another item could not be read.
 - **A target policy set is judged on its design.** A check that passes only because report-only policies count as On gave Investigate. It is now Passed, its first line says `By design, not enforced yet`, and it names the policies to switch on. `Foundation-06` is Failed while a policy in the set is not on. A set that matches no policy, or holds only policies that are Off, gives Skipped instead of Investigate.
 - `Emergency-01` is Failed when a configured emergency account does not exist in the tenant, and names it. The other checks no longer stop on such an account: they use the accounts that exist.
 - Sign-ins from Graph are read as JSON and only new values are turned into objects. With 28,000 made-up sign-ins and 80 policies this took 5 seconds instead of 50 to 70, without the time Graph needs to answer.

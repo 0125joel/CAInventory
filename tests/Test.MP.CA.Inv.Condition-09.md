@@ -5,7 +5,7 @@ Counts observed sign-ins with a legacy client (IMAP, POP, SMTP, MAPI, ActiveSync
 **How to read the result**
 - **Passed:** No successful sign-ins used known legacy clients in the observed log entries.
 - **Failed:** At least one successful sign-in used a known legacy client (unknown client types are excluded).
-- **Skipped:** No sign-in data was returned; legacy usage cannot be assessed. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** No sign-in data was returned; legacy usage cannot be assessed. Also when data cannot be read.
 
 **Needs:** Graph `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90); `CAInventory.TenantId` (optional, checked against the connected tenant).
 

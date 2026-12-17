@@ -5,7 +5,7 @@ Continuous Access Evaluation revokes a session almost immediately when an accoun
 **How to read the result**
 - **Passed:** No policy that is on changes the CAE mode, so CAE runs with standard location enforcement (the default). Policies in report-only or off that set a mode are listed.
 - **Investigate:** A policy that is on turns CAE off, or enforces strict location (`strictLocation` or `strictEnforcement`), or uses a mode this check does not recognize. Turning it off needs a documented reason; strict location needs dedicated, known egress IP addresses in IP-based named locations and a test on a small group first.
-- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** The policies could not be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies` (beta); `CAInventory.TenantId` (optional, checked against the connected tenant).
 

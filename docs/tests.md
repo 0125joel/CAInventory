@@ -7,7 +7,7 @@ Each test has a `.md` file next to it (`tests/Test.MP.CA.Inv.<ID>.md`) with what
 - **Passed**: the condition is met and the data was complete.
 - **Failed**: a concrete gap was found.
 - **Investigate**: a person has to look, because the data alone does not decide it. Also when a check itself hits an unexpected error; the result then says so.
-- **Skipped**: not measured. A license, setting, permission or connection is missing, data could not be read or was incomplete, or there was nothing to assess. The result gives the reason. The pack does not pass on incomplete data.
+- **Skipped**: not measured. A license, setting, permission or connection is missing, data could not be read or was incomplete, or there was nothing to assess. The result gives the reason. A permission that is missing is named when it is known. The pack does not pass on incomplete data, and a gap that is proven stays **Failed** when something else could not be read.
 
 ## Filtering
 

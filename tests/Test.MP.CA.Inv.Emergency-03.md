@@ -5,7 +5,7 @@ Checks whether the emergency account is explicitly excluded from every CA policy
 **How to read the result**
 - **Passed:** every configured emergency account is excluded, directly or through a group (including nested membership), from every enabled sign-in-restricting policy that includes it (all users, the account itself, a group it is a member of, or any directory role).
 - **Investigate:** the only gaps are in policies that also use role exclusions, which need confirmation.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn); no enabled sign-in-restricting policy exists; no such policy includes an emergency account. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn); no enabled sign-in-restricting policy exists; no such policy includes an emergency account. Also when a Graph read fails.
 - **Failed:** an account is not excluded from such a policy that has no role exclusions.
 
 **Needs:** Graph (`identity/conditionalAccess/policies`, `users/{id}`, `groups/{id}/transitiveMembers`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.

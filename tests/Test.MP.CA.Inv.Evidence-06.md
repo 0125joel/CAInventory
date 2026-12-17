@@ -5,7 +5,7 @@ Determines whether the log-dependent controls carry meaning: is the effective wi
 **How to read the result**
 - **Passed:** The effective retention covers the requested days and a diagnostic workspace streams SignInLogs (this does not prove complete collection).
 - **Failed:** The retention is shorter than requested, no diagnostic workspace is configured (only Graph retention is available), or the workspace does not list SignInLogs.
-- **Skipped:** no Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset) (Maester reason NotConnectedAzure). Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** no Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset) (Maester reason NotConnectedAzure). Also when the retention cannot be determined or a read fails.
 
 **Needs:** Azure ARM via Read-CAInvArm (Entra diagnostic settings, workspace, SigninLogs table), with an Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset). Maester settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId` (or the `CA.Inv.LogAnalytics` connection) to pin a workspace; when empty, the one workspace that receives the Entra sign-in logs is used. SigninLogs table retention is used when set, otherwise the workspace default. Without diagnostic workspace: Graph `subscribedSkus`.
 

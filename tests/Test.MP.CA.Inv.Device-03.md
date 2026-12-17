@@ -3,7 +3,7 @@ Counts how many Intune-managed devices are compliant. Based solely on /deviceMan
 **How to read the result**
 - **Passed:** every Intune managed device has compliance state `compliant`.
 - **Investigate:** one or more managed devices are not compliant (any state other than `compliant`, such as `noncompliant`, `inGracePeriod` or `unknown`). The summary gives the compliant percentage, rounded down, and the table lists the devices that are not compliant with name, platform and state; it shows the first 50, the raw data below lists every one.
-- **Skipped:** the Intune Plan 1 capability was not detected, or no Intune managed devices exist. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** the Intune Plan 1 capability was not detected, or no Intune managed devices exist. Also when the license or device data could not be read.
 
 **Needs:** Graph `subscribedSkus` and `deviceManagement/managedDevices`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 

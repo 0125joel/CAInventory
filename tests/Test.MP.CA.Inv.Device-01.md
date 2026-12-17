@@ -2,7 +2,7 @@ Counts the Entra device objects and the Intune managed devices. Baseline context
 
 **How to read the result**
 - **Passed:** both lists could be read. The finding shows the number of Entra devices and Intune managed devices.
-- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** Either device list could not be read.
 
 **Needs:** Graph `devices` and `deviceManagement/managedDevices`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 

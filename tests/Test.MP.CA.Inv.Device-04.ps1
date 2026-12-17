@@ -10,43 +10,52 @@ function Test-MpCAInvDevice04 {
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $allPlatforms = @('Windows', 'iOS', 'Android', 'macOS')
         $names = @{ windows='Windows'; windowsPhone='Windows'; iOS='iOS'; android='Android'; macOS='macOS' }
+        # An item that could not be read never hides a gap in the others.
+        $unread = [System.Collections.Generic.List[string]]::new()
         $gaps = @(foreach ($policy in $policies) {
-            $state = [string](Get-CAInvProperty $policy 'state' '')
-            if ($state -notin @('enabled', 'disabled', 'enabledForReportingButNotEnforced')) { throw "Unknown Conditional Access policy state '$state'." }
-            if ($state -ne 'enabled') { continue }
-            $controls = @(Get-CAInvProperty $policy 'grantControls.builtInControls' @())
-            if ('compliantDevice' -notin $controls) { continue }
-            $operator = [string](Get-CAInvProperty $policy 'grantControls.operator' '')
-            if ($operator -notin @('AND', 'OR')) { throw 'A policy requiring device compliance has an unknown grant operator.' }
-            $strength = [bool](Get-CAInvProperty $policy 'grantControls.authenticationStrength.id' '')
-            if ($operator -eq 'OR' -and ($controls.Count + [int]$strength) -gt 1) { continue }
-            if (-not (Get-CAInvProperty $policy 'conditions.users')) { throw 'A relevant policy has no user conditions.' }
-            $include = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
-            $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
-            $target = if ($include.Count -eq 0 -or 'all' -in $include) { @($allPlatforms) } else {
-                @(foreach ($item in $include) {
-                    if (-not $names.ContainsKey([string]$item)) { throw "Unknown included platform '$item'." }
+            try {
+                $state = [string](Get-CAInvProperty $policy 'state' '')
+                if ($state -notin @('enabled', 'disabled', 'enabledForReportingButNotEnforced')) { throw "Unknown Conditional Access policy state '$state'." }
+                if ($state -ne 'enabled') { continue }
+                $controls = @(Get-CAInvProperty $policy 'grantControls.builtInControls' @())
+                if ('compliantDevice' -notin $controls) { continue }
+                $operator = [string](Get-CAInvProperty $policy 'grantControls.operator' '')
+                if ($operator -notin @('AND', 'OR')) { throw 'A policy requiring device compliance has an unknown grant operator.' }
+                $strength = [bool](Get-CAInvProperty $policy 'grantControls.authenticationStrength.id' '')
+                if ($operator -eq 'OR' -and ($controls.Count + [int]$strength) -gt 1) { continue }
+                if (-not (Get-CAInvProperty $policy 'conditions.users')) { throw 'A relevant policy has no user conditions.' }
+                $include = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
+                $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
+                $target = if ($include.Count -eq 0 -or 'all' -in $include) { @($allPlatforms) } else {
+                    @(foreach ($item in $include) {
+                        if (-not $names.ContainsKey([string]$item)) { throw "Unknown included platform '$item'." }
+                        $names[[string]$item]
+                    })
+                }
+                $excluded = @(foreach ($item in $exclude) {
+                    # Linux is not one of the platforms judged here, so excluding it changes nothing.
+                    if ([string]$item -eq 'linux') { continue }
+                    if (-not $names.ContainsKey([string]$item)) { throw "Unknown excluded platform '$item'." }
                     $names[[string]$item]
                 })
-            }
-            $excluded = @(foreach ($item in $exclude) {
-                # Linux is not one of the platforms judged here, so excluding it changes nothing.
-                if ([string]$item -eq 'linux') { continue }
-                if (-not $names.ContainsKey([string]$item)) { throw "Unknown excluded platform '$item'." }
-                $names[[string]$item]
-            })
-            foreach ($platform in @($target | Sort-Object -Unique)) {
-                if ($platform -notin $excluded -and -not $coverage[$platform]) {
-                    [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
+                foreach ($platform in @($target | Sort-Object -Unique)) {
+                    if ($platform -notin $excluded -and -not $coverage[$platform]) {
+                        [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
+                    }
                 }
+            }
+            catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
+                $unread.Add($_.Exception.Message)
             }
         })
         if ($gaps.Count -gt 0) {
             $rows = @($gaps | ForEach-Object { [pscustomobject]@{ Policy = $_.PolicyName; Platform = $_.Platform; Problem = 'No compliance policy is assigned for this platform' } })
             $affected = @($gaps | Group-Object PolicyId | ForEach-Object { [pscustomobject]@{ id = $_.Name; displayName = $_.Group[0].PolicyName } })
             $summary = "$(Format-CAInvCount $affected.Count 'enabled policy' 'enabled policies') $(if ($affected.Count -eq 1) { 'requires' } else { 'require' }) a compliant device on a platform that has no assigned compliance policy, so no device there can be compliant and users on it are blocked."
-            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every platform that a compliant-device policy covers has an assigned compliance policy. Assign one, or exclude the platform from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
+            return Complete-CAInvTest -Passed $false -Summary "$summary$(Format-CAInvUnreadNote -Reasons $unread -Singular 'policy' -Plural 'policies')" -Table $rows -Expected 'Every platform that a compliant-device policy covers has an assigned compliance policy. Assign one, or exclude the platform from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
         }
+        if ($unread.Count -gt 0) { throw $unread[0] }
         Complete-CAInvTest -Passed $true -Summary 'Every platform that an enabled compliant-device policy covers has an assigned compliance policy.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Device-compliance policy dependencies could not be assessed: $($_.Exception.Message)" }

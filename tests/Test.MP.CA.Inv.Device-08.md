@@ -4,7 +4,7 @@ Checks whether personal (BYOD) device enrollment is blocked per platform. No blo
 
 **How to read the result**
 - **Passed:** at least one platform restriction blocks personal device enrollment.
-- **Skipped:** the Intune Plan 1 capability was not detected. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** the Intune Plan 1 capability was not detected. Also when data cannot be read.
 - **Investigate:** no personal-enrollment block was observed (assess BYOD risk).
 
 **Needs:** Graph `subscribedSkus` and `deviceManagement/deviceEnrollmentConfigurations`; `CAInventory.TenantId` (optional, checked against the connected tenant).

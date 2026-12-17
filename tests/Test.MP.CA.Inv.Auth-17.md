@@ -5,7 +5,7 @@ Checks whether the lockout threshold is at most 10 attempts and the lockout dura
 **How to read the result**
 - **Passed:** Lockout threshold is at most 10 attempts and duration is at least 60 seconds, or no explicit Password Rule Settings exist (Microsoft defaults of 10 attempts and 60 seconds apply).
 - **Failed:** The threshold is above 10 or the duration is below 60 seconds.
-- **Skipped:** The setting lacks exactly one threshold and one duration. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** The setting lacks exactly one threshold and one duration. Also when the policies could not be read.
 
 **Needs:** Graph beta `settings` (Password Rule Settings template); optional setting `CAInventory.TenantId`.
 

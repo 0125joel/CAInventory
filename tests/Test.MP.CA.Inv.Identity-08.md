@@ -5,7 +5,7 @@ A group used in an enabled CA policy (include or exclude) is not role-assignable
 **How to read the result**
 - **Passed:** Every existing group referenced by an enabled CA policy is role-assignable.
 - **Investigate:** A referenced group is not role-assignable (design judgment), or none of the groups exist.
-- **Skipped:** No enabled policy references groups. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** No enabled policy references groups. Also when data cannot be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

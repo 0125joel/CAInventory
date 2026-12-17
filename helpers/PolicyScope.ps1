@@ -62,7 +62,10 @@ function Get-CAInvRoleHolderIds {
             }
             $store[$RoleId] = @{ Ids = @($ids | Where-Object { $_ } | Select-Object -Unique); Error = '' }
         }
-        catch { $store[$RoleId] = @{ Ids = @(); Error = [string]$_.Exception.Message } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $store[$RoleId] = @{ Ids = @(); Error = [string]$_.Exception.Message }
+        }
     }
     if ($store[$RoleId].Error) { throw "The active holders of role $RoleId could not be read: $($store[$RoleId].Error)" }
     @($store[$RoleId].Ids)

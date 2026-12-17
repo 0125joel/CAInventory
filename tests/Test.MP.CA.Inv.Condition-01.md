@@ -7,7 +7,7 @@ Inventories the named locations (IP ranges, countries), whether they are trusted
 - **Failed:** at least one named location is not referenced by any policy.
 
 The compliant network location (`All Compliant Network locations`) is left out: Global Secure Access creates it when signaling is turned on, and it cannot be deleted on its own. When no policy uses it, the summary says so; Condition-12 covers it.
-- **Skipped:** no named locations exist. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** no named locations exist. Also when the named locations or policies could not be read.
 
 **Needs:** Graph `identity/conditionalAccess/namedLocations` and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 

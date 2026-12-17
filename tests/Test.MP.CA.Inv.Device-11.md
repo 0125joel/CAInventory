@@ -5,7 +5,7 @@ Compares per platform who falls under a CA policy that enforces app protection w
 **How to read the result**
 - **Passed:** no non-disabled CA policy requires app protection as a mandatory grant, or every mandatory iOS/Android policy combination has its measured target users inside an assigned app protection policy.
 - **Failed:** a mandatory combination has uncovered target users or no assigned protection.
-- **Skipped:** the Intune Plan 1 capability was not detected, or the policies requiring app protection only target platforms other than iOS and Android. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** the Intune Plan 1 capability was not detected, or the policies requiring app protection only target platforms other than iOS and Android. Also when data cannot be read.
 - **Investigate:** combinations remain unresolved (unexpanded role target, guest ambiguity, migration state).
 
 **Needs:** Graph `subscribedSkus`, `identity/conditionalAccess/policies`, `users`, `groups/{id}/transitiveMembers`, and the iOS and Android `managedAppProtections` with assignments; `CAInventory.TenantId` (optional).

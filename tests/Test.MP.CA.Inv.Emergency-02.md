@@ -5,7 +5,7 @@ An emergency account should be cloud-only and not synced. That way an outage in 
 **How to read the result**
 - **Passed:** every configured emergency account is not synchronized, is enabled and has a permanent active Global Administrator assignment.
 - **Investigate:** a configured account is disabled or lacks a permanent active Global Administrator assignment.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a Graph read fails.
 - **Failed:** at least one configured account is synchronized.
 
 **Needs:** Graph (`users/{id}`, directory role definitions and role assignment schedule instances). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.

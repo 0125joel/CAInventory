@@ -6,7 +6,7 @@ Lists the applications excluded from a CA policy, by name and not just their app
 - **Passed:** No CA policy excludes an application other than Office365.
 - The table names each excluded application and the policy that excludes it; an application that is not present in your tenant is shown by its appId.
 - **Investigate:** At least one such exclusion exists and needs review.
-- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** Data cannot be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies` and `servicePrincipals` filtered by appId (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

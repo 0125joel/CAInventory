@@ -2,7 +2,7 @@ Records who the tenant is and which domains are verified. Baseline context. Pay 
 
 **How to read the result**
 - **Passed:** Exactly one organization object is returned.
-- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Skipped:** The organization cannot be read or does not return exactly one object.
 
 **Needs:** Graph `organization` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

@@ -21,6 +21,7 @@ function Get-CAInvReadPermission {
         '^domains/[^/]+/federationConfiguration'                                      = 'Domain-InternalFederation.Read.All'
         '^policies/deviceRegistrationPolicy'                                          = 'Policy.Read.DeviceConfiguration'
         '^reports/authenticationMethods/userRegistrationDetails'                      = 'AuditLog.Read.All'
+        '^auditLogs/'                                                                 = 'AuditLog.Read.All'
         '^deviceManagement/managedDevices'                                            = 'DeviceManagementManagedDevices.Read.All'
         '^deviceManagement/deviceCompliancePolicies'                                  = 'DeviceManagementConfiguration.Read.All'
         '^deviceManagement/(deviceEnrollmentConfigurations|mobileThreatDefenseConnectors)' = 'DeviceManagementServiceConfig.Read.All'
@@ -73,4 +74,21 @@ function Test-CAInvReadError {
     if ($null -ne (Get-CAInvProperty -InputObject $exception -Path 'Response' -Default $null)) { return $true }
     $thrown = $ErrorRecord.TargetObject
     $thrown -is [string] -and $exception.GetType() -eq [System.Management.Automation.RuntimeException] -and $ErrorRecord.FullyQualifiedErrorId -eq $thrown
+}
+
+function Format-CAInvUnreadNote {
+    <#
+    .SYNOPSIS
+    The sentence a Failed result adds for items that could not be read: they never hide a gap that is proven.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowNull()] [AllowEmptyCollection()] [string[]] $Reasons,
+        [Parameter(Mandatory)] [string] $Singular,
+        [string] $Plural = "${Singular}s"
+    )
+    $count = @($Reasons | Where-Object { $_ }).Count
+    if ($count -eq 0) { return '' }
+    " $(Format-CAInvCount $count "other $Singular" "other $Plural") could not be checked: $(@($Reasons)[0])"
 }

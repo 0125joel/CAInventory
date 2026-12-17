@@ -27,6 +27,7 @@ function Test-MpCAInvFoundation04 {
                 }
             }
             catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
                 $unmeasured.Add([pscustomobject]@{ Id = $user.id; UserPrincipalName = $user.userPrincipalName; Reason = $_.Exception.Message })
             }
         }
