@@ -49,6 +49,33 @@ function Get-CAInvSignInReadStats {
     $script:CAInvSignInReadStats[$Kind]
 }
 
+function Get-CAInvSignInDefinition {
+    <#
+    .SYNOPSIS
+    What one kind of sign-in is: its event type and the fields read for it. A new kind or field is added here.
+    .DESCRIPTION
+    Select is what the checks, LegacyTraffic.ps1 and the Policy impact page use; the full sign-in is large. The
+    reader keeps only these fields of each row, and of the nested objects only the parts listed in Nested and in
+    PolicyFields, so a field a new use case needs has to be added here or it is dropped.
+    Not tokenProtectionStatusDetails in Select: Graph answered 400 BadRequest with it (measured), so a Graph row
+    has no token protection code and a token protection failure from Graph stays a block.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([Parameter(Mandatory)] [ValidateSet('interactiveUser', 'nonInteractiveUser')] [string] $EventType)
+    @{
+        EventType    = $EventType
+        Select       = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName,signInEventTypes,deviceDetail,location,resourceDisplayName'
+        Nested       = @{
+            status                       = @('errorCode', 'failureReason')
+            deviceDetail                 = @('operatingSystem', 'isCompliant', 'trustType')
+            location                     = @('countryOrRegion')
+            tokenProtectionStatusDetails = @('signInSessionStatusCode')
+        }
+        PolicyFields = @('id', 'displayName', 'result', 'enforcedGrantControls', 'enforcedSessionControls')
+    }
+}
+
 function Read-CAInvSignInLog {
     <#
     .SYNOPSIS
@@ -65,6 +92,8 @@ function Read-CAInvSignInLog {
     if ($script:CAInvSignInCache -isnot [hashtable] -or $script:CAInvSignInCache.ContainsKey('Rows')) { $script:CAInvSignInCache = @{} }
     $cached = $script:CAInvSignInCache[$Kind]
     if ($cached -and $cached.TenantId -eq $tenantId -and $cached.Days -eq $Days -and ([datetime]::UtcNow - $cached.ReadAt) -lt [timespan]::FromMinutes(30)) {
+        # A window over the row limit stays over it, so the other checks do not read it all over again.
+        if ($cached.Limit) { throw $cached.Limit }
         return $cached.Rows
     }
     # The parallel runspaces cannot call pack helpers, so the tenant is checked here, once, the way
@@ -84,6 +113,9 @@ function Read-CAInvSignInLog {
     catch {
         $script:CAInvSignInReadStats[$Kind] = [pscustomobject]@{
             Kind = $Kind; EventType = $eventType; Days = $Days; ReadAt = [datetime]::UtcNow; Succeeded = $false; Error = $_.Exception.Message
+        }
+        if ($_.FullyQualifiedErrorId -like 'CAInvSignInLimit*') {
+            $script:CAInvSignInCache[$Kind] = @{ TenantId = $tenantId; Days = $Days; ReadAt = [datetime]::UtcNow; Limit = $_ }
         }
         throw
     }
@@ -108,6 +140,12 @@ function Read-CAInvSignInSlice {
     (300 s in the Graph SDK) is asked again up to twice. A slice that still fails stops
     the read with an error; no partial result is returned.
 
+    Each page is made compact as it arrives: only the fields of Get-CAInvSignInDefinition are kept, and equal
+    values (above all the policy results, which list every policy of the tenant on every sign-in) are stored once
+    and shared between rows. Rows must therefore be treated as read-only. Without this a large tenant used more
+    than 30 GB (measured). More than -MaxRows sign-ins stops the read with the error id CAInvSignInLimit, which
+    the checks report as not measured.
+
     Returns Rows (unique by id, newest slice first) and Stats (see Get-CAInvSignInReadStats).
     #>
     [CmdletBinding()]
@@ -117,6 +155,9 @@ function Read-CAInvSignInSlice {
         # Five matches the reporting API budget of 5 requests per 10 seconds; more would only buy 429s.
         [ValidateRange(1, 5)] [int] $ThrottleLimit = 5,
         [switch] $Sequential,
+        # A compact row measured about 3 KB, so this keeps one kind of sign-in near 3 GB. A production tenant had
+        # about 500,000 non-interactive sign-ins in 14 days, which must still be read.
+        [ValidateRange(1, 5000000)] [int] $MaxRows = 1000000,
         # The end of the window; a parameter so a test can pin it.
         [datetimeoffset] $Now = [datetimeoffset]::UtcNow
     )
@@ -124,10 +165,11 @@ function Read-CAInvSignInSlice {
     # Whole seconds, so every boundary written into a filter is exactly the boundary of the next slice.
     $end = [datetimeoffset]::FromUnixTimeSeconds($Now.ToUnixTimeSeconds())
     $start = $end.AddDays(-$Days)
-    # The fields the five checks, LegacyTraffic.ps1 and the Policy impact page use; the full sign-in is large.
-    # Not tokenProtectionStatusDetails: Graph answered 400 BadRequest with it in \$select (measured), so a Graph
-    # row has no token protection code and a token protection failure from Graph stays a block.
-    $select = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName,signInEventTypes,deviceDetail,location,resourceDisplayName'
+    $definition = Get-CAInvSignInDefinition -EventType $EventType
+    $select = $definition.Select
+    # Shared by every slice: one copy of each distinct value, and the running row count for -MaxRows.
+    $shared = [System.Collections.Concurrent.ConcurrentDictionary[string, object]]::new([System.StringComparer]::Ordinal)
+    $counter = @{ Rows = 0 }
     # Without the Prefer header Graph returns reportOnly* and newer policy results as unknownFutureValue.
     $headers = @{ Prefer = 'include-unknown-enum-members' }
     # Lets the other slices stop at their next page once one slice has failed for good.
@@ -160,6 +202,12 @@ function Read-CAInvSignInSlice {
             ImportGraph   = $false
             GraphVersion  = $null
             Abort         = $abort
+            Fields        = [string[]]($definition.Select -split ',') + @('tokenProtectionStatusDetails')
+            Nested        = $definition.Nested
+            PolicyFields  = [string[]]$definition.PolicyFields
+            Shared        = $shared
+            Counter       = $counter
+            MaxRows       = $MaxRows
         }
     })
 
@@ -169,7 +217,51 @@ function Read-CAInvSignInSlice {
         $slice = $_
         $result = [pscustomobject]@{
             Index = $slice.Index; From = $slice.From; To = $slice.To; Rows = @(); Pages = 0; Throttled = 0
-            Retries = 0; Earliest = $null; Seconds = 0; Error = $null; Aborted = $false
+            Retries = 0; Earliest = $null; Seconds = 0; Error = $null; Aborted = $false; OverLimit = $false
+        }
+        $unit = [string][char]0x1F
+        # The one shared copy of an object with only -Names of -Source. Properties the source does not have stay absent.
+        function Get-SharedObject {
+            param($Source, [string[]] $Names)
+            if ($null -eq $Source) { return $null }
+            $values = [ordered]@{}
+            $key = [System.Text.StringBuilder]::new('o')
+            foreach ($name in $Names) {
+                $property = $Source.PSObject.Properties[$name]
+                if ($null -eq $property) { continue }
+                $value = $property.Value
+                $values[$name] = $value
+                $null = $key.Append($unit).Append($name).Append('=')
+                if ($null -eq $value) { $null = $key.Append([char]0) }
+                elseif ($value -is [array]) { $null = $key.Append('[').Append([string]::Join($unit, [object[]]$value)).Append(']') }
+                else { $null = $key.Append($value.GetType().Name).Append(':').Append([string]$value) }
+            }
+            $slice.Shared.GetOrAdd($key.ToString(), [pscustomobject]$values)
+        }
+        function Get-CompactRow {
+            param($Row)
+            $compact = [ordered]@{}
+            foreach ($name in $slice.Fields) {
+                $property = $Row.PSObject.Properties[$name]
+                if ($null -eq $property) { continue }
+                $value = $property.Value
+                if ($null -eq $value) { $compact[$name] = $null }
+                elseif ($name -eq 'appliedConditionalAccessPolicies') {
+                    $entries = [object[]]@(foreach ($entry in $value) { Get-SharedObject -Source $entry -Names $slice.PolicyFields })
+                    # Entries are shared already, so their identity names the list.
+                    $key = 'l' + $unit + [string]::Join(',', [int[]]@(foreach ($entry in $entries) { [System.Runtime.CompilerServices.RuntimeHelpers]::GetHashCode($entry) }))
+                    $known = $slice.Shared.GetOrAdd($key, $entries)
+                    for ($n = 0; $n -lt $entries.Count; $n++) {
+                        if (-not [object]::ReferenceEquals($known[$n], $entries[$n])) { $known = $entries; break }
+                    }
+                    $compact[$name] = $known
+                }
+                elseif ($slice.Nested.ContainsKey($name)) { $compact[$name] = Get-SharedObject -Source $value -Names $slice.Nested[$name] }
+                elseif ($name -eq 'signInEventTypes') { $compact[$name] = $slice.Shared.GetOrAdd('t' + $unit + [string]::Join($unit, [object[]]@($value)), [object[]]@($value)) }
+                elseif ($value -is [string] -and $name -notin @('id', 'createdDateTime')) { $compact[$name] = $slice.Shared.GetOrAdd('s' + $unit + $value, $value) }
+                else { $compact[$name] = $value }
+            }
+            [pscustomobject]$compact
         }
         $sliceWatch = [System.Diagnostics.Stopwatch]::StartNew()
         try {
@@ -227,7 +319,7 @@ function Read-CAInvSignInSlice {
                 $result.Pages++
                 if ($null -eq $page -or $null -eq $page.PSObject.Properties['value']) { throw 'A page of the sign-in log had no value array.' }
                 foreach ($row in @($page.value)) {
-                    $rows.Add($row)
+                    $rows.Add((Get-CompactRow -Row $row))
                     $raw = $row.createdDateTime
                     $parsed = [datetimeoffset]::MinValue
                     $when = if ($raw -is [datetimeoffset]) { $raw.ToUniversalTime() }
@@ -238,6 +330,16 @@ function Read-CAInvSignInSlice {
                     if ($null -ne $when -and ($null -eq $earliest -or $when -lt $earliest)) { $earliest = $when }
                 }
                 $next = if ($null -ne $page.PSObject.Properties['@odata.nextLink']) { [string]$page.'@odata.nextLink' } else { $null }
+                [System.Threading.Monitor]::Enter($slice.Counter)
+                try {
+                    $slice.Counter['Rows'] += @($page.value).Count
+                    $total = $slice.Counter['Rows']
+                }
+                finally { [System.Threading.Monitor]::Exit($slice.Counter) }
+                if ($total -gt $slice.MaxRows) {
+                    $result.OverLimit = $true
+                    throw "More than $($slice.MaxRows) sign-ins in the window."
+                }
             }
             $result.Rows = $rows.ToArray()
             $result.Earliest = $earliest
@@ -267,13 +369,27 @@ function Read-CAInvSignInSlice {
             }
         }
     }
+    # Slices come out as they finish, so the count shows the read is moving.
+    $progress = @{ Slices = 0; Rows = 0 }
+    $show = {
+        $progress.Slices++
+        $progress.Rows += @($_.Rows).Count
+        Write-Progress -Id 7301 -Activity "Reading $EventType sign-ins" -Status "$($progress.Slices) of $($items.Count) days, $($progress.Rows) sign-ins" -PercentComplete ([int](100 * $progress.Slices / $items.Count))
+        $_
+    }
     $results = @(if ($mode -eq 'Parallel') {
-        $items | ForEach-Object -Parallel $reader -ThrottleLimit $ThrottleLimit
+        $items | ForEach-Object -Parallel $reader -ThrottleLimit $ThrottleLimit | ForEach-Object -Process $show
     }
     else {
-        $items | ForEach-Object -Process $reader
+        $items | ForEach-Object -Process $reader | ForEach-Object -Process $show
     })
+    Write-Progress -Id 7301 -Activity "Reading $EventType sign-ins" -Completed
     $results = @($results | Sort-Object Index)
+    if (@($results | Where-Object { $_.OverLimit }).Count -gt 0) {
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new("The $EventType sign-in log holds more than $MaxRows sign-ins in $Days days, too many to hold in memory. Lower $(if ($EventType -eq 'interactiveUser') { 'CAInventory.LookbackDays' } else { 'CAInventory.ImpactLookbackDays' })."),
+            'CAInvSignInLimit', 'LimitsExceeded', $null)
+    }
     $failed = @($results | Where-Object { $_.Error -and -not $_.Aborted } | Select-Object -First 1)
     if ($failed.Count -eq 0) { $failed = @($results | Where-Object { $_.Error } | Select-Object -First 1) }
     if ($failed.Count -gt 0 -or $results.Count -ne $items.Count) {

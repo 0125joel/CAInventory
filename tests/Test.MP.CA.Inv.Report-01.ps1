@@ -54,5 +54,6 @@ function Test-MpCAInvReport01 {
         return Complete-CAInvTest -Skipped -SkipReason 'Report attached (not a control).' -Summary "Rollout gates$($setText): $gates. Members: $(@($registration.Users).Count). Observed usage measured: $($registration.Matrix.Usage.Measured). $impactText"
     }
     catch { Complete-CAInvTest -Investigate -Summary "The CAInventory report could not be built: $($_.Exception.Message)" }
-    finally { Disable-CAInvPolicyView; $script:CAInvReadCache = $null; $script:CAInvCapture = $null }
+    # The report is the last reader of the sign-ins; a session that stays open must not keep them.
+    finally { Disable-CAInvPolicyView; $script:CAInvReadCache = $null; $script:CAInvCapture = $null; $script:CAInvSignInCache = $null }
 }

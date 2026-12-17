@@ -53,6 +53,9 @@ function Complete-CAInvTest {
             if ($skipId -like 'CAInvNotConnectedLogAnalytics*') {
                 return Complete-CAInvTest -Skipped -SkipReason 'Log Analytics not reachable: connect Azure (or CA.Inv.LogAnalytics).' -Summary $Summary
             }
+            if ($skipId -like 'CAInvSignInLimit*') {
+                return Complete-CAInvTest -Skipped -SkipReason 'Not measured: too many sign-ins in the window.' -Summary $Summary
+            }
             if ($skipId -like 'CAInvNoUsageSource*') {
                 return Complete-CAInvTest -Skipped -SkipReason 'No Log Analytics usage source is available.' -Summary $Summary
             }
