@@ -4,9 +4,9 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ## 0.3.3
 
-The sign-in log is condensed while it is read, so it takes much less memory.
+The sign-in log is condensed while it is read, so it takes much less memory and time.
 
-- Validated with `Test-MtPack` and the local Pester regression suite. Memory measured with made-up sign-ins only. Not yet run against a tenant.
+- Validated with `Test-MtPack` and the local Pester regression suite. Time and memory measured with made-up sign-ins. An earlier build of this version ran end to end in a production tenant with about 119,000 non-interactive sign-ins from Graph; the faster reading below has not run against a tenant yet.
 
 ### Fixed
 
@@ -14,9 +14,9 @@ The sign-in log is condensed while it is read, so it takes much less memory.
 
 ### Changed
 
+- Sign-ins from Graph are read as JSON and only new values are turned into objects. With 28,000 made-up sign-ins and 80 policies this took 5 seconds instead of 50 to 70, without the time Graph needs to answer.
 - The raw sign-ins shown below a finding are condensed: one row per group of identical sign-ins, with `signIns`, `firstSeen` and `lastSeen`, and without unused fields such as the city.
 - After a successful read the sign-ins are kept for the whole run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.
-- Reading the sign-in log shows its progress.
 
 ## 0.3.2
 

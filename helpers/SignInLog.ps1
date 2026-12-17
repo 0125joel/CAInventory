@@ -279,46 +279,55 @@ function Read-CAInvSignInSlice {
             }
             $slice.Shared.GetOrAdd($key.ToString(), [pscustomobject]$values)
         }
-        function Get-CompactRow {
-            param($Row)
-            $compact = [ordered]@{}
-            foreach ($name in $slice.Fields) {
-                $property = $Row.PSObject.Properties[$name]
-                if ($null -eq $property) { continue }
-                $value = $property.Value
-                if ($null -eq $value) { $compact[$name] = $null }
-                elseif ($name -eq 'appliedConditionalAccessPolicies') {
-                    # The hot path: every sign-in lists every policy, so no function call or lookup per entry. One
-                    # key for the whole list, over every field in PolicyFields; the entry objects are only looked up
-                    # for a list not seen before.
-                    $key = [System.Text.StringBuilder]::new('l')
-                    foreach ($entry in $value) {
-                        $null = $key.Append([char]0x1E)
-                        foreach ($field in $slice.PolicyFields) {
-                            $part = $entry.$field
-                            $null = $key.Append($unit)
-                            if ($part -is [string]) { $null = $key.Append($part) }
-                            elseif ($null -eq $part) { $null = $key.Append([char]0) }
-                            elseif ($part -is [array] -and $part.Count -eq 0) { $null = $key.Append('[]') }
-                            elseif ($part -is [array] -and $part.Count -eq 1 -and $part[0] -is [string]) { $null = $key.Append('[').Append($part[0]).Append(']') }
-                            else { $null = $key.Append((ConvertTo-Json -InputObject $part -Depth 10 -Compress)) }
-                        }
-                    }
-                    $text = $key.ToString()
-                    $known = $null
-                    if (-not $slice.Shared.TryGetValue($text, [ref]$known)) {
-                        $known = $slice.Shared.GetOrAdd($text, [object[]]@(foreach ($entry in $value) { Get-SharedObject -Source $entry -Names $slice.PolicyFields }))
-                    }
-                    $compact[$name] = $known
-                }
-                elseif ($slice.Nested.ContainsKey($name)) { $compact[$name] = Get-SharedObject -Source $value -Names $slice.Nested[$name] }
-                elseif ($value -is [string] -and $name -notin @('id', 'createdDateTime')) { $compact[$name] = $slice.Shared.GetOrAdd('s' + $unit + $value, $value) }
-                elseif ($value -is [string] -or $value -is [ValueType]) { $compact[$name] = $value }
-                # Any other list or object, also one a new field brings: shared by its content, so it still groups.
-                else { $compact[$name] = $slice.Shared.GetOrAdd('j' + $unit + (ConvertTo-Json -InputObject $value -Depth 10 -Compress), $value) }
+        # The shared, trimmed copy of one field of a JSON sign-in. Turning a whole page into PowerShell objects costs
+        # far more time and memory than anything else here, so only a value not seen before is converted.
+        function Get-FieldValue {
+            param([string] $Name, [System.Text.Json.JsonElement] $Element)
+            switch ($Element.ValueKind.ToString()) {
+                'Null' { return $null }
+                'True' { return $true }
+                'False' { return $false }
+                'String' { $value = $Element.GetString(); return $slice.Shared.GetOrAdd('s' + $unit + $value, $value) }
             }
-            # A dictionary, not yet an object: listing the properties of an object costs several KB per row.
-            $compact
+            $raw = $Element.GetRawText()
+            # Hashed, because the text of a policy list is tens of KB and is kept as long as the read lasts.
+            $key = 'r' + $unit + $Name + $unit + [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($raw)))
+            $known = $null
+            if ($slice.Shared.TryGetValue($key, [ref]$known)) { return , $known }
+            # Only the kept parts, still as JSON. Equal text is the same value, also when a dropped part differs; then
+            # nothing has to be converted.
+            $isList = $Name -eq 'appliedConditionalAccessPolicies' -and $Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Array
+            $names = if ($isList) { $slice.PolicyFields } elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) { $slice.Nested[$Name] } else { $null }
+            if ($names) {
+                $part = [System.Text.Json.JsonElement]::new()
+                $builder = [System.Text.StringBuilder]::new()
+                $null = $builder.Append('[')
+                foreach ($entry in $(if ($isList) { $Element.EnumerateArray() } else { $Element })) {
+                    if ($builder.Length -gt 1) { $null = $builder.Append(',') }
+                    if ($entry.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { $null = $builder.Append($entry.GetRawText()); continue }
+                    $separator = '{'
+                    foreach ($field in $names) {
+                        if (-not $entry.TryGetProperty($field, [ref]$part)) { continue }
+                        $null = $builder.Append($separator).Append('"').Append($field).Append('":').Append($part.GetRawText())
+                        $separator = ','
+                    }
+                    $null = $builder.Append($(if ($separator -eq '{') { '{}' } else { '}' }))
+                }
+                $raw = $builder.Append(']').ToString()
+            }
+            $kept = 'k' + $unit + $Name + $unit + $raw
+            $value = $null
+            if (-not $slice.Shared.TryGetValue($kept, [ref]$value)) {
+                $value = ConvertFrom-Json -InputObject $raw -NoEnumerate
+                if ($names) {
+                    # An entry is shared too: two lists of 60 policies often differ in only one of them.
+                    $entries = [object[]]@(foreach ($entry in $value) { Get-SharedObject -Source $entry -Names $names })
+                    # Not through an if expression: that unrolls an empty list or a list of one.
+                    if ($isList) { $value = $entries } else { $value = $entries[0] }
+                }
+                $value = $slice.Shared.GetOrAdd($kept, $value)
+            }
+            return , $slice.Shared.GetOrAdd($key, $value)
         }
         $sliceWatch = [System.Diagnostics.Stopwatch]::StartNew()
         try {
@@ -335,10 +344,10 @@ function Read-CAInvSignInSlice {
                 if ($slice.Abort['Failed']) { $result.Aborted = $true; throw 'Stopped because another slice of the sign-in log failed.' }
                 $attempt = 0
                 $timeouts = 0
-                $page = $null
+                $text = $null
                 while ($true) {
                     try {
-                        $page = Invoke-MgGraphRequest -Method GET -Uri $next -Headers $slice.Headers -OutputType PSObject -ErrorAction Stop
+                        $text = Invoke-MgGraphRequest -Method GET -Uri $next -Headers $slice.Headers -OutputType Json -ErrorAction Stop
                         break
                     }
                     catch {
@@ -377,51 +386,67 @@ function Read-CAInvSignInSlice {
                     }
                 }
                 $result.Pages++
-                if ($null -eq $page -or $null -eq $page.PSObject.Properties['value']) { throw 'A page of the sign-in log had no value array.' }
-                foreach ($row in @($page.value)) {
-                    $raw = $row.createdDateTime
-                    $parsed = [datetimeoffset]::MinValue
-                    $when = if ($raw -is [datetimeoffset]) { $raw.ToUniversalTime() }
-                    elseif ($raw -is [datetime]) { [datetimeoffset]::new($raw.ToUniversalTime()) }
-                    elseif ($null -ne $raw -and [datetimeoffset]::TryParse([string]$raw, [cultureinfo]::InvariantCulture,
-                            [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) { $parsed.ToUniversalTime() }
-                    else { $null }
-                    # A sign-in in the boundary second also comes back in the next newer slice, which keeps it.
-                    if ($null -ne $slice.To -and $null -ne $when -and $when -ge $slice.To) { $result.Duplicates++; continue }
-                    $id = [string]$row.id
-                    if ($id -and -not $seen.Add($id)) { $result.Duplicates++; continue }
-                    $result.SignIns++
-                    if ($null -ne $when -and ($null -eq $earliest -or $when -lt $earliest)) { $earliest = $when }
+                if ([string]::IsNullOrWhiteSpace($text)) { throw 'A page of the sign-in log was empty.' }
+                $document = [System.Text.Json.JsonDocument]::Parse([string]$text)
+                $text = $null
+                try {
+                    $page = $document.RootElement
+                    $signIns = [System.Text.Json.JsonElement]::new()
+                    if ($page.ValueKind -ne 'Object' -or -not $page.TryGetProperty('value', [ref]$signIns) -or $signIns.ValueKind -ne 'Array') { throw 'A page of the sign-in log had no value array.' }
+                    foreach ($row in $signIns.EnumerateArray()) {
+                        $field = [System.Text.Json.JsonElement]::new()
+                        $raw = $null
+                        $when = $null
+                        if ($row.TryGetProperty('createdDateTime', [ref]$field)) {
+                            $raw = $field.ToString()
+                            $parsed = [datetimeoffset]::MinValue
+                            if ([datetimeoffset]::TryParse($raw, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) {
+                                $when = $parsed.ToUniversalTime()
+                                $raw = $when.UtcDateTime
+                            }
+                        }
+                        # A sign-in in the boundary second also comes back in the next newer slice, which keeps it.
+                        if ($null -ne $slice.To -and $null -ne $when -and $when -ge $slice.To) { $result.Duplicates++; continue }
+                        $id = if ($row.TryGetProperty('id', [ref]$field)) { $field.ToString() } else { '' }
+                        if ($id -and -not $seen.Add($id)) { $result.Duplicates++; continue }
+                        $result.SignIns++
+                        if ($null -ne $when -and ($null -eq $earliest -or $when -lt $earliest)) { $earliest = $when }
 
-                    $compact = Get-CompactRow -Row $row
-                    $key = [System.Text.StringBuilder]::new()
-                    foreach ($name in $compact.Keys) {
-                        if ($name -in @('id', 'createdDateTime')) { continue }
-                        $value = $compact[$name]
-                        $null = $key.Append($unit).Append($name).Append('=')
-                        if ($null -eq $value) { $null = $key.Append([char]0) }
-                        elseif ($value -is [string] -or $value -is [ValueType]) { $null = $key.Append([string]$value) }
-                        else {
-                            $serial = $null
-                            if (-not $slice.Serials.TryGetValue($value, [ref]$serial)) { $serial = $slice.Serials.GetOrAdd($value, [guid]::NewGuid().ToString('N')) }
-                            $null = $key.Append($serial)
+                        $compact = [ordered]@{}
+                        $key = [System.Text.StringBuilder]::new()
+                        foreach ($name in $slice.Fields) {
+                            if (-not $row.TryGetProperty($name, [ref]$field)) { continue }
+                            if ($name -eq 'id') { $compact[$name] = $id; continue }
+                            if ($name -eq 'createdDateTime') { $compact[$name] = $raw; continue }
+                            $value = Get-FieldValue -Name $name -Element $field
+                            $compact[$name] = $value
+                            $null = $key.Append($unit).Append($name).Append('=')
+                            if ($null -eq $value) { $null = $key.Append([char]0) }
+                            elseif ($value -is [string] -or $value -is [ValueType]) { $null = $key.Append([string]$value) }
+                            else {
+                                $serial = $null
+                                if (-not $slice.Serials.TryGetValue($value, [ref]$serial)) { $serial = $slice.Serials.GetOrAdd($value, [guid]::NewGuid().ToString('N')) }
+                                $null = $key.Append($serial)
+                            }
+                        }
+                        $groupKey = $key.ToString()
+                        $group = $null
+                        if (-not $groups.TryGetValue($groupKey, [ref]$group)) {
+                            $group = @{ Key = $groupKey; Index = $slice.Index; Position = $order.Count; Row = $compact; Count = 0; First = $when; FirstRaw = $raw; Last = $when; LastRaw = $raw; Times = [System.Collections.Generic.List[long]]::new() }
+                            $groups[$groupKey] = $group
+                            $order.Add($group)
+                        }
+                        $group.Count++
+                        if ($null -ne $when) {
+                            if ($null -eq $group.First -or $when -lt $group.First) { $group.First = $when; $group.FirstRaw = $raw }
+                            if ($null -eq $group.Last -or $when -gt $group.Last) { $group.Last = $when; $group.LastRaw = $raw }
+                            if ($slice.KeepTimes) { $group.Times.Add($when.UtcTicks) }
                         }
                     }
-                    $text = $key.ToString()
-                    $group = $null
-                    if (-not $groups.TryGetValue($text, [ref]$group)) {
-                        $group = @{ Key = $text; Index = $slice.Index; Position = $order.Count; Row = $compact; Count = 0; First = $when; FirstRaw = $raw; Last = $when; LastRaw = $raw; Times = [System.Collections.Generic.List[long]]::new() }
-                        $groups[$text] = $group
-                        $order.Add($group)
-                    }
-                    $group.Count++
-                    if ($null -ne $when) {
-                        if ($null -eq $group.First -or $when -lt $group.First) { $group.First = $when; $group.FirstRaw = $raw }
-                        if ($null -eq $group.Last -or $when -gt $group.Last) { $group.Last = $when; $group.LastRaw = $raw }
-                        if ($slice.KeepTimes) { $group.Times.Add($when.UtcTicks) }
-                    }
+                    $link = [System.Text.Json.JsonElement]::new()
+                    $next = if ($page.TryGetProperty('@odata.nextLink', [ref]$link)) { $link.GetString() } else { $null }
                 }
-                $next = if ($null -ne $page.PSObject.Properties['@odata.nextLink']) { [string]$page.'@odata.nextLink' } else { $null }
+                finally { $document.Dispose() }
             }
             $result.Rows = $order.ToArray()
             $result.Earliest = $earliest
@@ -451,12 +476,8 @@ function Read-CAInvSignInSlice {
             }
         }
     }
-    # Slices come out as they finish, so the count shows the read is moving.
-    $progress = @{ Slices = 0; Rows = 0 }
     $merged = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
-    $show = {
-        $progress.Slices++
-        $progress.Rows += $_.SignIns
+    $merge = {
         # Merged per slice and then let go, so at most one copy of a sign-in that comes back every day is held.
         foreach ($group in $_.Rows) {
             $known = $null
@@ -469,16 +490,14 @@ function Read-CAInvSignInSlice {
             if ($group.Index -lt $known.Index) { $known.Index = $group.Index; $known.Position = $group.Position }
         }
         $_.Rows = $null
-        Write-Progress -Id 7301 -Activity "Reading $EventType sign-ins" -Status "$($progress.Slices) of $($items.Count) days, $($progress.Rows) sign-ins" -PercentComplete ([int](100 * $progress.Slices / $items.Count))
         $_
     }
     $results = @(if ($mode -eq 'Parallel') {
-        $items | ForEach-Object -Parallel $reader -ThrottleLimit $ThrottleLimit | ForEach-Object -Process $show
+        $items | ForEach-Object -Parallel $reader -ThrottleLimit $ThrottleLimit | ForEach-Object -Process $merge
     }
     else {
-        $items | ForEach-Object -Process $reader | ForEach-Object -Process $show
+        $items | ForEach-Object -Process $reader | ForEach-Object -Process $merge
     })
-    Write-Progress -Id 7301 -Activity "Reading $EventType sign-ins" -Completed
     $results = @($results | Sort-Object Index)
     $failed = @($results | Where-Object { $_.Error -and -not $_.Aborted } | Select-Object -First 1)
     if ($failed.Count -eq 0) { $failed = @($results | Where-Object { $_.Error } | Select-Object -First 1) }
