@@ -15,13 +15,45 @@ function Test-MpCAInvCondition04 {
         }
         $withTokenProtection = @($policies | Where-Object { Get-CAInvProperty $_ 'sessionControls.secureSignInSession.isEnabled' $false })
         $enabled = @($withTokenProtection | Where-Object { $_.state -eq 'enabled' })
-        $rows = @($withTokenProtection | Sort-Object @{ Expression = { $_.state -ne 'enabled' } }, displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
+        # Microsoft's deployment guide for Windows names these three apps. Office365 is the group that holds them.
+        $apps = @(
+            [pscustomobject]@{ Name = 'Exchange Online'; Id = '00000002-0000-0ff1-ce00-000000000000' }
+            [pscustomobject]@{ Name = 'SharePoint Online'; Id = '00000003-0000-0ff1-ce00-000000000000' }
+            [pscustomobject]@{ Name = 'Teams'; Id = 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe' }
+        )
+        function Get-CoveredApp($Policy) {
+            # Which users a policy targets is not judged (Microsoft advises a pilot group), only that it targets somebody.
+            $includeUsers = @(Get-CAInvProperty $Policy 'conditions.users.includeUsers' @() | Where-Object { $_ })
+            $others = @(Get-CAInvProperty $Policy 'conditions.users.includeGroups' @()) + @(Get-CAInvProperty $Policy 'conditions.users.includeRoles' @()) + @(Get-CAInvProperty $Policy 'conditions.users.includeGuestsOrExternalUsers' @())
+            if ($includeUsers.Count -gt 0 -and @($includeUsers | Where-Object { $_ -ne 'None' }).Count -eq 0 -and @($others | Where-Object { $_ }).Count -eq 0) { return @() }
+            $include = @(Get-CAInvProperty $Policy 'conditions.applications.includeApplications' @())
+            $exclude = @(Get-CAInvProperty $Policy 'conditions.applications.excludeApplications' @())
+            @($apps | Where-Object {
+                (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $_.Id) -or
+                ($include -contains 'Office365' -and $exclude -notcontains $_.Id -and $exclude -notcontains 'Office365')
+            })
+        }
+        function Join-Name($Names) { if ($Names.Count -le 1) { $Names -join '' } else { "$(@($Names | Select-Object -SkipLast 1) -join ', ') and $($Names[-1])" } }
+        $covered = @{}
+        foreach ($policy in $enabled) { $covered[[string]$policy.id] = @(Get-CoveredApp $policy) }
+        $rows = @($withTokenProtection | Sort-Object @{ Expression = { $_.state -ne 'enabled' } }, displayName | ForEach-Object {
+            $row = Get-CAInvPolicyRow -Policy $_
+            $names = @(Get-CoveredApp $_ | ForEach-Object { $_.Name })
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { $names -join ', ' } else { 'None of the three apps' }) }
+        })
+        $expected = 'Policies that are on require token protection for Exchange Online, SharePoint Online and Teams, on Windows devices that are registered or joined to Entra ID. A pilot group is enough to start.'
         if ($enabled.Count -gt 0) {
-            return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $enabled.Count 'policy' 'policies') $(if ($enabled.Count -eq 1) { 'uses' } else { 'use' }) token protection, so stolen sign-in tokens cannot be replayed from another device." -Table $rows -AffectedObjects $enabled -AffectedObjectType ConditionalAccess -Evidence $enabled
+            $coveredApps = @($apps | Where-Object { $app = $_; @($covered.Values | Where-Object { $_.Id -contains $app.Id }).Count -gt 0 })
+            $counting = @($enabled | Where-Object { $covered[[string]$_.id].Count -gt 0 })
+            $missing = @($apps | Where-Object { $_.Id -notin @($coveredApps | ForEach-Object { $_.Id }) } | ForEach-Object { $_.Name })
+            if ($missing.Count -gt 0) {
+                return Complete-CAInvTest -Passed $false -Summary "Token protection is on, but not for $(Join-Name $missing), so a stolen sign-in token for those apps can be replayed from another device." -Table $rows -Expected $expected -AffectedObjects $enabled -AffectedObjectType ConditionalAccess -Evidence $enabled
+            }
+            return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $counting.Count 'policy' 'policies') $(if ($counting.Count -eq 1) { 'uses' } else { 'use' }) token protection for Exchange Online, SharePoint Online and Teams, so stolen sign-in tokens cannot be replayed from another device." -Table $rows -AffectedObjects $counting -AffectedObjectType ConditionalAccess -Evidence $counting
         }
         $summary = 'No policy that is on uses token protection, so a stolen sign-in token can be replayed from another device.'
         if ($withTokenProtection.Count -gt 0) { $summary += " $(Format-CAInvCount $withTokenProtection.Count 'policy' 'policies') $(if ($withTokenProtection.Count -eq 1) { 'has' } else { 'have' }) it but $(if ($withTokenProtection.Count -eq 1) { 'is' } else { 'are' }) not on." }
-        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'At least one policy that is on requires token protection, for example for Exchange Online, SharePoint Online and Teams on Windows devices that are registered or joined to Entra ID.' -AffectedObjects $withTokenProtection -AffectedObjectType ConditionalAccess -Evidence $withTokenProtection
+        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected $expected -AffectedObjects $withTokenProtection -AffectedObjectType ConditionalAccess -Evidence $withTokenProtection
     }
     catch { Complete-CAInvTest -Investigate -Summary "Token protection could not be assessed: $($_.Exception.Message)" }
 }

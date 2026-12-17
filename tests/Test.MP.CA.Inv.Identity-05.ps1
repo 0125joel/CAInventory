@@ -8,6 +8,9 @@ function Test-MpCAInvIdentity05 {
         $syncTemplate = 'd29b2b05-8046-44ba-8758-1e26182fcf32'
         $holders = @($roles | Where-Object { $_.roleTemplate -eq $syncTemplate -or $_.roleName -eq 'Directory Synchronization Accounts' })
         if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No account holds the Directory Synchronization Accounts role. That is normal for tenants without Entra Connect or Cloud Sync.' }
+        # Learn: Conditional Access policies scoped to users do not apply to service principals.
+        $holders = @($holders | Where-Object { $_.principalType -ne '#microsoft.graph.servicePrincipal' })
+        if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Only applications hold the Directory Synchronization Accounts role. Conditional Access policies for users do not apply to them, so there is no account to exclude.' }
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $excludedBy = @{}
         foreach ($policy in @($policies | Where-Object { $_.state -eq 'enabled' })) { $excludedBy[[string]$policy.id] = Get-CAInvPolicyExcludedId -Policy $policy }

@@ -269,6 +269,7 @@ function Invoke-CAInvRolloutCheck {
         'Identity-04' { Test-MpCAInvIdentity04 }
         'Identity-05' { Test-MpCAInvIdentity05 }
         'Identity-06' { Test-MpCAInvIdentity06 }
+        'Identity-07' { Test-MpCAInvIdentity07 }
         'Identity-08' { Test-MpCAInvIdentity08 }
         'Identity-10' { Test-MpCAInvIdentity10 }
         'Identity-11' { Test-MpCAInvIdentity11 }

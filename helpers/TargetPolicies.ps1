@@ -274,8 +274,8 @@ function Resolve-CAInvTargetSetOutcome {
     if ($Use.CheckId -in @('Foundation-01', 'Foundation-05', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01')) { return $outcome }
 
     $anyOn = @($inScope | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -eq 'enabled' }).Count -gt 0
-    # Device-07 and Identity-11 can pass on a setting outside Conditional Access, so only their second run can tell.
-    $settingCanPass = $Use.CheckId -in @('Device-07', 'Identity-11')
+    # Identity-11 can pass on a setting outside Conditional Access, so only its second run can tell.
+    $settingCanPass = $Use.CheckId -eq 'Identity-11'
     if ($reportOnly.Count -eq 0) {
         if ($anyOn -or $settingCanPass) { return $outcome }
         $outcome.Kind = 'Skipped'

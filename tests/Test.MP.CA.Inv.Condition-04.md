@@ -1,13 +1,13 @@
-Checks whether there is an enabled CA policy that enforces Token Protection (sessionControls.secureSignInSession). Microsoft's own deployment guide recommends this for Exchange Online, SharePoint Online and Teams, starting with a small pilot group on Windows devices that are registered or joined to Entra ID (learn.microsoft.com/entra/identity/conditional-access/deployment-guide-token-protection-windows, verified 12-09-2026); limits the impact of token theft on critical resources. The check reads the policies from v1.0 and only falls back to beta when no v1.0 policy carries the field.
+Checks whether enabled CA policies enforce Token Protection (sessionControls.secureSignInSession) for Exchange Online, SharePoint Online and Teams. Microsoft's own deployment guide recommends this for those three apps, starting with a small pilot group on Windows devices that are registered or joined to Entra ID (learn.microsoft.com/entra/identity/conditional-access/deployment-guide-token-protection-windows, verified 12-09-2026); limits the impact of token theft on critical resources. Microsoft's Zero Trust Assessment (test 21941) and CIS Microsoft 365 Foundations Benchmark v7.0.0 (5.2.2.16) ask for it too. The check reads the policies from v1.0 and only falls back to beta when no v1.0 policy carries the field.
 
 **How to read the result**
-- **Passed:** at least one enabled policy has token protection (`secureSignInSession`) turned on.
-- **Failed:** no enabled policy has it turned on. This includes the case where the field is missing and the case where there are no policies at all.
+- **Passed:** enabled policies with token protection (`secureSignInSession`) turned on cover all three apps: Exchange Online (`00000002-0000-0ff1-ce00-000000000000`), SharePoint Online (`00000003-0000-0ff1-ce00-000000000000`) and Microsoft Teams Services (`cc15fd57-2c6c-4117-a88c-83b1d56b4bbe`). A policy covers an app when it includes the app or `All`, or includes `Office365` and excludes neither the app nor `Office365`, and does not exclude the app. The three apps may be spread over several enabled policies. A policy counts only when it targets somebody: not when it includes only `None` as user and no group, role or guest or external user. The table has a column 'Token protection for' with the apps each policy covers.
+- **Failed:** no enabled policy has token protection turned on. This includes the case where the field is missing and the case where there are no policies at all. Also Failed when token protection is on but not for all three apps; the summary names the apps that no enabled policy covers.
 - **Skipped:** Data cannot be read. Also when policies exist in v1.0, but the second read for token protection (beta) returned none.
 
 **Needs:** Graph `identity/conditionalAccess/policies` (always read from beta: the v1.0 list leaves out policies that use beta-only settings); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
-**Not proven:** complete user, client or application coverage.
+**Not proven:** which users the policies target is not judged: Microsoft advises to start with a pilot group, so user coverage is not judged. Whether the devices and clients support token protection is not checked, and neither are the platforms and client apps a policy limits itself to.
 
 <!--- Results --->
 %TestResult%
