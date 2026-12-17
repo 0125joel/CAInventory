@@ -19,8 +19,8 @@ function Test-MpCAInvIdentity02 {
             }
         })
         $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Identity-02'
-        $isAccepted = { param($user) $accepted.Names.Contains([string]$user.id) -or $accepted.Names.Contains([string]$user.userPrincipalName) }
-        $open = @($candidates | Where-Object { -not (& $isAccepted $_) })
+        function Test-Accepted($user) { $accepted.Names.Contains([string]$user.id) -or $accepted.Names.Contains([string]$user.userPrincipalName) }
+        $open = @($candidates | Where-Object { -not (Test-Accepted $_) })
         $acceptedCount = $candidates.Count - $open.Count
         $rows = @(foreach ($row in $activity.Rows) {
             $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
@@ -29,7 +29,7 @@ function Test-MpCAInvIdentity02 {
                 'Last sign-in' = $(if ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
                 Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
             }
-            if ($acceptedCount -gt 0) { $line['Accepted'] = if (& $isAccepted $row.User) { 'Yes' } else { 'No' } }
+            if ($acceptedCount -gt 0) { $line['Accepted'] = if (Test-Accepted $row.User) { 'Yes' } else { 'No' } }
             [pscustomobject]$line
         })
         if ($open.Count -eq 0) {

@@ -14,8 +14,8 @@ function Test-MpCAInvIdentity14 {
         })
         if ($trusting.Count -gt 0) {
             $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Identity-14'
-            $isAccepted = { param($partner) $accepted.Names.Contains([string](Get-CAInvProperty -InputObject $partner -Path 'tenantId' -Default '')) }
-            $open = @($trusting | Where-Object { -not (& $isAccepted $_) })
+            function Test-Accepted($partner) { $accepted.Names.Contains([string](Get-CAInvProperty -InputObject $partner -Path 'tenantId' -Default '')) }
+            $open = @($trusting | Where-Object { -not (Test-Accepted $_) })
             $acceptedCount = $trusting.Count - $open.Count
             $rows = @($trusting | ForEach-Object {
                 $row = [ordered]@{
@@ -24,7 +24,7 @@ function Test-MpCAInvIdentity14 {
                     'Accepts compliant device' = ((Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $false) -eq $true)
                     'Accepts hybrid joined device' = ((Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $false) -eq $true)
                 }
-                if ($acceptedCount -gt 0) { $row['Accepted'] = if (& $isAccepted $_) { 'Yes' } else { 'No' } }
+                if ($acceptedCount -gt 0) { $row['Accepted'] = if (Test-Accepted $_) { 'Yes' } else { 'No' } }
                 [pscustomobject]$row
             })
             if ($open.Count -eq 0) {

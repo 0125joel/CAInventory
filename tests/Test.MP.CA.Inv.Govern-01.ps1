@@ -46,14 +46,14 @@ function Test-MpCAInvGovern01 {
             param($Definition)
             $scope = Get-CAInvProperty $Definition 'scope' $null
             if (-not $scope) { return }
-            $inactive = { param($item) [string](Get-CAInvProperty $item '@odata.type' '') -like '*accessReviewInactiveUsersQueryScope' -or [string](Get-CAInvProperty $item 'inactiveDuration' '') }
-            $guestOnly = { param($query) [uri]::UnescapeDataString([string]$query) -match "(?i)userType\s+eq\s+'Guest'" }
+            function Test-InactiveScope($item) { [string](Get-CAInvProperty $item '@odata.type' '') -like '*accessReviewInactiveUsersQueryScope' -or [string](Get-CAInvProperty $item 'inactiveDuration' '') }
+            function Test-GuestQuery($query) { [uri]::UnescapeDataString([string]$query) -match "(?i)userType\s+eq\s+'Guest'" }
             # The principal queries Learn lists for all users; a query for one user or with a filter covers only some.
             $everyone = '(?i)^((/v1\.0|/beta)?/users|\./members(/microsoft\.graph\.user)?)/?$'
-            if (& $inactive $scope) { return }
+            if (Test-InactiveScope $scope) { return }
             $principals = @(Get-CAInvProperty $scope 'principalScopes' @() | Where-Object { $_ })
-            if ($principals.Count -gt 0 -and @($principals | Where-Object { $type = [string](Get-CAInvProperty $_ 'scopeType' ''); if ($type) { $type -eq 'allUsers' } else { -not (& $inactive $_) -and [string](Get-CAInvProperty $_ 'query' '') -match $everyone } }).Count -eq 0) { return }
-            @(@(Get-CAInvProperty $scope 'query' '') + @(@(Get-CAInvProperty $scope 'resourceScopes' @()) | ForEach-Object { Get-CAInvProperty $_ 'query' '' })) | Where-Object { $_ -and -not (& $guestOnly $_) }
+            if ($principals.Count -gt 0 -and @($principals | Where-Object { $type = [string](Get-CAInvProperty $_ 'scopeType' ''); if ($type) { $type -eq 'allUsers' } else { -not (Test-InactiveScope $_) -and [string](Get-CAInvProperty $_ 'query' '') -match $everyone } }).Count -eq 0) { return }
+            @(@(Get-CAInvProperty $scope 'query' '') + @(@(Get-CAInvProperty $scope 'resourceScopes' @()) | ForEach-Object { Get-CAInvProperty $_ 'query' '' })) | Where-Object { $_ -and -not (Test-GuestQuery $_) }
         }
         if ($on.Count -gt 0) {
             $syncRole = 'd29b2b05-8046-44ba-8758-1e26182fcf32'

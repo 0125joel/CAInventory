@@ -66,15 +66,15 @@ function Test-MpCAInvAuth09 {
         $deletedNote = if ($deletedRows.Count -gt 0) { " $(Format-CAInvCount $deletedRows.Count 'targeted group') no longer exist$(if ($deletedRows.Count -eq 1) { 's' }) and add$(if ($deletedRows.Count -eq 1) { 's' }) nobody to the campaign." } else { '' }
         if ($inScope.Count -gt 0) {
             $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Auth-09'
-            $isAccepted = { param($item) $accepted.Names.Contains([string]$item.Id) -or $accepted.Names.Contains([string]$item.Name) }
-            $open = @($inScope | Where-Object { -not (& $isAccepted $_) })
+            function Test-Accepted($item) { $accepted.Names.Contains([string]$item.Id) -or $accepted.Names.Contains([string]$item.Name) }
+            $open = @($inScope | Where-Object { -not (Test-Accepted $_) })
             $acceptedCount = $inScope.Count - $open.Count
             $rows = @(@($inScope | ForEach-Object {
                 $row = [ordered]@{
                     Item  = $_.Name
                     Issue = $(if ($_.NestedIncludeOnly) { 'In scope through a nested group' } else { 'In scope of the campaign' }) + $(if ($_.ExcludedNestedOnly) { '; excluded only through a nested group, which Microsoft does not document as honored' } else { '' })
                 }
-                if ($acceptedCount -gt 0) { $row['Accepted'] = if (& $isAccepted $_) { 'Yes' } else { 'No' } }
+                if ($acceptedCount -gt 0) { $row['Accepted'] = if (Test-Accepted $_) { 'Yes' } else { 'No' } }
                 [pscustomobject]$row
             }) + $deletedRows)
             if ($open.Count -eq 0) {
