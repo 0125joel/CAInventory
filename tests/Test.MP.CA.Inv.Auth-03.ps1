@@ -17,7 +17,7 @@ function Test-MpCAInvAuth03 {
         if ($tap.Count -gt 1) { throw 'More than one Temporary Access Pass configuration was returned.' }
         if ($tap.Count -eq 0 -or $tap[0].state -ne 'enabled') {
             $offRows = @([pscustomobject]@{ Method = 'Temporary Access Pass'; Status = 'Off' })
-            return Complete-CAInvTest -Investigate -Summary 'Temporary Access Pass is not turned on, so a person without a registered method has no way to sign in and register one.' -Table $offRows -Expected 'Temporary Access Pass is on for the people who register their first method, or you have another way to onboard them.' -Evidence $tap
+            return Complete-CAInvTest -Passed $false -Summary 'Temporary Access Pass is not turned on, so a person without a registered method has no way to sign in and register one.' -Table $offRows -Expected 'Temporary Access Pass is on for the people who register their first method.' -Evidence $tap
         }
         $config = $tap[0]
         $targetIds = @(@(Get-CAInvProperty $config 'includeTargets' @()) | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') } | Where-Object { $_ -and $_ -ne 'all_users' })

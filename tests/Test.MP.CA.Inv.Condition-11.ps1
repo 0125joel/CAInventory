@@ -26,7 +26,7 @@ union
 "@
         $rows = @(Read-CAInvLogAnalytics -Query $query)
         if ($rows.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary "Graph shows successful legacy sign-ins, but the Log Analytics workspace returned nothing for the last $days days." -Expected 'The workspace holds the Entra sign-in logs for the lookback window, so the drilldown can name who uses legacy authentication.'
+            return Complete-CAInvTest -Skipped -SkipReason 'No rows in the workspace' -Summary "Graph shows successful legacy sign-ins, but the Log Analytics workspace returned nothing for the last $days days."
         }
         $userCount = @($rows | ForEach-Object { [string]$_.UserPrincipalName } | Where-Object { $_ } | Select-Object -Unique).Count
         $appCount = @($rows | ForEach-Object { [string]$_.AppDisplayName } | Where-Object { $_ } | Select-Object -Unique).Count

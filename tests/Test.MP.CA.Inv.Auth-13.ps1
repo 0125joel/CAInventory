@@ -37,7 +37,7 @@ function Test-MpCAInvAuth13 {
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence ($below.ToArray() + $unknown.ToArray())
         }
         if ($unknown.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $unknown.Count 'user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) methods that are not recognized, so it is unclear whether they meet the minimum." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $unknown.ToArray()
+            return Complete-CAInvTest -Skipped -SkipReason 'Unknown methods' -Summary "$(Format-CAInvCount $unknown.Count 'user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) methods that are not recognized, so it is unclear whether they meet the minimum." -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $unknown.ToArray()
         }
         Complete-CAInvTest -Passed $true -Summary "Every user has a registered method that meets the minimum ($(Format-CAInvCount $users.Count 'user') checked)."
     }

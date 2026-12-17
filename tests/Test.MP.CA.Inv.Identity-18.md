@@ -4,8 +4,8 @@ Checks whether there are workload identities with active risk (Identity Protecti
 
 **How to read the result**
 - **Passed:** No risky service principal has an active risk state (anything other than none, dismissed or remediated).
-- **Investigate:** A service principal has an active risk state, or a risk state is missing.
-- **Skipped:** Data cannot be read.
+- **Investigate:** A service principal has an active risk state.
+- **Skipped:** Data cannot be read. Also when a risk state is missing and no service principal has an active risk.
 
 **Needs:** Graph `identityProtection/riskyServicePrincipals` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

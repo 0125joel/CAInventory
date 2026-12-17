@@ -70,7 +70,7 @@ function Test-MpCAInvFoundation09 {
                     [pscustomobject]@{ Policy = $policyName; 'Excluded application' = "Apps that match the filter: $([string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.rule' ''))" }
                 }
             })
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $baseline.Count 'enabled policy' 'enabled policies') $(if ($baseline.Count -eq 1) { 'requires' } else { 'require' }) MFA on All resources, but every one excludes applications, so sign-ins to those apps skip the baseline." -Table $rows -Expected 'At least one baseline MFA policy has no application exclusions, or each excluded app is deliberate and covered by another MFA policy.' -AffectedObjects $baseline -AffectedObjectType ConditionalAccess -Evidence $baseline
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $baseline.Count 'enabled policy' 'enabled policies') $(if ($baseline.Count -eq 1) { 'requires' } else { 'require' }) MFA on All resources, but every one excludes applications, so sign-ins to those apps skip the baseline." -Table $rows -Expected 'At least one baseline MFA policy has no application exclusions (CIS Microsoft 365 Foundations Benchmark v7.0.0, 5.2.2.2).' -AffectedObjects $baseline -AffectedObjectType ConditionalAccess -Evidence $baseline
         }
         # A policy that excludes applications or narrows the sign-ins does not count; it is named for an uncovered user.
         $narrowed = @($allScoped | Where-Object { $_.Policy -notin $complete -and $_.Reasons -notcontains 'does not target All resources' } | ForEach-Object Policy)

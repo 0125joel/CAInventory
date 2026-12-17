@@ -6,7 +6,7 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 The sign-in log is condensed while it is read, so it takes much less memory and time. Results are more often a fact (Passed, Failed or Skipped) and less often Investigate.
 
-**Expect different results after this update.** Some checks that gave Investigate are now Failed: with a target set `Foundation-06` fails until every policy in the set is on, `Emergency-01` fails on an account that does not exist, and `Evidence-02` shows coverage gaps it used to hold back. `Device-03`, `Device-08`, `Evidence-04`, `Foundation-10`, `Foundation-12`, `Govern-01`, `Govern-04`, `Identity-03`, `Identity-08` and `Identity-10` can now fail as well. Many others become Skipped or Passed. Your tenant did not change; the verdicts did.
+**Expect different results after this update.** Some checks that gave Investigate are now Failed: with a target set `Foundation-06` fails until every policy in the set is on, `Emergency-01` fails on an account that does not exist, and `Evidence-02` shows coverage gaps it used to hold back. `Device-03`, `Device-08`, `Evidence-04`, `Foundation-10`, `Foundation-12`, `Govern-01`, `Govern-04`, `Identity-03`, `Identity-08`, `Identity-10` and the checks listed below can now fail as well. Many others become Skipped or Passed. Your tenant did not change; the verdicts did.
 
 - Validated with `Test-MtPack` (valid, `Low` risk), the local Pester regression suite, two independent reviews of the sign-in changes, and end-to-end runs in a production tenant (about 118,000 non-interactive sign-ins from Graph) and a test tenant (Log Analytics). In the test tenant every verdict was the same as with 0.3.2. In the production tenant the run took 10 minutes and at most 2.8 GB; there is no 0.3.2 run there to compare with. The workspace message below was added after those runs.
 
@@ -41,6 +41,14 @@ The sign-in log is condensed while it is read, so it takes much less memory and 
 - `Identity-08` fails on a group that is not protected, and accepts a restricted management administrative unit.
 - `Identity-10` allows emergency accounts and the synchronization account in an exclusion group and fails on any other admin.
 - `Auth-05`, `Auth-06` and `Auth-07` are Skipped, and name the value, when the pack does not know a method or sign-in value. `Auth-18` still judges the other domains when one cannot be read.
+- **Data that Graph does not return** gives Skipped instead of Investigate in `Auth-01`, `Auth-13`, `Condition-10`, `Condition-11`, `Condition-12`, `Device-07`, `Device-09`, `Emergency-08`, `Evidence-01`, `Identity-07`, `Identity-09`, `Identity-17`, `Identity-18` and `Identity-19`.
+- These give Failed instead of Investigate, each with the source in its explanation: `Auth-03` without Temporary Access Pass, `Condition-03` without any session control, `Condition-08` for a policy with only the retired approved client app control, `Device-07` when the legacy MFA setting and a policy are both on, `Emergency-02` for an account that is disabled or not a permanent Global Administrator, `Foundation-09` when every MFA baseline excludes an app, and `Identity-16` when guests have the same access as members.
+- `Foundation-01` fails only when a policy needs a license the tenant does not have, and passes otherwise.
+- `Condition-10` fails on a successful legacy sign-in after the last change of the blocking policy, and passes with a note on older ones.
+- These look up what they used to ask: `Emergency-03` excluded roles, `Identity-05` excluded groups, `Device-11` targeted roles, and `Emergency-07` whether the tenant treats certificates as multifactor.
+- `Auth-08` passes a campaign managed by Microsoft. `Auth-12`, `Condition-05`, `Device-09` and `Emergency-07` pass and list what is worth knowing but is not a gap.
+- `Identity-20` no longer counts trust for MFA or hybrid joined devices as a way in for guests: the policy asks for a compliant device.
+- `Foundation-14` names an excluded app that does not exist in the tenant instead of skipping the check.
 - Sign-ins from Graph are read as JSON and only new values are turned into objects. With 28,000 made-up sign-ins and 80 policies this took 5 seconds instead of 50 to 70, without the time Graph needs to answer.
 - The raw sign-ins shown below a finding are condensed: one row per group of identical sign-ins, with `signIns`, `firstSeen` and `lastSeen`, and without the sign-in `id` and unused fields such as the city.
 - After a successful read the sign-ins are kept for the whole Maester run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.

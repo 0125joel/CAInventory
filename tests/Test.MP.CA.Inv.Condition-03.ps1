@@ -12,7 +12,7 @@ function Test-MpCAInvCondition03 {
         })
         $expected = 'Decide how long a session should last and set sign-in frequency or a persistent browser session in the policies that need it.'
         if ($withControls.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'No policy sets a session control, so every session lasts as long as the defaults allow.' -Expected $expected
+            return Complete-CAInvTest -Passed $false -Summary 'No policy sets a session control, so every session lasts as long as the defaults allow.' -Expected $expected
         }
         function Get-SessionText($Policy) {
             $parts = [System.Collections.Generic.List[string]]::new()
@@ -44,7 +44,7 @@ function Test-MpCAInvCondition03 {
         $off = $withControls.Count - $on.Count
         $slim = @($withControls | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName; state = $_.state; sessionControls = $_.sessionControls } })
         if ($on.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary "No enabled policy sets a session control, so every session lasts as long as the defaults allow. $(Format-CAInvCount $off 'policy' 'policies') $(if ($off -eq 1) { 'sets' } else { 'set' }) one but $(if ($off -eq 1) { 'is' } else { 'are' }) off or report-only, so $(if ($off -eq 1) { 'it is' } else { 'they are' }) not counted." -Table $rows -Expected $expected -AffectedObjects $withControls -AffectedObjectType ConditionalAccess -Evidence $slim
+            return Complete-CAInvTest -Passed $false -Summary "No enabled policy sets a session control, so every session lasts as long as the defaults allow. $(Format-CAInvCount $off 'policy' 'policies') $(if ($off -eq 1) { 'sets' } else { 'set' }) one but $(if ($off -eq 1) { 'is' } else { 'are' }) off or report-only, so $(if ($off -eq 1) { 'it is' } else { 'they are' }) not counted." -Table $rows -Expected $expected -AffectedObjects $withControls -AffectedObjectType ConditionalAccess -Evidence $slim
         }
         $offText = if ($off -gt 0) { " $(Format-CAInvCount $off 'other policy' 'other policies') $(if ($off -eq 1) { 'sets' } else { 'set' }) one but $(if ($off -eq 1) { 'is' } else { 'are' }) off or report-only, so $(if ($off -eq 1) { 'it is' } else { 'they are' }) not counted." } else { '' }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $on.Count 'enabled policy' 'enabled policies') $(if ($on.Count -eq 1) { 'sets' } else { 'set' }) session controls, so $(if ($on.Count -eq 1) { 'it decides' } else { 'they decide' }) how long users stay signed in.$offText" -Table $rows -AffectedObjects $withControls -AffectedObjectType ConditionalAccess -Evidence $slim

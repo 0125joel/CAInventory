@@ -25,14 +25,14 @@ function Test-MpCAInvDevice09 {
         }
         foreach ($protection in $protections) {
             if ($null -eq (Get-CAInvProperty $protection 'isAssigned')) {
-                return Complete-CAInvTest -Investigate -Summary 'At least one app protection policy does not report whether it is assigned, so the check cannot tell if users are covered.' -Table $rows -Expected 'Every app protection policy reports its assignment state.'
+                return Complete-CAInvTest -Skipped -SkipReason 'Assignment state not returned' -Summary 'At least one app protection policy does not report whether it is assigned, so the check cannot tell if users are covered.' -Table $rows
             }
         }
         $assigned = @($protections | Where-Object { $_.isAssigned -eq $true })
         $unassigned = @($protections | Where-Object { $_.isAssigned -eq $false })
         $unknownApps = @($assigned | Where-Object { $null -eq (Get-CAInvProperty $_ 'deployedAppCount' $null) })
         if ($unknownApps.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $unknownApps.Count 'assigned app protection policy' 'assigned app protection policies') $(if ($unknownApps.Count -eq 1) { 'does' } else { 'do' }) not report how many apps it is deployed to, so the check cannot tell if it protects anything." -Table $rows -Expected 'Every assigned app protection policy reports its deployed apps; open it in Intune and check the app list.' -Evidence $evidence
+            return Complete-CAInvTest -Skipped -SkipReason 'Deployed apps not returned' -Summary "$(Format-CAInvCount $unknownApps.Count 'assigned app protection policy' 'assigned app protection policies') $(if ($unknownApps.Count -eq 1) { 'does' } else { 'do' }) not report how many apps it is deployed to, so the check cannot tell if it protects anything." -Table $rows -Evidence $evidence
         }
         $empty = @($assigned | Where-Object { [int](Get-CAInvProperty $_ 'deployedAppCount' 0) -le 0 })
         if ($mam.Count -gt 0 -and ($assigned.Count -eq 0 -or $empty.Count -gt 0)) {
@@ -41,9 +41,10 @@ function Test-MpCAInvDevice09 {
         }
         if ($unassigned.Count -gt 0 -or $empty.Count -gt 0) {
             $problem = [System.Collections.Generic.List[string]]::new()
+            if ($assigned.Count -gt $empty.Count) { $problem.Add("$(Format-CAInvCount ($assigned.Count - $empty.Count) 'app protection policy is' 'app protection policies are') assigned with apps deployed") }
             if ($unassigned.Count -gt 0) { $problem.Add("$(Format-CAInvCount $unassigned.Count 'app protection policy is' 'app protection policies are') not assigned") }
             if ($empty.Count -gt 0) { $problem.Add("$(Format-CAInvCount $empty.Count 'assigned policy has' 'assigned policies have') no deployed apps") }
-            return Complete-CAInvTest -Investigate -Summary "$($problem -join ' and '). A policy that is not assigned, or has no apps, protects nobody." -Table $rows -Expected 'Every app protection policy is assigned and has apps deployed, or you have decided to remove the ones you do not use.' -Evidence $evidence
+            return Complete-CAInvTest -Passed $true -Summary "$($problem -join '; '). A policy that is not assigned, or has no apps, protects nobody$(if ($mam.Count -eq 0) { ', but no Conditional Access policy that is on or in report-only requires app protection' })." -Table $rows -Evidence $evidence
         }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $assigned.Count 'app protection policy' 'app protection policies') $(if ($assigned.Count -eq 1) { 'is' } else { 'are' }) assigned and $(if ($assigned.Count -eq 1) { 'has' } else { 'have' }) apps deployed." -Table $rows -Evidence $evidence
     }

@@ -6,11 +6,11 @@ function Test-MpCAInvEvidence01 {
     try {
         $signins = @(Read-CAInvSignIn)
         if ($signins.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'No interactive sign-ins were returned, so there is nothing to summarize.' -Expected 'Interactive sign-ins are returned for the lookback window. Check the permissions and the sign-in log retention.'
+            return Complete-CAInvTest -Skipped -SkipReason 'No sign-ins returned' -Summary 'No interactive sign-ins were returned, so there is nothing to summarize.'
         }
         $missing = @($signins | Where-Object { $null -eq (Get-CAInvProperty $_ 'status.errorCode') })
         if ($missing.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $missing) 'sign-in') $(if ((Measure-CAInvSignIn $missing) -eq 1) { 'has' } else { 'have' }) no status code, so failed sign-ins cannot be counted reliably." -Expected 'Every sign-in has a status code.'
+            return Complete-CAInvTest -Skipped -SkipReason 'Status codes missing' -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $missing) 'sign-in') $(if ((Measure-CAInvSignIn $missing) -eq 1) { 'has' } else { 'have' }) no status code, so failed sign-ins cannot be counted reliably."
         }
         $failed = @($signins | Where-Object { (Get-CAInvProperty $_ 'status.errorCode') -ne 0 })
         $applied = @($signins | Where-Object {

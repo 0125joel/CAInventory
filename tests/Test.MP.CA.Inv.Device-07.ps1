@@ -8,7 +8,7 @@ function Test-MpCAInvDevice07 {
         if ($settings.Count -ne 1) { throw 'Device registration did not return exactly one policy.' }
         $mfa = [string](Get-CAInvProperty $settings[0] 'multiFactorAuthConfiguration' '')
         if ($mfa -notin @('required', 'notRequired')) {
-            return Complete-CAInvTest -Investigate -Summary "The device registration MFA setting is missing or has an unexpected value: '$mfa'." -Expected "The device registration policy returns 'required' or 'notRequired' for its MFA setting."
+            return Complete-CAInvTest -Skipped -SkipReason 'Unknown setting value' -Summary "The device registration MFA setting is missing or has an unexpected value: '$mfa'."
         }
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $registration = @($policies | Where-Object {
@@ -31,7 +31,7 @@ function Test-MpCAInvDevice07 {
 
         # Microsoft requires the legacy setting to be off when a CA policy handles device registration.
         if ($registration.Count -gt 0 -and $mfa -eq 'required') {
-            return Complete-CAInvTest -Investigate -Summary 'The legacy MFA setting for device registration is on while an enabled Conditional Access policy also covers the Register or join devices user action. Microsoft requires the legacy setting to be off in that case.' -Table $rows -Expected 'MFA for device registration is enforced in one place: the legacy setting off and the CA policy on, or the other way round.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $registration
+            return Complete-CAInvTest -Passed $false -Summary 'The legacy MFA setting for device registration is on while an enabled Conditional Access policy also covers the Register or join devices user action. Microsoft requires the legacy setting to be off in that case; otherwise the policy is not properly enforced.' -Table $rows -Expected 'MFA for device registration is enforced in one place: the legacy setting off and the CA policy on, or the other way round.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $registration
         }
 
         if ($null -ne $quota -and [int]$quota -gt 10) {

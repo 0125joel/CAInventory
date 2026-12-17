@@ -4,7 +4,8 @@ Checks whether the guest role level is set to the most restricted level (Restric
 
 **How to read the result**
 - **Passed:** The authorization policy uses the most restricted guest role identifier.
-- **Investigate:** The guest role is another value (confirm the extra directory visibility is intended).
+- **Failed:** Guests have the same access as members, which neither accepts.
+- **Investigate:** The guest role is Limited. CIS 5.1.6.2 accepts that; Microsoft's Zero Trust Assessment (test 21792) asks for Restricted.
 - **Skipped:** No guests are returned. Also when the policy cannot be read.
 
 **Needs:** Graph `users` and `policies/authorizationPolicy` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

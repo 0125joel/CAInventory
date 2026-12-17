@@ -3,12 +3,12 @@ Since MFA became mandatory for the admin portals, an emergency account is no lon
 **Review question:** Does this emergency account have a method that works during an outage?
 
 **How to read the result**
-- **Passed:** every configured emergency account has a registered method with catalog weight 5 and `mfaStrength` true, and no two accounts have an identical strong-method set.
-- **Investigate:** an account has only an ambiguous method (for example certificate MFA), or accounts share the same strong-method set.
+- **Passed:** every configured emergency account has a phishing-resistant method. A certificate counts when the tenant treats every certificate as multifactor. The result says when accounts rely on the same methods.
+- **Investigate:** an account has only a certificate, and the tenant has rules that decide per certificate whether it is multifactor.
 - **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when the method map or a registration report is unavailable, and no other account has a proven gap.
-- **Failed:** an account has neither a catalog-mapped phishing-resistant MFA method nor an ambiguous one.
+- **Failed:** an account has no phishing-resistant method, or only a certificate while the tenant treats certificates as single-factor.
 
-**Needs:** Graph (`users/{id}`, `reports/authenticationMethods/userRegistrationDetails/{id}`) and the shipped method-strength map. Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+**Needs:** Graph (`users/{id}`, `reports/authenticationMethods/userRegistrationDetails/{id}`, and `policies/authenticationMethodsPolicy` when an account has a certificate) and the shipped method-strength map. Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
 
 **Not proven:** registered capability only, not key custody or regular-admin method diversity. A Temporary Access Pass is for bootstrapping only and single-factor certificates do not qualify. Registration reports have latency and cannot show key-vendor diversity; compare emergency methods with the methods of regular admins by hand.
 

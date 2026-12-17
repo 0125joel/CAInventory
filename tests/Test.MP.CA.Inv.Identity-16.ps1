@@ -15,6 +15,10 @@ function Test-MpCAInvIdentity16 {
             default { [string]$policies[0].guestUserRoleId }
         }
         $rows = @([pscustomobject]@{ Setting = 'Guest user access'; Value = $level })
+        # CIS 5.1.6.2 accepts Limited and Restricted; Microsoft's Zero Trust Assessment only Restricted. Neither accepts member access.
+        if ($policies[0].guestUserRoleId -eq 'a0b1b346-4d3e-4e8b-98f8-753987be4970') {
+            return Complete-CAInvTest -Passed $false -Summary 'Guests have the same access to your directory as members.' -Table $rows -Expected 'Guest user access is Restricted, or at least Limited (CIS Microsoft 365 Foundations Benchmark v7.0.0, 5.1.6.2). Change it under External Identities, External collaboration settings.' -Evidence $policies
+        }
         if ($policies[0].guestUserRoleId -ne '2af84b1e-32c8-42b7-82bc-daa82404023b') {
             return Complete-CAInvTest -Investigate -Summary 'Guests are not set to the most restricted access level, so they can see more of your directory than they need.' -Table $rows -Expected 'Guest user access is set to Restricted, unless the extra directory visibility is intended. Change it under External Identities, External collaboration settings.' -Evidence $policies
         }

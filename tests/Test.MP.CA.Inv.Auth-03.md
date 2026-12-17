@@ -4,7 +4,7 @@ A Temporary Access Pass is a temporary code that lets someone without a register
 
 **How to read the result**
 - **Passed:** The Temporary Access Pass configuration is on. The result shows its default and longest lifetime, whether a code works once, and who it targets.
-- **Investigate:** Temporary Access Pass is missing or not enabled.
+- **Failed:** Temporary Access Pass is missing or not enabled. Microsoft's Zero Trust Assessment asks for it as well (test 21845).
 - **Skipped:** No method configurations were returned. Also when the policy could not be read.
 
 **Needs:** Graph `policies/authenticationMethodsPolicy` (beta: v1.0 leaves out hardware OATH tokens, password and federated identity credentials); optional setting `CAInventory.TenantId`.

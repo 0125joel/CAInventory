@@ -8,9 +8,15 @@ function Test-MpCAInvCondition08 {
         $deprecated = @($policies | Where-Object {
             $_.state -ne 'disabled' -and @(Get-CAInvProperty $_ 'grantControls.builtInControls' @()) -contains 'approvedApplication'
         })
+        # Microsoft's migration step: approved client app OR app protection policy. A policy with only the old control is not migrated.
+        $migrated = @($deprecated | Where-Object { [string](Get-CAInvProperty $_ 'grantControls.operator' '') -eq 'OR' -and 'compliantApplication' -in @(Get-CAInvProperty $_ 'grantControls.builtInControls' @()) })
+        $deprecated = @($deprecated | Where-Object { $_ -notin $migrated })
         if ($deprecated.Count -gt 0) {
             $rows = @($deprecated | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $deprecated.Count 'policy' 'policies') that $(if ($deprecated.Count -eq 1) { 'is' } else { 'are' }) not off $(if ($deprecated.Count -eq 1) { 'uses' } else { 'use' }) the approved client app control, which Microsoft is retiring. Move to the app protection policy control." -Table $rows -Expected 'No policy relies on the approved client app control. Require an app protection policy instead.' -AffectedObjects $deprecated -AffectedObjectType ConditionalAccess -Evidence $deprecated
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $deprecated.Count 'policy' 'policies') that $(if ($deprecated.Count -eq 1) { 'is' } else { 'are' }) not off $(if ($deprecated.Count -eq 1) { 'uses' } else { 'use' }) the approved client app control without the app protection policy as an alternative. Microsoft retired that control on June 30, 2026: such a policy still works, but can no longer be edited." -Table $rows -Expected 'No policy relies on the approved client app control. Create a policy that requires an app protection policy instead, and turn off the old one.' -AffectedObjects $deprecated -AffectedObjectType ConditionalAccess -Evidence $deprecated
+        }
+        if ($migrated.Count -gt 0) {
+            return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $migrated.Count 'policy' 'policies') still $(if ($migrated.Count -eq 1) { 'accepts' } else { 'accept' }) an approved client app, but also an app protection policy, which is the migration step Microsoft asks for." -Table @($migrated | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ }) -Evidence $migrated
         }
         Complete-CAInvTest -Passed $true -Summary 'No policy that is on or in report-only uses the approved client app control, which Microsoft is retiring.'
     }

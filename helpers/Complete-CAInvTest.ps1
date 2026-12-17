@@ -253,6 +253,7 @@ function Invoke-CAInvRolloutCheck {
         'Emergency-07' { Test-MpCAInvEmergency07 }
         'Evidence-07' { Test-MpCAInvEvidence07 }
         'Evidence-09' { Test-MpCAInvEvidence09 }
+        'Foundation-01' { Test-MpCAInvFoundation01 }
         'Foundation-04' { Test-MpCAInvFoundation04 }
         'Foundation-05' { Test-MpCAInvFoundation05 }
         'Foundation-07' { Test-MpCAInvFoundation07 }

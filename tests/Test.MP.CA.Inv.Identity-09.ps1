@@ -50,7 +50,7 @@ function Test-MpCAInvIdentity09 {
         $spText = if ($spCount) { " $(Format-CAInvCount $spCount 'service principal') also $(if ($spCount -eq 1) { 'holds the role and is' } else { 'hold the role and are' }) not counted." } else { '' }
         $summary = "$(Format-CAInvCount $userIds.Count 'user') $(if ($userIds.Count -eq 1) { 'holds' } else { 'hold' }) the Global Administrator role, counting permanent, active time-bound and eligible assignments, directly or through a group. Microsoft recommends fewer than five.$spText"
         $expected = 'Fewer than five people hold the Global Administrator role, counting active and eligible assignments together.'
-        if ($userIds.Count -eq 0) { return Complete-CAInvTest -Investigate -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Expected $expected -Evidence $ga }
+        if ($userIds.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No users with the role' -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Evidence $ga }
         if ($userIds.Count -ge 5) { return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga }
         Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga
     }

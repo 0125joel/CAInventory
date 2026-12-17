@@ -2,8 +2,7 @@ Summarizes the sign-ins within the window: total, failed, and with CA applied. T
 
 **How to read the result**
 - **Passed:** interactive sign-ins were returned for the window and every one has a status code.
-- **Investigate:** no sign-ins were returned, or some sign-ins lack a status code.
-- **Skipped:** The lookback setting is outside 1 to 90 or a Graph read fails.
+- **Skipped:** The lookback setting is outside 1 to 90 or a Graph read fails. Also when no sign-ins were returned, or some lack a status code.
 
 **Needs:** Graph (`auditLogs/signIns`). Maester setting `CAInventory.LookbackDays` (default 90); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
 

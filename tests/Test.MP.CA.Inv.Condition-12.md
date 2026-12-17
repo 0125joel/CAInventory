@@ -5,8 +5,7 @@ Checks whether the compliant network condition (Global Secure Access) is enabled
 **How to read the result**
 - **Passed:** a compliant network location exists and Global Secure Access signaling for Conditional Access (`signalingStatus`) is `enabled`. The table adds, as context, the enabled policies that include or exclude the compliant network location; that list does not change the verdict.
 - **Failed:** a compliant network location exists, but `signalingStatus` is `disabled`.
-- **Skipped:** no compliant-network named location exists. Also when data cannot be read.
-- **Investigate:** a compliant-network location exists, but the Global Secure Access settings return no `signalingStatus` or a value other than `enabled` or `disabled`.
+- **Skipped:** no compliant-network named location exists. Also when data cannot be read. Also when the Global Secure Access settings return no `signalingStatus`, or a value other than `enabled` or `disabled`.
 
 **Needs:** Graph `identity/conditionalAccess/namedLocations` (beta: the compliant network location is a beta-only type), `networkAccess/settings/conditionalAccess` (beta, `signalingStatus`) and `identity/conditionalAccess/policies` (beta, for the context list); `CAInventory.TenantId` (optional, checked against the connected tenant).
 

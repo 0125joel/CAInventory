@@ -154,10 +154,13 @@ function Test-CAInvAppProtectionAudience {
     }
     $missingGroups = [System.Collections.Generic.List[string]]::new()
     $knownUsers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $target = Get-CAInvUserIdSet -TenantUsers $TenantUsers -IncludeUsers $users -IncludeGroups $groups `
-        -ExcludeUsers @(Get-CAInvProperty $Policy 'conditions.users.excludeUsers' @()) `
+    # Conditional Access sees the users that actively hold the role.
+    $roleUsersIn = @($rolesIn | Where-Object { $_ } | ForEach-Object { Get-CAInvRoleHolderIds -RoleId $_ })
+    $roleUsersOut = @($rolesOut | Where-Object { $_ } | ForEach-Object { Get-CAInvRoleHolderIds -RoleId $_ })
+    $target = Get-CAInvUserIdSet -TenantUsers $TenantUsers -IncludeUsers @($users + $roleUsersIn | Where-Object { $_ }) -IncludeGroups $groups `
+        -ExcludeUsers @(@(Get-CAInvProperty $Policy 'conditions.users.excludeUsers' @()) + $roleUsersOut | Where-Object { $_ }) `
         -ExcludeGroups @(Get-CAInvProperty $Policy 'conditions.users.excludeGroups' @()) `
-        -IncludeRoles $rolesIn -ExcludeRoles $rolesOut -MissingGroups $missingGroups -KnownUserIds $knownUsers
+        -MissingGroups $missingGroups -KnownUserIds $knownUsers
 
     $covered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($protection in $Protections) {
@@ -204,6 +207,5 @@ function Test-CAInvAppProtectionAudience {
     [pscustomobject]@{
         Uncovered=$uncovered; TargetCount=$target.Count
         GuestAmbiguousCount=$guestAmbiguous.Count; MissingGroups=@($missingGroups)
-        HasRoleTarget=($rolesIn.Count -gt 0 -or $rolesOut.Count -gt 0)
     }
 }
