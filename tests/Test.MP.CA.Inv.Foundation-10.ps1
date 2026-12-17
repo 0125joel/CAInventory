@@ -28,44 +28,47 @@ function Test-MpCAInvFoundation10 {
             $policy
         })
         $accounts = if ($restricting.Count -gt 0) { @(Read-CAInvEmergencyAccount) } else { @() }
-        $groupIds = @(foreach ($policy in $restricting) {
-            Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @()
-            Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @()
-        })
-        $members = Read-CAInvIdentityMembership -GroupIds $groupIds
+        $excludedBy = @{}
+        foreach ($policy in $restricting) { $excludedBy[[string]$policy.id] = Get-CAInvPolicyExcludedId -Policy $policy }
         # A policy that does not include the account (agents, guests, workload identities, another group) can never block it.
+        $unread = [System.Collections.Generic.List[string]]::new()
         $scope = @{}
-        foreach ($account in $accounts) {
-            $scope[$account.id] = @($restricting | Where-Object { Test-CAInvPolicyIncludesUser -Policy $_ -UserId $account.id -Membership $members })
-        }
-        $notApplicable = ($accounts.Count -gt 0 -and @($accounts | Where-Object { @($scope[$_.id]).Count -gt 0 }).Count -eq 0)
         $exposure = @(foreach ($account in $accounts) {
-            foreach ($policy in $scope[$account.id]) {
-                if ($account.id -in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @())) { continue }
-                $excluded = $false
-                foreach ($id in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())) {
-                    if ($account.id -in $members[$id]) { $excluded = $true; break }
+            $scope[$account.id] = [System.Collections.Generic.List[object]]::new()
+            foreach ($policy in $restricting) {
+                try {
+                    if (-not (Test-CAInvPolicyIncludesUser -Policy $policy -UserId $account.id)) { continue }
+                    $scope[$account.id].Add($policy)
+                    $excludedIds = $excludedBy[[string]$policy.id]
+                    if ($excludedIds.Ids.Contains([string]$account.id)) { continue }
+                    if ($excludedIds.Unread) { throw $excludedIds.Unread }
+                    [pscustomobject]@{
+                        User=$account.userPrincipalName; Policy=$policy.displayName
+                        State=$policy.state
+                    }
                 }
-                foreach ($roleId in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ })) {
-                    if ($excluded) { break }
-                    if ($account.id -in @(Get-CAInvRoleHolderIds -RoleId $roleId)) { $excluded = $true }
-                }
-                if ($excluded) { continue }
-                [pscustomobject]@{
-                    User=$account.userPrincipalName; Policy=$policy.displayName
-                    State=$policy.state
+                catch {
+                    if (-not (Test-CAInvReadError $_)) { throw }
+                    $unread.Add($_.Exception.Message)
                 }
             }
         })
+        $notApplicable = ($accounts.Count -gt 0 -and @($accounts | Where-Object { @($scope[$_.id]).Count -gt 0 }).Count -eq 0)
         $evidence = @([pscustomobject]@{ Inventory=$managed; EmergencyExposure=$exposure })
         $definite = @($exposure)
-        if ($definite.Count -gt 0) {
-            $rows = @($definite | Sort-Object Policy, User | ForEach-Object { [pscustomobject]@{ 'Emergency account' = $_.User; Policy = $_.Policy; Problem = $(if ($_.State -eq 'enabled') { 'Not excluded' } else { 'Not excluded; report-only now, but Microsoft can switch it on' }) } })
-            $policyNames = @($definite | ForEach-Object { $_.Policy } | Select-Object -Unique)
+        $enabledGaps = @($definite | Where-Object { $_.State -eq 'enabled' })
+        $waitingGaps = @($definite | Where-Object { $_.State -ne 'enabled' })
+        $waitingPolicies = @($waitingGaps | ForEach-Object { $_.Policy } | Select-Object -Unique)
+        $waitingAccounts = @($waitingGaps | ForEach-Object { $_.User } | Select-Object -Unique)
+        $waitingNote = if ($waitingGaps.Count -gt 0) { "$(Format-CAInvCount $waitingAccounts.Count 'emergency account') $(if ($waitingAccounts.Count -eq 1) { 'is' } else { 'are' }) not excluded from $(Format-CAInvCount $waitingPolicies.Count 'Microsoft-managed policy' 'Microsoft-managed policies') that $(if ($waitingPolicies.Count -eq 1) { 'is' } else { 'are' }) still in report-only; exclude $(if ($waitingAccounts.Count -eq 1) { 'it' } else { 'them' }) before Microsoft switches $(if ($waitingPolicies.Count -eq 1) { 'it' } else { 'them' }) on." } else { '' }
+        $gapRows = @($definite | Sort-Object Policy, User | ForEach-Object { [pscustomobject]@{ 'Emergency account' = $_.User; Policy = $_.Policy; Problem = $(if ($_.State -eq 'enabled') { 'Not excluded' } else { 'Not excluded; report-only now, but Microsoft can switch it on' }) } })
+        if ($enabledGaps.Count -gt 0) {
+            $policyNames = @($enabledGaps | ForEach-Object { $_.Policy } | Select-Object -Unique)
             $affected = @($restricting | Where-Object { $_.displayName -in $policyNames })
-            $accountCount = @($definite | ForEach-Object { $_.User } | Select-Object -Unique).Count
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $accountCount 'emergency account') $(if ($accountCount -eq 1) { 'is' } else { 'are' }) not excluded from $(Format-CAInvCount $policyNames.Count 'policy' 'policies') that $(if ($policyNames.Count -eq 1) { 'is' } else { 'are' }) on or can be switched on by Microsoft, so a sign-in restriction can lock them out." -Table $rows -Expected 'Every emergency account is excluded, directly or through a group, from each enabled Microsoft-managed policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
+            $accountCount = @($enabledGaps | ForEach-Object { $_.User } | Select-Object -Unique).Count
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $accountCount 'emergency account') $(if ($accountCount -eq 1) { 'is' } else { 'are' }) not excluded from $(Format-CAInvCount $policyNames.Count 'policy' 'policies') that $(if ($policyNames.Count -eq 1) { 'is' } else { 'are' }) on, so a sign-in restriction can lock them out.$(if ($waitingNote) { " $waitingNote" })$(Format-CAInvUnreadNote -Reasons $unread -Singular 'policy check')" -Table $gapRows -Expected 'Every emergency account is excluded, directly, through a role or through a group, from each enabled Microsoft-managed policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
         }
+        if ($unread.Count -gt 0) { throw $unread[0] }
         $reportOnly = @($managed | Where-Object { $_.Policy.state -eq 'enabledForReportingButNotEnforced' })
         $noAccounts = ($restricting.Count -gt 0 -and $accounts.Count -eq 0)
         $rows = @($managed | Sort-Object { $_.Policy.displayName } | ForEach-Object {
@@ -85,7 +88,7 @@ function Test-MpCAInvFoundation10 {
         if ($notApplicable) {
             return Complete-CAInvTest -Skipped -SkipReason 'No managed policy includes the emergency accounts' -Summary "None of the $(Format-CAInvCount $restricting.Count 'policy' 'policies') named like Microsoft-managed or Baseline security mode that $(if ($restricting.Count -eq 1) { 'restricts' } else { 'restrict' }) sign-in includes an emergency account (they target other users or groups, guests, or agent or workload identities), so there is no exclusion to check." -Table $rows
         }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $managed.Count 'policy' 'policies') $(if ($managed.Count -eq 1) { 'is' } else { 'are' }) named like Microsoft-managed or Baseline security mode, and the ones that restrict sign-in for your emergency accounts, now or once Microsoft switches them on, exclude them.$reportNote" -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $managed.Count 'policy' 'policies') $(if ($managed.Count -eq 1) { 'is' } else { 'are' }) named like Microsoft-managed or Baseline security mode, $(if ($waitingGaps.Count -gt 0) { 'and the ones that are on and restrict sign-in for your emergency accounts exclude them.' } else { 'and the ones that restrict sign-in for your emergency accounts, now or once Microsoft switches them on, exclude them.' })$(if ($waitingNote) { " $waitingNote" })$reportNote" -Table $(if ($waitingGaps.Count -gt 0) { $gapRows } else { $rows }) -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Managed-policy inventory/exclusion assessment incomplete: $($_.Exception.Message)" }
 }

@@ -260,8 +260,8 @@ function Get-CAInvUserCoverage {
     user they are named, using only groups already read for -Policies. -Roles maps user ids to their admin roles and
     adds a Roles column. -GuestTypeColumn adds a first column with the guest type of each user.
     .OUTPUTS
-    Verdict, Total, Covered, Rows (uncovered, unknown, allowed users and deleted groups), Evidence, Summary (for
-    Failed and Investigate), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
+    Verdict (Passed, Failed or Skipped), Total, Covered, Rows (uncovered, unknown, allowed users and deleted groups),
+    Evidence, Summary (for Failed and Skipped), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
     Uncovered, Unknown, Allowed and Gone (the deleted group ids).
     #>
     [CmdletBinding()]
@@ -304,6 +304,8 @@ function Get-CAInvUserCoverage {
     }
 
     $emergencyConfigured = $false
+    $syncError = ''
+    $candidatesError = ''
     if ($open.Count -gt 0) {
         $syncRole = 'd29b2b05-8046-44ba-8758-1e26182fcf32'
         try {
@@ -312,7 +314,8 @@ function Get-CAInvUserCoverage {
         }
         catch {
             if (-not (Test-CAInvReadError $_)) { throw }
-            Write-Verbose "Directory Synchronization Accounts holders could not be read: $($_.Exception.Message)"
+            $syncError = [string]$_.Exception.Message
+            Write-Verbose "Directory Synchronization Accounts holders could not be read: $syncError"
             foreach ($item in @($open | Where-Object Status -eq 'Uncovered')) { $item.Status = 'Unknown'; $item.Unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'sync'; Id = $syncRole } }
         }
         if (@($open | Where-Object { $_.Status -in @('Uncovered', 'Unknown') }).Count -gt 0) {
@@ -328,7 +331,8 @@ function Get-CAInvUserCoverage {
         try { $candidates = @(Get-CAInvEmergencyCandidateId) }
         catch {
             if (-not (Test-CAInvReadError $_)) { throw }
-            Write-Verbose "The Global Administrators could not be read: $($_.Exception.Message)"
+            $candidatesError = [string]$_.Exception.Message
+            Write-Verbose "The Global Administrators could not be read: $candidatesError"
             $candidates = @($open | ForEach-Object Id)
         }
     }
@@ -428,7 +432,8 @@ function Get-CAInvUserCoverage {
         $parts.Add("$(Format-CAInvCount $uncovered.Count 'user') $isAre not covered$(if ($emergencyConfigured) { ' and not an emergency account' }): $names.")
         if (-not $emergencyConfigured) {
             $who = if ($maybe.Count -eq $uncovered.Count) { $(if ($maybe.Count -eq 1) { 'this is an emergency account' } else { 'these are emergency accounts' }) } else { "$($maybe.Count) of them $(if ($maybe.Count -eq 1) { 'is an emergency account' } else { 'are emergency accounts' })" }
-            $parts.Add("No emergency accounts are configured$(if ($maybe.Count -gt 0) { ", so it cannot be told whether $who" }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.")
+            if ($candidatesError) { $parts.Add("The Global Administrators could not be read ($candidatesError), so it cannot be told whether one of these users is an emergency account. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.") }
+            else { $parts.Add("No emergency accounts are configured$(if ($maybe.Count -gt 0) { ", so it cannot be told whether $who" }). Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.") }
         }
         $byNarrowed = @($uncovered | Where-Object { @($_.Narrowed).Count -gt 0 })
         if ($byNarrowed.Count -gt 0) {
@@ -437,18 +442,15 @@ function Get-CAInvUserCoverage {
     }
     if ($unknownItems.Count -gt 0) {
         $reasons = @($unknownItems | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique | ForEach-Object {
-                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'tenant' { 'external tenants' } 'sync' { 'Directory Synchronization Accounts holders' } }
+                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'tenant' { 'the home tenant of external users' } 'sync' { "Directory Synchronization Accounts holders$(if ($syncError) { " ($syncError)" })" } }
             })
         $parts.Add("For $(Format-CAInvCount $unknownItems.Count 'user') it is not known whether $(if ($unknownItems.Count -eq 1) { 'the user is' } else { 'they are' }) covered, because $($reasons -join ' and ') could not be read.")
     }
     if ($open.Count -gt 50) { $parts.Add("The table shows the first 50 of $($open.Count).") }
 
-    # Only a failed read stands between these users and a verdict: not measured, so Skipped. A policy for specific
-    # external tenants ('tenant') is something a person can look up, so that stays Investigate.
-    $unreadOnly = $unknownItems.Count -gt 0 -and @($unknownItems | Where-Object { $_.Unknown.Via -eq 'tenant' }).Count -eq 0
+    # Only a read that failed, or a home tenant that cannot be read, stands between these users and a verdict: not measured, so Skipped.
     $proven = @($uncovered | Where-Object { $emergencyConfigured -or $_.Id -notin $candidates })
     $verdict = if ($proven.Count -gt 0) { 'Failed' }
-        elseif ($unknownItems.Count -gt 0 -and -not $unreadOnly) { 'Investigate' }
         elseif ($uncovered.Count -gt 0 -or $unknownItems.Count -gt 0) { 'Skipped' }
         else { 'Passed' }
     $goneText = if ($gone.Count -gt 0) { " $(Format-CAInvCount $gone.Count 'group') that a policy uses no longer $(if ($gone.Count -eq 1) { 'exists' } else { 'exist' }) and $(if ($gone.Count -eq 1) { 'includes or excludes' } else { 'include or exclude' }) nobody (see MP.CA.Inv.Foundation-05)." } else { '' }
@@ -474,7 +476,7 @@ function Get-CAInvUserCoverage {
 function Complete-CAInvUserCoverage {
     <#
     .SYNOPSIS
-    Completes a check as Failed, Investigate or Skipped from a Get-CAInvUserCoverage result that did not pass.
+    Completes a check as Failed or Skipped from a Get-CAInvUserCoverage result that did not pass.
     #>
     [CmdletBinding()]
     param(
@@ -488,9 +490,6 @@ function Complete-CAInvUserCoverage {
     if ($Coverage.Verdict -eq 'Skipped') {
         # The lead states a gap, which nothing proved here.
         return Complete-CAInvTest -Skipped -Summary "Coverage could not be fully measured. $($Coverage.Summary)" -Table $Coverage.Rows -MaxRows 60 -Evidence $Coverage.Evidence
-    }
-    if ($Coverage.Verdict -eq 'Investigate') {
-        return Complete-CAInvTest -Investigate -Summary $summary -Table $Coverage.Rows -MaxRows 60 -Expected $Expected -AffectedObjects $policies -AffectedObjectType ConditionalAccess -Evidence $Coverage.Evidence
     }
     Complete-CAInvTest -Passed $false -Summary $summary -Table $Coverage.Rows -MaxRows 60 -Expected $Expected -AffectedObjects $policies -AffectedObjectType ConditionalAccess -Evidence $Coverage.Evidence
 }

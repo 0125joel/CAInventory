@@ -7,9 +7,10 @@ function Test-MpCAInvFoundation14 {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $organizations = @(Read-CAInvGraph -Uri 'organization?$select=id' -ApiVersion v1.0)
         if ($organizations.Count -ne 1) { throw 'Tenant identity unavailable.' }
+        # Only an appId can be looked up. A keyword such as Office365 or MicrosoftAdminPortals is Microsoft's own.
         $appIds = @(@(foreach ($policy in $policies) {
             Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @()
-        }) | Where-Object { $_ -and $_ -ne 'Office365' } | Select-Object -Unique)
+        }) | Where-Object { $_ -match '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$' } | Select-Object -Unique)
         # An item that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
         $absent = [System.Collections.Generic.List[string]]::new()

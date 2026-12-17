@@ -2,8 +2,8 @@ Cross-checks the users within an enabled 'All users' CA policy (minus explicit e
 
 **How to read the result**
 - **Passed:** Every enabled member in enabled all-users CA scope, excluding sync identities and confirmed exclusions, is MFA-capable.
-- **Failed:** A member is not MFA-capable. CIS Microsoft 365 Foundations Benchmark 5.2.3.4 counts every member, so dormant accounts count too; the table lists the ones that signed in last first, over a 90-day window. The same result names members without registration data.
-- **Skipped:** No enabled all-users policy exists. Also when registration data is missing for a member and nobody is proven not to be MFA-capable, or when data cannot be read.
+- **Failed:** A member is not MFA-capable. CIS Microsoft 365 Foundations Benchmark 5.2.3.4 counts every member, so dormant accounts count too; the table lists the ones that signed in last first, over a 90-day window. The result also says how many of them signed in during the last 90 days, and names members without registration data. A group or role exclusion that could not be read does not hide a member who is proven not to be MFA-capable; the result says how many members could not be checked.
+- **Skipped:** No enabled all-users policy exists. Also when registration data is missing for a member and nobody is proven not to be MFA-capable, or when data cannot be read and no member is proven.
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `users`, directory role definitions, active and eligible role schedule instances, `reports/authenticationMethods/userRegistrationDetails`, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

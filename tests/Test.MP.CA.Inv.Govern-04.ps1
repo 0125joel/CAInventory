@@ -46,19 +46,19 @@ function Test-MpCAInvGovern04 {
             $rows = @($review | Sort-Object Date | ForEach-Object {
                 $item = $_
                 $gaps = @($item.RelatedCheckIds | Where-Object { $verdicts[$_].Status -eq 'Gap' })
-                $decided = @($item.RelatedCheckIds | Where-Object { $verdicts[$_].Status -in @('Gap', 'Ready') })
+                $undecided = @($item.RelatedCheckIds | Where-Object { $verdicts[$_].Status -notin @('Gap', 'Ready') })
                 [pscustomobject]@{
                     Date = $item.Date
                     Change = $item.Label
-                    'Affects you' = $(if ($gaps.Count -gt 0) { "Yes: $($gaps -join ', ') failed" } elseif ($decided.Count -gt 0) { 'No related check failed' } else { 'Not known: no related check gave a verdict' })
+                    'Related check failed' = $(if ($gaps.Count -gt 0) { "Yes: $($gaps -join ', ')" } elseif ($undecided.Count -gt 0) { "Not known: $($undecided -join ', ') gave no verdict" } else { 'No' })
                     'Related checks' = $item.RelatedCheckIds
                     Days = $(if ($item.DaysFromToday -lt 0) { "Passed $(Format-CAInvCount (-$item.DaysFromToday) 'day') ago" } elseif ($item.DaysFromToday -eq 0) { 'Today' } else { "In $(Format-CAInvCount $item.DaysFromToday 'day')" })
                 }
             })
             $lead = "$(Format-CAInvCount $review.Count 'Microsoft change') $(if ($review.Count -eq 1) { 'has' } else { 'have' }) happened or happen within $warnDays days"
-            $hit = @($rows | Where-Object 'Affects you' -like 'Yes*').Count
-            $open = @($rows | Where-Object 'Affects you' -like 'Not known*').Count
-            $openNote = if ($open -gt 0) { " For $open it is not known, because no related check gave a verdict." } else { '' }
+            $hit = @($rows | Where-Object 'Related check failed' -like 'Yes*').Count
+            $open = @($rows | Where-Object 'Related check failed' -like 'Not known*').Count
+            $openNote = if ($open -gt 0) { " For $open it is not known, because a related check gave no verdict." } else { '' }
             if ($hit -gt 0) {
                 return Complete-CAInvTest -Passed $false -Summary "$lead, and for $hit of them a related check failed in this tenant.$openNote" -Table $rows -Expected 'No check that is related to a past or coming Microsoft change fails.' -Evidence $review
             }

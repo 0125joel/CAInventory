@@ -15,29 +15,29 @@ function Test-MpCAInvDevice09 {
         $android = @(Read-CAInvGraph 'deviceAppManagement/androidManagedAppProtections')
         $protections = @($ios) + @($android)
         $rows = @(
-            @($ios | ForEach-Object { [pscustomobject]@{ 'App protection policy' = [string]$_.displayName; Platform = 'iOS'; Assigned = Get-CAInvProperty $_ 'isAssigned' $false; 'Deployed apps' = Get-CAInvProperty $_ 'deployedAppCount' 0 } })
-            @($android | ForEach-Object { [pscustomobject]@{ 'App protection policy' = [string]$_.displayName; Platform = 'Android'; Assigned = Get-CAInvProperty $_ 'isAssigned' $false; 'Deployed apps' = Get-CAInvProperty $_ 'deployedAppCount' 0 } })
+            @($ios | ForEach-Object { [pscustomobject]@{ 'App protection policy' = [string]$_.displayName; Platform = 'iOS'; Assigned = $(if ($null -eq (Get-CAInvProperty $_ 'isAssigned')) { 'Not known' } else { Get-CAInvProperty $_ 'isAssigned' }); 'Deployed apps' = $(if ($null -eq (Get-CAInvProperty $_ 'deployedAppCount')) { 'Not known' } else { Get-CAInvProperty $_ 'deployedAppCount' }) } })
+            @($android | ForEach-Object { [pscustomobject]@{ 'App protection policy' = [string]$_.displayName; Platform = 'Android'; Assigned = $(if ($null -eq (Get-CAInvProperty $_ 'isAssigned')) { 'Not known' } else { Get-CAInvProperty $_ 'isAssigned' }); 'Deployed apps' = $(if ($null -eq (Get-CAInvProperty $_ 'deployedAppCount')) { 'Not known' } else { Get-CAInvProperty $_ 'deployedAppCount' }) } })
         )
-        $evidence = @($protections | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName; isAssigned = Get-CAInvProperty $_ 'isAssigned'; deployedAppCount = Get-CAInvProperty $_ 'deployedAppCount' 0 } })
+        $evidence = @($protections | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName; isAssigned = Get-CAInvProperty $_ 'isAssigned'; deployedAppCount = Get-CAInvProperty $_ 'deployedAppCount' } })
         $mamAffected = @($mam | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName } })
         if ($protections.Count -eq 0 -and $mam.Count -eq 0) {
             return Complete-CAInvTest -Skipped -Summary 'No app protection policy exists and no Conditional Access policy that is on or in report-only requires one.'
         }
-        foreach ($protection in $protections) {
-            if ($null -eq (Get-CAInvProperty $protection 'isAssigned')) {
-                return Complete-CAInvTest -Skipped -SkipReason 'Assignment state not returned' -Summary 'At least one app protection policy does not report whether it is assigned, so the check cannot tell if users are covered.' -Table $rows
-            }
+        $assigned = @($protections | Where-Object { (Get-CAInvProperty $_ 'isAssigned') -eq $true })
+        $unassigned = @($protections | Where-Object { (Get-CAInvProperty $_ 'isAssigned') -eq $false })
+        $unknownAssignment = @($protections | Where-Object { $null -eq (Get-CAInvProperty $_ 'isAssigned') })
+        # Only a count that was returned and is 0 proves an empty policy.
+        $empty = @($assigned | Where-Object { $null -ne (Get-CAInvProperty $_ 'deployedAppCount' $null) -and [int](Get-CAInvProperty $_ 'deployedAppCount' 0) -le 0 })
+        if ($mam.Count -gt 0 -and ($empty.Count -gt 0 -or ($unknownAssignment.Count -eq 0 -and $assigned.Count -eq 0))) {
+            $summary = "$(Format-CAInvCount $mam.Count 'Conditional Access policy' 'Conditional Access policies') $(if ($mam.Count -eq 1) { 'requires' } else { 'require' }) app protection, but $(if ($empty.Count -eq 0) { 'no app protection policy is assigned' } else { 'an assigned app protection policy has no deployed apps' }), so users cannot meet the grant and are blocked."
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'At least one iOS or Android app protection policy is assigned to the users and has apps deployed to it.' -AffectedObjects $mamAffected -AffectedObjectType ConditionalAccess -Evidence $evidence
         }
-        $assigned = @($protections | Where-Object { $_.isAssigned -eq $true })
-        $unassigned = @($protections | Where-Object { $_.isAssigned -eq $false })
+        if ($unknownAssignment.Count -gt 0) {
+            return Complete-CAInvTest -Skipped -SkipReason 'Assignment state not returned' -Summary 'At least one app protection policy does not report whether it is assigned, so the check cannot tell if users are covered.' -Table $rows -Evidence $evidence
+        }
         $unknownApps = @($assigned | Where-Object { $null -eq (Get-CAInvProperty $_ 'deployedAppCount' $null) })
         if ($unknownApps.Count -gt 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'Deployed apps not returned' -Summary "$(Format-CAInvCount $unknownApps.Count 'assigned app protection policy' 'assigned app protection policies') $(if ($unknownApps.Count -eq 1) { 'does' } else { 'do' }) not report how many apps it is deployed to, so the check cannot tell if it protects anything." -Table $rows -Evidence $evidence
-        }
-        $empty = @($assigned | Where-Object { [int](Get-CAInvProperty $_ 'deployedAppCount' 0) -le 0 })
-        if ($mam.Count -gt 0 -and ($assigned.Count -eq 0 -or $empty.Count -gt 0)) {
-            $summary = "$(Format-CAInvCount $mam.Count 'Conditional Access policy' 'Conditional Access policies') $(if ($mam.Count -eq 1) { 'requires' } else { 'require' }) app protection, but $(if ($assigned.Count -eq 0) { 'no app protection policy is assigned' } else { 'an assigned app protection policy has no deployed apps' }), so users cannot meet the grant and are blocked."
-            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'At least one iOS or Android app protection policy is assigned to the users and has apps deployed to it.' -AffectedObjects $mamAffected -AffectedObjectType ConditionalAccess -Evidence $evidence
         }
         if ($unassigned.Count -gt 0 -or $empty.Count -gt 0) {
             $problem = [System.Collections.Generic.List[string]]::new()

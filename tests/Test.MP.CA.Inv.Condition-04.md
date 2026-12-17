@@ -3,8 +3,7 @@ Checks whether there is an enabled CA policy that enforces Token Protection (ses
 **How to read the result**
 - **Passed:** at least one enabled policy has token protection (`secureSignInSession`) turned on.
 - **Failed:** no enabled policy has it turned on. This includes the case where the field is missing and the case where there are no policies at all.
-- **Investigate:** policies exist, but the second read for token protection returned none.
-- **Skipped:** Data cannot be read.
+- **Skipped:** Data cannot be read. Also when policies exist in v1.0, but the second read for token protection (beta) returned none.
 
 **Needs:** Graph `identity/conditionalAccess/policies` (always read from beta: the v1.0 list leaves out policies that use beta-only settings); `CAInventory.TenantId` (optional, checked against the connected tenant).
 

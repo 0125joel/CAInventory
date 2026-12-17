@@ -26,7 +26,7 @@ function Test-MpCAInvAuth08 {
             return Complete-CAInvTest -Passed $false -Summary 'The registration campaign is on, but people can snooze it as often as they like and never have to register.' -Table $rows -Expected 'The campaign requires registration after the allowed snoozes (enforceRegistrationAfterAllowedSnoozes is true).' -Evidence $campaign.Raw
         }
         if ($campaign.State -eq 'default') {
-            return Complete-CAInvTest -Passed $true -Summary 'The registration campaign is managed by Microsoft, which applies its recommended method and snooze settings and updates them.' -Table $rows -Evidence $campaign.Raw
+            return Complete-CAInvTest -Passed $true -Summary 'The registration campaign is managed by Microsoft, which sets the method and the snoozes. When it targets passkeys, people can snooze without a limit.' -Table $rows -Evidence $campaign.Raw
         }
         Complete-CAInvTest -Passed $true -Summary "The registration campaign is $($stateText.ToLowerInvariant())." -Table $rows -Evidence $campaign.Raw
     }

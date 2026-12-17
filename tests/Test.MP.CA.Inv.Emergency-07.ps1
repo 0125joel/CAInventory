@@ -30,22 +30,31 @@ function Test-MpCAInvEmergency07 {
         }
         if ($resistant.Count -eq 0) { throw 'No unambiguous phishing-resistant MFA methods defined by the catalog.' }
         # Entra decides whether a certificate counts as MFA: a tenant default, with optional rules per certificate.
+        # A method only counts while the tenant has it turned on. $null means the setting was not returned.
         $certificateMode = ''
+        $certificateState = $null
+        $passkeyState = $null
         $modeError = $null
-        if ($ambiguous.Count -gt 0) {
-            try {
-                $methodPolicy = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
-                $x509 = if ($methodPolicy.Count -eq 1) { @(@(Get-CAInvProperty $methodPolicy[0] 'authenticationMethodConfigurations' @()) | Where-Object { (Get-CAInvProperty $_ 'id' '') -eq 'X509Certificate' }) } else { @() }
-                if ($x509.Count -eq 1 -and @(Get-CAInvProperty $x509[0] 'authenticationModeConfiguration.rules' @() | Where-Object { $_ }).Count -eq 0) {
+        try {
+            $methodPolicy = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
+            $configs = if ($methodPolicy.Count -eq 1) { @(Get-CAInvProperty $methodPolicy[0] 'authenticationMethodConfigurations' @()) } else { @() }
+            $x509 = @($configs | Where-Object { (Get-CAInvProperty $_ 'id' '') -eq 'X509Certificate' })
+            $fido2 = @($configs | Where-Object { (Get-CAInvProperty $_ 'id' '') -eq 'Fido2' })
+            if ($x509.Count -eq 1) {
+                $certificateState = [string](Get-CAInvProperty $x509[0] 'state' '')
+                if (@(Get-CAInvProperty $x509[0] 'authenticationModeConfiguration.rules' @() | Where-Object { $_ }).Count -eq 0) {
                     $certificateMode = [string](Get-CAInvProperty $x509[0] 'authenticationModeConfiguration.x509CertificateAuthenticationDefaultMode' '')
                 }
             }
-            catch {
-                # Only matters for an account that has nothing but a certificate.
-                if (-not (Test-CAInvReadError $_)) { throw }
-                $modeError = $_.Exception.Message
-            }
+            if ($fido2.Count -eq 1) { $passkeyState = [string](Get-CAInvProperty $fido2[0] 'state' '') }
         }
+        catch {
+            # Only matters for an account that has nothing but a certificate or a passkey.
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $modeError = $_.Exception.Message
+        }
+        # Windows Hello and Platform Credential for macOS are not governed by the passkey setting.
+        $passkeyNames = @($resistant | Where-Object { $_ -eq 'fido2SecurityKey' -or ($_ -like 'passKey*' -and $_ -ne 'passKeyDeviceBoundWindowsHello') })
         # An item that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
         $evidence = @(foreach ($account in $accounts) {
@@ -53,13 +62,29 @@ function Test-MpCAInvEmergency07 {
                 $details = @(Read-CAInvGraph -Uri "reports/authenticationMethods/userRegistrationDetails/$($account.id)" -ApiVersion v1.0)
                 if ($details.Count -ne 1) { throw "Registration report unavailable for $($account.id)." }
                 $methods = @(Get-CAInvProperty -InputObject $details[0] -Path 'methodsRegistered' -Default @())
-                $counts = if ($certificateMode -eq 'x509CertificateMultiFactor') { @($resistant) + @($ambiguous) } else { $resistant }
-                $strong = @($methods | Where-Object { $_ -in $counts } | Sort-Object -Unique)
-                $unclear = @($methods | Where-Object { $_ -in $ambiguous -and $_ -notin $counts -and $certificateMode -ne 'x509CertificateSingleFactor' })
+                $strong = @($methods | Where-Object { $_ -in $resistant -and $_ -notin $passkeyNames })
+                $off = @()
+                $rules = @()
+                $unknown = @()
+                $passkeys = @($methods | Where-Object { $_ -in $passkeyNames })
+                if ($passkeys.Count -gt 0) {
+                    if ($null -eq $passkeyState) { $unknown += 'passkey' }
+                    elseif ($passkeyState -eq 'enabled') { $strong += $passkeys }
+                    else { $off += $passkeys }
+                }
+                $certificates = @($methods | Where-Object { $_ -in $ambiguous })
+                if ($certificates.Count -gt 0) {
+                    if ($null -eq $certificateState) { $unknown += 'certificate' }
+                    elseif ($certificateState -ne 'enabled') { $off += $certificates }
+                    elseif ($certificateMode -eq 'x509CertificateMultiFactor') { $strong += $certificates }
+                    elseif ($certificateMode -ne 'x509CertificateSingleFactor') { $rules += $certificates }
+                }
+                $strong = @($strong | Sort-Object -Unique)
+                if ($strong.Count -gt 0) { $rules = @(); $unknown = @() }
                 [pscustomobject]@{
                     User=$account.userPrincipalName; Methods=$methods; Strong=$strong
-                    MethodSet=($strong -join '|'); Ambiguous=$unclear
-                    Missing=($strong.Count -eq 0 -and $unclear.Count -eq 0)
+                    MethodSet=($strong -join '|'); Ambiguous=$rules; Unknown=$unknown; TurnedOff=@($off | Sort-Object -Unique)
+                    Missing=($strong.Count -eq 0 -and $rules.Count -eq 0 -and $unknown.Count -eq 0)
                 }
             }
             catch {
@@ -71,7 +96,9 @@ function Test-MpCAInvEmergency07 {
         $sameMethods = @($evidence | Where-Object { $_.Strong.Count -gt 0 } | Group-Object MethodSet | Where-Object Count -gt 1)
         $sharedSets = @($sameMethods | ForEach-Object { $_.Name })
         $rows = @($evidence | ForEach-Object {
-            $issue = if ($_.Missing) { 'No phishing-resistant method' }
+            $issue = if ($_.Missing -and $_.TurnedOff.Count -gt 0) { 'Only methods that are turned off in the Authentication methods policy' }
+                elseif ($_.Missing) { 'No phishing-resistant method' }
+                elseif ($_.Unknown.Count -gt 0) { 'The setting for its method was not returned' }
                 elseif ($_.Strong.Count -eq 0) { 'Only a certificate method; confirm it is multifactor' }
                 elseif ($_.MethodSet -in $sharedSets) { 'Same phishing-resistant methods as another emergency account' }
                 else { 'No issue' }
@@ -84,7 +111,13 @@ function Test-MpCAInvEmergency07 {
             return Complete-CAInvTest -Passed $false -Summary "$($missing.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no phishing-resistant method registered, so $(if ($missing.Count -eq 1) { 'it' } else { 'they' }) cannot sign in once MFA is required.$(Format-CAInvUnreadNote -Reasons $unread -Singular 'emergency account' -Plural 'emergency accounts')" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
-        if ($unclearAccounts.Count -gt 0 -and $modeError) { throw $modeError }
+        $unknownAccounts = @($unclearAccounts | Where-Object { $_.Unknown.Count -gt 0 })
+        if ($unknownAccounts.Count -gt 0) {
+            if ($modeError) { throw $modeError }
+            $unknownCertificate = @($unknownAccounts | Where-Object { 'certificate' -in $_.Unknown }).Count -gt 0
+            $setting = if ($unknownCertificate) { 'Certificate' } else { 'Passkey' }
+            return Complete-CAInvTest -Skipped -SkipReason "$setting setting not returned" -Summary "$(Format-CAInvCount $unknownAccounts.Count 'emergency account') only $(if ($unknownAccounts.Count -eq 1) { 'has' } else { 'have' }) $(if ($unknownCertificate) { 'a certificate method' } else { 'passkeys' }), but the Authentication methods policy did not return the $(if ($unknownCertificate) { 'certificate' } else { 'passkey' }) setting, so it is unclear whether the method is turned on." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+        }
         if ($unclearAccounts.Count -gt 0) {
             return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $unclearAccounts.Count 'emergency account') only $(if ($unclearAccounts.Count -eq 1) { 'has' } else { 'have' }) a certificate method that may or may not be multifactor." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }

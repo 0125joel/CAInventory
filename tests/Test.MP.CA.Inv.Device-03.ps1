@@ -31,26 +31,35 @@ function Test-MpCAInvDevice03 {
         $evidence = @($nonCompliant | ForEach-Object {
             $device = $_
             $os = [string](Get-CAInvProperty $device 'operatingSystem' '')
-            $platform = if ($os -eq 'iPadOS') { 'iOS' } else { $os }
+            $platform = if ($os -match '^(?i)windows') { 'windows' } elseif ($os -match '^(?i)(ios|ipados)') { 'iOS' } elseif ($os -match '^(?i)android') { 'android' } elseif ($os -match '^(?i)mac') { 'macOS' } elseif ($os -match '^(?i)linux') { 'linux' } else { 'unknown' }
             $last = Get-CAInvProperty $device 'lastSyncDateTime'
             $parsed = [datetimeoffset]::MinValue
             if ($last -is [datetime]) { $parsed = [datetimeoffset]::new($last.ToUniversalTime()) }
             elseif ($last) { [void][datetimeoffset]::TryParse([string]$last, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed) }
-            $policies = @($requiring | Where-Object {
-                $include = @(Get-CAInvProperty $_ 'conditions.platforms.includePlatforms' @())
-                ($include.Count -eq 0 -or 'all' -in $include -or $platform -in $include) -and $platform -notin @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @())
-            })
+            $inUse = if ($parsed -gt [datetimeoffset]::MinValue) { $parsed -ge $cutoff } else { $null }
+            $certain = [System.Collections.Generic.List[object]]::new()
+            $perhaps = [System.Collections.Generic.List[object]]::new()
+            foreach ($policy in $requiring) {
+                $include = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
+                $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
+                $coversAll = $include.Count -eq 0 -or 'all' -in $include
+                if ($platform -eq 'unknown') {
+                    if ($coversAll -and $exclude.Count -eq 0) { $certain.Add($policy) } else { $perhaps.Add($policy) }
+                }
+                elseif (($coversAll -or $platform -in $include) -and $platform -notin $exclude) { $certain.Add($policy) }
+            }
             [pscustomobject]@{
                 Id = $device.id; Device = $(if ($device.deviceName) { [string]$device.deviceName } else { [string]$device.id })
-                Platform = $(if ($os) { $os } else { 'Unknown' }); State = [string](Get-CAInvProperty $device 'complianceState' 'unknown')
+                Platform = $(if ($os) { $os } else { 'Unknown' }); PlatformKnown = $platform -ne 'unknown'; State = [string](Get-CAInvProperty $device 'complianceState' 'unknown')
                 LastSync = $(if ($parsed -gt [datetimeoffset]::MinValue) { $parsed.UtcDateTime.ToString('yyyy-MM-dd') } else { 'Not known' })
-                InUse = $parsed -ge $cutoff; Policies = @($policies | ForEach-Object { $_.displayName })
+                InUse = $inUse; Policies = @($certain | ForEach-Object { $_.displayName }); PossiblePolicies = @($perhaps | ForEach-Object { $_.displayName })
             }
         })
         # Microsoft: noncompliant is blocked, inGracePeriod still has access. The other states do not say which it is.
-        $atRisk = @($evidence | Where-Object { $_.InUse -and $_.Policies.Count -gt 0 })
-        $blocked = @($atRisk | Where-Object State -eq 'noncompliant')
-        $unclear = @($atRisk | Where-Object { $_.State -notin @('noncompliant', 'inGracePeriod') })
+        $blocked = @($evidence | Where-Object { $_.State -eq 'noncompliant' -and $_.InUse -eq $true -and $_.Policies.Count -gt 0 })
+        $unclear = @($evidence | Where-Object {
+            $_.Id -notin @($blocked.Id) -and $_.InUse -ne $false -and ($_.Policies.Count + $_.PossiblePolicies.Count) -gt 0 -and $_.State -ne 'inGracePeriod'
+        })
         $rows = @($evidence | Sort-Object @{ Expression = { $_.Id -notin @($blocked.Id) } }, State, Device | ForEach-Object {
             [pscustomobject]@{
                 Device = $_.Device; Platform = $_.Platform; 'Compliance state' = (Get-Culture).TextInfo.ToTitleCase($_.State)
@@ -62,7 +71,12 @@ function Test-MpCAInvDevice03 {
             return Complete-CAInvTest -Passed $false -Summary "$summary $(Format-CAInvCount $blocked.Count 'device') used in the last $recentDays days $(if ($blocked.Count -eq 1) { 'is' } else { 'are' }) not compliant and can be blocked by a policy that requires a compliant device." -Table $rows -MaxRows 50 -Expected "Every managed device used in the last $recentDays days is compliant or in its grace period, on each platform where a policy requires a compliant device." -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
         }
         if ($unclear.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Compliance state not decided' -Summary "$summary No device in use is noncompliant, but Intune reports no decided state for $(Format-CAInvCount $unclear.Count 'device') that a policy requires to be compliant ($((@($unclear.State) | Sort-Object -Unique) -join ', '))." -Table $rows -MaxRows 50 -Evidence $evidence
+            $missing = @(
+                if (@($unclear | Where-Object { $_.State -ne 'noncompliant' }).Count -gt 0) { "a decided compliance state ($((@($unclear | Where-Object { $_.State -ne 'noncompliant' } | ForEach-Object { $_.State }) | Sort-Object -Unique) -join ', '))" }
+                if (@($unclear | Where-Object { -not $_.PlatformKnown -and $_.Policies.Count -eq 0 }).Count -gt 0) { 'a platform' }
+                if (@($unclear | Where-Object { $null -eq $_.InUse }).Count -gt 0) { 'a last sync date' }
+            )
+            return Complete-CAInvTest -Skipped -SkipReason 'Device data not known' -Summary "$summary No device is proven to be blocked, but Intune does not report $($missing -join ', ') for $(Format-CAInvCount $unclear.Count 'device') that a policy may require to be compliant." -Table $rows -MaxRows 50 -Evidence $evidence
         }
         $why = if ($requiring.Count -eq 0) { 'No policy that is on requires a compliant device, so none of the others is blocked.' } else { "None of the others is a noncompliant device that was used in the last $recentDays days on a platform where a policy requires a compliant device." }
         Complete-CAInvTest -Passed $true -Summary "$summary $why" -Table $rows -MaxRows 50 -Evidence $evidence

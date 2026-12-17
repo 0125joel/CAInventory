@@ -39,23 +39,50 @@ function Test-MpCAInvCondition10 {
         }
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
         if ($legacy.Count -gt 0) {
-            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object { Measure-CAInvSignIn $_.Group } -Descending | ForEach-Object {
-                [pscustomobject]@{ 'Client app' = $_.Name; 'Sign-ins' = Measure-CAInvSignIn $_.Group }
-            })
-            # A sign-in after the last change of every blocking policy got past the block; an older one proves nothing about it.
+            # A sign-in after a policy started to block its client type got past the block; an older one proves nothing.
             $enforced = @($blocking | Where-Object { -not (Get-CAInvProperty $_ 'caiInvPromoted' $false) })
-            $changed = @($enforced | ForEach-Object { $stamp = Get-CAInvProperty $_ 'modifiedDateTime'; if (-not $stamp) { $stamp = Get-CAInvProperty $_ 'createdDateTime' }; if ($stamp) { ([datetimeoffset]$stamp).UtcDateTime } })
-            $since = if ($enforced.Count -gt 0 -and $changed.Count -eq $enforced.Count) { @($changed | Sort-Object -Descending)[0] } else { $null }
+            $typeNames = @{ exchangeActiveSync = 'Exchange ActiveSync'; other = 'other legacy clients' }
+            $typeOf = { param($signIn) if (([string](Get-CAInvProperty $signIn 'clientAppUsed' '')).Trim() -eq 'Exchange ActiveSync') { 'exchangeActiveSync' } else { 'other' } }
+            $minimumAge = [timespan]::FromDays(7)
+            $states = @{}
+            foreach ($type in 'exchangeActiveSync', 'other') {
+                $ofType = @($legacy | Where-Object { (& $typeOf $_) -eq $type })
+                if ($ofType.Count -eq 0) { continue }
+                $blockers = @($enforced | Where-Object { $type -in @(Get-CAInvProperty $_ 'conditions.clientAppTypes' @()) })
+                if ($blockers.Count -eq 0) { $states[$type] = [pscustomobject]@{ State = 'not on'; Since = $null; After = @() }; continue }
+                $stamps = @($blockers | ForEach-Object { $stamp = Get-CAInvProperty $_ 'modifiedDateTime'; if (-not $stamp) { $stamp = Get-CAInvProperty $_ 'createdDateTime' }; if ($stamp) { ([datetimeoffset]$stamp).UtcDateTime } })
+                if ($stamps.Count -eq 0) { $states[$type] = [pscustomobject]@{ State = 'no date'; Since = $null; After = @() }; continue }
+                $since = @($stamps | Sort-Object)[0]
+                $after = @($ofType | Where-Object { ([datetimeoffset]$_.createdDateTime).UtcDateTime -gt $since })
+                $state = if ($after.Count -gt 0) { 'after' } elseif (([datetime]::UtcNow - $since) -lt $minimumAge) { 'recent' } else { 'before' }
+                $states[$type] = [pscustomobject]@{ State = $state; Since = $since; After = $after }
+            }
+            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object { Measure-CAInvSignIn $_.Group } -Descending | ForEach-Object {
+                $info = $states[(& $typeOf $_.Group[0])]
+                $afterRows = @(if ($info.Since) { $_.Group | Where-Object { ([datetimeoffset]$_.createdDateTime).UtcDateTime -gt $info.Since } })
+                [pscustomobject]@{ 'Client app' = $_.Name; 'Sign-ins' = Measure-CAInvSignIn $_.Group; 'After the block' = Measure-CAInvSignIn $afterRows }
+            })
             $total = "$(Format-CAInvCount (Measure-CAInvSignIn $legacy) 'successful sign-in') came from legacy clients"
             $evidence = @(ConvertTo-CAInvSignInEvidence $legacy)
-            $enforcedTypes = @($enforced | ForEach-Object { Get-CAInvProperty $_ 'conditions.clientAppTypes' @() })
-            if ($enforced.Count -lt $blocking.Count -and @('exchangeActiveSync', 'other' | Where-Object { $_ -notin $enforcedTypes }).Count -gt 0) {
+            $withState = { param($name) @($states.Keys | Where-Object { $states[$_].State -eq $name } | Sort-Object) }
+            $dated = { param($keys) (@($keys | ForEach-Object { "$($typeNames[$_]) since $($states[$_].Since.ToString('yyyy-MM-dd'))" }) -join ', ') }
+            $afterTypes = & $withState 'after'
+            if ($afterTypes.Count -gt 0) {
+                $afterCount = Measure-CAInvSignIn @($afterTypes | ForEach-Object { $states[$_].After })
+                return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $afterCount 'successful sign-in') came from legacy clients after a policy blocked them ($(& $dated $afterTypes)). Check the policy exclusions." -Table $rows -Expected 'No successful legacy sign-in after the blocking policy went on.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
+            }
+            if ((& $withState 'no date').Count -gt 0) {
+                return Complete-CAInvTest -Skipped -SkipReason 'Date of the block not known' -Summary "$total, but the policy that blocks them has no date, so it is unclear whether they came after the block." -Table $rows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
+            }
+            $recent = & $withState 'recent'
+            if ($recent.Count -gt 0) {
+                $latest = @($recent | ForEach-Object { $states[$_].Since } | Sort-Object -Descending)[0]
+                return Complete-CAInvTest -Skipped -SkipReason 'Block is too new' -Summary "$total. The policy changed on $($latest.ToString('yyyy-MM-dd')), less than 7 days ago, and all legacy sign-ins are from before it. Run the check again after 7 days." -Table $rows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
+            }
+            if ((& $withState 'not on').Count -gt 0) {
                 return Complete-CAInvTest -Passed $true -Summary "Policies block legacy authentication for all users. $total, because the block is not fully on yet: at least one policy is still in report-only." -Table $rows -Evidence $evidence
             }
-            if ($since -and @($legacy | Where-Object { ([datetimeoffset]$_.createdDateTime).UtcDateTime -gt $since }).Count -eq 0) {
-                return Complete-CAInvTest -Passed $true -Summary "Policies that are on block legacy authentication for all users. $total, all before the last change of the policy on $($since.ToString('yyyy-MM-dd'))." -Table $rows -Evidence $evidence
-            }
-            return Complete-CAInvTest -Passed $false -Summary "$total$(if ($since) { ", also after the last change of the policy on $($since.ToString('yyyy-MM-dd'))," }) even though a policy blocks them. Check the policy exclusions." -Table $rows -Expected 'No successful legacy sign-in after the blocking policy went on.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
+            return Complete-CAInvTest -Passed $true -Summary "Policies that are on block legacy authentication for all users. $total, all before the policy blocked them ($(& $dated @($states.Keys | Sort-Object)))." -Table $rows -Evidence $evidence
         }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') that $(if ($blocking.Count -eq 1) { 'is' } else { 'are' }) on $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) legacy authentication for all users, and no legacy client signed in successfully." -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
     }

@@ -271,7 +271,7 @@ function Resolve-CAInvTargetSetOutcome {
 
     if (-not $Use.Promote -or -not $restsOnPolicies -or $Kind -ne 'Verdict' -or -not $Passed) { return $outcome }
     # These judge a policy the same whether it is On or report-only, so there is nothing to switch on.
-    if ($Use.CheckId -in @('Foundation-05', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01')) { return $outcome }
+    if ($Use.CheckId -in @('Foundation-01', 'Foundation-05', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01')) { return $outcome }
 
     $anyOn = @($inScope | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -eq 'enabled' }).Count -gt 0
     # Device-07 and Identity-11 can pass on a setting outside Conditional Access, so only their second run can tell.

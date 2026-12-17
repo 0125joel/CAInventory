@@ -65,14 +65,24 @@ function Test-MpCAInvAuth09 {
         })
         $deletedNote = if ($deletedRows.Count -gt 0) { " $(Format-CAInvCount $deletedRows.Count 'targeted group') no longer exist$(if ($deletedRows.Count -eq 1) { 's' }) and add$(if ($deletedRows.Count -eq 1) { 's' }) nobody to the campaign." } else { '' }
         if ($inScope.Count -gt 0) {
+            $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Auth-09'
+            $isAccepted = { param($item) $accepted.Names.Contains([string]$item.Id) -or $accepted.Names.Contains([string]$item.Name) }
+            $open = @($inScope | Where-Object { -not (& $isAccepted $_) })
+            $acceptedCount = $inScope.Count - $open.Count
             $rows = @(@($inScope | ForEach-Object {
-                [pscustomobject]@{
+                $row = [ordered]@{
                     Item  = $_.Name
                     Issue = $(if ($_.NestedIncludeOnly) { 'In scope through a nested group' } else { 'In scope of the campaign' }) + $(if ($_.ExcludedNestedOnly) { '; excluded only through a nested group, which Microsoft does not document as honored' } else { '' })
                 }
+                if ($acceptedCount -gt 0) { $row['Accepted'] = if (& $isAccepted $_) { 'Yes' } else { 'No' } }
+                [pscustomobject]$row
             }) + $deletedRows)
-            $affected = @($inScope | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } })
-            $summary = "$(Format-CAInvCount $inScope.Count 'account') with a name that looks like a service or shared account $(if ($inScope.Count -eq 1) { 'is' } else { 'are' }) in the registration campaign, or may be through nested groups. When such an account signs in interactively, it is asked to register a method it may not be able to keep.$deletedNote"
+            if ($open.Count -eq 0) {
+                return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $inScope.Count 'account') with a name that looks like a service or shared account $(if ($inScope.Count -eq 1) { 'is' } else { 'are' }) in the registration campaign, and you accepted $(if ($inScope.Count -eq 1) { 'it' } else { 'each of them' }) in CAInventory.AcceptedFindings.$deletedNote$($accepted.Note)" -Table $rows -Evidence $inScope
+            }
+            $affected = @($open | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } })
+            $acceptedNote = if ($acceptedCount -gt 0) { " $(Format-CAInvCount $acceptedCount 'other account') that you accepted in CAInventory.AcceptedFindings $(if ($acceptedCount -eq 1) { 'is' } else { 'are' }) not counted." } else { '' }
+            $summary = "$(Format-CAInvCount $open.Count 'account') with a name that looks like a service or shared account $(if ($open.Count -eq 1) { 'is' } else { 'are' }) in the registration campaign, or may be through nested groups. When such an account signs in interactively, it is asked to register a method it may not be able to keep.$acceptedNote$deletedNote$($accepted.Note)"
             return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Service and shared accounts are excluded from the campaign, as an excluded user or a direct member of an excluded group.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $inScope
         }
         $summary = if ($candidates.Count -eq 0) { 'No account has a name that looks like a service or shared account, so none can be stuck on the registration campaign.' }

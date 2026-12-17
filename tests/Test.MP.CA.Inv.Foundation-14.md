@@ -1,7 +1,7 @@
 Resolves every application excluded via Conditional Access to its service principal and counts the owners. Zero owners means nobody is accountable for why this app falls outside the policy. Follows on from Foundation-12, which only flags the presence of an exclusion.
 
 **How to read the result**
-- **Passed:** Every app excluded by a CA policy (except Office365) resolves to one service principal, and each locally owned one has at least one owner. Also Passed when no app is excluded. An excluded app that does not exist in this tenant is named, not checked: nobody can sign in to it here.
+- **Passed:** Every app excluded by a CA policy resolves to one service principal, and each locally owned one has at least one owner. Also Passed when no app is excluded. Only an app id is looked up: keywords such as Office365 or MicrosoftAdminPortals are Microsoft's own and are left out. An excluded app that does not exist in this tenant is named, not checked: nobody can sign in to it here.
 - **Skipped:** The tenant does not return exactly one organization, an excluded app does not resolve uniquely, or data cannot be read, and no other app has a proven gap.
 - **Failed:** A locally owned excluded app has no service-principal owner.
 

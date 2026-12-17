@@ -8,7 +8,7 @@ function Test-MpCAInvAuth19 {
         $roleIds = Get-CAInvProperty -InputObject $roleConfig -Path 'phishingResistantRoleTemplateIds.ids' -Default $null
         $roleMap = [ordered]@{}
         foreach ($property in @($roleIds.PSObject.Properties)) { $roleMap[[string]$property.Value] = [string]$property.Name }
-        if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Investigate -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Expected 'The role list in config/admin-roles.json is readable.' }
+        if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'Role list not read' -Summary 'The administrator roles in config/admin-roles.json could not be read.' }
 
         # A mode counts as phishing-resistant only when every method that uses it has weight 5. Anything the map
         # does not know, such as 'password' or a mode added later, fails closed.

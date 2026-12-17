@@ -35,7 +35,7 @@ function Test-MpCAInvDevice07 {
         }
 
         if ($null -ne $quota -and [int]$quota -gt 10) {
-            return Complete-CAInvTest -Passed $false -Summary "Each user may register up to $quota devices, more than the 10 that CIS Microsoft 365 Foundations Benchmark 5.1.4.2 recommends." -Table $rows -Expected 'The device limit per user is 10 or less (CIS Microsoft 365 Foundations Benchmark v7.0.0, 5.1.4.2). The Microsoft default is 50.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $registration
+            return Complete-CAInvTest -Passed $false -Summary "Each user may register up to $quota devices, more than the 10 that Microsoft's Zero Trust Assessment (test 21837) recommends." -Table $rows -Expected 'The device limit per user is 10 or less (Microsoft Zero Trust Assessment, test 21837). The Microsoft default is 50.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $registration
         }
 
         $how = if ($registration.Count -gt 0) { "an enabled Conditional Access policy covers the Register or join devices user action and the legacy setting is off" } else { 'the legacy MFA setting is on' }

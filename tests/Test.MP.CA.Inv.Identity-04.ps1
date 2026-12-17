@@ -19,57 +19,59 @@ function Test-MpCAInvIdentity04 {
                 if (-not [string]::IsNullOrEmpty([string]$role.principalId)) { [void]$syncIds.Add([string]$role.principalId) }
             }
         }
-        $groupIds = @(foreach ($policy in $policies) { Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @() })
-        $members = Read-CAInvIdentityMembership -GroupIds $groupIds
         $policyScopes = @(foreach ($policy in $policies) {
-            $excludedIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-            foreach ($uid in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @())) {
-                if (-not [string]::IsNullOrEmpty([string]$uid)) { [void]$excludedIds.Add([string]$uid) }
-            }
-            foreach ($gid in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())) {
-                if ($gid -and $members.ContainsKey($gid)) {
-                    foreach ($mid in @($members[$gid])) {
-                        if (-not [string]::IsNullOrEmpty([string]$mid)) { [void]$excludedIds.Add([string]$mid) }
-                    }
-                }
-            }
-            [pscustomobject]@{
-                ExcludedIds = $excludedIds
-                HasExcludedRoles = (@(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @()).Count -gt 0)
-            }
+            $excluded = Get-CAInvPolicyExcludedId -Policy $policy
+            [pscustomobject]@{ ExcludedIds = $excluded.Ids; Unread = $excluded.Unread }
         })
-        $uncertain = $false
+        $unread = [System.Collections.Generic.List[string]]::new()
         $candidates = @(foreach ($user in $users) {
             $userId = [string]$user.id
             if ($syncIds.Contains($userId)) { continue }
+            $userUnread = ''
+            $proven = $false
             foreach ($scope in $policyScopes) {
                 if ($scope.ExcludedIds.Contains($userId)) { continue }
-                if ($scope.HasExcludedRoles) { $uncertain = $true }
-                $user
+                if ($scope.Unread) { if (-not $userUnread) { $userUnread = $scope.Unread }; continue }
+                $proven = $true
                 break
             }
+            if ($proven) { $user } elseif ($userUnread) { $unread.Add($userUnread) }
         })
         if ($candidates.Count -eq 0) {
+            if ($unread.Count -gt 0) { throw $unread[0] }
             return Complete-CAInvTest -Passed $true -Summary 'No account whose name looks like a service or shared account falls in scope of an all-users policy.'
         }
+        $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Identity-04'
         $activity = Get-CAInvIdentityActivity -Users $candidates
+        $isAccepted = @{}
+        foreach ($candidate in $candidates) { $isAccepted[[string]$candidate.id] = $accepted.Names.Contains([string]$candidate.id) -or $accepted.Names.Contains([string]$candidate.userPrincipalName) }
         $evidence = @(foreach ($row in $activity.Rows) {
             [pscustomobject]@{
                 Id=$row.User.id; User=$row.User.userPrincipalName; LastSignIn=$row.LastSignIn
                 ActivityClassification=(Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn)
+                Accepted=$isAccepted[[string]$row.User.id]
             }
         })
+        $anyAccepted = @($evidence | Where-Object Accepted).Count -gt 0
         $rows = @(foreach ($row in $activity.Rows) {
             $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
-            [pscustomobject]@{
+            $line = [ordered]@{
                 Account = $row.User.userPrincipalName
                 'Last sign-in' = $(if ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
                 Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
             }
+            if ($anyAccepted) { $line['Accepted'] = if ($isAccepted[[string]$row.User.id]) { 'Yes' } else { 'No' } }
+            [pscustomobject]$line
         })
-        $summary = "$(Format-CAInvCount $candidates.Count 'account') whose name looks like a service or shared account $(if ($candidates.Count -eq 1) { 'falls' } else { 'fall' }) in scope of an all-users policy, so $(if ($candidates.Count -eq 1) { 'it gets' } else { 'they get' }) the same requirements as people."
-        if ($uncertain) { $summary += ' Some policies exclude directory roles that this check does not expand, so an account listed here may be excluded after all.' }
-        Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Each of these accounts is either confirmed as a regular user, or is excluded from the all-users policies and covered by a policy built for service or shared accounts.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $evidence
+        $open = @($candidates | Where-Object { -not $isAccepted[[string]$_.id] })
+        $acceptedCount = $candidates.Count - $open.Count
+        if ($open.Count -gt 0) {
+            $summary = "$(Format-CAInvCount $open.Count 'account') whose name looks like a service or shared account $(if ($open.Count -eq 1) { 'falls' } else { 'fall' }) in scope of an all-users policy, so $(if ($open.Count -eq 1) { 'it gets' } else { 'they get' }) the same requirements as people."
+            if ($acceptedCount -gt 0) { $summary += " $(Format-CAInvCount $acceptedCount 'other account' 'other accounts') you accepted." }
+            return Complete-CAInvTest -Investigate -Summary "$summary$($accepted.Note)" -Table $rows -Expected 'Each of these accounts is either confirmed as a regular user, or is excluded from the all-users policies and covered by a policy built for service or shared accounts.' -AffectedObjects $open -AffectedObjectType Users -Evidence $evidence
+        }
+        if ($unread.Count -gt 0) { throw $unread[0] }
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $candidates.Count 'account') whose name looks like a service or shared account $(if ($candidates.Count -eq 1) { 'is' } else { 'are' }) in scope of an all-users policy, and you accepted each of them in CAInventory.AcceptedFindings.$($accepted.Note)" -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Service-account scope review incomplete: $($_.Exception.Message)" }
 }

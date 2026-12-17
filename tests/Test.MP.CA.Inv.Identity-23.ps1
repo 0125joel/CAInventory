@@ -111,9 +111,6 @@ function Test-MpCAInvIdentity23 {
         if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Skipped') {
             return Complete-CAInvTest -Skipped -Summary "Coverage could not be fully measured. $($parts -join ' ')" -Table $rows -MaxRows 60 -Evidence $evidence
         }
-        if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Investigate') {
-            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -MaxRows 60 -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
-        }
         Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -MaxRows 60 -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "External user authentication strength could not be assessed: $($_.Exception.Message)" }

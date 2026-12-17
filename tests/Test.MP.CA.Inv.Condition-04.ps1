@@ -9,7 +9,7 @@ function Test-MpCAInvCondition04 {
         if ($carries.Count -eq 0) {
             $beta = @(Read-CAInvGraph 'identity/conditionalAccess/policies' -ApiVersion beta)
             if ($policies.Count -gt 0 -and $beta.Count -eq 0) {
-                return Complete-CAInvTest -Investigate -Summary 'Token protection could not be read: the policy list returned no policies.' -Expected 'The policies can be read in the beta version of Graph, which is where token protection is shown.'
+                return Complete-CAInvTest -Skipped -SkipReason 'Policies not returned' -Summary 'Token protection could not be read: the policy list returned no policies in the beta version of Graph, which is where token protection is shown.'
             }
             $policies = $beta
         }

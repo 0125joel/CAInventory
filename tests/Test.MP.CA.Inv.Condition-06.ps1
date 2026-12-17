@@ -20,22 +20,27 @@ function Test-MpCAInvCondition06 {
             }
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'CAE mode' = $label; 'What it means' = $meaning }
         }
-        # Only policies that are on change sessions; report-only and off policies are listed but do not need a decision.
+        # Only policies that are on change sessions; report-only and off policies are listed but never decide.
         $review = @($modes | Where-Object { $_.State -eq 'enabled' })
-        if ($review.Count -gt 0) {
-            $off = @($review | Where-Object Mode -eq 'disabled').Count
-            $strict = @($review | Where-Object { $_.Mode -in 'strictLocation', 'strictEnforcement' }).Count
-            $parts = @()
-            if ($off -gt 0) { $parts += "$(Format-CAInvCount $off 'policy') $(if ($off -eq 1) { 'turns' } else { 'turn' }) it off, so revoked sessions stay valid until their tokens expire" }
-            if ($strict -gt 0) { $parts += "$(Format-CAInvCount $strict 'policy') $(if ($strict -eq 1) { 'enforces' } else { 'enforce' }) strict location, which blocks users whose traffic leaves through an address that is not in a named location" }
-            $other = $review.Count - $off - $strict
-            if ($other -gt 0) { $parts += "$(Format-CAInvCount $other 'policy') $(if ($other -eq 1) { 'uses' } else { 'use' }) a mode this check does not recognize" }
-            $affected = @($review | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.DisplayName } })
-            return Complete-CAInvTest -Investigate -Summary ("Continuous Access Evaluation is changed by $(Format-CAInvCount $review.Count 'policy') that $(if ($review.Count -eq 1) { 'is' } else { 'are' }) on: " + ($parts -join '; ') + '.') -Table @($modes | ForEach-Object { Get-ModeRow $_ }) -Expected 'A policy that turns CAE off has a documented reason. A strict location policy is used only where all egress IP addresses are dedicated, known and in IP-based named locations, and was tested on a small group first.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $review
+        $off = @($review | Where-Object Mode -eq 'disabled')
+        $strict = @($review | Where-Object { $_.Mode -in 'strictLocation', 'strictEnforcement' })
+        $other = @($review | Where-Object { $_.Mode -notin 'disabled', 'strictLocation', 'strictEnforcement' })
+        $table = @($modes | ForEach-Object { Get-ModeRow $_ })
+        $otherText = "$(Format-CAInvCount $other.Count 'policy' 'policies') that $(if ($other.Count -eq 1) { 'is' } else { 'are' }) on $(if ($other.Count -eq 1) { 'uses' } else { 'use' }) a CAE mode this check does not recognize."
+        if ($off.Count -gt 0) {
+            $summary = "$(Format-CAInvCount $off.Count 'policy' 'policies') that $(if ($off.Count -eq 1) { 'is' } else { 'are' }) on $(if ($off.Count -eq 1) { 'turns' } else { 'turn' }) Continuous Access Evaluation off, so revoked sessions stay valid until their tokens expire."
+            if ($other.Count -gt 0) { $summary += " $otherText" }
+            $affected = @($off | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.DisplayName } })
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $table -Expected 'No policy that is on turns Continuous Access Evaluation off.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $review
+        }
+        if ($other.Count -gt 0) {
+            return Complete-CAInvTest -Skipped -SkipReason 'CAE mode not recognized' -Summary $otherText
         }
         $summary = 'No policy that is on changes Continuous Access Evaluation, so the default applies: CAE is on with standard location enforcement.'
-        if ($modes.Count -gt 0) { $summary += " $(Format-CAInvCount $modes.Count 'policy') in report-only or off $(if ($modes.Count -eq 1) { 'sets' } else { 'set' }) a CAE mode; it takes effect only once turned on." }
-        Complete-CAInvTest -Passed $true -Summary $summary -Table @($modes | ForEach-Object { Get-ModeRow $_ }) -Evidence $modes
+        if ($strict.Count -gt 0) { $summary = "$(Format-CAInvCount $strict.Count 'policy' 'policies') that $(if ($strict.Count -eq 1) { 'is' } else { 'are' }) on $(if ($strict.Count -eq 1) { 'enforces' } else { 'enforce' }) strict location, which blocks users whose traffic leaves through an address that is not in a named location." }
+        $inactive = $modes.Count - $review.Count
+        if ($inactive -gt 0) { $summary += " $(Format-CAInvCount $inactive 'policy' 'policies') in report-only or off $(if ($inactive -eq 1) { 'sets' } else { 'set' }) a CAE mode; it takes effect only once turned on." }
+        Complete-CAInvTest -Passed $true -Summary $summary -Table $table -Evidence $modes
     }
     catch { Complete-CAInvTest -Investigate -Summary "CAE policy modes could not be read: $($_.Exception.Message)" }
 }
