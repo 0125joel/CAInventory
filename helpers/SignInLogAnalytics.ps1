@@ -15,7 +15,7 @@ function Read-CAInvImpactNonInteractiveSignIn {
 
     The Log Analytics rows are condensed: one row per group of sign-ins that are identical in every field the
     impact model reads, with CAInvSignInCount and the newest createdDateTime (see Get-CAInvPolicyImpact). They are
-    cached like the Graph read, per tenant and window for up to 30 minutes, and are shared and read-only.
+    cached like the Graph read, per run, tenant and window, and are shared and read-only.
     #>
     [CmdletBinding()]
     param(
@@ -26,14 +26,13 @@ function Read-CAInvImpactNonInteractiveSignIn {
     if ($Days -lt 1 -or $Days -gt 30) {
         throw 'CAInventory.ImpactLookbackDays must be between 1 and 30.'
     }
-    $tenantId = [string](Get-MgContext -ErrorAction SilentlyContinue).TenantId
     # The workspace is part of the cache key, so choosing another workspace in the same session reads again.
     $workspaceKey = try { [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId } catch { '' }
-    if ($script:CAInvSignInCache -isnot [hashtable] -or $script:CAInvSignInCache.ContainsKey('Rows')) { $script:CAInvSignInCache = @{} }
+    $cache = Get-CAInvRunStore -Name SignIn
     if (-not $script:CAInvSignInReadStats) { $script:CAInvSignInReadStats = @{} }
-    $cached = $script:CAInvSignInCache['NonInteractiveSource']
+    $cached = $cache['NonInteractiveSource']
     $decision = $null
-    if ($cached -and $cached.TenantId -eq $tenantId -and $cached.Days -eq $Days -and $cached.WorkspaceKey -eq $workspaceKey -and ([datetime]::UtcNow - $cached.ReadAt) -lt [timespan]::FromMinutes(30)) {
+    if ($cached -and $cached.Days -eq $Days -and $cached.WorkspaceKey -eq $workspaceKey) {
         if ($cached.Source -eq 'Log Analytics') {
             $script:CAInvSignInReadStats['NonInteractive'] = $cached.Stats
             return $cached.Rows
@@ -58,17 +57,17 @@ function Read-CAInvImpactNonInteractiveSignIn {
             $read.Stats | Add-Member -NotePropertyName Seconds -NotePropertyValue ([Math]::Round($watch.Elapsed.TotalSeconds, 1)) -Force
             $script:CAInvSignInReadStats['NonInteractive'] = $read.Stats
             # Stored only after every slice was read and proven complete, like the Graph cache.
-            $script:CAInvSignInCache['NonInteractiveSource'] = @{
-                TenantId = $tenantId; Days = $Days; WorkspaceKey = $workspaceKey; ReadAt = [datetime]::UtcNow; Source = 'Log Analytics'; Rows = $read.Rows; Stats = $read.Stats
+            $cache['NonInteractiveSource'] = @{
+                Days = $Days; WorkspaceKey = $workspaceKey; Source = 'Log Analytics'; Rows = $read.Rows; Stats = $read.Stats
             }
             return $read.Rows
         }
         $decision = @{
-            TenantId = $tenantId; Days = $Days; WorkspaceKey = $workspaceKey; ReadAt = [datetime]::UtcNow; Source = 'Graph'
+            Days = $Days; WorkspaceKey = $workspaceKey; Source = 'Graph'
             FallbackKind = $fallback.FallbackKind; FallbackReason = $fallback.FallbackReason; Workspace = $fallback.Workspace
             LogAnalyticsSeconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
         }
-        $script:CAInvSignInCache['NonInteractiveSource'] = $decision
+        $cache['NonInteractiveSource'] = $decision
     }
 
     try { $rows = Read-CAInvNonInteractiveSignIn -Days $Days }

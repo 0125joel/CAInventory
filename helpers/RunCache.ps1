@@ -28,7 +28,7 @@ function Get-CAInvRunStore {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)] [ValidateSet('Graph', 'Verdict', 'RoleHolders', 'Directory')] [string] $Name,
+        [Parameter(Mandatory)] [ValidateSet('Graph', 'Verdict', 'RoleHolders', 'Directory', 'SignIn')] [string] $Name,
         [switch] $RequireToken
     )
     $token = Get-CAInvRunToken

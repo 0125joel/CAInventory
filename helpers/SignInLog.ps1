@@ -4,7 +4,7 @@ function Read-CAInvSignIn {
     Returns the interactive user sign-ins of the last CAInventory.LookbackDays days.
     .DESCRIPTION
     Five checks read the same sign-in log, and paging through it takes minutes in a busy tenant, so the rows are
-    read once and reused for the same tenant and window for up to 30 minutes. The objects are shared between
+    read once and reused for the same run, tenant and window. The objects are shared between
     checks and must be treated as read-only.
     #>
     [CmdletBinding()]
@@ -88,10 +88,10 @@ function Read-CAInvSignInLog {
         # Runs every slice in this runspace; the parallel runspaces cannot see test stubs or pack helpers.
         [switch] $Sequential
     )
-    $tenantId = [string](Get-MgContext -ErrorAction SilentlyContinue).TenantId
-    if ($script:CAInvSignInCache -isnot [hashtable] -or $script:CAInvSignInCache.ContainsKey('Rows')) { $script:CAInvSignInCache = @{} }
-    $cached = $script:CAInvSignInCache[$Kind]
-    if ($cached -and $cached.TenantId -eq $tenantId -and $cached.Days -eq $Days -and ([datetime]::UtcNow - $cached.ReadAt) -lt [timespan]::FromMinutes(30)) {
+    # Kept for the whole run and tenant: the checks and the report are far apart, and reading again costs minutes.
+    $cache = Get-CAInvRunStore -Name SignIn
+    $cached = $cache[$Kind]
+    if ($cached -and $cached.Days -eq $Days) {
         # A window over the row limit stays over it, so the other checks do not read it all over again.
         if ($cached.Limit) { throw $cached.Limit }
         return $cached.Rows
@@ -105,24 +105,30 @@ function Read-CAInvSignInLog {
             throw 'The connected Graph tenant does not match CAInventory.TenantId.'
         }
     }
+    # A replaced window is let go before the new one is read, so both are never held at once.
+    $cache.Remove($Kind)
+    $cached = $null
+    # One budget for both kinds together: what the other kind holds is not available to this one.
+    $other = $cache[$(if ($Kind -eq 'Interactive') { 'NonInteractive' } else { 'Interactive' })]
+    $held = if ($other -and $other.Rows) { @($other.Rows).Count } else { 0 }
     if (-not $script:CAInvSignInReadStats) { $script:CAInvSignInReadStats = @{} }
     $eventType = if ($Kind -eq 'Interactive') { 'interactiveUser' } else { 'nonInteractiveUser' }
     try {
-        $read = Read-CAInvSignInSlice -EventType $eventType -Days $Days -Sequential:$Sequential
+        $read = Read-CAInvSignInSlice -EventType $eventType -Days $Days -Sequential:$Sequential -MaxRows ([Math]::Max(1, 1000000 - $held))
     }
     catch {
         $script:CAInvSignInReadStats[$Kind] = [pscustomobject]@{
             Kind = $Kind; EventType = $eventType; Days = $Days; ReadAt = [datetime]::UtcNow; Succeeded = $false; Error = $_.Exception.Message
         }
         if ($_.FullyQualifiedErrorId -like 'CAInvSignInLimit*') {
-            $script:CAInvSignInCache[$Kind] = @{ TenantId = $tenantId; Days = $Days; ReadAt = [datetime]::UtcNow; Limit = $_ }
+            $cache[$Kind] = @{ Days = $Days; Limit = $_ }
         }
         throw
     }
     $read.Stats | Add-Member -NotePropertyName Kind -NotePropertyValue $Kind -Force
     $script:CAInvSignInReadStats[$Kind] = $read.Stats
     # Stored only after every slice was read, so an error never leaves a half-filled cache behind.
-    $script:CAInvSignInCache[$Kind] = @{ TenantId = $tenantId; Days = $Days; ReadAt = [datetime]::UtcNow; Rows = $read.Rows }
+    $cache[$Kind] = @{ Days = $Days; Rows = $read.Rows }
     $read.Rows
 }
 
@@ -143,7 +149,7 @@ function Read-CAInvSignInSlice {
     Each page is made compact as it arrives: only the fields of Get-CAInvSignInDefinition are kept, and equal
     values (above all the policy results, which list every policy of the tenant on every sign-in) are stored once
     and shared between rows. Rows must therefore be treated as read-only. Without this a large tenant used more
-    than 30 GB (measured). More than -MaxRows sign-ins stops the read with the error id CAInvSignInLimit, which
+    than 30 GB (measured). More than -MaxRows sign-ins (interactive and non-interactive share one budget of 1,000,000) stops the read with the error id CAInvSignInLimit, which
     the checks report as not measured.
 
     Returns Rows (unique by id, newest slice first) and Stats (see Get-CAInvSignInReadStats).
@@ -155,8 +161,8 @@ function Read-CAInvSignInSlice {
         # Five matches the reporting API budget of 5 requests per 10 seconds; more would only buy 429s.
         [ValidateRange(1, 5)] [int] $ThrottleLimit = 5,
         [switch] $Sequential,
-        # A compact row measured about 3 KB, so this keeps one kind of sign-in near 3 GB. A production tenant had
-        # about 500,000 non-interactive sign-ins in 14 days, which must still be read.
+        # A compact row measured about 3 KB, so this stays near 3 GB; a hosted pipeline agent gives a step 6 GB.
+        # A production tenant had about 500,000 non-interactive sign-ins in 14 days, which must still be read.
         [ValidateRange(1, 5000000)] [int] $MaxRows = 1000000,
         # The end of the window; a parameter so a test can pin it.
         [datetimeoffset] $Now = [datetimeoffset]::UtcNow
@@ -247,12 +253,18 @@ function Read-CAInvSignInSlice {
                 $value = $property.Value
                 if ($null -eq $value) { $compact[$name] = $null }
                 elseif ($name -eq 'appliedConditionalAccessPolicies') {
-                    $entries = [object[]]@(foreach ($entry in $value) { Get-SharedObject -Source $entry -Names $slice.PolicyFields })
-                    # Entries are shared already, so their identity names the list.
-                    $key = 'l' + $unit + [string]::Join(',', [int[]]@(foreach ($entry in $entries) { [System.Runtime.CompilerServices.RuntimeHelpers]::GetHashCode($entry) }))
-                    $known = $slice.Shared.GetOrAdd($key, $entries)
-                    for ($n = 0; $n -lt $entries.Count; $n++) {
-                        if (-not [object]::ReferenceEquals($known[$n], $entries[$n])) { $known = $entries; break }
+                    # The hot path: every sign-in lists every policy, so no function call or lookup per entry. One
+                    # key for the whole list; the entry objects are only looked up for a list not seen before.
+                    $key = [System.Text.StringBuilder]::new('l')
+                    foreach ($entry in $value) {
+                        $null = $key.Append($unit).Append($entry.id).Append($unit).Append($entry.result).Append($unit).Append($entry.displayName)
+                        foreach ($control in $entry.enforcedGrantControls) { $null = $key.Append($unit).Append('g').Append($control) }
+                        foreach ($control in $entry.enforcedSessionControls) { $null = $key.Append($unit).Append('s').Append($control) }
+                    }
+                    $text = $key.ToString()
+                    $known = $null
+                    if (-not $slice.Shared.TryGetValue($text, [ref]$known)) {
+                        $known = $slice.Shared.GetOrAdd($text, [object[]]@(foreach ($entry in $value) { Get-SharedObject -Source $entry -Names $slice.PolicyFields }))
                     }
                     $compact[$name] = $known
                 }
@@ -387,7 +399,7 @@ function Read-CAInvSignInSlice {
     $results = @($results | Sort-Object Index)
     if (@($results | Where-Object { $_.OverLimit }).Count -gt 0) {
         throw [System.Management.Automation.ErrorRecord]::new(
-            [System.InvalidOperationException]::new("The $EventType sign-in log holds more than $MaxRows sign-ins in $Days days, too many to hold in memory. Lower $(if ($EventType -eq 'interactiveUser') { 'CAInventory.LookbackDays' } else { 'CAInventory.ImpactLookbackDays' })."),
+            [System.InvalidOperationException]::new("The $EventType sign-in log holds more than $MaxRows sign-ins in $Days days (interactive and non-interactive together may hold 1000000), too many to hold in memory. Lower $(if ($EventType -eq 'interactiveUser') { 'CAInventory.LookbackDays' } else { 'CAInventory.ImpactLookbackDays' })."),
             'CAInvSignInLimit', 'LimitsExceeded', $null)
     }
     $failed = @($results | Where-Object { $_.Error -and -not $_.Aborted } | Select-Object -First 1)
