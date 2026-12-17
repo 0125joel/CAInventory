@@ -20,7 +20,9 @@ function Read-CAInvArm {
     }
     $response = Invoke-AzRestMethod -Method GET -Path "${Path}?api-version=$ApiVersion" -ErrorAction Stop
     if ($null -eq $response -or $response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
-        throw "ARM could not read '$Path': HTTP $(Get-CAInvProperty $response 'StatusCode')."
+        $status = Get-CAInvProperty $response 'StatusCode'
+        $hint = if ($status -eq 404) { ' It was deleted or moved, or this account has no access to it.' } else { '' }
+        throw "ARM could not read '$Path': HTTP $status.$hint"
     }
     if ([string]::IsNullOrWhiteSpace($response.Content)) { throw "ARM returned no content for '$Path'." }
     $result = $response.Content | ConvertFrom-Json -Depth 50 -ErrorAction Stop

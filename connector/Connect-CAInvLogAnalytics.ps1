@@ -40,8 +40,11 @@ function Find-CAInvLogAnalyticsWorkspace {
         $ids = $inSubscription
     }
     $workspace = Invoke-AzRestMethod -Method GET -Path "$($ids[0])?api-version=2023-09-01" -ErrorAction Stop
+    if ($workspace.StatusCode -eq 404) {
+        throw "The Entra diagnostic settings send the sign-in logs to workspace '$(($ids[0] -split '/')[-1])', but Azure does not find it (HTTP 404): it was deleted or moved, or this account has no access to it."
+    }
     $customerId = if ($workspace.StatusCode -ge 200 -and $workspace.StatusCode -lt 300) { [string]($workspace.Content | ConvertFrom-Json -Depth 20).properties.customerId }
-    if (-not $customerId) { throw "Workspace '$(($ids[0] -split '/')[-1])' could not be read. Pass WorkspaceId to name it." }
+    if (-not $customerId) { throw "Workspace '$(($ids[0] -split '/')[-1])' could not be read (HTTP $($workspace.StatusCode)). Pass WorkspaceId to name it." }
     return $customerId
 }
 

@@ -6,11 +6,12 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 The sign-in log is condensed while it is read, so it takes much less memory and time.
 
-- Validated with `Test-MtPack` and the local Pester regression suite. Time and memory measured with made-up sign-ins. An earlier build of this version ran end to end in a production tenant with about 119,000 non-interactive sign-ins from Graph; the faster reading below has not run against a tenant yet.
+- Validated with `Test-MtPack` (valid, `Low` risk), the local Pester regression suite, two independent reviews of the sign-in changes, and end-to-end runs in a production tenant (about 118,000 non-interactive sign-ins from Graph) and a test tenant (Log Analytics). In the test tenant every verdict was the same as with 0.3.2. In the production tenant the run took 10 minutes and at most 2.8 GB; there is no 0.3.2 run there to compare with. The workspace message below was added after those runs.
 
 ### Fixed
 
 - Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Identical sign-ins are now counted together while reading, only the fields the pack uses are kept, and equal values are stored once. With made-up sign-ins the checks and the Policy impact page gave the same results as 0.3.2. Memory still grows with the number of different sign-ins, about 3 KB each.
+- When the workspace in the Entra diagnostic settings was deleted or could not be read, the Policy impact page said that no workspace was selected. It now gives the real reason, and an `HTTP 404` from Azure is explained.
 
 ### Changed
 

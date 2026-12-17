@@ -11,7 +11,7 @@ function Get-CAInvTarget {
     With -ResolveWorkspace and no workspace from a setting or the connection, the workspace that receives the
     Entra sign-in logs is found through the Azure connection (Find-CAInvLogAnalyticsWorkspace), once per tenant and
     selected subscription.
-    An empty WorkspaceId means not selected.
+    An empty WorkspaceId means not selected; with -ResolveWorkspace, WorkspaceReason then says why.
     #>
     [CmdletBinding()]
     param([switch] $ResolveWorkspace)
@@ -26,20 +26,21 @@ function Get-CAInvTarget {
         $graph = try { Get-MgContext -ErrorAction Stop } catch { $null }
         if ($graph) { $tenant = [string]$graph.TenantId }
     }
+    $reason = ''
     if ($ResolveWorkspace -and -not $workspace -and $tenant) {
         if (-not $script:CAInvFoundWorkspace) { $script:CAInvFoundWorkspace = @{} }
         $context = try { Get-AzContext -ErrorAction Stop } catch { $null }
         if (-not $context -or $context.Environment.Name -ne 'AzureCloud' -or $context.Tenant.Id -ne $tenant) {
-            return [pscustomobject]@{ TenantId = $tenant; WorkspaceId = '' }
+            return [pscustomobject]@{ TenantId = $tenant; WorkspaceId = ''; WorkspaceReason = 'Azure is not connected to this tenant. Connect Azure, or set CAInventory.WorkspaceId.' }
         }
         # Keyed on the subscription too: with several workspaces the selected subscription decides, so
         # Set-AzContext must take effect in the same session. A failed lookup is not kept, so it is tried again.
         $key = "$tenant|$([string]$context.Subscription.Id)"
         if (-not $script:CAInvFoundWorkspace.ContainsKey($key)) {
-            $found = try { [string](Find-CAInvLogAnalyticsWorkspace) } catch { Write-Verbose $_.Exception.Message; '' }
+            $found = try { [string](Find-CAInvLogAnalyticsWorkspace) } catch { $reason = $_.Exception.Message; Write-Verbose $reason; '' }
             if ($found) { $script:CAInvFoundWorkspace[$key] = $found }
         }
         $workspace = [string]$script:CAInvFoundWorkspace[$key]
     }
-    [pscustomobject]@{ TenantId = $tenant; WorkspaceId = $workspace }
+    [pscustomobject]@{ TenantId = $tenant; WorkspaceId = $workspace; WorkspaceReason = $reason }
 }
