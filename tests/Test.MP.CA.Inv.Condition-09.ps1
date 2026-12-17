@@ -22,7 +22,7 @@ function Test-MpCAInvCondition09 {
             })
             $userCount = @($legacy | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
             $summary = "$(Format-CAInvCount (Measure-CAInvSignIn $legacy) 'successful sign-in') came from legacy clients, by $(Format-CAInvCount $userCount 'user'). Legacy clients cannot do MFA, so these sign-ins skip it."
-            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'No successful sign-in uses a legacy client. Move these users and apps to modern authentication, then block legacy authentication.' -AffectedObjects $users -AffectedObjectType Users -Evidence $legacy
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'No successful sign-in uses a legacy client. Move these users and apps to modern authentication, then block legacy authentication.' -AffectedObjects $users -AffectedObjectType Users -Evidence @(ConvertTo-CAInvSignInEvidence $legacy)
         }
         Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'sign-in') in the log came from a legacy client."
     }

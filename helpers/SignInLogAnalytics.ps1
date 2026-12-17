@@ -57,7 +57,7 @@ function Read-CAInvImpactNonInteractiveSignIn {
             $read.Stats | Add-Member -NotePropertyName Seconds -NotePropertyValue ([Math]::Round($watch.Elapsed.TotalSeconds, 1)) -Force
             $script:CAInvSignInReadStats['NonInteractive'] = $read.Stats
             # Stored only after every slice was read and proven complete, like the Graph cache.
-            $cache['NonInteractiveSource'] = @{
+            Set-CAInvRunStoreEntry -Name SignIn -Key NonInteractiveSource -Value @{
                 Days = $Days; WorkspaceKey = $workspaceKey; Source = 'Log Analytics'; Rows = $read.Rows; Stats = $read.Stats
             }
             return $read.Rows
@@ -67,7 +67,7 @@ function Read-CAInvImpactNonInteractiveSignIn {
             FallbackKind = $fallback.FallbackKind; FallbackReason = $fallback.FallbackReason; Workspace = $fallback.Workspace
             LogAnalyticsSeconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
         }
-        $cache['NonInteractiveSource'] = $decision
+        Set-CAInvRunStoreEntry -Name SignIn -Key NonInteractiveSource -Value $decision
     }
 
     try { $rows = Read-CAInvNonInteractiveSignIn -Days $Days }

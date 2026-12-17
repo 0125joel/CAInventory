@@ -10,12 +10,12 @@ The sign-in log is condensed while it is read, so it takes much less memory.
 
 ### Fixed
 
-- Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Identical sign-ins of a day are now counted together while reading, only the fields the pack uses are kept, and equal values are stored once. Counts and verdicts are unchanged.
+- Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Identical sign-ins are now counted together while reading, only the fields the pack uses are kept, and equal values are stored once. With made-up sign-ins the checks and the Policy impact page gave the same results as 0.3.2. Memory still grows with the number of different sign-ins, about 3 KB each.
 
 ### Changed
 
-- The raw sign-ins shown below a finding are condensed: one row per identical sign-in of a day, with its count, and without unused fields.
-- The sign-ins are read once per run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.
+- The raw sign-ins shown below a finding are condensed: one row per group of identical sign-ins, with `signIns`, `firstSeen` and `lastSeen`, and without unused fields such as the city.
+- After a successful read the sign-ins are kept for the whole run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.
 - Reading the sign-in log shows its progress.
 
 ## 0.3.2
