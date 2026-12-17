@@ -386,7 +386,7 @@ function Get-CAInvPolicyImpact {
         if ($null -eq $source.Rows) { continue }
         foreach ($row in $source.Rows) {
             if ($null -eq $row) { continue }
-            # Number of sign-ins this row stands for: 1 for a Graph row, the group size for a condensed row.
+            # Number of sign-ins this row stands for: 1 for a row without a count, the group size for a condensed row.
             $weight = 1
             $count = $row.CAInvSignInCount
             if ($null -ne $count) { $weight = [int]$count }

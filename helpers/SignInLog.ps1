@@ -37,7 +37,7 @@ function Get-CAInvSignInReadStats {
     .SYNOPSIS
     Returns the statistics of the last read of the interactive or non-interactive sign-in log, or $null.
     .DESCRIPTION
-    Rows, Pages, Slices, Seconds (wall clock), Throttled (429 responses), Retries, Earliest (oldest createdDateTime
+    Rows (sign-ins), GroupedRows (rows kept for them), Pages, Slices, Seconds (wall clock), Throttled (429 responses), Retries, Earliest (oldest createdDateTime
     seen, so the window the log actually holds), From and To (the window asked for, To is the read time because the
     newest slice is open-ended), Days, EventType, Mode (Parallel or Sequential), ThrottleLimit, Duplicates (rows on a
     slice boundary that came back twice), ReadAt, Succeeded and Error. A cache hit keeps the stats of the read that
@@ -87,7 +87,8 @@ function ConvertTo-CAInvSignInEvidence {
 function Get-CAInvSignInDefinition {
     <#
     .SYNOPSIS
-    What one kind of sign-in is: its event type and the fields read for it. The one place to add a kind or a field.
+    What one kind of sign-in is: its event type and the fields read for it. The one place to add a kind or a field
+    for Graph; the Log Analytics rows have their own query (SignInLogAnalytics.ps1) and need a new field there too.
     .DESCRIPTION
     Select is what the checks, LegacyTraffic.ps1 and the Policy impact page use; the full sign-in is large. The
     reader keeps only these fields of each row, and of the nested objects only the parts listed in Nested and in
@@ -274,10 +275,15 @@ function Read-CAInvSignInSlice {
                 $values[$name] = $value
                 $null = $key.Append($unit).Append($name).Append('=')
                 if ($null -eq $value) { $null = $key.Append([char]0) }
+                elseif ($value -is [datetime]) { $null = $key.Append('d:').Append($value.ToString('o')) }
                 elseif ($value -is [string] -or $value -is [ValueType]) { $null = $key.Append($value.GetType().Name).Append(':').Append([string]$value) }
                 else { $null = $key.Append((ConvertTo-Json -InputObject $value -Depth 10 -Compress)) }
             }
             $slice.Shared.GetOrAdd($key.ToString(), [pscustomobject]$values)
+        }
+        function Get-TextHash {
+            param([string] $Text)
+            [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($Text)))
         }
         # The shared, trimmed copy of one field of a JSON sign-in. Turning a whole page into PowerShell objects costs
         # far more time and memory than anything else here, so only a value not seen before is converted.
@@ -291,7 +297,7 @@ function Read-CAInvSignInSlice {
             }
             $raw = $Element.GetRawText()
             # Hashed, because the text of a policy list is tens of KB and is kept as long as the read lasts.
-            $key = 'r' + $unit + $Name + $unit + [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($raw)))
+            $key = 'r' + $unit + $Name + $unit + (Get-TextHash $raw)
             $known = $null
             if ($slice.Shared.TryGetValue($key, [ref]$known)) { return , $known }
             # Only the kept parts, still as JSON. Equal text is the same value, also when a dropped part differs; then
@@ -315,7 +321,7 @@ function Read-CAInvSignInSlice {
                 }
                 $raw = $builder.Append(']').ToString()
             }
-            $kept = 'k' + $unit + $Name + $unit + $raw
+            $kept = 'k' + $unit + $Name + $unit + (Get-TextHash $raw)
             $value = $null
             if (-not $slice.Shared.TryGetValue($kept, [ref]$value)) {
                 $value = ConvertFrom-Json -InputObject $raw -NoEnumerate

@@ -15,8 +15,8 @@ The sign-in log is condensed while it is read, so it takes much less memory and 
 ### Changed
 
 - Sign-ins from Graph are read as JSON and only new values are turned into objects. With 28,000 made-up sign-ins and 80 policies this took 5 seconds instead of 50 to 70, without the time Graph needs to answer.
-- The raw sign-ins shown below a finding are condensed: one row per group of identical sign-ins, with `signIns`, `firstSeen` and `lastSeen`, and without unused fields such as the city.
-- After a successful read the sign-ins are kept for the whole run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.
+- The raw sign-ins shown below a finding are condensed: one row per group of identical sign-ins, with `signIns`, `firstSeen` and `lastSeen`, and without the sign-in `id` and unused fields such as the city.
+- After a successful read the sign-ins are kept for the whole Maester run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.
 
 ## 0.3.2
 
