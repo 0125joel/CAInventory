@@ -8,6 +8,7 @@
 | Tenant mismatch on the Azure checks | Connect Graph and Azure to the same tenant, and to `CAInventory.TenantId` when set. |
 | `Emergency-02..09` are `Skipped` | Set `CAInventory.EmergencyAccountUpn` or `CAInventory.EmergencyAccountId`. |
 | No report pages | Run with `-Pack CA.Inv`, or add `MP.CA.Inv.Report-01` to `-TestId`. `-RedactUserIdentity` and `CAInventory.AttachReport = false` leave them out. |
+| `HTTP 404` for a workspace in `Evidence-04..06`, `Auth-05..07` or on the Policy impact page | The Entra diagnostic settings point to a workspace Azure does not find. Check whether it was deleted or moved (then sign-in logs no longer arrive there), or whether your account has a role on its subscription. |
 | `Report-01` takes minutes | The Policy impact page reads the non-interactive sign-ins from Graph. Connect Azure and select a workspace, so it can read them from Log Analytics. The page says why Graph was used. |
 | `'CA.Inv.LogAnalytics' is not a service Maester knows` | Install the pack before `Connect-Maester -Service CA.Inv.LogAnalytics`. The connector is optional. |
 | `Maester 2.x is also installed` | `Uninstall-Module Maester -MaximumVersion 2.99.99 -AllVersions`, then restart PowerShell. |

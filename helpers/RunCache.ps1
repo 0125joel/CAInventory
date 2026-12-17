@@ -28,7 +28,7 @@ function Get-CAInvRunStore {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)] [ValidateSet('Graph', 'Verdict', 'RoleHolders', 'Directory')] [string] $Name,
+        [Parameter(Mandatory)] [ValidateSet('Graph', 'Verdict', 'RoleHolders', 'Directory', 'SignIn')] [string] $Name,
         [switch] $RequireToken
     )
     $token = Get-CAInvRunToken
@@ -45,6 +45,20 @@ function Get-CAInvRunStore {
         $script:CAInvRunStores[$Name] = $store
     }
     $store.Entries
+}
+
+function Set-CAInvRunStoreEntry {
+    <#
+    .SYNOPSIS
+    Stores one entry after a long read and, without a run token, starts the 30 minutes of its store again.
+    .DESCRIPTION
+    Without a token the store can expire while the read is still running; its entry would then be lost at once.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [string] $Key, [Parameter(Mandatory)] [object] $Value)
+    $entries = Get-CAInvRunStore -Name $Name
+    $entries[$Key] = $Value
+    $script:CAInvRunStores[$Name].CreatedAt = [datetime]::UtcNow
 }
 
 function Get-CAInvCurrentCheckId {

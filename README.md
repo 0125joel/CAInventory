@@ -33,7 +33,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | `IncludeSensitiveMethodDetails` | true/false | `false` | Lets `Auth-14` read each user's methods. The output lists users. |
 | `AttachReport` | true/false | `true` | `false` leaves the three report pages out. |
 
-Connector, permissions and run options: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.2/docs/configuration.md).
+Connector, permissions and run options: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.3/docs/configuration.md).
 
 ### Emergency accounts
 
@@ -116,7 +116,7 @@ Some checks cannot be read from the tenant. Record the date you reviewed them; t
 - **Registration & methods**: every member user with registration status and methods, and observed method use.
 - **Policy impact**: per policy, which users it blocked, or would block or prompt in report-only, from interactive and non-interactive sign-ins.
 
-The pages list users. Treat the report as confidential. Details: [report pages](https://github.com/0125joel/CAInventory/blob/v0.3.2/docs/report-pages.md).
+The pages list users. Treat the report as confidential. Details: [report pages](https://github.com/0125joel/CAInventory/blob/v0.3.3/docs/report-pages.md).
 
 ## Test Families & Coverage
 
@@ -132,4 +132,4 @@ The pages list users. Treat the report as confidential. Details: [report pages](
 | Govern | `01, 02, 04, 05` | 4 | Change governance, Microsoft lifecycle dates, test metadata | Graph |
 | Report | `01` | 1 | The three report pages (not a control) | Graph; Log Analytics for the method matrix and, optionally, Policy impact |
 
-Test IDs are `MP.CA.Inv.<Family>-<number>`, for example `MP.CA.Inv.Auth-05`. What the results mean, filtering and framework mappings: [tests](https://github.com/0125joel/CAInventory/blob/v0.3.2/docs/tests.md). Something not working: [troubleshooting](https://github.com/0125joel/CAInventory/blob/v0.3.2/docs/troubleshooting.md).
+Test IDs are `MP.CA.Inv.<Family>-<number>`, for example `MP.CA.Inv.Auth-05`. What the results mean, filtering and framework mappings: [tests](https://github.com/0125joel/CAInventory/blob/v0.3.3/docs/tests.md). Something not working: [troubleshooting](https://github.com/0125joel/CAInventory/blob/v0.3.3/docs/troubleshooting.md).
