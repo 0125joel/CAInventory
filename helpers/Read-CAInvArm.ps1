@@ -18,7 +18,8 @@ function Read-CAInvArm {
     if ($Path -match '[?#]' -or $Path.StartsWith('//') -or $Path -match '(^|/)\.\.(/|$)') {
         throw 'ARM paths must be relative resource paths without a query or fragment.'
     }
-    $response = Invoke-AzRestMethod -Method GET -Path "${Path}?api-version=$ApiVersion" -ErrorAction Stop
+    try { $response = Invoke-AzRestMethod -Method GET -Path "${Path}?api-version=$ApiVersion" -ErrorAction Stop }
+    catch { throw (ConvertTo-CAInvReadError -ErrorRecord $_) }
     if ($null -eq $response -or $response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
         $status = Get-CAInvProperty $response 'StatusCode'
         $hint = if ($status -eq 404) { ' It was deleted or moved, or this account has no access to it.' } else { '' }

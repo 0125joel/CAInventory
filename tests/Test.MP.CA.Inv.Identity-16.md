@@ -4,7 +4,8 @@ Checks whether the guest role level is set to the most restricted level (Restric
 
 **How to read the result**
 - **Passed:** The authorization policy uses the most restricted guest role identifier.
-- **Investigate:** The guest role is another value (confirm the extra directory visibility is intended), or the policy cannot be read. Skipped when no guests are returned.
+- **Investigate:** The guest role is another value (confirm the extra directory visibility is intended).
+- **Skipped:** No guests are returned. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph `users` and `policies/authorizationPolicy` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

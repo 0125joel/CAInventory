@@ -2,7 +2,8 @@ Counts the non-human identities and shows which ones Conditional Access can reac
 
 **How to read the result**
 - **Passed:** At least one service principal is returned. The table splits them into apps registered in this tenant, other apps, managed identities and other types.
-- **Investigate:** No service principals are returned, or they cannot be read.
+- **Investigate:** No service principals are returned.
+- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph `servicePrincipals` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

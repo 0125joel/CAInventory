@@ -4,7 +4,8 @@ Checks whether the tenant holds the licenses your planned controls need: Entra I
 
 **How to read the result**
 - **Passed:** Entra ID P1, P2 and Intune Plan 1 capabilities are all present.
-- **Investigate:** P1 is present but P2 or Intune Plan 1 is missing, or license data cannot be read.
+- **Investigate:** P1 is present but P2 or Intune Plan 1 is missing.
+- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 - **Failed:** No Entra ID P1 capability is detected.
 
 **Needs:** Graph `subscribedSkus` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

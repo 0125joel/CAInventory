@@ -2,8 +2,8 @@ Only when Condition-09 actually finds legacy usage: pulls a breakdown via Log An
 
 **How to read the result**
 - **Passed:** Graph sign-ins show a successful known legacy-client sign-in and the Log Analytics query returned at least one row.
-- **Skipped:** Graph returned no sign-ins, or none were successful legacy-client sign-ins.
-- **Investigate:** the workspace query returned no rows, or the data could not be read (including a missing or expired Log Analytics connection).
+- **Skipped:** Graph returned no sign-ins, or none were successful legacy-client sign-ins. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Investigate:** the workspace query returned no rows.
 
 **Needs:** Graph `auditLogs/signIns`; Log Analytics through the Azure connection or the optional `CA.Inv.LogAnalytics` connection (`SigninLogs`, `AADNonInteractiveUserSignInLogs`); `CAInventory.LookbackDays` (default 90, 1 to 90), `CAInventory.WorkspaceId`, `CAInventory.TenantId`.
 

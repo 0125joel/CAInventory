@@ -73,7 +73,7 @@ The new set is usually in report-only next to the old set that is still On. Name
 }
 ```
 
-With a target set, every check judges only that set and report-only policies in it count as On. A check that passes only because of that gives **Investigate**. `Foundation-11` and `Evidence-02` still use every policy.
+With a target set, every check judges only that set and report-only policies in it count as On. The checks judge the design of the set: a check that passes only because of that says `By design, not enforced yet` and names the policies to switch on. `Foundation-06` is **Failed** while a policy in the set is not on. `Foundation-11` and `Evidence-02` still use every policy.
 
 ### Log Analytics workspace
 

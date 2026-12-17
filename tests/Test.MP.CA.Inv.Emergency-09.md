@@ -4,8 +4,7 @@ Microsoft recommends the .onmicrosoft.com domain for an emergency account's UPN,
 
 **How to read the result**
 - **Passed:** every configured emergency account has a user principal name ending in `.onmicrosoft.com`.
-- **Investigate:** a Graph read fails.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn).
+- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 - **Failed:** at least one configured account uses another UPN domain.
 
 **Needs:** Graph (`users/{id}`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.

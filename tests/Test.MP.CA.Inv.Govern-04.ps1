@@ -52,5 +52,5 @@ function Test-MpCAInvGovern04 {
         }
         Complete-CAInvTest -Passed $true -Summary "No Microsoft change date in the catalog has passed or falls within the next $warnDays days."
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Microsoft functionality lifecycle dates could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -KeepOnError -Summary "Microsoft functionality lifecycle dates could not be assessed: $($_.Exception.Message)" }
 }

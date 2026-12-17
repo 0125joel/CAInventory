@@ -4,7 +4,7 @@ An enabled policy hits everyone, with no exclusion at all. Usually fine, but if 
 
 **How to read the result**
 - **Passed:** No enabled sign-in-restricting policy includes All users with zero excluded users, groups and roles. Legacy-only policies are not counted.
-- **Investigate:** The data cannot be read.
+- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 - **Failed:** Such a policy exists and every account is in scope.
 
 **Needs:** Graph `identity/conditionalAccess/policies`. Maester settings `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

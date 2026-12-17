@@ -5,7 +5,8 @@ Counts the people who hold the Global Administrator role: permanent, active time
 **How to read the result**
 - **Passed:** One to four distinct users hold the Global Administrator role. The table lists each user with the assignment (Permanent, Active time-bound or Eligible) and the group it comes through, if any; a user with more than one assignment is listed once per assignment and counted once.
 - **Failed:** Five or more distinct users hold the role.
-- **Investigate:** No user with the role could be read (for example only service principals hold it), or the role or group data cannot be read.
+- **Investigate:** No user with the role could be read (for example only service principals hold it).
+- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph directory role definitions, active and eligible role schedule instances, and `groups/{id}/transitiveMembers` for role-assignable groups (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

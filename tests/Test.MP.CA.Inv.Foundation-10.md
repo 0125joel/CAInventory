@@ -4,8 +4,8 @@ Microsoft creates Conditional Access policies in the tenant itself, in report-on
 
 **How to read the result**
 - **Passed:** No policy matches the Microsoft-managed name prefix or Baseline security mode names, or every enabled sign-in-restricting match that includes a configured emergency account excludes it and none is report-only.
-- **Investigate:** A match is report-only, an exclusion depends on roles, no emergency accounts are configured, or data cannot be read.
-- **Skipped:** No enabled sign-in-restricting match includes a configured emergency account (it targets other users or groups, guests, or agent or workload identities) and none is report-only.
+- **Investigate:** A match is report-only, an exclusion depends on roles, or no emergency accounts are configured.
+- **Skipped:** No enabled sign-in-restricting match includes a configured emergency account (it targets other users or groups, guests, or agent or workload identities) and none is report-only. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 - **Failed:** A configured emergency account lacks a user or group exclusion from an enabled restricting match that includes it and has no role exclusions (a policy with role exclusions gives Investigate, since role membership is not resolved).
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}/transitiveMembers`, `users/{id}` (Read-CAInvGraph). Settings `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn`, `CAInventory.TenantId`.

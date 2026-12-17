@@ -6,8 +6,9 @@ CIS Microsoft 365 Foundations Benchmark 1.1.2 asks for two emergency access acco
 
 **How to read the result**
 - **Passed:** at least two distinct configured emergency accounts resolve to users, and no other cloud-only permanent or expiring Global Administrator accounts are found.
-- **Investigate:** no emergency account is configured (the result then names the users who hold a permanent Global Administrator assignment, and what to set); other cloud-only permanent or expiring Global Administrator accounts need confirmation; a Graph read fails or a configured account cannot be resolved (this is Investigate, not Failed).
-- **Failed:** fewer than two distinct accounts are configured and resolved.
+- **Investigate:** no emergency account is configured (the result then names the users who hold a permanent Global Administrator assignment, and what to set); or other cloud-only permanent or expiring Global Administrator accounts need confirmation.
+- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Failed:** fewer than two distinct accounts are configured, or a configured account does not exist in this tenant. The result names that account; the other checks go on with the accounts that do exist.
 
 **Needs:** Graph (`users`, `users/{id}`, directory role definitions and role assignment schedule instances). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
 

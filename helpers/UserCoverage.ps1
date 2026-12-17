@@ -422,7 +422,10 @@ function Get-CAInvUserCoverage {
     }
     if ($open.Count -gt 50) { $parts.Add("The table shows the first 50 of $($open.Count).") }
 
-    $verdict = if ($uncovered.Count -gt 0 -and $emergencyConfigured) { 'Failed' } elseif ($uncovered.Count -gt 0 -or $unknownItems.Count -gt 0) { 'Investigate' } else { 'Passed' }
+    # Only a failed read stands between these users and a verdict: not measured, so Skipped. A policy for specific
+    # external tenants ('tenant') is something a person can look up, so that stays Investigate.
+    $unreadOnly = $unknownItems.Count -gt 0 -and @($unknownItems | Where-Object { $_.Unknown.Via -eq 'tenant' }).Count -eq 0
+    $verdict = if ($uncovered.Count -gt 0 -and $emergencyConfigured) { 'Failed' } elseif ($uncovered.Count -eq 0 -and $unreadOnly) { 'Skipped' } elseif ($uncovered.Count -gt 0 -or $unknownItems.Count -gt 0) { 'Investigate' } else { 'Passed' }
     $goneText = if ($gone.Count -gt 0) { " $(Format-CAInvCount $gone.Count 'group') that a policy uses no longer $(if ($gone.Count -eq 1) { 'exists' } else { 'exist' }) and $(if ($gone.Count -eq 1) { 'includes or excludes' } else { 'include or exclude' }) nobody (see MP.CA.Inv.Foundation-05)." } else { '' }
     $note = if ($verdict -ne 'Passed') { '' } else {
         " $count" + $(if ($allowed.Count -gt 0) { " $(Format-CAInvCount $allowed.Count 'user') $(if ($allowed.Count -eq 1) { 'is' } else { 'are' }) left out as allowed: emergency accounts or Directory Synchronization Accounts." }) + $goneText
@@ -446,7 +449,7 @@ function Get-CAInvUserCoverage {
 function Complete-CAInvUserCoverage {
     <#
     .SYNOPSIS
-    Completes a check as Failed or Investigate from a Get-CAInvUserCoverage result that did not pass.
+    Completes a check as Failed, Investigate or Skipped from a Get-CAInvUserCoverage result that did not pass.
     #>
     [CmdletBinding()]
     param(
@@ -457,6 +460,10 @@ function Complete-CAInvUserCoverage {
     )
     $summary = "$Lead $($Coverage.Summary)"
     $policies = @($AffectedObjects | Where-Object { $_ })
+    if ($Coverage.Verdict -eq 'Skipped') {
+        # The lead states a gap, which nothing proved here.
+        return Complete-CAInvTest -Skipped -Summary "Coverage could not be fully measured. $($Coverage.Summary)" -Table $Coverage.Rows -MaxRows 60 -Evidence $Coverage.Evidence
+    }
     if ($Coverage.Verdict -eq 'Investigate') {
         return Complete-CAInvTest -Investigate -Summary $summary -Table $Coverage.Rows -MaxRows 60 -Expected $Expected -AffectedObjects $policies -AffectedObjectType ConditionalAccess -Evidence $Coverage.Evidence
     }

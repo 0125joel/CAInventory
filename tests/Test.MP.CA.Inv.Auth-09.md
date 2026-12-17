@@ -4,8 +4,8 @@ Checks whether heuristically recognized old-school service/shared accounts fall 
 
 **How to read the result**
 - **Passed:** No account whose name looks like a service or shared account is in the campaign scope. Deleted targeted groups are listed but do not change the result.
-- **Investigate:** Such accounts are in scope or possibly in scope (through nested groups), or data could not be read. The result lists the accounts and any deleted targeted groups.
-- **Skipped:** The campaign is disabled, or no users were returned.
+- **Investigate:** Such accounts are in scope or possibly in scope (through nested groups). The result lists the accounts and any deleted targeted groups.
+- **Skipped:** The campaign is disabled, or no users were returned. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph `policies/authenticationMethodsPolicy`, `users`, `groups/{id}/members` and `transitiveMembers`; optional setting `CAInventory.TenantId`.
 

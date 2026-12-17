@@ -2,7 +2,7 @@ Resolves every application excluded via Conditional Access to its service princi
 
 **How to read the result**
 - **Passed:** Every app excluded by a CA policy (except Office365) resolves to one service principal, and each locally owned one has at least one owner. Also Passed when no app is excluded.
-- **Investigate:** The tenant does not return exactly one organization, an excluded app does not resolve uniquely, or data cannot be read.
+- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 - **Failed:** A locally owned excluded app has no service-principal owner.
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `organization`, `servicePrincipals` filtered by appId, `servicePrincipals/{id}/owners` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

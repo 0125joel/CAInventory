@@ -4,7 +4,8 @@ Cross-checks accounts whose name looks like a service or shared account against 
 
 **How to read the result**
 - **Passed:** No account whose name looks like a service or shared account remains in enabled all-users scope after exclusions and sync-account removal.
-- **Investigate:** Accounts with such a name remain in scope (the table shows their last sign-in over a 90-day window; unresolved role exclusions are noted), or data cannot be read. Skipped when no enabled all-users policy exists.
+- **Investigate:** Accounts with such a name remain in scope (the table shows their last sign-in over a 90-day window; unresolved role exclusions are noted).
+- **Skipped:** No enabled all-users policy exists. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `users`, directory role definitions, active and eligible role schedule instances, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

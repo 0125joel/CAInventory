@@ -4,8 +4,8 @@ Microsoft Learn does not document whether the registration campaign honors neste
 
 **How to read the result**
 - **Passed:** Group targets of the campaign have no nested-only members. Deleted targeted groups are listed but do not change the result.
-- **Investigate:** Nested-only members exist in a targeted group, a targeted group was deleted, or data could not be read.
-- **Skipped:** The campaign is disabled or has no group targets.
+- **Investigate:** Nested-only members exist in a targeted group, or a targeted group was deleted.
+- **Skipped:** The campaign is disabled or has no group targets. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph `policies/authenticationMethodsPolicy`, `groups/{id}/members` and `transitiveMembers`; optional setting `CAInventory.TenantId`.
 

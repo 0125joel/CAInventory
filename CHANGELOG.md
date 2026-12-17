@@ -4,17 +4,24 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ## 0.3.3
 
-The sign-in log is condensed while it is read, so it takes much less memory and time.
+The sign-in log is condensed while it is read, so it takes much less memory and time. Results are more often a fact (Passed, Failed or Skipped) and less often Investigate.
+
+**Expect different results after this update.** Some checks that gave Investigate are now Failed: with a target set `Foundation-06` fails until every policy in the set is on, `Emergency-01` fails on an account that does not exist, and `Evidence-02` shows coverage gaps it used to hold back. Many others become Skipped or Passed. Your tenant did not change; the verdicts did.
 
 - Validated with `Test-MtPack` (valid, `Low` risk), the local Pester regression suite, two independent reviews of the sign-in changes, and end-to-end runs in a production tenant (about 118,000 non-interactive sign-ins from Graph) and a test tenant (Log Analytics). In the test tenant every verdict was the same as with 0.3.2. In the production tenant the run took 10 minutes and at most 2.8 GB; there is no 0.3.2 run there to compare with. The workspace message below was added after those runs.
 
 ### Fixed
 
+- `Evidence-02` gave Investigate for the whole tenant when one sign-in had a Conditional Access value it did not know. It now reports the gaps that the other sign-ins prove, and names the unknown value.
+- `Evidence-02` no longer counts sign-ins to Windows itself as a coverage gap, because Conditional Access does not apply to them.
 - Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Identical sign-ins are now counted together while reading, only the fields the pack uses are kept, and equal values are stored once. With made-up sign-ins the checks and the Policy impact page gave the same results as 0.3.2. Memory still grows with the number of different sign-ins, about 3 KB each.
 - When the workspace in the Entra diagnostic settings was deleted or could not be read, the Policy impact page said that no workspace was selected. It now gives the real reason, and an `HTTP 404` from Azure is explained.
 
 ### Changed
 
+- **Not measured is Skipped.** A check that could not read its data, or got incomplete data, gave Investigate. It is now Skipped with the reason, and with the missing permission when that is known (for example `Agreement.Read.All` for `Foundation-15`). An unexpected error in a check itself stays Investigate and says so.
+- **A target policy set is judged on its design.** A check that passes only because report-only policies count as On gave Investigate. It is now Passed, its first line says `By design, not enforced yet`, and it names the policies to switch on. `Foundation-06` is Failed while a policy in the set is not on. A set that matches no policy, or holds only policies that are Off, gives Skipped instead of Investigate.
+- `Emergency-01` is Failed when a configured emergency account does not exist in the tenant, and names it. The other checks no longer stop on such an account: they use the accounts that exist.
 - Sign-ins from Graph are read as JSON and only new values are turned into objects. With 28,000 made-up sign-ins and 80 policies this took 5 seconds instead of 50 to 70, without the time Graph needs to answer.
 - The raw sign-ins shown below a finding are condensed: one row per group of identical sign-ins, with `signIns`, `firstSeen` and `lastSeen`, and without the sign-in `id` and unused fields such as the city.
 - After a successful read the sign-ins are kept for the whole Maester run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.

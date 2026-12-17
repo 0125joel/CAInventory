@@ -4,8 +4,8 @@ A CA exclusion does not automatically stop a registration campaign (proof-up). T
 
 **How to read the result**
 - **Passed:** the registration campaign is disabled, or every configured emergency account is directly excluded or outside the campaign targeting.
-- **Investigate:** an account is not directly excluded and is targeted directly or through a nested group (state `default` counts as all users only without include targets, as in Auth-09; with include targets those targets decide); the campaign state or targeting is unknown or missing; a Graph read fails.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn).
+- **Investigate:** an account is not directly excluded and is targeted directly or through a nested group (state `default` counts as all users only without include targets, as in Auth-09; with include targets those targets decide).
+- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph (`users/{id}`, `policies/authenticationMethodsPolicy` (beta), `groups/{id}/members` and `groups/{id}/transitiveMembers` for targeted groups). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
 

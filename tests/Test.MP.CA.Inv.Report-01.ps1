@@ -53,7 +53,7 @@ function Test-MpCAInvReport01 {
         $setText = if ($underView) { ' (target policy set)' } else { '' }
         return Complete-CAInvTest -Skipped -SkipReason 'Report attached (not a control).' -Summary "Rollout gates$($setText): $gates. Members: $(@($registration.Users).Count). Observed usage measured: $($registration.Matrix.Usage.Measured). $impactText"
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The CAInventory report could not be built: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -KeepOnError -Summary "The CAInventory report could not be built: $($_.Exception.Message)" }
     # The report is the last reader of the sign-ins; a session that stays open must not keep them.
     finally { Disable-CAInvPolicyView; $script:CAInvReadCache = $null; $script:CAInvCapture = $null; (Get-CAInvRunStore -Name SignIn).Clear() }
 }

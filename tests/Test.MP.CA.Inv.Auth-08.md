@@ -2,7 +2,8 @@ Records whether the registration campaign (proof-up nudge) is on, which method i
 
 **How to read the result**
 - **Passed:** The campaign is not an enabled campaign that skips enforcement after allowed snoozes. The result shows its state, targets and whether registration is required after the snoozes.
-- **Investigate:** The campaign state is `default` (Microsoft-managed), or the campaign could not be read, or has an unrecognized state or targeting.
+- **Investigate:** The campaign state is `default` (Microsoft-managed).
+- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 - **Failed:** The campaign is `enabled` and `enforceRegistrationAfterAllowedSnoozes` is false.
 
 **Needs:** Graph `policies/authenticationMethodsPolicy`; optional setting `CAInventory.TenantId`.

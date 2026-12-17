@@ -114,7 +114,7 @@
     "CAInventory.TargetPolicyInclude": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Target policy set: policy ids or display names, * allowed as a wildcard (for example 'NEW-*'). The checks and report pages judge only these policies, and report-only ones count as On. A check that passes only because of report-only policies gives Investigate."
+      "Description": "Target policy set: policy ids or display names, * allowed as a wildcard (for example 'NEW-*'). The checks and report pages judge only these policies, and report-only ones count as On. The checks judge the design of the set; Foundation-06 fails while a policy in it is not on."
     },
     "CAInventory.TargetPolicyExclude": {
       "Type": "string[]",

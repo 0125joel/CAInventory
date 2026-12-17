@@ -4,7 +4,8 @@ Flags CA policies that use the 'approved client app' grant control. From June 30
 
 **How to read the result**
 - **Passed:** no non-disabled policy uses the approved client app grant control.
-- **Investigate:** at least one non-disabled policy uses it (review migration), or the policies could not be read.
+- **Investigate:** at least one non-disabled policy uses it (review migration).
+- **Skipped:** Data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 

@@ -50,6 +50,9 @@ function Test-MpCAInvIdentity21 {
         $summary = "Not every B2B collaboration guest user and other external user has to do MFA. $($parts -join ' ')"
         $affected = @(@($used) + @($qualifying) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
         $evidence = if ($userCoverage.Evidence.Count -gt 0) { $userCoverage.Evidence } else { $affected }
+        if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Skipped') {
+            return Complete-CAInvTest -Skipped -Summary "Coverage could not be fully measured. $($parts -join ' ')" -Table $rows -MaxRows 60 -Evidence $evidence
+        }
         if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Investigate') {
             return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -MaxRows 60 -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
         }

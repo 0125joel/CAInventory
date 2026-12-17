@@ -6,6 +6,9 @@ function Complete-CAInvTest {
         [bool] $Passed,
         [Parameter(Mandatory, ParameterSetName = 'Investigate')]
         [switch] $Investigate,
+        # An error is itself the finding: the pack's own catalog, the report, or a manual check that reads context.
+        [Parameter(ParameterSetName = 'Investigate')]
+        [switch] $KeepOnError,
         [Parameter(Mandatory, ParameterSetName = 'Skipped')]
         [switch] $Skipped,
         # Short reason for a skip; the summary then becomes the result text. Without it both are the summary.
@@ -56,10 +59,16 @@ function Complete-CAInvTest {
             if ($skipId -like 'CAInvNoUsageSource*') {
                 return Complete-CAInvTest -Skipped -SkipReason 'No Log Analytics usage source is available.' -Summary $Summary
             }
+            # So does data that could not be read or is incomplete. Any other error is a fault in the check: that
+            # must stay visible, so it stays Investigate.
+            if (-not $KeepOnError) {
+                if (Test-CAInvReadError -ErrorRecord $caught) { return Complete-CAInvTest -Skipped -Summary $Summary }
+                $Summary += ' This is an error in the check itself, not a finding about your tenant.'
+            }
         }
     }
 
-    # A check that read the policy list under a target set: say so, and never pass on report-only policies alone.
+    # A check that read the policy list under a target set: say so, and say when a pass is not enforced yet.
     $kind = $PSCmdlet.ParameterSetName
     $note = ''
     if (-not $script:CAInvRealState) {

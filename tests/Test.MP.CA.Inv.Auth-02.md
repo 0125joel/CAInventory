@@ -2,9 +2,8 @@ Checks whether the tenant has moved management of authentication methods from th
 
 **How to read the result**
 - **Passed:** The policy migration state is `migrationComplete`.
-- **Investigate:** The policy could not be read.
 - **Failed:** The state is `migrationInProgress` or `preMigration`.
-- **Skipped:** The state is missing or unrecognized.
+- **Skipped:** The state is missing or unrecognized. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph `policies/authenticationMethodsPolicy` (beta: v1.0 leaves out hardware OATH tokens, password and federated identity credentials); optional setting `CAInventory.TenantId`.
 

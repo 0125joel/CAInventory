@@ -5,8 +5,8 @@ The Conditional Access control 'Require app protection policy' only works togeth
 **How to read the result**
 - **Passed:** the table lists each iOS and Android app protection policy with its assignment and deployed apps. No unassigned policy or assigned policy without deployed apps exists, and no non-disabled CA policy requiring app protection lacks an assigned, populated protection.
 - **Failed:** such a CA policy exists but no assigned protection exists, or an assigned one has no deployed apps.
-- **Skipped:** the Intune Plan 1 capability was not detected, or there are no protection policies and no such CA policies.
-- **Investigate:** unassigned policies or assigned ones without deployed apps exist, a policy exposes no assignment state or no deployed-app count, or data could not be read.
+- **Skipped:** the Intune Plan 1 capability was not detected, or there are no protection policies and no such CA policies. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
+- **Investigate:** unassigned policies or assigned ones without deployed apps exist, or a policy exposes no assignment state or no deployed-app count.
 
 **Needs:** Graph `subscribedSkus`, `identity/conditionalAccess/policies`, `deviceAppManagement/iosManagedAppProtections` and `androidManagedAppProtections`; `CAInventory.TenantId` (optional).
 

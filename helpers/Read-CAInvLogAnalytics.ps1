@@ -19,10 +19,13 @@ function Read-CAInvLogAnalytics {
         [System.Net.NetworkCredential]::new('', $state.Token).Password
     }
     else { [string]$state.Token }
-    $response = Invoke-RestMethod -Method Post `
-        -Uri "https://api.loganalytics.io/v1/workspaces/$($state.WorkspaceId)/query" `
-        -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' `
-        -Body (@{ query = $Query } | ConvertTo-Json -Compress) -ErrorAction Stop
+    try {
+        $response = Invoke-RestMethod -Method Post `
+            -Uri "https://api.loganalytics.io/v1/workspaces/$($state.WorkspaceId)/query" `
+            -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' `
+            -Body (@{ query = $Query } | ConvertTo-Json -Compress) -ErrorAction Stop
+    }
+    catch { throw (ConvertTo-CAInvReadError -ErrorRecord $_) }
     $errorDetail = Get-CAInvProperty $response 'error'
     if ($null -eq $response -or $errorDetail) {
         throw "Log Analytics did not return complete query evidence: $($errorDetail | ConvertTo-Json -Depth 10 -Compress)"

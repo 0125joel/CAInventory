@@ -2,7 +2,8 @@ Subtracts the confirmed emergency accounts from the number of permanent Global A
 
 **How to read the result**
 - **Passed:** No permanent Global Administrator user assignment exists, or the day-to-day administrators (those not in the configured emergency accounts) were inventoried.
-- **Investigate:** An assignment has no principal type, or data cannot be read. Skipped when permanent assignments exist but no emergency accounts are configured.
+- **Investigate:** An assignment has no principal type.
+- **Skipped:** Permanent assignments exist but no emergency accounts are configured. Also when data could not be read or was incomplete. The result gives the reason, and the missing permission when it is known.
 
 **Needs:** Graph directory role definitions, active role schedule instances, `users/{id}` for configured accounts (Read-CAInvGraph). Settings `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn`, `CAInventory.TenantId`.
 
