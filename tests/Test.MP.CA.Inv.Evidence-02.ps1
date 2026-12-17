@@ -33,9 +33,10 @@ function Test-MpCAInvEvidence02 {
         $failedSkipped = 0
         foreach ($signin in $signins) {
             if ((Get-CAInvProperty $signin 'conditionalAccessStatus' '') -ne 'notApplied') { continue }
+            $weight = Measure-CAInvSignIn $signin
             # A sign-in that failed gave no access. One that fails before the user is known (for example a wrong
             # answer to a remote sign-in challenge) never reaches Conditional Access, so it is not a coverage gap.
-            if ([int](Get-CAInvProperty $signin 'status.errorCode' 0) -ne 0) { $failedSkipped++; continue }
+            if ([int](Get-CAInvProperty $signin 'status.errorCode' 0) -ne 0) { $failedSkipped += $weight; continue }
             $appId = [string](Get-CAInvProperty $signin 'appId' '')
             $name = [string](Get-CAInvProperty $signin 'appDisplayName' '')
             $key = if ($appId) { $appId } elseif ($name) { $name } else { '(unknown)' }
@@ -43,19 +44,19 @@ function Test-MpCAInvEvidence02 {
                 $groups[$key] = [pscustomobject]@{ App = $key; AppName = $name; SignIns = 0; Evaluated = 0; ReportOnly = 0; OnlyDisabled = 0; Assessment = '' }
             }
             $group = $groups[$key]
-            $group.SignIns++
+            $group.SignIns += $weight
             $evaluated = @(Get-CAInvProperty $signin 'appliedConditionalAccessPolicies' @())
             if ($evaluated.Count -eq 0) { continue }
-            $group.Evaluated++
+            $group.Evaluated += $weight
             # reportOnlyNotApplied means the report-only policy did not match either; only these three would have acted.
             $reportOnly = @($evaluated | Where-Object { $_.result -in 'reportOnlySuccess', 'reportOnlyFailure', 'reportOnlyInterrupted' }).Count -gt 0
             $enabled = @($evaluated | Where-Object { $_.result -notlike 'reportOnly*' -and $_.result -notlike '*Reporting' -and $_.result -ne 'notEnabled' }).Count -gt 0
-            if ($reportOnly) { $group.ReportOnly++ }
-            if (-not $reportOnly -and -not $enabled) { $group.OnlyDisabled++ }
+            if ($reportOnly) { $group.ReportOnly += $weight }
+            if (-not $reportOnly -and -not $enabled) { $group.OnlyDisabled += $weight }
         }
         if ($groups.Count -eq 0) {
             $dates = @(foreach ($signin in $signins) {
-                $raw = Get-CAInvProperty $signin 'createdDateTime' $null
+                $raw = Get-CAInvProperty $signin 'CAInvFirstSeen' (Get-CAInvProperty $signin 'createdDateTime' $null)
                 if ($null -eq $raw -or [string]::IsNullOrWhiteSpace([string]$raw)) { continue }
                 $parsed = [datetimeoffset]::MinValue
                 if ($raw -is [datetimeoffset]) { $raw.ToUniversalTime() }
@@ -67,7 +68,7 @@ function Test-MpCAInvEvidence02 {
                 ($dates | Sort-Object | Select-Object -First 1).ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)
             } else { '' }
             $failedNote = if ($failedSkipped -gt 0) { " $(Format-CAInvCount $failedSkipped 'failed sign-in') without Conditional Access $(if ($failedSkipped -eq 1) { 'is' } else { 'are' }) not counted, because a failed sign-in gives no access." } else { '' }
-            return Complete-CAInvTest -Passed $true -Summary "Every successful sign-in of the $($signins.Count) returned interactive sign-ins (oldest: $oldest) had Conditional Access applied.$failedNote"
+            return Complete-CAInvTest -Passed $true -Summary "Every successful sign-in of the $(Measure-CAInvSignIn $signins) returned interactive sign-ins (oldest: $oldest) had Conditional Access applied.$failedNote"
         }
         $gap = $false
         foreach ($group in $groups.Values) {

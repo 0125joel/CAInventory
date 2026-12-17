@@ -39,12 +39,12 @@ function Test-MpCAInvCondition10 {
         }
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
         if ($legacy.Count -gt 0) {
-            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object Count -Descending | ForEach-Object {
-                [pscustomobject]@{ 'Client app' = $_.Name; 'Sign-ins' = $_.Count }
+            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object { Measure-CAInvSignIn $_.Group } -Descending | ForEach-Object {
+                [pscustomobject]@{ 'Client app' = $_.Name; 'Sign-ins' = Measure-CAInvSignIn $_.Group }
             })
             $enforced = @($blocking | Where-Object { -not (Get-CAInvProperty $_ 'caiInvPromoted' $false) }).Count -gt 0
             $why = if ($enforced) { 'even though a policy blocks them. Check the policy exclusions and whether the sign-ins predate the policy.' } else { 'and the policy that blocks them is still in report-only, so nothing stops them yet.' }
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $legacy.Count 'successful sign-in') came from legacy clients $why" -Table $rows -Expected 'No successful legacy sign-in after the blocking policy went on.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $legacy
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $legacy) 'successful sign-in') came from legacy clients $why" -Table $rows -Expected 'No successful legacy sign-in after the blocking policy went on.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $legacy
         }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') that $(if ($blocking.Count -eq 1) { 'is' } else { 'are' }) on $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) legacy authentication for all users, and no legacy client signed in successfully." -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
     }

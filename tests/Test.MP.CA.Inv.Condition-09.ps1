@@ -10,10 +10,10 @@ function Test-MpCAInvCondition09 {
         }
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
         if ($legacy.Count -gt 0) {
-            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object Count -Descending | ForEach-Object {
+            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object { Measure-CAInvSignIn $_.Group } -Descending | ForEach-Object {
                 [pscustomobject]@{
                     'Client app' = $_.Name
-                    'Sign-ins'   = $_.Count
+                    'Sign-ins'   = Measure-CAInvSignIn $_.Group
                     Users        = @($_.Group | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
                 }
             })
@@ -21,10 +21,10 @@ function Test-MpCAInvCondition09 {
                 [pscustomobject]@{ id = $_.Name; displayName = [string](Get-CAInvProperty $_.Group[0] 'userPrincipalName' $_.Name) }
             })
             $userCount = @($legacy | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
-            $summary = "$(Format-CAInvCount $legacy.Count 'successful sign-in') came from legacy clients, by $(Format-CAInvCount $userCount 'user'). Legacy clients cannot do MFA, so these sign-ins skip it."
+            $summary = "$(Format-CAInvCount (Measure-CAInvSignIn $legacy) 'successful sign-in') came from legacy clients, by $(Format-CAInvCount $userCount 'user'). Legacy clients cannot do MFA, so these sign-ins skip it."
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'No successful sign-in uses a legacy client. Move these users and apps to modern authentication, then block legacy authentication.' -AffectedObjects $users -AffectedObjectType Users -Evidence $legacy
         }
-        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount $signins.Count 'sign-in') in the log came from a legacy client."
+        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'sign-in') in the log came from a legacy client."
     }
     catch { Complete-CAInvTest -Investigate -Summary "Legacy authentication usage could not be assessed: $($_.Exception.Message)" }
 }

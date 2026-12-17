@@ -207,10 +207,14 @@ AADNonInteractiveUserSignInLogs
         if ($null -eq $signIn) { continue }
         $status = $signIn.status
         if ($null -eq $status -or [string]$status.errorCode -ne '0') { continue }
-        $when = ConvertTo-CAInvUtcDate $signIn.createdDateTime
-        if ($null -eq $when -or $when -lt $start.UtcDateTime -or $when -ge $checkUntil) { continue }
-        $hourIndex = [int][Math]::Floor(($when - $start.UtcDateTime).TotalHours)
-        $graphHours[$hourIndex] = 1 + [int]$graphHours[$hourIndex]
+        # A condensed Graph row lists the time of each of its sign-ins; any other row has only its own time.
+        $times = $signIn.PSObject.Properties['CAInvTimes']
+        $moments = if ($times) { foreach ($ticks in $times.Value) { [datetime]::new($ticks, [System.DateTimeKind]::Utc) } } else { ConvertTo-CAInvUtcDate $signIn.createdDateTime }
+        foreach ($when in $moments) {
+            if ($null -eq $when -or $when -lt $start.UtcDateTime -or $when -ge $checkUntil) { continue }
+            $hourIndex = [int][Math]::Floor(($when - $start.UtcDateTime).TotalHours)
+            $graphHours[$hourIndex] = 1 + [int]$graphHours[$hourIndex]
+        }
     }
     foreach ($index in @($graphHours.Keys | Sort-Object)) {
         if ([long]$hours[$index] -eq 0) {

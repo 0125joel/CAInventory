@@ -10,18 +10,18 @@ function Test-MpCAInvEvidence01 {
         }
         $missing = @($signins | Where-Object { $null -eq (Get-CAInvProperty $_ 'status.errorCode') })
         if ($missing.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $missing.Count 'sign-in') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no status code, so failed sign-ins cannot be counted reliably." -Expected 'Every sign-in has a status code.'
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $missing) 'sign-in') $(if ((Measure-CAInvSignIn $missing) -eq 1) { 'has' } else { 'have' }) no status code, so failed sign-ins cannot be counted reliably." -Expected 'Every sign-in has a status code.'
         }
         $failed = @($signins | Where-Object { (Get-CAInvProperty $_ 'status.errorCode') -ne 0 })
         $applied = @($signins | Where-Object {
             @(@(Get-CAInvProperty $_ 'appliedConditionalAccessPolicies' @()) | Where-Object { $_.result -in @('success', 'failure') }).Count -gt 0
         })
         $rows = @(
-            [pscustomobject]@{ Measure = 'Interactive sign-ins'; Count = $signins.Count }
-            [pscustomobject]@{ Measure = 'Failed'; Count = $failed.Count }
-            [pscustomobject]@{ Measure = 'With a Conditional Access decision'; Count = $applied.Count }
+            [pscustomobject]@{ Measure = 'Interactive sign-ins'; Count = (Measure-CAInvSignIn $signins) }
+            [pscustomobject]@{ Measure = 'Failed'; Count = (Measure-CAInvSignIn $failed) }
+            [pscustomobject]@{ Measure = 'With a Conditional Access decision'; Count = (Measure-CAInvSignIn $applied) }
         )
-        Complete-CAInvTest -Passed $true -Summary "The sign-in log holds $(Format-CAInvCount $signins.Count 'interactive sign-in'). $($failed.Count) failed and $($applied.Count) had a Conditional Access decision." -Table $rows
+        Complete-CAInvTest -Passed $true -Summary "The sign-in log holds $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'interactive sign-in'). $(Measure-CAInvSignIn $failed) failed and $(Measure-CAInvSignIn $applied) had a Conditional Access decision." -Table $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "Sign-in logs could not be read: $($_.Exception.Message)" }
 }

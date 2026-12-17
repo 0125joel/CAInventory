@@ -400,6 +400,11 @@ function Get-CAInvPolicyImpact {
                     if ([datetimeoffset]::TryParse([string]$raw, $invariant, $assumeUtc, [ref]$parsed)) { $when = $parsed.UtcDateTime }
                 }
                 if ($null -eq $when -or $when -lt $from) { continue }
+                # A condensed row covers at most a day, so only near the window start can part of it fall outside.
+                if ($null -ne $row.CAInvTimes -and $when -lt $from.AddDays(1)) {
+                    $weight = 0
+                    foreach ($ticks in $row.CAInvTimes) { if ($ticks -ge $from.Ticks) { $weight++ } }
+                }
                 $interactiveCount += $weight
             }
             else { $nonInteractiveCount += $weight }

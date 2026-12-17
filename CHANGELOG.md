@@ -4,18 +4,17 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ## 0.3.3
 
-Sign-in rows use much less memory.
+The sign-in log is condensed while it is read, so it takes much less memory.
 
-- Validated with `Test-MtPack` and the local Pester regression suite. Memory measured with made-up sign-ins: about 3 KB per sign-in with 60 policies, down from about 160 KB. Not yet run against a tenant.
+- Validated with `Test-MtPack` and the local Pester regression suite. Memory measured with made-up sign-ins only. Not yet run against a tenant.
 
 ### Fixed
 
-- Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Sign-in rows now keep only the fields the pack uses, and equal policy results are stored once.
+- Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Identical sign-ins of a day are now counted together while reading, only the fields the pack uses are kept, and equal values are stored once. Counts and verdicts are unchanged.
 
 ### Changed
 
-- More than 1,000,000 sign-ins in the windows, interactive and non-interactive together, are not read: the checks show `Skipped` and the Policy impact page says why. Lower `CAInventory.LookbackDays` or `CAInventory.ImpactLookbackDays`.
-- The raw sign-ins shown below a finding hold fewer fields (for example no city or device id).
+- The raw sign-ins shown below a finding are condensed: one row per identical sign-in of a day, with its count, and without unused fields.
 - The sign-ins are read once per run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.
 - Reading the sign-in log shows its progress.
 

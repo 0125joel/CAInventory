@@ -49,6 +49,23 @@ function Get-CAInvSignInReadStats {
     $script:CAInvSignInReadStats[$Kind]
 }
 
+function Measure-CAInvSignIn {
+    <#
+    .SYNOPSIS
+    The number of sign-ins behind -Rows. One row can stand for many identical sign-ins (CAInvSignInCount).
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Rows)
+    $total = 0
+    foreach ($row in $Rows) {
+        if ($null -eq $row) { continue }
+        $count = $row.PSObject.Properties['CAInvSignInCount']
+        $total += if ($count) { [int]$count.Value } else { 1 }
+    }
+    $total
+}
+
 function Get-CAInvSignInDefinition {
     <#
     .SYNOPSIS
@@ -92,8 +109,6 @@ function Read-CAInvSignInLog {
     $cache = Get-CAInvRunStore -Name SignIn
     $cached = $cache[$Kind]
     if ($cached -and $cached.Days -eq $Days) {
-        # A window over the row limit stays over it, so the other checks do not read it all over again.
-        if ($cached.Limit) { throw $cached.Limit }
         return $cached.Rows
     }
     # The parallel runspaces cannot call pack helpers, so the tenant is checked here, once, the way
@@ -108,20 +123,14 @@ function Read-CAInvSignInLog {
     # A replaced window is let go before the new one is read, so both are never held at once.
     $cache.Remove($Kind)
     $cached = $null
-    # One budget for both kinds together: what the other kind holds is not available to this one.
-    $other = $cache[$(if ($Kind -eq 'Interactive') { 'NonInteractive' } else { 'Interactive' })]
-    $held = if ($other -and $other.Rows) { @($other.Rows).Count } else { 0 }
     if (-not $script:CAInvSignInReadStats) { $script:CAInvSignInReadStats = @{} }
     $eventType = if ($Kind -eq 'Interactive') { 'interactiveUser' } else { 'nonInteractiveUser' }
     try {
-        $read = Read-CAInvSignInSlice -EventType $eventType -Days $Days -Sequential:$Sequential -MaxRows ([Math]::Max(1, 1000000 - $held))
+        $read = Read-CAInvSignInSlice -EventType $eventType -Days $Days -Sequential:$Sequential
     }
     catch {
         $script:CAInvSignInReadStats[$Kind] = [pscustomobject]@{
             Kind = $Kind; EventType = $eventType; Days = $Days; ReadAt = [datetime]::UtcNow; Succeeded = $false; Error = $_.Exception.Message
-        }
-        if ($_.FullyQualifiedErrorId -like 'CAInvSignInLimit*') {
-            $cache[$Kind] = @{ Days = $Days; Limit = $_ }
         }
         throw
     }
@@ -146,13 +155,14 @@ function Read-CAInvSignInSlice {
     (300 s in the Graph SDK) is asked again up to twice. A slice that still fails stops
     the read with an error; no partial result is returned.
 
-    Each page is made compact as it arrives: only the fields of Get-CAInvSignInDefinition are kept, and equal
-    values (above all the policy results, which list every policy of the tenant on every sign-in) are stored once
-    and shared between rows. Rows must therefore be treated as read-only. Without this a large tenant used more
-    than 30 GB (measured). More than -MaxRows sign-ins (interactive and non-interactive share one budget of 1,000,000) stops the read with the error id CAInvSignInLimit, which
-    the checks report as not measured.
+    Each page is condensed as it arrives, so memory follows the number of different sign-ins and not the number of
+    sign-ins: a busy tenant repeats the same token refresh all day, and keeping each one used more than 30 GB
+    (measured). Sign-ins of one slice (one day) that are equal in every kept field become one row, with
+    CAInvSignInCount, the newest createdDateTime, CAInvFirstSeen and, for interactive ones, CAInvTimes (the UTC
+    ticks of every sign-in, 8 bytes each, so a shorter window or an hour can still be counted exactly). Only the fields of
+    Get-CAInvSignInDefinition are kept, and equal values are stored once and shared. Rows are read-only.
 
-    Returns Rows (unique by id, newest slice first) and Stats (see Get-CAInvSignInReadStats).
+    Returns Rows (condensed, newest slice first) and Stats (see Get-CAInvSignInReadStats).
     #>
     [CmdletBinding()]
     param(
@@ -161,9 +171,6 @@ function Read-CAInvSignInSlice {
         # Five matches the reporting API budget of 5 requests per 10 seconds; more would only buy 429s.
         [ValidateRange(1, 5)] [int] $ThrottleLimit = 5,
         [switch] $Sequential,
-        # A compact row measured about 3 KB, so this stays near 3 GB; a hosted pipeline agent gives a step 6 GB.
-        # A production tenant had about 500,000 non-interactive sign-ins in 14 days, which must still be read.
-        [ValidateRange(1, 5000000)] [int] $MaxRows = 1000000,
         # The end of the window; a parameter so a test can pin it.
         [datetimeoffset] $Now = [datetimeoffset]::UtcNow
     )
@@ -173,9 +180,9 @@ function Read-CAInvSignInSlice {
     $start = $end.AddDays(-$Days)
     $definition = Get-CAInvSignInDefinition -EventType $EventType
     $select = $definition.Select
-    # Shared by every slice: one copy of each distinct value, and the running row count for -MaxRows.
+    # Shared by every slice: one copy of each distinct value, and a serial number per copy to compare rows by.
     $shared = [System.Collections.Concurrent.ConcurrentDictionary[string, object]]::new([System.StringComparer]::Ordinal)
-    $counter = @{ Rows = 0 }
+    $serials = [System.Collections.Concurrent.ConcurrentDictionary[object, string]]::new([System.Collections.Generic.ReferenceEqualityComparer]::Instance)
     # Without the Prefer header Graph returns reportOnly* and newer policy results as unknownFutureValue.
     $headers = @{ Prefer = 'include-unknown-enum-members' }
     # Lets the other slices stop at their next page once one slice has failed for good.
@@ -205,6 +212,7 @@ function Read-CAInvSignInSlice {
             MaxTimeoutRetries = 2
             FallbackDelay = 5
             MaxDelay      = 120
+            Interactive   = $EventType -eq 'interactiveUser'
             ImportGraph   = $false
             GraphVersion  = $null
             Abort         = $abort
@@ -212,8 +220,7 @@ function Read-CAInvSignInSlice {
             Nested        = $definition.Nested
             PolicyFields  = [string[]]$definition.PolicyFields
             Shared        = $shared
-            Counter       = $counter
-            MaxRows       = $MaxRows
+            Serials       = $serials
         }
     })
 
@@ -223,7 +230,7 @@ function Read-CAInvSignInSlice {
         $slice = $_
         $result = [pscustomobject]@{
             Index = $slice.Index; From = $slice.From; To = $slice.To; Rows = @(); Pages = 0; Throttled = 0
-            Retries = 0; Earliest = $null; Seconds = 0; Error = $null; Aborted = $false; OverLimit = $false
+            Retries = 0; Earliest = $null; Seconds = 0; Error = $null; Aborted = $false; SignIns = 0; Duplicates = 0
         }
         $unit = [string][char]0x1F
         # The one shared copy of an object with only -Names of -Source. Properties the source does not have stay absent.
@@ -273,14 +280,18 @@ function Read-CAInvSignInSlice {
                 elseif ($value -is [string] -and $name -notin @('id', 'createdDateTime')) { $compact[$name] = $slice.Shared.GetOrAdd('s' + $unit + $value, $value) }
                 else { $compact[$name] = $value }
             }
-            [pscustomobject]$compact
+            # A dictionary, not yet an object: listing the properties of an object costs several KB per row.
+            $compact
         }
         $sliceWatch = [System.Diagnostics.Stopwatch]::StartNew()
         try {
             # A new runspace would otherwise autoload the newest installed version, not the one holding the
             # connection; the Graph context lives in that module's assembly and is shared by the whole process.
             if ($slice.ImportGraph) { Import-Module -Name Microsoft.Graph.Authentication -RequiredVersion $slice.GraphVersion -ErrorAction Stop }
-            $rows = [System.Collections.Generic.List[object]]::new()
+            # One row per distinct sign-in of this slice, in the order first seen (Graph returns newest first).
+            $groups = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+            $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            $order = [System.Collections.Generic.List[object]]::new()
             $earliest = $null
             $next = $slice.Uri
             while ($next) {
@@ -331,7 +342,6 @@ function Read-CAInvSignInSlice {
                 $result.Pages++
                 if ($null -eq $page -or $null -eq $page.PSObject.Properties['value']) { throw 'A page of the sign-in log had no value array.' }
                 foreach ($row in @($page.value)) {
-                    $rows.Add((Get-CompactRow -Row $row))
                     $raw = $row.createdDateTime
                     $parsed = [datetimeoffset]::MinValue
                     $when = if ($raw -is [datetimeoffset]) { $raw.ToUniversalTime() }
@@ -339,21 +349,51 @@ function Read-CAInvSignInSlice {
                     elseif ($null -ne $raw -and [datetimeoffset]::TryParse([string]$raw, [cultureinfo]::InvariantCulture,
                             [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) { $parsed.ToUniversalTime() }
                     else { $null }
+                    # A sign-in on the boundary second also comes back in the next newer slice, which keeps it.
+                    if ($null -ne $slice.To -and $null -ne $when -and $when -eq $slice.To) { $result.Duplicates++; continue }
+                    $id = [string]$row.id
+                    if ($id -and -not $seen.Add($id)) { $result.Duplicates++; continue }
+                    $result.SignIns++
                     if ($null -ne $when -and ($null -eq $earliest -or $when -lt $earliest)) { $earliest = $when }
+
+                    $compact = Get-CompactRow -Row $row
+                    $key = [System.Text.StringBuilder]::new()
+                    foreach ($name in $compact.Keys) {
+                        if ($name -in @('id', 'createdDateTime')) { continue }
+                        $value = $compact[$name]
+                        $null = $key.Append($unit).Append($name).Append('=')
+                        if ($null -eq $value) { $null = $key.Append([char]0) }
+                        elseif ($value -is [string] -or $value -is [ValueType]) { $null = $key.Append([string]$value) }
+                        else {
+                            $serial = $null
+                            if (-not $slice.Serials.TryGetValue($value, [ref]$serial)) { $serial = $slice.Serials.GetOrAdd($value, [guid]::NewGuid().ToString('N')) }
+                            $null = $key.Append($serial)
+                        }
+                    }
+                    $text = $key.ToString()
+                    $group = $null
+                    if (-not $groups.TryGetValue($text, [ref]$group)) {
+                        $group = @{ Row = $compact; Count = 0; First = $when; FirstRaw = $raw; Last = $when; LastRaw = $raw; Times = [System.Collections.Generic.List[long]]::new() }
+                        $groups[$text] = $group
+                        $order.Add($group)
+                    }
+                    $group.Count++
+                    if ($null -ne $when) {
+                        if ($null -eq $group.First -or $when -lt $group.First) { $group.First = $when; $group.FirstRaw = $raw }
+                        if ($null -eq $group.Last -or $when -gt $group.Last) { $group.Last = $when; $group.LastRaw = $raw }
+                        if ($slice.Interactive) { $group.Times.Add($when.UtcTicks) }
+                    }
                 }
                 $next = if ($null -ne $page.PSObject.Properties['@odata.nextLink']) { [string]$page.'@odata.nextLink' } else { $null }
-                [System.Threading.Monitor]::Enter($slice.Counter)
-                try {
-                    $slice.Counter['Rows'] += @($page.value).Count
-                    $total = $slice.Counter['Rows']
-                }
-                finally { [System.Threading.Monitor]::Exit($slice.Counter) }
-                if ($total -gt $slice.MaxRows) {
-                    $result.OverLimit = $true
-                    throw "More than $($slice.MaxRows) sign-ins in the window."
-                }
             }
-            $result.Rows = $rows.ToArray()
+            $result.Rows = @(foreach ($group in $order) {
+                $row = $group.Row
+                if ($row.Contains('createdDateTime')) { $row['createdDateTime'] = $group.LastRaw }
+                $row['CAInvSignInCount'] = [int]$group.Count
+                $row['CAInvFirstSeen'] = $group.FirstRaw
+                if ($slice.Interactive) { $row['CAInvTimes'] = $group.Times.ToArray() }
+                [pscustomobject]$row
+            })
             $result.Earliest = $earliest
         }
         catch {
@@ -385,7 +425,7 @@ function Read-CAInvSignInSlice {
     $progress = @{ Slices = 0; Rows = 0 }
     $show = {
         $progress.Slices++
-        $progress.Rows += @($_.Rows).Count
+        $progress.Rows += $_.SignIns
         Write-Progress -Id 7301 -Activity "Reading $EventType sign-ins" -Status "$($progress.Slices) of $($items.Count) days, $($progress.Rows) sign-ins" -PercentComplete ([int](100 * $progress.Slices / $items.Count))
         $_
     }
@@ -397,11 +437,6 @@ function Read-CAInvSignInSlice {
     })
     Write-Progress -Id 7301 -Activity "Reading $EventType sign-ins" -Completed
     $results = @($results | Sort-Object Index)
-    if (@($results | Where-Object { $_.OverLimit }).Count -gt 0) {
-        throw [System.Management.Automation.ErrorRecord]::new(
-            [System.InvalidOperationException]::new("The $EventType sign-in log holds more than $MaxRows sign-ins in $Days days (interactive and non-interactive together may hold 1000000), too many to hold in memory. Lower $(if ($EventType -eq 'interactiveUser') { 'CAInventory.LookbackDays' } else { 'CAInventory.ImpactLookbackDays' })."),
-            'CAInvSignInLimit', 'LimitsExceeded', $null)
-    }
     $failed = @($results | Where-Object { $_.Error -and -not $_.Aborted } | Select-Object -First 1)
     if ($failed.Count -eq 0) { $failed = @($results | Where-Object { $_.Error } | Select-Object -First 1) }
     if ($failed.Count -gt 0 -or $results.Count -ne $items.Count) {
@@ -412,16 +447,8 @@ function Read-CAInvSignInSlice {
         else { "only $($results.Count) of $($items.Count) slices returned" }
         throw "The $EventType sign-in log could not be read completely; $what"
     }
-    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    $duplicates = 0
     $rows = [System.Collections.Generic.List[object]]::new()
-    foreach ($result in $results) {
-        foreach ($row in $result.Rows) {
-            $id = [string]$row.id
-            if ($id -and -not $seen.Add($id)) { $duplicates++; continue }
-            $rows.Add($row)
-        }
-    }
+    foreach ($result in $results) { foreach ($row in $result.Rows) { $rows.Add($row) } }
     $earliest = @($results | Where-Object { $null -ne $_.Earliest } | ForEach-Object { $_.Earliest } | Sort-Object | Select-Object -First 1)
     $stats = [pscustomobject]@{
         EventType     = $EventType
@@ -429,13 +456,14 @@ function Read-CAInvSignInSlice {
         From          = $start
         To            = $end
         Earliest      = $(if ($earliest.Count -gt 0) { $earliest[0] } else { $null })
-        Rows          = $rows.Count
+        Rows          = [int](($results | Measure-Object -Property SignIns -Sum).Sum)
+        GroupedRows   = $rows.Count
         Pages         = [int](($results | Measure-Object -Property Pages -Sum).Sum)
         Slices        = $results.Count
         Seconds       = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
         Throttled     = [int](($results | Measure-Object -Property Throttled -Sum).Sum)
         Retries       = [int](($results | Measure-Object -Property Retries -Sum).Sum)
-        Duplicates    = $duplicates
+        Duplicates    = [int](($results | Measure-Object -Property Duplicates -Sum).Sum)
         Mode          = $mode
         ThrottleLimit = $(if ($mode -eq 'Parallel') { $ThrottleLimit } else { 1 })
         ReadAt        = [datetime]::UtcNow
