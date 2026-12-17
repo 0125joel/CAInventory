@@ -132,6 +132,12 @@ function Read-CAInvSignInSlice {
     $headers = @{ Prefer = 'include-unknown-enum-members' }
     # Lets the other slices stop at their next page once one slice has failed for good.
     $abort = [hashtable]::Synchronized(@{ Failed = $false })
+    # Shared by the slices so equal values are stored once. Every sign-in lists every policy of the tenant with
+    # all its details, so a raw Graph row weighs tens of KB in a tenant with many policies, and a busy tenant's
+    # window ran a session into tens of GB (measured). Rows are cut to the fields the checks and the Policy impact
+    # page read, and a row's policy results, its strings and its nested objects are shared with every row that
+    # has the same values. The cached rows are read-only (see Read-CAInvSignIn), so sharing is safe.
+    $intern = [System.Collections.Concurrent.ConcurrentDictionary[string, object]]::new([System.StringComparer]::Ordinal)
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
     $culture = [cultureinfo]::InvariantCulture
     $items = @(for ($index = 0; $index -lt $Days; $index++) {
@@ -160,6 +166,7 @@ function Read-CAInvSignInSlice {
             ImportGraph   = $false
             GraphVersion  = $null
             Abort         = $abort
+            Intern        = $intern
         }
     })
 
@@ -226,7 +233,100 @@ function Read-CAInvSignInSlice {
                 }
                 $result.Pages++
                 if ($null -eq $page -or $null -eq $page.PSObject.Properties['value']) { throw 'A page of the sign-in log had no value array.' }
-                foreach ($row in @($page.value)) {
+                $intern = $slice.Intern
+                foreach ($source in @($page.value)) {
+                    if ($null -eq $source) { continue }
+                    # Inline, not a helper: a parallel runspace sees no pack function. Each key starts with its
+                    # kind, so a string, a policy list and a nested object never share a key, and null is kept
+                    # apart from empty. A value is built only when the key is new.
+                    $row = [pscustomobject]@{
+                        id                               = $source.id
+                        createdDateTime                  = $source.createdDateTime
+                        appId                            = $source.appId
+                        appDisplayName                   = $source.appDisplayName
+                        resourceDisplayName              = $source.resourceDisplayName
+                        clientAppUsed                    = $source.clientAppUsed
+                        conditionalAccessStatus          = $source.conditionalAccessStatus
+                        userId                           = $source.userId
+                        userPrincipalName                = $source.userPrincipalName
+                        signInEventTypes                 = $null
+                        status                           = $null
+                        deviceDetail                     = $null
+                        location                         = $null
+                        appliedConditionalAccessPolicies = $null
+                    }
+                    foreach ($property in $row.PSObject.Properties) {
+                        $text = $property.Value
+                        if ($text -is [string] -and $property.Name -ne 'id') { $property.Value = $intern.GetOrAdd('s:' + $text, $text) }
+                    }
+                    $shared = $null
+                    $value = $source.signInEventTypes
+                    if ($null -ne $value) {
+                        $key = 't:' + ($value -join "`t")
+                        if (-not $intern.TryGetValue($key, [ref]$shared)) { $shared = $intern.GetOrAdd($key, [string[]]@($value)) }
+                        $row.signInEventTypes = $shared
+                    }
+                    $value = $source.status
+                    if ($null -ne $value) {
+                        $code = $value.errorCode
+                        $reason = $value.failureReason
+                        $key = 'u:' + $(if ($null -eq $code) { "`0" } else { $code.GetType().Name + ':' + $code }) + "`t" + $(if ($null -eq $reason) { "`0" } else { $reason })
+                        if (-not $intern.TryGetValue($key, [ref]$shared)) { $shared = $intern.GetOrAdd($key, [pscustomobject]@{ errorCode = $code; failureReason = $reason }) }
+                        $row.status = $shared
+                    }
+                    $value = $source.deviceDetail
+                    if ($null -ne $value) {
+                        $os = $value.operatingSystem
+                        $compliant = $value.isCompliant
+                        $trust = $value.trustType
+                        $key = 'd:' + $(if ($null -eq $os) { "`0" } else { $os }) + "`t" + $(if ($null -eq $compliant) { "`0" } else { [string]$compliant }) + "`t" + $(if ($null -eq $trust) { "`0" } else { $trust })
+                        if (-not $intern.TryGetValue($key, [ref]$shared)) { $shared = $intern.GetOrAdd($key, [pscustomobject]@{ operatingSystem = $os; isCompliant = $compliant; trustType = $trust }) }
+                        $row.deviceDetail = $shared
+                    }
+                    $value = $source.location
+                    if ($null -ne $value) {
+                        $country = $value.countryOrRegion
+                        $key = 'l:' + $(if ($null -eq $country) { "`0" } else { $country })
+                        if (-not $intern.TryGetValue($key, [ref]$shared)) { $shared = $intern.GetOrAdd($key, [pscustomobject]@{ countryOrRegion = $country }) }
+                        $row.location = $shared
+                    }
+                    # Only id, result and the enforced controls of an entry are read (Evidence-01, Evidence-02,
+                    # Get-CAInvPolicyImpact, Get-CAInvImpactReason). Rows with the same results share one list.
+                    $value = $source.appliedConditionalAccessPolicies
+                    if ($null -ne $value) {
+                        $builder = [System.Text.StringBuilder]::new('p:')
+                        foreach ($entry in $value) {
+                            if ($null -eq $entry) { [void]$builder.Append("`0`n"); continue }
+                            $grant = $entry.enforcedGrantControls
+                            $session = $entry.enforcedSessionControls
+                            [void]$builder.Append($entry.id).Append("`t").Append($entry.result).Append("`t").
+                                Append($(if ($null -eq $grant) { "`0" } else { $grant -join "`v" })).Append("`t").
+                                Append($(if ($null -eq $session) { "`0" } else { $session -join "`v" })).Append("`n")
+                        }
+                        $key = $builder.ToString()
+                        if (-not $intern.TryGetValue($key, [ref]$shared)) {
+                            # A list seen for the first time still shares each entry: one policy result differs
+                            # between users far more often than the whole list.
+                            $lines = $key.Substring(2).Split("`n")
+                            $index = 0
+                            $list = [object[]]@(foreach ($entry in $value) {
+                                    $line = $lines[$index++]
+                                    if ($null -eq $entry) { $null; continue }
+                                    $item = $null
+                                    if (-not $intern.TryGetValue('e:' + $line, [ref]$item)) {
+                                        $item = $intern.GetOrAdd('e:' + $line, [pscustomobject]@{
+                                                id                      = $entry.id
+                                                result                  = $entry.result
+                                                enforcedGrantControls   = $entry.enforcedGrantControls
+                                                enforcedSessionControls = $entry.enforcedSessionControls
+                                            })
+                                    }
+                                    $item
+                                })
+                            $shared = $intern.GetOrAdd($key, $list)
+                        }
+                        $row.appliedConditionalAccessPolicies = $shared
+                    }
                     $rows.Add($row)
                     $raw = $row.createdDateTime
                     $parsed = [datetimeoffset]::MinValue

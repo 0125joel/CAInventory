@@ -2,6 +2,12 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## Unreleased
+
+### Fixed
+
+- **Sign-in log memory.** Every Graph sign-in lists every Conditional Access policy of the tenant with all its details, so a raw row weighed about 190 KB in memory with 35 policies, and a busy tenant's window ran a session into tens of GB. `Read-CAInvSignInSlice` now keeps only the fields the checks and the Policy impact page read (for each policy entry: id, result and the enforced controls), and rows share equal strings, nested objects, policy entries and policy lists. Measured with 35 policies: about 9 KB a row instead of 190 KB, with the same values for every field the checks read and the same Policy impact model. Applies to interactive and non-interactive reads from Graph.
+
 ## 0.3.1
 
 Checks that pass only when the result is true. The coverage checks now judge every user instead of one all-users policy, and several checks that passed too easily now test what they say.
