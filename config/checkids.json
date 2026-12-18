@@ -595,7 +595,7 @@
       "domain": "6.18",
       "category": "Intune compliance policies",
       "title": "Compliance policy per platform",
-      "description": "Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy. If it's missing for a platform, a CA control 'require compliant device' is meaningless for that platform. An assignment that only excludes groups targets nobody and does not count as assigned.",
+      "description": "Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy, for each platform that Intune manages a device on. If it's missing for such a platform, a CA control 'require compliant device' cannot be met there. A platform without managed devices is not judged (Skipped when Intune Plan 1 is missing, when no platform has devices, or when the data cannot be read). An assignment that only excludes groups targets nobody and does not count as assigned.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"
