@@ -97,6 +97,7 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Auth-17 | Checks the lockout threshold (10 or fewer) and duration (60 seconds or more). | Norm | Learn, smart lockout defaults; ZT 21849 and 21850; CIS 5.2.3.8 and 5.2.3.9 | |
 | Auth-18 | Checks the federated MFA behavior of a federated domain. | Norm | Learn, federatedIdpMfaBehavior | |
 | Auth-19 | Checks that every holder of the 14 phishing-resistant admin roles needs a phishing-resistant strength on all resources. | Norm | Learn, the 14 admin roles; ZT 21783 wants it for all privileged roles; CIS 5.2.2.5 (mapped in the test) | |
+| Auth-20 | Checks that administrators are blocked from using self-service password reset (allowedToUseSSPR). | Norm | Learn, concept-sspr-policy (administrator reset policy differences); ZT 21842 | No CIS control covers administrator SSPR; CIS 5.2.4 covers users. No ATT&CK tag: the setting proves no technique. |
 
 ## Condition
 
@@ -120,10 +121,10 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Test | Purpose | Basis | Source of truth | Note |
 |---|---|---|---|---|
 | Device-01 | Counts Entra device objects and Intune managed devices. | Inventory | none | |
-| Device-02 | Checks that each platform has an assigned device compliance policy. | Norm | Learn; ZT 24541 to 24547 | |
+| Device-02 | Checks that each platform with Intune managed devices has an assigned device compliance policy. | Norm, with one own rule | Learn ("create a policy for each PC, phone, or tablet platform"); ZT 24541, 24542, 24543, 24545, 24547 (24546 is enrollment, 24544 does not exist). ZT 24541 fails a tenant without a Windows policy even with no Windows device, so the platform rule differs from ZT there. | Decision of 2026-12-18: a platform without managed devices is not judged, because a policy for it protects no device. Device-05 still covers devices without a policy. |
 | Device-03 | Counts the compliant managed devices and fails a non-compliant recently used device under a compliance requirement. | Own rule | Decision of 2026-12-17. No norm gives a percentage, so the threshold is our choice. | The grace period does not count as a failure. |
 | Device-04 | Cross-checks compliant-device requirements in policies against compliance policy coverage per platform. | Own rule | Our consistency rule. ZT 24824 asks a different question. | |
-| Device-05 | Checks that devices without a compliance policy are marked not compliant by default. | Norm | Learn; ZT 24541 to 24547; MT.1054 | |
+| Device-05 | Checks that devices without a compliance policy are marked not compliant by default. | Norm | Learn; ZT 24541, 24542, 24543, 24545, 24547; MT.1054 | |
 | Device-06 | Checks that the compliance reporting period is 30 days or less. | Own rule | No norm publishes a value (Zero Trust, CIS and CISA do not). The limit is our choice; the Microsoft default is 30 days. | |
 | Device-07 | Checks that device registration and join is covered by a Conditional Access policy, and that the device limit is 10 or fewer. | Norm | Learn, manage device identities: use the "Register or join devices" user action; ZT 21872 (legacy setting); ZT 21837 (device limit of 10) | Decision of 2026-12-18: the legacy MFA setting alone fails, and the policy must reach every enabled user. |
 | Device-08 | Checks that personal (BYOD) device enrollment is blocked per platform. | Norm | CIS 4.2 (Level 1) | Decision of 2026-12-17. The default restriction counts, per platform. A fully blocked platform also passes. |
@@ -136,7 +137,7 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 
 | Test | Purpose | Basis | Source of truth | Note |
 |---|---|---|---|---|
-| Emergency-01 | Checks that there are at least two emergency access accounts. | Norm | Learn, emergency access; ZT 21835 | CIS 1.1.2 is not in Maester's CIS list, so the check does not map to it. |
+| Emergency-01 | Checks that there are at least two emergency access accounts. | Norm | Learn, emergency access ("two or more"); ZT 21835 | ZT 21835 gives Investigate above two accounts, Learn does not. CIS 1.1.2 is not tagged: Maester's bundled cis-m365 framework has no 1.1.2 entry (it has 1.1.1, 1.1.3 and 1.1.4). Decided 2026-12-18. |
 | Emergency-02 | Checks that the emergency accounts are cloud-only. | Norm | Learn, emergency access; ZT 21835 | |
 | Emergency-03 | Checks that the emergency account is excluded from every policy that can block or restrict. | Norm | Learn, emergency access; ZT 21835 | Report-only policies block nothing. |
 | Emergency-04 | Checks that the emergency account is outside the registration campaign. | Norm | Learn, emergency access; ZT 21835 | |
@@ -144,7 +145,7 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Emergency-06 | Asks a person to validate credential storage, PAW use and the emergency procedure. | Judgement | Human judgement. The tenant cannot show these. | |
 | Emergency-07 | Checks that the emergency account can sign in with a strong method. | Norm | Learn, emergency access (passkey or certificate); ZT 21835 | |
 | Emergency-08 | Checks that a way in exists that does not depend on PIM activation. | Norm | Learn, emergency access: Global Administrator permanently active, not eligible | |
-| Emergency-09 | Checks that the emergency account uses the .onmicrosoft.com domain. | Norm | Learn, emergency access | |
+| Emergency-09 | Checks that the emergency account uses the .onmicrosoft.com domain. | Norm | Learn, emergency access | CIS 1.1.2 audit names the domain, but it is not tagged: Maester's cis-m365 framework has no 1.1.2 entry. Decided 2026-12-18. |
 
 ## Evidence
 

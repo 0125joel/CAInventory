@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity21 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-21',Title='Require MFA for B2B collaboration guests and other external users',Product='entra',Feature='conditional-access',Area='external-access',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='T1078.004',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-guests-mfa-strength',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-21',Title='Require MFA for B2B collaboration guests and other external users',Product='entra',Feature='conditional-access',Area='external-access',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-guests-mfa-strength',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
