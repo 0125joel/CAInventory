@@ -11,7 +11,7 @@ Install-MtPack 0125joel/CAInventory
 
 How to connect and run is at the top of the [pack page](https://packs.maester.cloud/p/ca.inv).
 
-> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs of 0.3.2 in a test tenant with and without a target set, checked against the raw Graph data, with an independent review of every change. 0.3.1 also ran in a production tenant. 0.3.0 ran in a test tenant and two production tenants (one with about 500,000 non-interactive sign-ins in 14 days). The checks of 0.2.0 ran in five tenants. Not a complete readiness or compliance assessment.
+> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs of 0.3.3 in a production tenant and a test tenant, with two independent reviews of the sign-in changes. 0.3.2 ran in a test tenant with and without a target set, checked against the raw Graph data. 0.3.1 also ran in a production tenant. 0.3.0 ran in a test tenant and two production tenants (one with about 500,000 non-interactive sign-ins in 14 days). The checks of 0.2.0 ran in five tenants. Not a complete readiness or compliance assessment.
 
 ## Configuration & Settings
 
@@ -98,7 +98,7 @@ Without a workspace the method matrix shows `Not measured`, and the Policy impac
 
 ### Manual reviews
 
-Some checks cannot be read from the tenant. Record the date you reviewed them; the test then passes for 365 days.
+Some checks cannot be read from the tenant. Record the date you reviewed them; the test then passes for 365 days (90 days for `Emergency-06`).
 
 ```json
 {
