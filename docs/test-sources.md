@@ -1,0 +1,197 @@
+# Test sources
+
+This page lists every check with its purpose and the source that decides its verdict. Use it to see why a check passes or fails, and which norm to check when you disagree with it.
+
+## How a source is chosen
+
+For each check the sources are read in this order:
+
+1. **Microsoft best practice**: Microsoft Learn, Conditional Access templates and deployment guides.
+2. **Zero Trust**: the Zero Trust Assessment test that covers the same point (the test ID is given as `ZT <id>`).
+3. **CIS**: CIS Microsoft 365 Foundations Benchmark v7.0.0. CIS decides only when the first two give no clear answer.
+
+Maester's own tests (`MT.<id>`) are a further reference. They are compared with our check, but do not decide it.
+
+## Basis
+
+| Basis | Meaning |
+|---|---|
+| Not a check | A report page. It has no verdict and no CheckId. |
+| Norm | A published source decides the verdict. The Source column names it. |
+| Own rule | No published source gives the verdict. The rule is ours and is stated in the check text. |
+| Inventory | The check records facts for context. It gives no verdict from a norm. |
+| Judgement | A person decides. The check says so, and the result can be accepted with `CAInventory.AcceptedFindings` where that applies. |
+| Open | Not settled yet. The check is kept as it is until the question is answered. |
+
+Sources were read on 2026-12-17 and the decisions after that date are included. The check text in `tests/Test.MP.CA.Inv.<ID>.md` gives the detailed wording and the "Not proven" part of each check. This page is a summary and does not replace that text.
+
+## Foundation
+
+| Test | Purpose | Basis | Source of truth | Note |
+|---|---|---|---|---|
+| Foundation-01 | Checks that the tenant holds the licenses the planned controls need. | Norm | Learn, licenses | |
+| Foundation-02 | Records the tenant and its verified domains as context. | Inventory | none | |
+| Foundation-03 | Checks that security defaults are off, because Conditional Access cannot be used with them. | Norm | Learn, security defaults must be off for Conditional Access | Passed does not show that the tenant is protected; other checks do. |
+| Foundation-04 | Checks whether legacy per-user MFA is still enabled. | Norm | Learn, turn off per-user MFA and use Conditional Access | |
+| Foundation-05 | Finds Conditional Access policies that point to a group that no longer exists. | Own rule | Dead reference, our consistency rule. MT.1038 and MT.1066 cover related cases. | Microsoft gives no line for this. |
+| Foundation-06 | Records whether each policy is on, report-only or off. | Own rule | Decision of 2026-12-18: a target set is judged on its design, and it fails while its policies are not On. | Report-only enforces nothing. |
+| Foundation-07 | Flags an enabled policy for everyone with no exclusion, which can lock out emergency accounts. | Norm | Learn, exclude emergency accounts. MT.1005. | |
+| Foundation-09 | Checks that every enabled user must do MFA through a policy that matches the Microsoft template "Require MFA for all users". | Norm | Learn template "Require MFA for all users"; CIS 5.2.2.2 | |
+| Foundation-10 | Flags Microsoft-managed policies that switch on by themselves after 30 days, and checks that emergency accounts are excluded from them. | Norm | Learn, Microsoft-managed policies: on after no less than 30 days, exclude emergency accounts | |
+| Foundation-11 | Checks that the tenant stays under the limit of 240 Conditional Access policies. | Norm | Learn, limit of 240 policies in any state | Report-only and disabled policies count too. |
+| Foundation-12 | Lists the applications excluded from a policy, by name. | Norm | Learn baseline (no app exclusions); CIS 5.2.2.2. ZT 35001 asks to exclude Azure Rights Management Services; the check does not follow that. | Failed when an excluded app is not covered elsewhere. Another enabled policy that is a complete baseline for the same users covers it. Decision of 2026-12-18. |
+| Foundation-13 | Counts the service principals and app registrations as context. | Inventory | none | |
+| Foundation-14 | Checks that each application excluded from a policy has an owner. | Norm | Learn, application ownership: at least two owners where possible | Zero owners fail. Learn asks for two where possible, so we are less strict than Learn here. |
+| Foundation-15 | Checks that Conditional Access does not point to a deleted Terms of Use or authentication context. | Own rule | Dead reference, our consistency rule | |
+| Foundation-16 | Checks that every enabled user does MFA for the Windows Azure Service Management API (Azure portal, Entra admin center). | Norm | Learn templates. ZT and CIS numbers are not given: not verified in the repo. | |
+| Foundation-17 | Checks that every admin with one of the 14 admin roles does MFA for the Microsoft Admin Portals. | Norm | Learn templates. ZT and CIS numbers are not given: not verified in the repo. | |
+
+## Identity
+
+| Test | Purpose | Basis | Source of truth | Note |
+|---|---|---|---|---|
+| Identity-01 | Counts members, guests, synced and cloud-only accounts, and groups. | Inventory | none | |
+| Identity-02 | Lists accounts whose name looks like a service, shared or test account. | Judgement | Human judgement. The name is a heuristic. | |
+| Identity-03 | Checks that every member in an enabled "All users" policy is MFA-capable. | Norm | CIS 5.2.3.4, which counts every member. Learn gives no line. | Decision of 2026-12-17. Dormant accounts count too. |
+| Identity-04 | Checks that service-like accounts in an "All users" policy can do MFA. | Judgement | Human judgement. The name is a heuristic. | |
+| Identity-05 | Checks that the directory synchronization account is excluded from user policies. | Norm | Learn templates exclude the Directory Synchronization Accounts role. MT.1020. | Application identities are outside user policies. |
+| Identity-06 | Flags an exclusion group without an owner. | Norm | Learn, at least two owners | Zero owners fail. Learn asks for two, so we are less strict. |
+| Identity-07 | Flags a dynamic group whose membership processing is paused or failed. | Norm | Learn, processing error: membership is not updated. MT.1265 reads the status. | |
+| Identity-08 | Checks that a group used in a policy is role-assignable or in a restricted management administrative unit. | Own rule | No Learn line for groups in policies. CIS 1.1.2 for the emergency group. MT.1035 is a reference for all groups, not a decision. ZT 21832 is not built. | A restricted unit blocks access reviews and PIM for its groups (see below). |
+| Identity-09 | Counts the Global Administrators and checks that there are two to four. | Norm | Learn: fewer than five, and two emergency accounts with the role; CIS 1.1.3: two to four | One Global Administrator is Failed too. |
+| Identity-10 | Flags an admin role holder who is in a group excluded from Conditional Access. | Own rule | Our rule: only emergency accounts and the sync account belong in an exclusion. | |
+| Identity-11 | Checks that the PIM activation rule for each phishing-resistant admin role requires MFA or an enforced authentication context and a justification, and approval for Global Administrator. | Norm | Learn, PIM deployment plan (example approval for Global Administrator); ZT 21817; CIS 5.3.4 | Failed without approval or approver. Decision of 2026-12-17. |
+| Identity-12 | Checks that access reviews exist for privileged role assignments. | Norm | Learn, best practices for roles; CIS 5.3.3 | ZT 21855 is not built. Needs Entra ID Governance P2. |
+| Identity-13 | Checks protected actions tied to Conditional Access policy management. | Norm | Learn, lists it as an optional extra layer, not a must. ZT 21831 is not built. | Weak norm: Learn calls it optional. |
+| Identity-14 | Checks whether the tenant trusts MFA or device compliance from partner tenants. | Judgement | Human judgement, can be accepted. | |
+| Identity-15 | Inventories cross-tenant settings, external identity providers and guests. | Inventory | none | |
+| Identity-16 | Checks that the guest role is Restricted. | Norm | ZT 21792 (Restricted); CIS 5.1.6.2 also accepts Limited | Zero Trust comes first, so Limited fails. |
+| Identity-17 | Counts non-human identities and shows which ones Conditional Access can reach. | Inventory | none | |
+| Identity-18 | Checks for workload identities with active risk. | Norm | ZT 21862 | Needs a Workload Identities Premium license. |
+| Identity-19 | Checks that only the emergency accounts hold a permanent Global Administrator assignment. | Norm | Learn, PIM deployment plan: zero permanent assignments outside emergency accounts; ZT 21815; CIS 5.3.1 | Failed when a user outside the emergency accounts is permanent. Decision of 2026-12-17. |
+| Identity-20 | Checks that a compliant-device requirement does not apply to guests from a tenant you do not trust. | Norm | Learn: no managed device policy for external users unless you trust their home tenant | |
+| Identity-21 | Checks that B2B guests and other external users have to do MFA through an enabled policy. | Norm | Learn, MFA grant control for guests. ZT 21851 is not built. | |
+| Identity-22 | Checks that every enabled user is covered by a policy for registering security information. | Norm | ZT 21806 | |
+| Identity-23 | Checks that external users with an Entra account use an MFA strength without SMS or voice. | Norm | Learn | Stricter than Learn: Learn recommends the built-in MFA strength, but the check asks for a strength without SMS or voice. |
+
+## Auth
+
+| Test | Purpose | Basis | Source of truth | Note |
+|---|---|---|---|---|
+| Auth-01 | Records per authentication method whether it is on or off, and who it targets. | Inventory | none | |
+| Auth-02 | Checks that the tenant migrated from the legacy MFA and SSPR policy to the authentication methods policy. | Norm | Learn, policyMigrationState; ZT 21803 | ZT passes an empty state. We show Skipped, because Learn does not describe an empty state. |
+| Auth-03 | Checks that a Temporary Access Pass targets all users and is single use. | Norm | ZT 21845 (all users and a policy on security info registration); ZT 21846 (one-time use) | Failed when not all users are targeted or a code works more than once. Learn explains the method but gives no line. Policy coverage is Identity-22. |
+| Auth-04 | Lists the authentication strength policies and their allowed combinations. | Inventory | none | |
+| Auth-05 | Combines allowed, registered, eligible and used per method. | Inventory | none | |
+| Auth-06 | Flags a method that is on and registered but unused in the window. | Own rule | Our rule on use | |
+| Auth-07 | Flags a used method that is not in the allowed combinations of the planned strength. | Own rule | Our rule on use; without observed use the check is Skipped. | |
+| Auth-08 | Records whether the registration campaign is on, and whom it targets. | Norm | Learn, registration campaign | |
+| Auth-09 | Checks that old-school service and shared accounts fall outside the registration campaign. | Norm | Learn, registration campaign | |
+| Auth-10 | Checks that the registration campaign does not rely on nested groups. | Norm | Learn, service limits: the campaign is not among the scenarios that support nested groups | Learn does not say literally that nesting is unsupported. |
+| Auth-11 | Summarizes the MFA, passwordless and phishing-resistant registration counts. | Inventory | none | Readiness report, includes reporting latency. |
+| Auth-12 | Counts users who are MFA-capable but not registered, and admins without a phishing-resistant method. | Norm | ZT 21782 | |
+| Auth-13 | Checks the strongest registered method per user against a minimum. | Own rule | Our minimum (default: Microsoft's built-in MFA strength). ZT 21801 wants phishing-resistant for all. | The minimum is our choice, so the ZT line is the stricter view. |
+| Auth-14 | Lists the registered method types per member. Sensitive, only when `CAInventory.IncludeSensitiveMethodDetails` is true. | Inventory | none | |
+| Auth-15 | Asks a person to confirm SSPR settings the Graph does not show. | Judgement | ZT 21870 is not built. Manual check. | |
+| Auth-16 | Checks that the custom banned password list is enforced and has at least one term. | Norm | ZT 21848; CIS 5.2.3.2 | |
+| Auth-17 | Checks the lockout threshold (10 or fewer) and duration (60 seconds or more). | Norm | Learn, smart lockout defaults; ZT 21849 and 21850; CIS 5.2.3.8 and 5.2.3.9 | |
+| Auth-18 | Checks the federated MFA behavior of a federated domain. | Norm | Learn, federatedIdpMfaBehavior | |
+| Auth-19 | Checks that every holder of the 14 phishing-resistant admin roles needs a phishing-resistant strength on all resources. | Norm | Learn, the 14 admin roles; ZT 21783 wants it for all privileged roles; CIS 5.2.2.5 (mapped in the test) | |
+| Auth-20 | Checks that administrators are blocked from using self-service password reset (allowedToUseSSPR). | Norm | Learn, concept-sspr-policy (administrator reset policy differences); ZT 21842 | No CIS control covers administrator SSPR; CIS 5.2.4 covers users. No ATT&CK tag: the setting proves no technique. |
+
+## Condition
+
+| Test | Purpose | Basis | Source of truth | Note |
+|---|---|---|---|---|
+| Condition-01 | Inventories named locations, their trust, and whether a policy uses them. | Norm | Learn, network assignment; ZT 21865; CIS 5.2.2.14 | An unused trusted IP location is not a gap. AllTrusted counts as use. Decision of 2026-12-17. |
+| Condition-02 | Checks that a policy blocks sign-ins by location for all users and all resources. | Norm | CIS 5.2.2.15 (Level 2). Learn describes it but does not require it. ZT has no test. | |
+| Condition-03 | Checks the sign-in frequency of admin roles (4 hours or less); browser persistence is reported. | Norm | ZT 21825 (admins 4 hours with P2, 24 hours without); CIS 5.2.2.4 (4 hours or less, never persistent) | Learn has a template for unmanaged devices only. Decision of 2026-12-17. |
+| Condition-04 | Checks that token protection covers Exchange Online, SharePoint Online and Teams. | Norm | Learn, deployment guide; ZT 21941 (first two); CIS 5.2.2.16 (all three) | Passed when all three are covered. A pilot group is enough. |
+| Condition-05 | Checks that the resilience defaults stay on. | Norm | Learn, resilience defaults: keep them on | |
+| Condition-06 | Checks that Continuous Access Evaluation is on. | Norm | Learn, CAE | |
+| Condition-07 | Checks that device code flow is blocked for every enabled user. | Norm | ZT 21808; CIS 5.2.2.12 | |
+| Condition-08 | Flags policies with the "approved client app" grant control, which is read-only from 2026-06-30. | Norm | Learn, migrate approved client app: OR with app protection | MT.1072 also fails the OR form. Learn describes that form as the migration step. |
+| Condition-09 | Counts observed sign-ins with legacy clients in the window. | Norm | Learn template; ZT 21796 (21795 is not built) | |
+| Condition-10 | Checks that an enabled policy blocks legacy authentication. | Norm | Learn template; ZT 21796 | |
+| Condition-11 | Gives a breakdown of legacy sign-ins by user, app and device, when Condition-09 finds use. | Norm | Learn template; ZT 21796 | A breakdown only. The verdict is Condition-09's. |
+| Condition-12 | Checks that the compliant network condition is enabled. | Norm | ZT 25380 | |
+
+## Device
+
+| Test | Purpose | Basis | Source of truth | Note |
+|---|---|---|---|---|
+| Device-01 | Counts Entra device objects and Intune managed devices. | Inventory | none | |
+| Device-02 | Checks that each platform with Intune managed devices has an assigned device compliance policy. | Norm, with one own rule | Learn ("create a policy for each PC, phone, or tablet platform"); ZT 24541, 24542, 24543, 24545, 24547 (24546 is enrollment, 24544 does not exist). ZT 24541 fails a tenant without a Windows policy even with no Windows device, so the platform rule differs from ZT there. | Decision of 2026-12-18: a platform without managed devices is not judged, because a policy for it protects no device. Device-05 still covers devices without a policy. |
+| Device-03 | Counts the compliant managed devices and fails a non-compliant recently used device under a compliance requirement. | Own rule | Decision of 2026-12-17. No norm gives a percentage, so the threshold is our choice. | The grace period does not count as a failure. |
+| Device-04 | Cross-checks compliant-device requirements in policies against compliance policy coverage per platform. | Own rule | Our consistency rule. ZT 24824 asks a different question. | |
+| Device-05 | Checks that devices without a compliance policy are marked not compliant by default. | Norm | Learn; ZT 24541, 24542, 24543, 24545, 24547; MT.1054 | |
+| Device-06 | Checks that the compliance reporting period is 30 days or less. | Own rule | No norm publishes a value (Zero Trust, CIS and CISA do not). The limit is our choice; the Microsoft default is 30 days. | |
+| Device-07 | Checks that device registration and join is covered by a Conditional Access policy, and that the device limit is 10 or fewer. | Norm | Learn, manage device identities: use the "Register or join devices" user action; ZT 21872 (legacy setting); ZT 21837 (device limit of 10) | Decision of 2026-12-18: the legacy MFA setting alone fails, and the policy must reach every enabled user. |
+| Device-08 | Checks that personal (BYOD) device enrollment is blocked per platform. | Norm | CIS 4.2 (Level 1) | Decision of 2026-12-17. The default restriction counts, per platform. A fully blocked platform also passes. |
+| Device-09 | Checks that the app protection policy exists and is assigned. | Norm | ZT 24827 | |
+| Device-10 | Checks that a mobile threat defense connector is enabled for the platforms that need threat level. | Norm | Learn, Mobile Threat Defense connector status | |
+| Device-11 | Compares per platform who falls under an app protection requirement with who has an app protection policy. | Norm | ZT 24548, 24549 | |
+| Device-12 | Checks that access from unknown or unsupported platforms is blocked for every enabled user. | Norm | Learn, conditions: recommends a policy for unsupported platforms. MT.1015 asks for one policy. | MT.1015 is looser: it accepts a block for all platforms without an excluded platform. We check coverage per user. |
+
+## Emergency
+
+| Test | Purpose | Basis | Source of truth | Note |
+|---|---|---|---|---|
+| Emergency-01 | Checks that there are at least two emergency access accounts. | Norm | Learn, emergency access ("two or more"); ZT 21835 | ZT 21835 gives Investigate above two accounts, Learn does not. CIS 1.1.2 is not tagged: Maester's bundled cis-m365 framework has no 1.1.2 entry (it has 1.1.1, 1.1.3 and 1.1.4). Decided 2026-12-18. |
+| Emergency-02 | Checks that the emergency accounts are cloud-only. | Norm | Learn, emergency access; ZT 21835 | |
+| Emergency-03 | Checks that the emergency account is excluded from every policy that can block or restrict. | Norm | Learn, emergency access; ZT 21835 | Report-only policies block nothing. |
+| Emergency-04 | Checks that the emergency account is outside the registration campaign. | Norm | Learn, emergency access; ZT 21835 | |
+| Emergency-05 | Checks that the emergency account was tested within the window. | Norm | Learn, emergency access (Microsoft states a cadence); ZT 21835 | |
+| Emergency-06 | Asks a person to validate credential storage, PAW use and the emergency procedure. | Judgement | Human judgement. The tenant cannot show these. | |
+| Emergency-07 | Checks that the emergency account can sign in with a strong method. | Norm | Learn, emergency access (passkey or certificate); ZT 21835 | |
+| Emergency-08 | Checks that a way in exists that does not depend on PIM activation. | Norm | Learn, emergency access: Global Administrator permanently active, not eligible | |
+| Emergency-09 | Checks that the emergency account uses the .onmicrosoft.com domain. | Norm | Learn, emergency access | CIS 1.1.2 audit names the domain, but it is not tagged: Maester's cis-m365 framework has no 1.1.2 entry. Decided 2026-12-18. |
+
+## Evidence
+
+| Test | Purpose | Basis | Source of truth | Note |
+|---|---|---|---|---|
+| Evidence-01 | Summarizes sign-ins in the window: total, failed and with Conditional Access applied. | Inventory | none | Not seeing a sign-in in the window is not proof of non-use. |
+| Evidence-02 | Lists applications with interactive sign-ins and no Conditional Access applied. | Own rule | Our rule on evidence | |
+| Evidence-03 | Counts Conditional Access policy changes in the window. | Inventory | none | |
+| Evidence-04 | Checks that sign-in and audit logs go to a destination you keep. | Norm | ZT 21860 (same 15 categories) | |
+| Evidence-05 | Gives the window you can actually use, from the Log Analytics retention or the Graph retention. | Own rule | Our rule on evidence | |
+| Evidence-06 | Checks whether the effective window equals the desired one and whether diagnostic settings exist. | Own rule | Our rule on evidence | |
+| Evidence-07 | Counts users with active risk. | Open | ZT 21861 (no high-risk user still at risk). Open, not changed. | Do not change until the question is settled. |
+| Evidence-08 | Counts risk detections in the window. | Inventory | none | |
+| Evidence-09 | Checks the risk policies that Microsoft recommends. | Norm | Learn, risk policies; ZT 21797 and 21799 | |
+
+## Govern
+
+| Test | Purpose | Basis | Source of truth | Note |
+|---|---|---|---|---|
+| Govern-01 | Lists the exclusions in Conditional Access and checks that each one is accounted for (owner, reason, review). | Norm | Learn, access reviews for exclusions | |
+| Govern-02 | Asks a person to confirm the governance questions in the manual register. | Judgement | Human judgement. The tenant cannot show these. | |
+| Govern-04 | Checks the lifecycle dates in `config/lifecycle-dates.json` against the run date. | Norm | Learn, lifecycle dates of the features Conditional Access relies on | |
+| Govern-05 | Tests the check catalog itself: every test has a CheckId, a matching title and severity, and its metadata. | Own rule | Our rule on the catalog. It tests the pack, not the tenant. | |
+
+## Report
+
+| Test | Purpose | Basis | Source of truth | Note |
+|---|---|---|---|---|
+| Report-01 | Adds the Rollout waves, Registration and methods, and Policy impact pages to the report. | Not a check | Report page, no CheckId in `config/checkids.json`. | It does not count toward the pass rate. |
+
+## Maester tests beside ours
+
+Maester has its own Conditional Access tests (`MT.<id>`). Most of them ask for one policy that does something. Ours ask for coverage per user, so a tenant can pass the Maester test and fail ours.
+
+- **MT.1020** (Identity-05): changed our check, which now follows the sync account exclusion.
+- **MT.1265** (Identity-07): changed our check, which now reads the processing status.
+- **MT.1072** (Condition-08): stricter than ours. Kept, because Learn describes the OR form as the migration step.
+- **MT.1015** (Device-12): looser than ours. It accepts a block for all platforms without an excluded platform.
+
+## Checks where the source does not fully decide
+
+These checks depend on our own choice, a human judgement or an open question. Discuss them before you change the verdict.
+
+- **Device-03**: the threshold is our choice (decided on 2026-12-17).
+- **Auth-13**: the minimum is our choice. Zero Trust wants phishing-resistant for everyone.
+- **Identity-13**: Learn calls the protected action an optional layer. It is a weak norm.
+- **Identity-02, Identity-04, Identity-14, Auth-15, Emergency-06, Govern-02**: human judgement. The check asks a person.
+- **Evidence-07**: open. The question is not settled yet, so the check is not changed.
+- **Identity-08**: a restricted management administrative unit blocks access reviews and PIM for the groups inside it (Learn). A role-assignable group avoids this conflict.

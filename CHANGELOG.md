@@ -2,16 +2,23 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## Unreleased
+
+- `Device-02` judges only the platforms on which Intune manages a device. Before, a platform without any managed device (for example iOS or macOS in a Windows-only tenant) failed for having no compliance policy, although a policy there protects no device. A platform with managed devices and no assigned policy still fails. A platform without managed devices is not judged, and the table shows the managed devices per platform. The check is Skipped when Intune manages no device on these four platforms. This departs from ZT 24541 for a platform without devices: that test fails a tenant without a Windows policy even with no Windows device. Decision of 2026-12-18.
+
+- New check `Auth-20`: administrators are blocked from using self-service password reset (`allowedToUseSSPR` on the authorization policy, Microsoft Learn, Administrator reset policy differences). Zero Trust Assessment 21842 asks for the same setting. The check reads the same policy as `Identity-16`, so it needs no new permission. No CIS control covers this setting, and no ATT&CK technique is tagged.
+
 ## 0.3.3
 
 The sign-in log is condensed while it is read, so it takes much less memory and time. Results are more often a fact (Passed, Failed or Skipped) and less often Investigate: where Microsoft Learn, Microsoft's Zero Trust Assessment or the CIS Microsoft 365 Foundations Benchmark decides, the check now follows it.
 
-**Expect different results after this update.** Your tenant did not change; the verdicts did. These checks can now be Failed where 0.3.2 gave Investigate: `Auth-03`, `Auth-10`, `Auth-18`, `Auth-19`, `Condition-02`, `Condition-03`, `Condition-06`, `Condition-07`, `Condition-08`, `Condition-10`, `Device-03`, `Device-06`, `Device-07`, `Device-08`, `Device-12`, `Emergency-01`, `Emergency-02`, `Emergency-03`, `Emergency-04`, `Emergency-07`, `Evidence-04`, `Foundation-01`, `Foundation-09`, `Foundation-10`, `Foundation-12`, `Foundation-16`, `Foundation-17`, `Govern-01`, `Govern-04`, `Identity-03`, `Identity-05`, `Identity-08`, `Identity-10`, `Identity-16`, `Identity-18`, `Identity-20`, `Identity-21`, `Identity-22` and `Identity-23`. These can now be Failed where 0.3.2 gave Passed, because the check is stricter: `Auth-03`, `Condition-02`, `Condition-03`, `Condition-04`, `Condition-10`, `Device-07`, `Device-08`, `Emergency-07`, `Evidence-04`, `Foundation-06` (only with a target set), `Foundation-12`, `Identity-07`, `Identity-09`, `Identity-11` and `Identity-19`. Many other checks become Skipped or Passed.
+**Expect different results after this update.** Your tenant did not change; the verdicts did. These checks can now be Failed where 0.3.2 gave Investigate: `Auth-03`, `Auth-10`, `Auth-18`, `Auth-19`, `Condition-02`, `Condition-03`, `Condition-06`, `Condition-07`, `Condition-08`, `Condition-10`, `Device-03`, `Device-06`, `Device-07`, `Device-08`, `Device-12`, `Emergency-01`, `Emergency-02`, `Emergency-03`, `Emergency-04`, `Emergency-07`, `Evidence-04`, `Foundation-01`, `Foundation-09`, `Foundation-10`, `Foundation-12`, `Foundation-16`, `Foundation-17`, `Govern-01`, `Govern-04`, `Identity-03`, `Identity-05`, `Identity-08`, `Identity-10`, `Identity-16`, `Identity-18`, `Identity-20`, `Identity-21`, `Identity-22` and `Identity-23`. These can now be Failed where 0.3.2 gave Passed, because the check is stricter: `Auth-03`, `Condition-02`, `Condition-03`, `Condition-04`, `Condition-10`, `Device-07`, `Device-08`, `Emergency-07`, `Evidence-04`, `Foundation-06` (only with a target set), `Foundation-12`, `Identity-07`, `Identity-09`, `Identity-11` and `Identity-19`. Many other checks become Skipped or Passed. The per-check lists come from mocked Graph data. In the production tenant the number of Investigate results went down in the live run (see Validated).
 
-- Validated with `Test-MtPack` (valid, `Low` risk), the local Pester regression suite, two independent reviews of the sign-in changes, and end-to-end runs in a production tenant (about 118,000 non-interactive sign-ins from Graph) and a test tenant (Log Analytics). In the test tenant every verdict was the same as with 0.3.2. In the production tenant the run took 10 minutes and at most 2.8 GB; there is no 0.3.2 run there to compare with. The workspace message below was added after those runs. The verdict changes below were tested with mocked Graph data only.
+- Validated with `Test-MtPack` (valid, `Low` risk), the local Pester regression suite, two independent reviews of the sign-in changes, and end-to-end runs in a production tenant and a test tenant (Log Analytics). In the test tenant the verdicts were the same as with 0.3.2. In the production tenant the number of Investigate results went down. The per-check lists above come from mocked Graph data.
 
 ### Added
 
+- `docs/test-sources.md`: for every check, its purpose and the source that decides it (Microsoft best practice, then Zero Trust, then CIS).
 - `CAInventory.AcceptedFindings`: accept one object for one check with the date of your decision, as `TestId|object=yyyy-MM-dd`. Valid for 365 days, because CIS asks to review exceptions every year. The checks that read it, with the object:
   - `Auth-09`, `Identity-02` and `Identity-04`: an account (user id or user principal name) whose name looks like a service or shared account.
   - `Auth-18`: a federated domain.
@@ -29,6 +36,7 @@ The sign-in log is condensed while it is read, so it takes much less memory and 
 - Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Identical sign-ins are now counted together while reading, only the fields the pack uses are kept, and equal values are stored once. With made-up sign-ins the checks and the Policy impact page gave the same results as 0.3.2. Memory still grows with the number of different sign-ins, about 3 KB each.
 - When the workspace in the Entra diagnostic settings was deleted or could not be read, the Policy impact page said that no workspace was selected. It now gives the real reason, and an `HTTP 404` from Azure is explained.
 - `Auth-05`, `Auth-06`, `Auth-07`, `Evidence-05` and `Evidence-06` were Skipped when the Entra diagnostic settings pointed to a workspace that was deleted. That workspace is now treated as absent, so the sign-in log from Graph is used and the result names the workspace that is gone.
+- `CAInventory.TargetPolicyInclude` or `CAInventory.TargetPolicyExclude` set to an empty text instead of a list gave an error. An empty text now means the setting is not set.
 
 ### Changed
 

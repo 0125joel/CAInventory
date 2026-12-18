@@ -482,6 +482,18 @@
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sspr-deploy"
     },
     {
+      "checkId": "Auth-20",
+      "layer": 2,
+      "domain": "6.10",
+      "category": "Password reset",
+      "title": "Administrators cannot use self-service password reset",
+      "reviewQuestion": "Are administrators blocked from using self-service password reset?",
+      "description": "Reads the administrator SSPR setting (allowedToUseSSPR) on the tenant authorization policy. Administrators who can reset their password through SSPR bypass the controlled process for privileged accounts. Zero Trust Assessment 21842 asks for the same setting.",
+      "reliability": "high",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sspr-policy#administrator-reset-policy-differences"
+    },
+    {
       "checkId": "Auth-05",
       "layer": 2,
       "domain": "6.5",
@@ -595,7 +607,7 @@
       "domain": "6.18",
       "category": "Intune compliance policies",
       "title": "Compliance policy per platform",
-      "description": "Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy. If it's missing for a platform, a CA control 'require compliant device' is meaningless for that platform. An assignment that only excludes groups targets nobody and does not count as assigned.",
+      "description": "Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy, for each platform that Intune manages a device on. If it's missing for such a platform, a CA control 'require compliant device' cannot be met there. A platform without managed devices is not judged (Skipped only when no platform has devices). An assignment that only excludes groups targets nobody and does not count as assigned.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"

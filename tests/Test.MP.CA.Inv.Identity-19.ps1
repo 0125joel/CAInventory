@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity19 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-19',Title='Day-to-day admins with a permanent Global Admin role',Product='entra',Feature='roles',Area='privileged-access',ResourceType='DirectoryRole',Severity='High',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/best-practices',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-19',Title='Day-to-day admins with a permanent Global Admin role',Product='entra',Feature='roles',Area='privileged-access',ResourceType='DirectoryRole',Severity='High',Mitre='None',Control=('mcsb-v2:PA-2','cis-m365:5.3.1'),Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/best-practices',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
