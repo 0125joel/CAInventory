@@ -23,7 +23,12 @@ function Test-MpCAInvDevice03 {
             $controls = @(Get-CAInvProperty $_ 'grantControls.builtInControls' @())
             $others = @($controls | Where-Object { $_ -and $_ -ne 'compliantDevice' }).Count + @(Get-CAInvProperty $_ 'grantControls.termsOfUse' @() | Where-Object { $_ }).Count +
                 [int][bool](Get-CAInvProperty $_ 'grantControls.authenticationStrength.id' '')
+            # The policy must target Resources (formerly cloud apps), not an authentication context or user actions.
+            $targetsApps = @(Get-CAInvProperty $_ 'conditions.applications.includeApplications' @() | Where-Object { $_ }).Count -gt 0
+            $targetsContext = @(Get-CAInvProperty $_ 'conditions.applications.includeAuthenticationContextClassReferences' @() | Where-Object { $_ }).Count -gt 0
+            $targetsActions = @(Get-CAInvProperty $_ 'conditions.applications.includeUserActions' @() | Where-Object { $_ }).Count -gt 0
             (Test-CAInvPolicyEnabled $_) -and 'compliantDevice' -in $controls -and
+                $targetsApps -and -not $targetsContext -and -not $targetsActions -and
                 -not ([string](Get-CAInvProperty $_ 'grantControls.operator' '') -eq 'OR' -and $others -gt 0)
         })
         $recentDays = 30
