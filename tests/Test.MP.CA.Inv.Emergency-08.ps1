@@ -9,7 +9,7 @@ function Test-MpCAInvEmergency08 {
             $_.roleTemplate -eq '62e90394-69f5-4237-9190-012177145e10' -or $_.roleName -eq 'Global Administrator'
         })
         if (@($ga | Where-Object { -not $_.principalType }).Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary 'Some Global Administrator assignments have no principal type, so it cannot be told which of them are permanent user assignments.'
+            return Complete-CAInvTest -Skipped -SkipReason 'Principal type not returned' -Summary 'Some Global Administrator assignments have no principal type, so it cannot be told which of them are permanent user assignments.'
         }
         $permanent = @($ga | Where-Object {
             $_.principalType -like '*user*' -and $_.assignmentType -eq 'Assigned' -and -not $_.endDateTime

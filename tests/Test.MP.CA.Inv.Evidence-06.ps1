@@ -7,6 +7,8 @@ function Test-MpCAInvEvidence06 {
         $window = Read-CAInvLogWindow
         $graph = $window.Source -eq 'Graph'
         $hasSignIn = 'SignInLogs' -in @($window.Categories)
+        $goneNote = Format-CAInvGoneWorkspaceNote -Window $window
+        if ($goneNote) { $goneNote = " $goneNote" }
         $rows = @(
             [pscustomobject]@{ Setting = 'Log source'; Value = if ($graph) { 'Entra (no diagnostic workspace)' } else { 'Log Analytics workspace' }; Wanted = 'A Log Analytics workspace' }
             [pscustomobject]@{ Setting = 'Retention'; Value = "$($window.Retention) days"; Wanted = "At least $($window.Desired) days (your lookback)" }
@@ -14,7 +16,7 @@ function Test-MpCAInvEvidence06 {
         )
         $expected = "A diagnostic workspace receives the SignInLogs category and keeps it for at least $($window.Desired) days."
         if ($graph) {
-            return Complete-CAInvTest -Passed $false -Summary "No diagnostic workspace receives the Entra sign-in logs, so only the $($window.Effective) days that Entra itself keeps are available." -Table $rows -Expected $expected -Evidence $window
+            return Complete-CAInvTest -Passed $false -Summary "No diagnostic workspace receives the Entra sign-in logs, so only the $($window.Effective) days that Entra itself keeps are available.$goneNote" -Table $rows -Expected $expected -Evidence $window
         }
         if ($window.Effective -lt $window.Desired) {
             return Complete-CAInvTest -Passed $false -Summary "The workspace keeps sign-in logs for $($window.Effective) days, shorter than the $($window.Desired) days you asked for, so older sign-ins cannot be analyzed." -Table $rows -Expected $expected -Evidence $window

@@ -233,9 +233,11 @@ function Resolve-CAInvTargetSetOutcome {
     .SYNOPSIS
     Adjusts the verdict of a check that read the policy list under a target set.
     .DESCRIPTION
-    Nothing in the set: Investigate, never a pass on an empty list. Passed only because report-only policies count
-    as On (the check does not pass on the real states, or no policy in the set is On): Investigate, with the
-    policies that still have to be switched on. Checks that do not depend on the policy state keep their verdict. Every result says it was measured against the set.
+    The set is judged on its design: a report-only policy counts as On, and MP.CA.Inv.Foundation-06 fails while a
+    policy in the set is not On. A pass that the policies that are On do not carry yet says so in its first line,
+    with the policies to switch on. Nothing in the set, or only policies that are Off: there is no design to judge,
+    so Skipped (Foundation-06: Failed), never a pass. Checks that do not depend on the policy state keep their
+    verdict. Every result says it was measured against the set.
     -NoRealState skips the second evaluation (used by the waves, which count report-only policies as On).
     #>
     [CmdletBinding()]
@@ -252,9 +254,10 @@ function Resolve-CAInvTargetSetOutcome {
     $outcome = [pscustomobject]@{ Kind = $Kind; Passed = $Passed; Summary = $Summary; Note = '' }
     $inScope = @($set.Policies | Where-Object { $null -ne $_ })
     # Condition-12 judges the Global Secure Access setting; it reads the policies only to list who uses it.
-    $restsOnPolicies = $Use.CheckId -ne 'Condition-12'
+    # Identity-07 judges all dynamic groups, whatever the policies are; the policies only add a last-result read for the groups they use.
+    $restsOnPolicies = $Use.CheckId -notin @('Condition-12', 'Identity-07')
     if ($inScope.Count -eq 0 -and $restsOnPolicies) {
-        $outcome.Kind = 'Investigate'
+        $outcome.Kind = if ($Use.CheckId -eq 'Foundation-06') { 'Verdict' } else { 'Skipped' }
         $outcome.Passed = $false
         $outcome.Summary = 'No policy matched your target set, so there is nothing to judge. Check CAInventory.TargetPolicyInclude and CAInventory.TargetPolicyExclude.'
         return $outcome
@@ -267,20 +270,21 @@ function Resolve-CAInvTargetSetOutcome {
     if (@($set.Unmatched).Count -gt 0) { $note += " These entries matched no policy: $(@($set.Unmatched) -join ', ')." }
     $outcome.Note = $note
 
-    if ($NoRealState -or -not $Use.Promote -or -not $restsOnPolicies -or $Kind -ne 'Verdict' -or -not $Passed) { return $outcome }
+    if (-not $Use.Promote -or -not $restsOnPolicies -or $Kind -ne 'Verdict' -or -not $Passed) { return $outcome }
     # These judge a policy the same whether it is On or report-only, so there is nothing to switch on.
-    if ($Use.CheckId -in @('Foundation-05', 'Foundation-12', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01')) { return $outcome }
+    if ($Use.CheckId -in @('Foundation-01', 'Foundation-05', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01', 'Device-09', 'Device-11')) { return $outcome }
 
     $anyOn = @($inScope | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -eq 'enabled' }).Count -gt 0
-    # Device-07 and Identity-11 can pass on a setting outside Conditional Access, so only their second run can tell.
-    $settingCanPass = $Use.CheckId -in @('Device-07', 'Identity-11')
+    # Identity-11 can pass on a setting outside Conditional Access, so only its second run can tell.
+    $settingCanPass = $Use.CheckId -eq 'Identity-11'
     if ($reportOnly.Count -eq 0) {
         if ($anyOn -or $settingCanPass) { return $outcome }
-        $outcome.Kind = 'Investigate'
+        $outcome.Kind = 'Skipped'
         $outcome.Passed = $false
-        $outcome.Summary = "No policy in your target set is On, so nothing is enforced. Without that: $Summary"
+        $outcome.Summary = 'Every policy in your target set is Off, so there is no design to judge. Set the policies to report-only or On first.'
         return $outcome
     }
+    if ($NoRealState) { return $outcome }
     $real = $null
     if ($anyOn -or $settingCanPass) {
         $script:CAInvRealState = $true
@@ -295,14 +299,12 @@ function Resolve-CAInvTargetSetOutcome {
     $named = if ($cited.Count -gt 0) { $cited } else { $reportOnly }
     $names = @($named | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'displayName' -Default '') } | Sort-Object -Unique)
     $list = (@($names | Select-Object -First 10) -join ', ') + $(if ($names.Count -gt 10) { " and $($names.Count - 10) more" })
-    $headline = if (-not $anyOn) { 'The configuration is in order, but it is not turned on yet.' }
-    elseif ($real.Status -eq 'Gap') { 'The configuration is in order, but part of it is not turned on yet: with only the policies that are On, this check does not pass.' }
-    else { "The configuration is in order with report-only policies counted as On, but with only the policies that are On the check could not confirm it: $($real.Summary)" }
     $advice = if ($Use.CheckId -eq 'Foundation-10') { 'and Microsoft can switch its managed policies on by itself, so decide to switch it On, leave it in report-only or set it Off' }
     else { 'so switch it to On to enforce it' }
-    $outcome.Kind = 'Investigate'
-    $outcome.Passed = $false
-    $outcome.Summary = "$headline Still in report-only: $list. A report-only policy only logs what it would do, $advice. Once it is On: $Summary"
+    $still = "Still in report-only: $list. A report-only policy only logs what it would do, $advice."
+    # A second run that ended in a verdict other than Passed proves that the policies that are On do not carry it.
+    $outcome.Summary = if ($null -eq $real -or $real.Status -in @('Gap', 'Review required')) { "By design, not enforced yet: $Summary $still" }
+    else { "By design: $Summary Whether the policies that are On already enforce it could not be confirmed: $($real.Summary) $still" }
     $outcome
 }
 

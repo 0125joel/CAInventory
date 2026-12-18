@@ -20,10 +20,7 @@ function Test-MpCAInvIdentity11 {
             if ($targeting.Count -eq 0) { return [pscustomobject]@{ Status = 'NoPolicy'; Excluded = @() } }
             $enabled = @($targeting | Where-Object { $_.state -eq 'enabled' })
             if ($enabled.Count -eq 0) { return [pscustomobject]@{ Status = 'PolicyNotOn'; Excluded = @() } }
-            $enforcing = @($enabled | Where-Object {
-                (@(Get-CAInvProperty -InputObject $_ -Path 'grantControls.builtInControls' -Default @()) -contains 'mfa') -or
-                [bool](Get-CAInvProperty -InputObject $_ -Path 'grantControls.authenticationStrength.id' -Default '')
-            })
+            $enforcing = @($enabled | Where-Object { Test-CAInvPolicyRequiresMfa -Policy $_ })
             if ($enforcing.Count -eq 0) { return [pscustomobject]@{ Status = 'NoStepUp'; Excluded = @() } }
             $roleIds = @([string]$Target.id, [string](Get-CAInvProperty -InputObject $Target -Path 'templateId' -Default '') | Where-Object { $_ })
             $hasExclusion = @($enforcing | Where-Object {
@@ -66,7 +63,10 @@ function Test-MpCAInvIdentity11 {
                 $excluded = @($excludedIds | ForEach-Object { if ($userNames[$_]) { $userNames[$_] } else { $resolved[$_] } })
                 [pscustomobject]@{ Status = 'ExcludesEligible'; Excluded = $excluded }
             }
-            catch { [pscustomobject]@{ Status = 'ExclusionUnknown'; Excluded = @(); Error = $_.Exception.Message } }
+            catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
+                [pscustomobject]@{ Status = 'ExclusionUnknown'; Excluded = @(); Error = $_.Exception.Message }
+            }
         }
         $unreadable = [System.Collections.Generic.List[string]]::new()
         $firstError = $null
@@ -77,6 +77,7 @@ function Test-MpCAInvIdentity11 {
                         -QueryParameters @{ '$expand' = 'policy($expand=rules)' })
             }
             catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
                 $unreadable.Add([string]$target.displayName)
                 if (-not $firstError) { $firstError = $_.Exception.Message }
                 continue
@@ -94,8 +95,24 @@ function Test-MpCAInvIdentity11 {
             $contextState = if (-not $contextOn) { [pscustomobject]@{ Status = 'Off'; Excluded = @() } }
                 elseif (-not $claim) { [pscustomobject]@{ Status = 'NoPolicy'; Excluded = @() } }
                 else { Get-ContextState -Target $target -Claim $claim }
+            # Microsoft's example settings require approval for Global Administrator; no other role is judged on it.
+            $approval = 'NotJudged'
+            if ($target.id -eq '62e90394-69f5-4237-9190-012177145e10' -or [string](Get-CAInvProperty -InputObject $target -Path 'templateId' -Default '') -eq '62e90394-69f5-4237-9190-012177145e10' -or $target.displayName -eq 'Global Administrator') {
+                $approvalRule = $rules | Where-Object id -eq 'Approval_EndUser_Assignment' | Select-Object -First 1
+                $approvalRequired = Get-CAInvProperty -InputObject $approvalRule -Path 'setting.isApprovalRequired' -Default $null
+                if ($approvalRequired -isnot [bool]) { $approval = 'Unknown' }
+                elseif (-not $approvalRequired) { $approval = 'NotRequired' }
+                else {
+                    $approverCount = 0
+                    foreach ($stage in @(Get-CAInvProperty -InputObject $approvalRule -Path 'setting.approvalStages' -Default @() | Where-Object { $_ })) {
+                        $approverCount += @(Get-CAInvProperty -InputObject $stage -Path 'primaryApprovers' -Default @() | Where-Object { $_ }).Count
+                    }
+                    $approval = if ($approverCount -ge 1) { 'Required' } else { 'NoApprover' }
+                }
+            }
             [pscustomobject]@{
                 Role=$target.displayName; Mfa=($enabled -contains 'MultiFactorAuthentication')
+                Approval=$approval
                 AuthenticationContext=$contextOn
                 ContextId=$claim
                 ContextStatus=$contextState.Status
@@ -105,7 +122,7 @@ function Test-MpCAInvIdentity11 {
             }
         })
         $unreadableText = if ($unreadable.Count -gt 0) { " $($unreadable.Count) of $($targets.Count) role policies could not be read: $($unreadable -join ', ')." } else { '' }
-        $unreadableRows = @($unreadable | ForEach-Object { [pscustomobject]@{ Role = $_; 'MFA on activation' = 'Could not be read'; 'Authentication context' = 'Could not be read'; Justification = 'Could not be read' } })
+        $unreadableRows = @($unreadable | ForEach-Object { [pscustomobject]@{ Role = $_; 'MFA on activation' = 'Could not be read'; 'Authentication context' = 'Could not be read'; Justification = 'Could not be read'; Approval = 'Could not be read' } })
         $rawData = @($evidence) + @(if ($unreadable.Count -gt 0) { [pscustomobject]@{ UnreadableRoles = @($unreadable); FirstError = $firstError } })
         if ($evidence.Count -eq 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'No PIM role policy readable' -Summary "No role activation policy could be read.$unreadableText First error: $firstError"
@@ -124,13 +141,24 @@ function Test-MpCAInvIdentity11 {
                     default { 'No' }
                 })
                 Justification = $_.Justification
+                Approval = $(switch ($_.Approval) {
+                    'Required' { 'Yes' }
+                    'NoApprover' { 'Required, but no approver is selected' }
+                    'NotRequired' { 'No' }
+                    'Unknown' { 'Not returned' }
+                    default { 'Not judged' }
+                })
             }
         }) + $unreadableRows)
         $noStepUp = @($evidence | Where-Object { (-not $_.Mfa -and $_.ContextStatus -notin @('Enforced', 'ExclusionUnknown')) -or $_.ContextStatus -eq 'ExcludesEligible' })
         $unknown = @($evidence | Where-Object ContextStatus -eq 'ExclusionUnknown')
         $unknownText = if ($unknown.Count -gt 0) { " For $(Format-CAInvCount $unknown.Count 'role') the eligible users could not be read to check the exclusions of the enforcing Conditional Access policy." } else { '' }
         $noJustification = @($evidence | Where-Object { -not $_.Justification })
-        if ($noStepUp.Count -gt 0 -or $noJustification.Count -gt 0) {
+        $gaJudged = @($evidence | Where-Object { $_.Approval -ne 'NotJudged' }).Count -gt 0
+        $noApproval = @($evidence | Where-Object Approval -eq 'NotRequired')
+        $noApprover = @($evidence | Where-Object Approval -eq 'NoApprover')
+        $approvalUnknown = @($evidence | Where-Object Approval -eq 'Unknown')
+        if ($noStepUp.Count -gt 0 -or $noJustification.Count -gt 0 -or $noApproval.Count -gt 0 -or $noApprover.Count -gt 0) {
             function Format-Roles($Items, $Singular, $Plural) { "$(Format-CAInvCount @($Items).Count 'role') $(if (@($Items).Count -eq 1) { $Singular } else { $Plural })" }
             $nothing = @($noStepUp | Where-Object ContextStatus -eq 'Off')
             $fallback = @($noStepUp | Where-Object ContextStatus -eq 'NoPolicy')
@@ -142,15 +170,20 @@ function Test-MpCAInvIdentity11 {
             if ($notOn.Count -gt 0) { $parts += "$(Format-Roles $notOn 'uses' 'use') an authentication context whose Conditional Access policies are off, report-only or require no MFA or authentication strength, so the MFA safety net does not apply and activation needs no MFA" }
             if ($excludes.Count -gt 0) { $parts += "$(Format-Roles $excludes 'uses' 'use') an authentication context whose enforcing Conditional Access policy excludes eligible users ($(@($excludes | ForEach-Object { "$($_.Role): $($_.ExcludedEligibleUsers -join ', ')" }) -join '; ')), so they activate without that verification and without the MFA safety net" }
             if ($noJustification.Count -gt 0) { $parts += "$(Format-Roles $noJustification 'does' 'do') not require a justification" }
-            return Complete-CAInvTest -Passed $false -Summary "When someone activates a privileged role in PIM: $($parts -join '. ').$unknownText$unreadableText" -Table $rows -Expected 'Every recommended privileged role requires MFA, or an authentication context enforced by an enabled Conditional Access policy that excludes none of its eligible users, and a justification on activation. Change this under the role settings in PIM.' -Evidence $rawData
+            if ($noApproval.Count -gt 0) { $parts += 'Global Administrator can be activated without approval' }
+            if ($noApprover.Count -gt 0) { $parts += 'Global Administrator requires approval, but no approver is selected' }
+            return Complete-CAInvTest -Passed $false -Summary "When someone activates a privileged role in PIM: $($parts -join '. ').$unknownText$unreadableText" -Table $rows -Expected "Every recommended privileged role requires MFA, or an authentication context enforced by an enabled Conditional Access policy that excludes none of its eligible users, and a justification on activation.$(if ($gaJudged) { ' Global Administrator also requires approval, with at least one approver selected.' }) Change this under the role settings in PIM." -Evidence $rawData
         }
         if ($unknown.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "Every role policy we could read requires step-up verification and a justification, but for $(Format-CAInvCount $unknown.Count 'role') the eligible users could not be read to check the exclusions of the enforcing Conditional Access policy.$unreadableText" -Table $rows -Expected 'The eligible users of every role can be read and none is excluded from the Conditional Access policy that enforces the authentication context.' -Evidence $rawData
+            return Complete-CAInvTest -Skipped -Summary "Every role policy we could read requires step-up verification and a justification, but for $(Format-CAInvCount $unknown.Count 'role') the eligible users could not be read to check the exclusions of the enforcing Conditional Access policy.$unreadableText" -Table $rows -Expected 'The eligible users of every role can be read and none is excluded from the Conditional Access policy that enforces the authentication context.' -Evidence $rawData
         }
         if ($unreadable.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "Every role policy we could read requires step-up verification and a justification, but some could not be read.$unreadableText" -Table $rows -Expected 'Every recommended privileged role policy can be read and requires MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification on activation.' -Evidence $rawData
+            return Complete-CAInvTest -Skipped -Summary "Every role policy we could read requires step-up verification and a justification, but some could not be read.$unreadableText" -Table $rows -Expected 'Every recommended privileged role policy can be read and requires MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification on activation.' -Evidence $rawData
         }
-        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'recommended privileged role') require MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification when activated." -Table $rows -Evidence $evidence
+        if ($approvalUnknown.Count -gt 0) {
+            return Complete-CAInvTest -Skipped -SkipReason 'Approval setting not returned' -Summary 'Every recommended privileged role requires step-up verification and a justification, but the approval setting of Global Administrator was not returned.' -Table $rows -Expected 'The approval rule of the Global Administrator role policy can be read and requires approval, with at least one approver selected.' -Evidence $rawData
+        }
+        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'recommended privileged role') require MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification when activated.$(if ($gaJudged) { ' Global Administrator also requires approval.' })" -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "PIM activation-policy assessment incomplete: $($_.Exception.Message)" }
 }

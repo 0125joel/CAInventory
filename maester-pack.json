@@ -104,7 +104,12 @@
     "CAInventory.ManualConfirmations": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-15, Emergency-06 and Govern-02; a confirmation is valid for 365 days."
+      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-15, Emergency-06 and Govern-02; a confirmation is valid for 365 days, for Emergency-06 90 days."
+    },
+    "CAInventory.AcceptedFindings": {
+      "Type": "string[]",
+      "Default": [],
+      "Description": "Objects you accept for one check as 'TestId|object=yyyy-MM-dd' (for example 'MP.CA.Inv.Device-08|iOS=2026-12-06'). Applies to Auth-09, Identity-02 and Identity-04 (user id or user principal name), Auth-18 (federated domain), Device-08 (platform), Foundation-12 (application), Govern-01 (excluded user, group or role) and Identity-14 (partner tenant id); valid for 365 days."
     },
     "CAInventory.AttachReport": {
       "Type": "bool",
@@ -114,7 +119,7 @@
     "CAInventory.TargetPolicyInclude": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Target policy set: policy ids or display names, * allowed as a wildcard (for example 'NEW-*'). The checks and report pages judge only these policies, and report-only ones count as On. A check that passes only because of report-only policies gives Investigate."
+      "Description": "Target policy set: policy ids or display names, * allowed as a wildcard (for example 'NEW-*'). The checks and report pages judge only these policies, and report-only ones count as On. The checks judge the design of the set; Foundation-06 fails while a policy in it is not on."
     },
     "CAInventory.TargetPolicyExclude": {
       "Type": "string[]",

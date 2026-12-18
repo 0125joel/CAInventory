@@ -21,7 +21,10 @@ function Read-CAInvDirectoryUser {
             $select = @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,externalUserState,creationType' }
             $store['users'] = @{ Users = @(Read-CAInvGraph -Uri 'users' -QueryParameters $select -ApiVersion v1.0); Error = '' }
         }
-        catch { $store['users'] = @{ Users = @(); Error = [string]$_.Exception.Message } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $store['users'] = @{ Users = @(); Error = [string]$_.Exception.Message }
+        }
     }
     if ($store['users'].Error) { throw "The users could not be read: $($store['users'].Error)" }
     $store['users'].Users
@@ -48,7 +51,10 @@ function Get-CAInvGroupMemberSet {
             foreach ($id in @($members[$GroupId])) { if ($id) { [void]$ids.Add([string]$id) } }
             $store[$key] = @{ Ids = $ids; Gone = $GroupId -in @($gone); Error = '' }
         }
-        catch { $store[$key] = @{ Ids = $null; Gone = $false; Error = [string]$_.Exception.Message } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $store[$key] = @{ Ids = $null; Gone = $false; Error = [string]$_.Exception.Message }
+        }
     }
     $entry = $store[$key]
     if ($entry.Error) { throw "The members of group $GroupId could not be read: $($entry.Error)" }
@@ -157,6 +163,21 @@ function Get-CAInvPermanentGlobalAdminId {
         if ($id -and $seen.Add($id)) { $ids.Add($id) }
     }
     return [string[]]$ids.ToArray()
+}
+
+function Get-CAInvEmergencyCandidateId {
+    <#
+    .SYNOPSIS
+    Ids of the users that could be an emergency account while none is configured, read once per run.
+    .DESCRIPTION
+    Microsoft asks for a permanent Global Administrator assignment, so any other user cannot be one.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+    $store = Get-CAInvRunStore -Name Directory
+    if (-not $store.ContainsKey('emergencyCandidates')) { $store['emergencyCandidates'] = @(Get-CAInvPermanentGlobalAdminId -UsersOnly) }
+    @($store['emergencyCandidates'])
 }
 
 function Get-CAInvUserActivityBucket {

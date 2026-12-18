@@ -9,7 +9,9 @@ function Test-CAInvPolicyIncludesUser {
     identities). That way a policy aimed at agents is left out even when Graph returns no agent fields.
     Role membership is not resolved: any included role counts as including the user, the safe side for an
     emergency account that holds Global Administrator.
-    -Membership maps group ids to transitive member ids (Read-CAInvIdentityMembership); a missing group is read.
+    -Membership maps group ids to transitive member ids (Read-CAInvIdentityMembership). A group that is not in it is
+    read with Get-CAInvGroupMemberSet. A group that cannot be read does not stop the others: a match in another group
+    wins, and without a match the first read error is thrown as text.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -21,13 +23,52 @@ function Test-CAInvPolicyIncludesUser {
     $includeUsers = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeUsers' -Default @() | Where-Object { $_ })
     if ($includeUsers -contains 'All' -or $includeUsers -contains $UserId) { return $true }
     if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeRoles' -Default @() | Where-Object { $_ }).Count -gt 0) { return $true }
+    $unread = ''
     foreach ($groupId in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeGroups' -Default @() | Where-Object { $_ })) {
-        if (-not $Membership.ContainsKey($groupId)) {
-            $Membership[$groupId] = @((Read-CAInvIdentityMembership -GroupIds @($groupId))[$groupId])
+        if ($Membership.ContainsKey($groupId)) {
+            if ($UserId -in @($Membership[$groupId])) { return $true }
+            continue
         }
-        if ($UserId -in @($Membership[$groupId])) { return $true }
+        try { if ((Get-CAInvGroupMemberSet -GroupId $groupId).Ids.Contains($UserId)) { return $true } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            if (-not $unread) { $unread = [string]$_.Exception.Message }
+        }
     }
+    if ($unread) { throw $unread }
     return $false
+}
+
+function Get-CAInvPolicyExcludedId {
+    <#
+    .SYNOPSIS
+    The user ids that a policy excludes: excludeUsers, the transitive members of excludeGroups and the active holders
+    of excludeRoles.
+    .DESCRIPTION
+    Returns Ids (a case-insensitive set) and Unread (the first read error as text, or ''). Each group and role is read
+    in its own try, so one that cannot be read does not hide the others; the ids it would have added are missing, which
+    is what Unread tells. Guest types (excludeGuestsOrExternalUsers) are not resolved.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()] [object] $Policy)
+    $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $unread = ''
+    foreach ($id in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeUsers' -Default @() | Where-Object { $_ })) { [void]$ids.Add([string]$id) }
+    foreach ($groupId in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { $_ })) {
+        try { foreach ($member in @((Get-CAInvGroupMemberSet -GroupId ([string]$groupId)).Ids)) { [void]$ids.Add([string]$member) } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            if (-not $unread) { $unread = [string]$_.Exception.Message }
+        }
+    }
+    foreach ($roleId in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ })) {
+        try { foreach ($holder in @(Get-CAInvRoleHolderIds -RoleId ([string]$roleId))) { [void]$ids.Add([string]$holder) } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            if (-not $unread) { $unread = [string]$_.Exception.Message }
+        }
+    }
+    [pscustomobject]@{ Ids = $ids; Unread = $unread }
 }
 
 function Get-CAInvRoleHolderIds {
@@ -62,7 +103,10 @@ function Get-CAInvRoleHolderIds {
             }
             $store[$RoleId] = @{ Ids = @($ids | Where-Object { $_ } | Select-Object -Unique); Error = '' }
         }
-        catch { $store[$RoleId] = @{ Ids = @(); Error = [string]$_.Exception.Message } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $store[$RoleId] = @{ Ids = @(); Error = [string]$_.Exception.Message }
+        }
     }
     if ($store[$RoleId].Error) { throw "The active holders of role $RoleId could not be read: $($store[$RoleId].Error)" }
     @($store[$RoleId].Ids)

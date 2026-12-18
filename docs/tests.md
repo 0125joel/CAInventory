@@ -6,8 +6,8 @@ Each test has a `.md` file next to it (`tests/Test.MP.CA.Inv.<ID>.md`) with what
 
 - **Passed**: the condition is met and the data was complete.
 - **Failed**: a concrete gap was found.
-- **Investigate**: a person has to look, or the data was incomplete. The pack does not pass on incomplete data.
-- **Skipped**: a license, setting or connection is missing, or there was nothing to assess.
+- **Investigate**: a person has to look, because the data alone does not decide it. Also when a check itself hits an unexpected error; the result then says so.
+- **Skipped**: not measured. A license, setting, permission or connection is missing, data could not be read or was incomplete, or there was nothing to assess. The result gives the reason. A permission that is missing is named when it is known. The pack does not pass on incomplete data, and a gap that is proven stays **Failed** when something else could not be read.
 
 ## Filtering
 
@@ -28,12 +28,12 @@ Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Feature conditional-access
 
 Tests reference CIS Microsoft 365 Foundations v7.0.0, CISA SCuBA, NIST SP 800-53 Rev. 5 and Microsoft Cloud Security Benchmark v2 (preview, defined in `tests/frameworks/mcsb-v2.json`).
 
-A reference means the test gives evidence for part of the control, not that the control is met. Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric). Examples: `Condition-10` checks a block for at least one legacy client type, not all of them; `Condition-07` checks the device code flow block for the users at run time, not that it stays in place. An ATT&CK technique is one the check addresses, not evidence of an attack.
+A reference means the test gives evidence for part of the control, not that the control is met. Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric). Examples: `Condition-10` checks a block for both legacy client types and the sign-ins after it, not that no legacy protocol can be used; `Condition-07` checks the device code flow block for the users at run time, not that it stays in place. An ATT&CK technique is one the check addresses, not evidence of an attack.
 
 ## Notes per area
 
-- **Method matrix (`Auth-05..07`)**: Graph method names are mapped in `config/policy-method-mode-map.json`, sign-in values in `config/kql-auth-method-map.json`. Unknown values give `Investigate`. Without observed use, `Auth-07` is `Skipped`.
-- **App protection (`Device-11`)**: report-only policies count, disabled ones do not, deleted groups count as empty. Assignment filters are not evaluated.
+- **Method matrix (`Auth-05..07`)**: Graph method names are mapped in `config/policy-method-mode-map.json`, sign-in values in `config/kql-auth-method-map.json`. Unknown values give `Skipped` and are named. Without observed use, `Auth-07` is `Skipped`.
+- **App protection (`Device-11`)**: report-only policies count, disabled ones do not, deleted groups count as empty. Disabled user accounts are not counted as target. Assignment filters are not evaluated.
 - **Log window (`Evidence-04..06`)**: uses the retention of the `SigninLogs` table. Retention and diagnostic settings do not prove that every log arrived.
 - **Emergency accounts (`Emergency-01..09`)**: need `EmergencyAccountUpn` or `EmergencyAccountId`. An account without sign-in activity counts as never signed in.
 - **Lifecycle (`Govern-04`)**: lists Microsoft lifecycle dates. Whether each one affects the tenant shows in the related checks.

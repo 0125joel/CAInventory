@@ -43,7 +43,7 @@ function Test-MpCAInvAuth10 {
         if ($nested.Count -gt 0) {
             $rows = @(@($nested | ForEach-Object { [pscustomobject]@{ Group = $groupName[[string]$_.GroupId]; Issue = "$(Format-CAInvCount $_.NestedMembers 'member') only through nested groups" } }) + $deletedRows)
             $affected = @($nested | ForEach-Object { [pscustomobject]@{ id = $_.GroupId; displayName = $groupName[[string]$_.GroupId] } })
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $nested.Count 'targeted group has' 'targeted groups have') members only through nested groups. Microsoft does not document whether the registration campaign reaches them.$deletedNote" -Table $rows -Expected 'Everyone the campaign should reach is a direct member of a targeted group, or you have confirmed that nested members are covered.' -AffectedObjects $affected -AffectedObjectType Groups -Evidence $nested
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $nested.Count 'targeted group has' 'targeted groups have') members only through nested groups. Microsoft does not list nested groups as supported for the registration campaign, so do not count on them being included or excluded.$deletedNote" -Table $rows -Expected 'Everyone the campaign should reach or leave out is a direct member of a targeted group, or is targeted as a user.' -AffectedObjects $affected -AffectedObjectType Groups -Evidence $nested
         }
 
         Complete-CAInvTest -Passed $true -Summary "No targeted group has members only through nested groups ($(Format-CAInvCount $existingTargets.Count 'group') checked).$deletedNote" -Table $deletedRows

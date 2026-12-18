@@ -156,7 +156,11 @@ function Test-CAInvPolicyIncludesApplication {
     <#
     .SYNOPSIS
     True when the policy targets the application value (an appId or a keyword such as MicrosoftAdminPortals),
-    either directly or through 'All', and does not exclude it.
+    either directly, through 'All' or through the Office365 suite, and does not exclude it.
+    .DESCRIPTION
+    Office365 is a suite: including it includes its members and excluding it excludes them. Only three members
+    are known here (Exchange Online, SharePoint Online and Teams), so the suite is known for those three only.
+    Source: Microsoft Learn, 'Apps included in Conditional Access Office 365 app suite'.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -166,5 +170,30 @@ function Test-CAInvPolicyIncludesApplication {
     )
     $include = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.includeApplications' -Default @())
     $exclude = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.excludeApplications' -Default @())
-    return ($include -contains 'All' -or $include -contains $Application) -and $exclude -notcontains $Application
+    $suiteMembers = @('00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe')
+    $inSuite = $Application -in $suiteMembers
+    if ($exclude -contains 'Office365' -and ($inSuite -or $Application -in @('All', 'Office365'))) { return $false }
+    $included = $include -contains 'All' -or $include -contains $Application -or ($inSuite -and $include -contains 'Office365')
+    return $included -and $exclude -notcontains $Application
+}
+
+function Get-CAInvExcludedApplicationNote {
+    <#
+    .SYNOPSIS
+    A closing sentence for a Passed summary when some of the counted policies exclude single applications, else ''.
+    .DESCRIPTION
+    'All resources' is not the whole truth for such a policy; MP.CA.Inv.Foundation-12 judges those exclusions.
+    -IgnoreApplication lists appIds whose exclusion is expected and does not count.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowEmptyCollection()] [object[]] $Policies,
+        [string[]] $IgnoreApplication = @()
+    )
+    $count = @($Policies | Where-Object {
+        @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ -and $_ -notin $IgnoreApplication }).Count -gt 0
+    }).Count
+    if ($count -eq 0) { return '' }
+    " $count of these policies $(if ($count -eq 1) { 'excludes' } else { 'exclude' }) applications; MP.CA.Inv.Foundation-12 judges those."
 }

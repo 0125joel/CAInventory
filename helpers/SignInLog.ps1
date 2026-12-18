@@ -259,7 +259,7 @@ function Read-CAInvSignInSlice {
         $slice = $_
         $result = [pscustomobject]@{
             Index = $slice.Index; From = $slice.From; To = $slice.To; Rows = @(); Pages = 0; Throttled = 0
-            Retries = 0; Earliest = $null; Seconds = 0; Error = $null; Aborted = $false; SignIns = 0; Duplicates = 0
+            Retries = 0; Earliest = $null; Seconds = 0; Error = $null; Fault = $false; Aborted = $false; SignIns = 0; Duplicates = 0
         }
         $unit = [string][char]0x1F
         # The one shared copy of an object with only -Names of -Source. Properties the source does not have stay absent.
@@ -459,6 +459,11 @@ function Read-CAInvSignInSlice {
         }
         catch {
             $result.Error = $_.Exception.Message
+            # An error in this code itself, not a failed request or a text thrown above. A parallel runspace cannot
+            # call Test-CAInvReadError, so the same distinction is made here.
+            $result.Fault = $_.Exception -is [System.Management.Automation.RuntimeException] -and
+                $_.Exception -isnot [System.Management.Automation.MethodInvocationException] -and
+                -not ($_.TargetObject -is [string] -and $_.FullyQualifiedErrorId -eq $_.TargetObject)
             $slice.Abort['Failed'] = $true
         }
         $result.Seconds = [Math]::Round($sliceWatch.Elapsed.TotalSeconds, 1)
@@ -513,7 +518,9 @@ function Read-CAInvSignInSlice {
             "the slice $range failed: $($failed[0].Error)"
         }
         else { "only $($results.Count) of $($items.Count) slices returned" }
-        throw "The $EventType sign-in log could not be read completely; $what"
+        $text = "The $EventType sign-in log could not be read completely; $what"
+        if ($failed.Count -gt 0 -and $failed[0].Fault) { throw [System.InvalidOperationException]::new($text) }
+        throw "$text$(Get-CAInvImpactReadHint $text)"
     }
     $rows = [System.Collections.Generic.List[object]]::new()
     foreach ($group in @($merged.Values | Sort-Object { $_.Index }, { $_.Position })) {

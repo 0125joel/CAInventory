@@ -18,16 +18,26 @@ function Test-MpCAInvIdentity02 {
                 ActivityClassification=(Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn)
             }
         })
+        $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Identity-02'
+        function Test-Accepted($user) { $accepted.Names.Contains([string]$user.id) -or $accepted.Names.Contains([string]$user.userPrincipalName) }
+        $open = @($candidates | Where-Object { -not (Test-Accepted $_) })
+        $acceptedCount = $candidates.Count - $open.Count
         $rows = @(foreach ($row in $activity.Rows) {
             $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
-            [pscustomobject]@{
+            $line = [ordered]@{
                 Account = $row.User.userPrincipalName
                 'Last sign-in' = $(if ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
                 Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
             }
+            if ($acceptedCount -gt 0) { $line['Accepted'] = if (Test-Accepted $row.User) { 'Yes' } else { 'No' } }
+            [pscustomobject]$line
         })
-        $verb = if ($candidates.Count -eq 1) { 'has' } else { 'have' }
-        Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $candidates.Count 'account') $verb a name that looks like a service, shared or test account. Confirm what each one is used for, because these accounts need different Conditional Access treatment than people." -Table $rows -Expected 'Each of these accounts is either a regular user, or is handled as a service or shared account outside the policies meant for people.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $evidence
+        if ($open.Count -eq 0) {
+            return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $candidates.Count 'account') $(if ($candidates.Count -eq 1) { 'has' } else { 'have' }) a name that looks like a service, shared or test account, and you accepted $(if ($candidates.Count -eq 1) { 'it' } else { 'each of them' }) in CAInventory.AcceptedFindings.$($accepted.Note)" -Table $rows -Evidence $evidence
+        }
+        $verb = if ($open.Count -eq 1) { 'has' } else { 'have' }
+        $acceptedNote = if ($acceptedCount -gt 0) { " $(Format-CAInvCount $acceptedCount 'other account') that you accepted in CAInventory.AcceptedFindings $(if ($acceptedCount -eq 1) { 'is' } else { 'are' }) not counted." } else { '' }
+        Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $open.Count 'account') $verb a name that looks like a service, shared or test account. Confirm what each one is used for, because these accounts need different Conditional Access treatment than people.$acceptedNote$($accepted.Note)" -Table $rows -Expected 'Each of these accounts is either a regular user, or is handled as a service or shared account outside the policies meant for people.' -AffectedObjects $open -AffectedObjectType Users -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Service-account review data unavailable: $($_.Exception.Message)" }
 }

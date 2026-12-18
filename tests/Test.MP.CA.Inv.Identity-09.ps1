@@ -7,6 +7,8 @@ function Test-MpCAInvIdentity09 {
         $roles = @(Read-CAInvIdentityRole -IncludeEligible)
         $ga = @($roles | Where-Object { $_.roleTemplate -eq '62e90394-69f5-4237-9190-012177145e10' -or $_.roleName -eq 'Global Administrator' })
         $groupMembers = @{}
+        # A group that cannot be read may add people, so it never hides a count of five or more.
+        $unread = [System.Collections.Generic.List[string]]::new()
         $people = [System.Collections.Generic.List[object]]::new()
         $servicePrincipals = [System.Collections.Generic.List[object]]::new()
         foreach ($assignment in $ga) {
@@ -18,7 +20,13 @@ function Test-MpCAInvIdentity09 {
                 $groupId = [string]$assignment.principalId
                 if (-not $groupMembers.ContainsKey($groupId)) {
                     $groupMembers[$groupId] = try { @(Read-CAInvGraph -Uri "groups/$groupId/transitiveMembers?`$select=id,displayName,userPrincipalName" -ApiVersion v1.0) }
-                        catch { if (-not (Test-CAInvGraphNotFound $_)) { throw }; @() }
+                        catch {
+                            if (-not (Test-CAInvGraphNotFound $_)) {
+                                if (-not (Test-CAInvReadError $_)) { throw }
+                                $unread.Add($_.Exception.Message)
+                            }
+                            @()
+                        }
                 }
                 $groupName = if ($assignment.principalName) { [string]$assignment.principalName } else { $groupId }
                 foreach ($member in $groupMembers[$groupId]) {
@@ -49,9 +57,11 @@ function Test-MpCAInvIdentity09 {
         $spCount = @($servicePrincipals | ForEach-Object id | Select-Object -Unique).Count
         $spText = if ($spCount) { " $(Format-CAInvCount $spCount 'service principal') also $(if ($spCount -eq 1) { 'holds the role and is' } else { 'hold the role and are' }) not counted." } else { '' }
         $summary = "$(Format-CAInvCount $userIds.Count 'user') $(if ($userIds.Count -eq 1) { 'holds' } else { 'hold' }) the Global Administrator role, counting permanent, active time-bound and eligible assignments, directly or through a group. Microsoft recommends fewer than five.$spText"
-        $expected = 'Fewer than five people hold the Global Administrator role, counting active and eligible assignments together.'
-        if ($userIds.Count -eq 0) { return Complete-CAInvTest -Investigate -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Expected $expected -Evidence $ga }
-        if ($userIds.Count -ge 5) { return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga }
+        $expected = 'Two to four people hold the Global Administrator role, counting active and eligible assignments together.'
+        if ($userIds.Count -lt 5 -and $unread.Count -gt 0) { throw $unread[0] }
+        if ($userIds.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No users with the role' -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Evidence $ga }
+        if ($userIds.Count -eq 1) { return Complete-CAInvTest -Passed $false -Summary "$summary With one, nobody can step in when that account is locked out." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga }
+        if ($userIds.Count -ge 5) { return Complete-CAInvTest -Passed $false -Summary "$summary$(Format-CAInvUnreadNote -Reasons $unread -Singular 'group')" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga }
         Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga
     }
     catch { Complete-CAInvTest -Investigate -Summary "Active/eligible role inventory unavailable: $($_.Exception.Message)" }

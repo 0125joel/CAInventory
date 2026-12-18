@@ -2,8 +2,7 @@ Lists the registered method types per member user. Sensitive in nature: the per-
 
 **How to read the result**
 - **Passed:** Method types were listed for every member user (the table shows the first 20).
-- **Investigate:** The setting is not a boolean, or a user's methods could not be read.
-- **Skipped:** `CAInventory.IncludeSensitiveMethodDetails` is not true (default false), or no member users were returned.
+- **Skipped:** `CAInventory.IncludeSensitiveMethodDetails` is not true (default false), or no member users were returned. Also when the setting is not a boolean, or a user's methods could not be read.
 
 **Needs:** Graph `users` and `users/{id}/authentication/methods`; settings `CAInventory.IncludeSensitiveMethodDetails`, optional `CAInventory.TenantId`.
 

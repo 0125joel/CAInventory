@@ -36,7 +36,7 @@ function Test-MpCAInvFoundation17 {
             return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every admin has to use MFA for Microsoft Admin Portals.' -Expected $expected -AffectedObjects $qualifying
         }
         if ($holders.Unread.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "Every admin that could be read has to use MFA for Microsoft Admin Portals.$unreadText" -Table $coverage.Rows -Expected 'The active role assignments can be read (roleManagement/directory/roleAssignmentScheduleInstances, permission RoleManagement.Read.Directory).' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
+            return Complete-CAInvTest -Skipped -Summary "Every admin that could be read has to use MFA for Microsoft Admin Portals.$unreadText" -Table $coverage.Rows -Expected 'The active role assignments can be read (roleManagement/directory/roleAssignmentScheduleInstances, permission RoleManagement.Read.Directory).' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
         }
         $rows = if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ }) }
         Complete-CAInvTest -Passed $true -Summary "Every active holder of the $(Format-CAInvCount $roleMap.Count 'admin role') has to use MFA or an authentication strength for Microsoft Admin Portals, through $(Format-CAInvCount $qualifying.Count 'enabled policy' 'enabled policies').$($coverage.Note)" -Table $rows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying

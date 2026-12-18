@@ -19,9 +19,10 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 
 | Setting | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered user gives Investigate. |
+| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered permanent Global Administrator gives Skipped, because it may be one. |
 | `EmergencyAccountId` | list | `[]` | Object IDs of the emergency accounts, instead of UPNs. |
-| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Emergency-06` and `Govern-02`. The test passes for 365 days. |
+| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Emergency-06` and `Govern-02`. The test passes for 365 days, `Emergency-06` for 90 days. |
+| `AcceptedFindings` | list | `[]` | `TestId\|object=yyyy-MM-dd` for `Auth-09`, `Identity-02` and `Identity-04` (user id or user principal name), `Auth-18` (federated domain), `Device-08` (platform), `Foundation-12` (app id or name), `Govern-01` (id or name of an excluded user, group or role) and `Identity-14` (partner tenant id). Valid for 365 days. The result keeps naming what you accepted. |
 | `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Only these policies are judged, by the checks and the report pages, and report-only ones count as On. |
 | `TargetPolicyExclude` | list | `[]` | All policies except these are judged, and report-only ones count as On. Left out also when On. Wins over Include. |
 | `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page. |
@@ -37,7 +38,7 @@ Connector, permissions and run options: [configuration](https://github.com/0125j
 
 ### Emergency accounts
 
-The `Emergency` checks need to know which accounts are your emergency accounts. The nine coverage checks use them too: an emergency account that no policy covers is allowed, and without this setting an uncovered user gives Investigate instead of Failed. Use UPNs, object IDs, or both; an account listed in both counts once.
+The `Emergency` checks need to know which accounts are your emergency accounts. The ten coverage checks (`Auth-19`, `Condition-03`, `Condition-07`, `Device-12`, `Foundation-09`, `Foundation-16`, `Foundation-17`, `Identity-21`, `Identity-22` and `Identity-23`) use them too: an emergency account that no policy covers is allowed, and without this setting the result is Skipped when only permanent Global Administrators are uncovered, because one of those may be an emergency account. Use UPNs, object IDs, or both; an account listed in both counts once.
 
 ```json
 {
@@ -73,7 +74,7 @@ The new set is usually in report-only next to the old set that is still On. Name
 }
 ```
 
-With a target set, every check judges only that set and report-only policies in it count as On. A check that passes only because of that gives **Investigate**. `Foundation-11` and `Evidence-02` still use every policy.
+With a target set, every check judges only that set and report-only policies in it count as On. The checks judge the design of the set: a check that passes only because of that says `By design, not enforced yet` and names the policies to switch on. `Foundation-06` is **Failed** while a policy in the set is not on. `Foundation-11` and `Evidence-02` still use every policy.
 
 ### Log Analytics workspace
 

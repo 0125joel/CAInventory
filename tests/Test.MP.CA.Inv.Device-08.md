@@ -1,15 +1,13 @@
-Checks whether personal (BYOD) device enrollment is blocked per platform. No block means any personal device can enroll in Intune unless other controls catch it. Microsoft documents enrollment restrictions as a best-effort barrier, not a security feature.
-
-**Review question:** Should personal devices be able to enroll this way?
+Checks whether personal (BYOD) device enrollment is blocked per platform. No block means any personal device can enroll in Intune unless other controls catch it. Microsoft documents enrollment restrictions as a best-effort barrier, not a security feature. CIS Microsoft 365 Foundations Benchmark v7.0.0 4.2 (Level 1) asks to block it for every platform in the default restriction, which applies to everyone until a restriction with a higher priority is assigned.
 
 **How to read the result**
-- **Passed:** at least one platform restriction blocks personal device enrollment.
-- **Skipped:** the Intune Plan 1 capability was not detected.
-- **Investigate:** no personal-enrollment block was observed (assess BYOD risk), or the data could not be read.
+- **Passed:** the default restriction blocks personally owned devices, or the whole platform, for Windows, iOS, macOS, Android Enterprise and Android. A platform you accepted in `CAInventory.AcceptedFindings` counts as well and is named.
+- **Failed:** the default restriction allows personal devices on at least one platform. To accept a platform on purpose, add `MP.CA.Inv.Device-08|iOS=yyyy-MM-dd` to `CAInventory.AcceptedFindings`; it is valid for 365 days.
+- **Skipped:** the Intune Plan 1 capability was not detected. Also when the default restriction or one of its platforms was not returned, or data cannot be read.
 
 **Needs:** Graph `subscribedSkus` and `deviceManagement/deviceEnrollmentConfigurations`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 
-**Not proven:** full platform and target coverage. Only the `iosRestriction`, `androidRestriction`, `androidForWorkRestriction`, `windowsRestriction` and `macOSRestriction` blocks of the multi-platform restriction are read, plus the `platformRestriction` of single-platform restrictions (named by `platformType`); the Windows Home, Windows Mobile, visionOS and tvOS blocks are not read; and assignments and priority are not checked.
+**Not proven:** full target coverage. Restrictions for groups are counted in the result but not judged: they can allow or block what the default does not. Only the `iosRestriction`, `androidRestriction`, `androidForWorkRestriction`, `windowsRestriction` and `macOSRestriction` blocks of the default restriction are read; the Windows Home, Windows Mobile, visionOS and tvOS blocks are not read.
 
 <!--- Results --->
 %TestResult%

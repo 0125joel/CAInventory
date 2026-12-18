@@ -4,7 +4,7 @@ Measures per user whether legacy per-user MFA is still on (Enabled/Enforced) via
 
 **How to read the result**
 - **Passed:** Every enabled member account was assessed and none has per-user MFA `enabled` or `enforced`.
-- **Investigate:** No enabled member has legacy per-user MFA, but some accounts could not be assessed, or the user list cannot be read. Skipped when no users or no enabled members are returned.
+- **Skipped:** No users or no enabled members are returned. Also when no enabled member has legacy per-user MFA, but some accounts could not be assessed. Also when the user list cannot be read.
 - **Failed:** At least one enabled member has per-user MFA `enabled` or `enforced`.
 
 **Needs:** Graph `users`, and beta `users/{id}/authentication/requirements` per enabled member (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

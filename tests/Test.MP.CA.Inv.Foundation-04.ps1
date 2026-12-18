@@ -27,6 +27,7 @@ function Test-MpCAInvFoundation04 {
                 }
             }
             catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
                 $unmeasured.Add([pscustomobject]@{ Id = $user.id; UserPrincipalName = $user.userPrincipalName; Reason = $_.Exception.Message })
             }
         }
@@ -41,7 +42,7 @@ function Test-MpCAInvFoundation04 {
         if ($unmeasured.Count -gt 0) {
             $rows = @($unmeasured | Sort-Object UserPrincipalName | ForEach-Object { [pscustomobject]@{ User = $_.UserPrincipalName; 'Why it could not be checked' = $_.Reason } })
             $affected = @($unmeasured | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })
-            return Complete-CAInvTest -Investigate -Summary "$($unmeasured.Count) of $(Format-CAInvCount $targets.Count 'enabled member') could not be checked, so legacy per-user MFA cannot be ruled out." -Table $rows -Expected 'Every enabled member can be checked. Fix the cause shown and run the test again.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $unmeasured.ToArray()
+            return Complete-CAInvTest -Skipped -Summary "$($unmeasured.Count) of $(Format-CAInvCount $targets.Count 'enabled member') could not be checked, so legacy per-user MFA cannot be ruled out." -Table $rows -Expected 'Every enabled member can be checked. Fix the cause shown and run the test again.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $unmeasured.ToArray()
         }
         Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount $targets.Count 'enabled member') uses legacy per-user MFA."
     }

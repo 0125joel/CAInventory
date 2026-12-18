@@ -28,11 +28,8 @@ function Test-MpCAInvAuth12 {
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every administrator has a phishing-resistant method registered before a policy requires it.' -AffectedObjects $affected -AffectedObjectType Users -Evidence @($adminGaps + $otherReview)
         }
 
-        if ($otherReview.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $otherReview.Count 'user') can do MFA but $(if ($otherReview.Count -eq 1) { 'has' } else { 'have' }) not registered a method yet." -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $otherReview
-        }
-
-        Complete-CAInvTest -Passed $true -Summary 'Every administrator has a phishing-resistant method, and every user who can do MFA has registered.'
+        $otherNote = if ($otherReview.Count -gt 0) { " $(Format-CAInvCount $otherReview.Count 'user is' 'users are') reported as able to do MFA without a registered method; the table lists them." } else { '' }
+        Complete-CAInvTest -Passed $true -Summary "Every administrator has a phishing-resistant method$(if (-not $otherNote) { ', and every user who can do MFA has registered' }).$otherNote" -Table $rows -Evidence $otherReview
     }
     catch { Complete-CAInvTest -Investigate -Summary "Registration review could not be assessed: $($_.Exception.Message)" }
 }

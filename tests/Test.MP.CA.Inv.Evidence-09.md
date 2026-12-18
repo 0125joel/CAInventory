@@ -2,7 +2,7 @@ Checks the Conditional Access side of Microsoft's recommended risk policies: a u
 
 **How to read the result**
 - **Passed:** an enabled policy has user risk level `high` and requires risk remediation or a password change, an enabled policy has sign-in risk level `high` and requires MFA, an authentication strength or a block, and no enabled policy combines both risk conditions.
-- **Investigate:** the policies cannot be read.
+- **Skipped:** The policies cannot be read.
 - **Failed:** one of those parts is missing. The summary says which. Report-only and disabled policies do not count, and an OR grant that offers another control next to MFA or remediation does not count.
 
 **Needs:** Graph (`identity/conditionalAccess/policies`); optionally `CAInventory.TenantId`. No Log Analytics or ARM.

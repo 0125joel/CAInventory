@@ -5,8 +5,7 @@ Checks that every assigned compliance policy that requires a device threat level
 **How to read the result**
 - **Passed:** every assigned compliance policy that requires a device threat level gets threat data from a connector that is Enabled with that policy's platform turned on (`androidEnabled`, `iosEnabled`, `windowsEnabled`, `macEnabled`). Also Passed when a connector is enabled and no compliance policy uses a threat level yet.
 - **Failed:** an assigned compliance policy requires a device threat level, but no Enabled connector has its platform turned on. Without partner data Intune either does not enforce the threat level or, when the connector requires partner data, does not mark the devices compliant.
-- **Skipped:** the Intune Plan 1 capability was not detected, or no compliance policy requires a device threat level and no connector is enabled. Existing connectors are listed.
-- **Investigate:** the data could not be read.
+- **Skipped:** the Intune Plan 1 capability was not detected, or no compliance policy requires a device threat level and no connector is enabled. Existing connectors are listed. Also when data cannot be read.
 
 **Needs:** Graph `subscribedSkus`, and Graph beta `deviceManagement/deviceCompliancePolicies` with assignments (in v1.0 a Windows compliance policy does not return `deviceThreatProtectionEnabled`) and `deviceManagement/mobileThreatDefenseConnectors` (v1.0 has no `macEnabled`). A compliance policy that is not assigned is listed but not counted, because it applies to no device; `CAInventory.TenantId` (optional).
 
