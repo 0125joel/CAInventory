@@ -6,11 +6,12 @@ function Read-CAInvMethodUsage {
         $mapping = Read-CAInvConfig 'kql-auth-method-map'
         if (-not $mapping.map) { throw 'The method translation maps are incomplete.' }
         $window = Read-CAInvLogWindow
+        $goneNote = Format-CAInvGoneWorkspaceNote -Window $window
         if ($window.Source -ne 'Log Analytics' -or
             'SignInLogs' -notin @($window.Categories) -or
             'NonInteractiveUserSignInLogs' -notin @($window.Categories)) {
             throw [System.Management.Automation.ErrorRecord]::new(
-                [System.InvalidOperationException]::new('A selected diagnostic workspace with interactive and noninteractive sign-in categories is required for measured usage.'),
+                [System.InvalidOperationException]::new("A selected diagnostic workspace with interactive and noninteractive sign-in categories is required for measured usage.$(if ($goneNote) { " $goneNote" })"),
                 'CAInvNoUsageSource', 'ResourceUnavailable', $null)
         }
         if (-not (Get-CAInvTarget -ResolveWorkspace).WorkspaceId) {

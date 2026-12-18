@@ -10,26 +10,35 @@ function Read-CAInvLogWindow {
     $settings = @($diagnostics.value)
     $ids = @($settings | ForEach-Object { Get-CAInvProperty $_ 'properties.workspaceId' '' } | Where-Object { $_ } | Sort-Object -Unique)
     $configured = [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId
+    # A workspace that was deleted still sits in the diagnostic settings. Logs cannot land there, so it counts as absent.
+    $gone = [System.Collections.Generic.List[string]]::new()
+    $goneText = 'A workspace that the diagnostic settings send logs to no longer exists.'
     if ($ids.Count -eq 0) {
         if ($configured) { throw 'The configured workspace is not present in the diagnostic settings.' }
         $license = Get-CAInvLicense
         $retention = if ($license.EntraIdP1) { 30 } else { 7 }
         return [pscustomobject]@{
             Source='Graph'; Desired=$desired; Retention=$retention
-            Effective=[Math]::Min($desired, $retention); Workspace=$null; Categories=@()
+            Effective=[Math]::Min($desired, $retention); Workspace=$null; Categories=@(); GoneWorkspaces=@()
         }
     }
     $workspaces = @(foreach ($id in $ids) {
         if ($id -notmatch '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.OperationalInsights/workspaces/[^/]+$') {
             throw "Invalid Log Analytics workspace resource ID '$id'."
         }
-        $workspace = Read-CAInvArm -Path $id -ApiVersion '2023-09-01'
+        try {
+            $workspace = Read-CAInvArm -Path $id -ApiVersion '2023-09-01'
+            $table = Read-CAInvTableRetention -WorkspaceResourceId $id -Table 'SigninLogs' -Workspace $workspace
+        }
+        catch {
+            if ($_.Exception.Data['CAInvArmGone'] -eq $true) { $gone.Add($id); continue }
+            throw
+        }
         $customer = [string](Get-CAInvProperty $workspace 'properties.customerId' '')
         $customerGuid = [guid]::Empty
         if (-not [guid]::TryParse($customer, [ref]$customerGuid) -or $customerGuid -eq [guid]::Empty) {
             throw "Workspace '$id' has no valid customer ID."
         }
-        $table = Read-CAInvTableRetention -WorkspaceResourceId $id -Table 'SigninLogs' -Workspace $workspace
         $retention = $table.Retention
         $retentionSource = $table.RetentionSource
         $categories = @(foreach ($setting in $settings) {
@@ -50,17 +59,39 @@ function Read-CAInvLogWindow {
             RetentionSource=$retentionSource; Categories=$categories
         }
     })
+    if ($workspaces.Count -eq 0) {
+        if ($configured) { throw "The configured workspace is not present in the diagnostic settings. $goneText" }
+        $license = Get-CAInvLicense
+        $retention = if ($license.EntraIdP1) { 30 } else { 7 }
+        return [pscustomobject]@{
+            Source='Graph'; Desired=$desired; Retention=$retention
+            Effective=[Math]::Min($desired, $retention); Workspace=$null; Categories=@(); GoneWorkspaces=@($gone)
+        }
+    }
     if ($configured) {
         $selected = @($workspaces | Where-Object { $_.CustomerId -eq $configured })
-        if ($selected.Count -ne 1) { throw 'The configured workspace customer ID does not uniquely match a diagnostic workspace.' }
+        if ($selected.Count -ne 1) {
+            $more = if ($gone.Count -gt 0) { " $goneText" } else { '' }
+            throw "The configured workspace customer ID does not uniquely match a diagnostic workspace.$more"
+        }
     }
     elseif ($workspaces.Count -eq 1) { $selected = @($workspaces[0]) }
     else { throw 'Several workspaces receive Entra logs: select the subscription of one with Set-AzContext, or set CAInventory.WorkspaceId.' }
     $chosen = $selected[0]
     [pscustomobject]@{
         Source='Log Analytics'; Desired=$desired; Retention=$chosen.Retention
-        Effective=[Math]::Min($desired, $chosen.Retention); Workspace=$chosen.ResourceId; Categories=$chosen.Categories
+        Effective=[Math]::Min($desired, $chosen.Retention); Workspace=$chosen.ResourceId; Categories=$chosen.Categories; GoneWorkspaces=@($gone)
     }
+}
+
+function Format-CAInvGoneWorkspaceNote {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object] $Window)
+    $gone = @(Get-CAInvProperty $Window 'GoneWorkspaces' @())
+    if ($Window.Source -ne 'Graph' -or $gone.Count -eq 0) { return '' }
+    $names = @($gone | ForEach-Object { ([string]$_ -split '/')[-1] }) -join ', '
+    "The workspace that the diagnostic settings send logs to no longer exists ($names), so the sign-in log from Graph is used ($($Window.Effective) days)."
 }
 
 function Read-CAInvTableRetention {
