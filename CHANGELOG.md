@@ -29,6 +29,7 @@ The sign-in log is condensed while it is read, so it takes much less memory and 
 - Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Identical sign-ins are now counted together while reading, only the fields the pack uses are kept, and equal values are stored once. With made-up sign-ins the checks and the Policy impact page gave the same results as 0.3.2. Memory still grows with the number of different sign-ins, about 3 KB each.
 - When the workspace in the Entra diagnostic settings was deleted or could not be read, the Policy impact page said that no workspace was selected. It now gives the real reason, and an `HTTP 404` from Azure is explained.
 - `Auth-05`, `Auth-06`, `Auth-07`, `Evidence-05` and `Evidence-06` were Skipped when the Entra diagnostic settings pointed to a workspace that was deleted. That workspace is now treated as absent, so the sign-in log from Graph is used and the result names the workspace that is gone.
+- `CAInventory.TargetPolicyInclude` or `CAInventory.TargetPolicyExclude` set to an empty text instead of a list gave an error. An empty text now means the setting is not set.
 
 ### Changed
 
