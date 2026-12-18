@@ -34,7 +34,7 @@ function Test-MpCAInvDevice12 {
         }
         $excluded = @($qualifying | ForEach-Object { Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @() } | Sort-Object -Unique)
         $rows = if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; $row | Add-Member -NotePropertyName 'Excluded platforms' -NotePropertyValue @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @()) -PassThru }) }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $qualifying.Count 'enabled policy' 'enabled policies') block$(if ($qualifying.Count -eq 1) { 's' }) every device platform except $($excluded -join ', ') for every user on all resources.$($coverage.Note)" -Table $rows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $qualifying.Count 'enabled policy' 'enabled policies') block$(if ($qualifying.Count -eq 1) { 's' }) every device platform except $($excluded -join ', ') for every user on all resources.$($coverage.Note)$(Get-CAInvExcludedApplicationNote -Policies $qualifying)" -Table $rows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
     }
     catch { Complete-CAInvTest -Investigate -Summary "Device platform blocking could not be assessed: $($_.Exception.Message)" }
 }

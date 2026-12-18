@@ -37,8 +37,8 @@ function Test-MpCAInvDevice11 {
             return Complete-CAInvTest -Passed $true -Summary 'No policy that is on or in report-only requires app protection, so there is no audience to cover.'
         }
 
-        $tenantUsers = @(Read-CAInvGraph 'users?$select=id,userPrincipalName,userType,assignedLicenses')
-        if ($tenantUsers.Count -eq 0) { throw 'The tenant user population could not be established.' }
+        $tenantUsers = @(Read-CAInvGraph 'users?$select=id,userPrincipalName,userType,assignedLicenses,accountEnabled')
+        if (@($tenantUsers | Where-Object { (Get-CAInvProperty $_ 'accountEnabled') -ne $false }).Count -eq 0) { throw 'The tenant user population could not be established.' }
         $ios = @(Get-CAInvAppProtectionTargets -CollectionUri 'deviceAppManagement/iosManagedAppProtections')
         $android = @(Get-CAInvAppProtectionTargets -CollectionUri 'deviceAppManagement/androidManagedAppProtections')
         $byPlatform = @{ iOS=$ios; Android=$android }
@@ -55,7 +55,12 @@ function Test-MpCAInvDevice11 {
         $unread = [System.Collections.Generic.List[string]]::new()
         foreach ($item in $relevant) {
             $policy = $item.Policy
-            $platforms = @(Get-CAInvCaMobilePlatforms -Policy $policy)
+            try { $platforms = @(Get-CAInvCaMobilePlatforms -Policy $policy) }
+            catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
+                $unread.Add($_.Exception.Message)
+                continue
+            }
             if ($platforms.Count -eq 0) {
                 $notes.Add("$($policy.displayName): no iOS or Android platform is in scope; outside this check.")
                 $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform='-'; Result='Not checked'; 'In scope'=''; 'Not covered'=''; Detail='The policy targets no iOS or Android devices, so this check does not apply.' })

@@ -26,12 +26,7 @@ function Test-MpCAInvCondition04 {
             $includeUsers = @(Get-CAInvProperty $Policy 'conditions.users.includeUsers' @() | Where-Object { $_ })
             $others = @(Get-CAInvProperty $Policy 'conditions.users.includeGroups' @()) + @(Get-CAInvProperty $Policy 'conditions.users.includeRoles' @()) + @(Get-CAInvProperty $Policy 'conditions.users.includeGuestsOrExternalUsers' @())
             if ($includeUsers.Count -gt 0 -and @($includeUsers | Where-Object { $_ -ne 'None' }).Count -eq 0 -and @($others | Where-Object { $_ }).Count -eq 0) { return @() }
-            $include = @(Get-CAInvProperty $Policy 'conditions.applications.includeApplications' @())
-            $exclude = @(Get-CAInvProperty $Policy 'conditions.applications.excludeApplications' @())
-            @($apps | Where-Object {
-                (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $_.Id) -or
-                ($include -contains 'Office365' -and $exclude -notcontains $_.Id -and $exclude -notcontains 'Office365')
-            })
+            @($apps | Where-Object { Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $_.Id })
         }
         function Join-Name($Names) { if ($Names.Count -le 1) { $Names -join '' } else { "$(@($Names | Select-Object -SkipLast 1) -join ', ') and $($Names[-1])" } }
         $covered = @{}

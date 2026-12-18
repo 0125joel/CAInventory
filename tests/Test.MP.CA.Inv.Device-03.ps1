@@ -57,13 +57,14 @@ function Test-MpCAInvDevice03 {
         })
         # Microsoft: noncompliant is blocked, inGracePeriod still has access. The other states do not say which it is.
         $blocked = @($evidence | Where-Object { $_.State -eq 'noncompliant' -and $_.InUse -eq $true -and $_.Policies.Count -gt 0 })
+        $blockedIds = [System.Collections.Generic.HashSet[string]]::new([string[]]@($blocked | ForEach-Object { [string]$_.Id }), [System.StringComparer]::OrdinalIgnoreCase)
         $unclear = @($evidence | Where-Object {
-            $_.Id -notin @($blocked.Id) -and $_.InUse -ne $false -and ($_.Policies.Count + $_.PossiblePolicies.Count) -gt 0 -and $_.State -ne 'inGracePeriod'
+            -not $blockedIds.Contains([string]$_.Id) -and $_.InUse -ne $false -and ($_.Policies.Count + $_.PossiblePolicies.Count) -gt 0 -and $_.State -ne 'inGracePeriod'
         })
-        $rows = @($evidence | Sort-Object @{ Expression = { $_.Id -notin @($blocked.Id) } }, State, Device | ForEach-Object {
+        $rows = @($evidence | Sort-Object @{ Expression = { -not $blockedIds.Contains([string]$_.Id) } }, State, Device | ForEach-Object {
             [pscustomobject]@{
                 Device = $_.Device; Platform = $_.Platform; 'Compliance state' = (Get-Culture).TextInfo.ToTitleCase($_.State)
-                'Last sync' = $_.LastSync; 'Blocked by' = $(if ($_.Id -in @($blocked.Id)) { $_.Policies } else { '' })
+                'Last sync' = $_.LastSync; 'Blocked by' = $(if ($blockedIds.Contains([string]$_.Id)) { $_.Policies } else { '' })
             }
         })
         if ($blocked.Count -gt 0) {

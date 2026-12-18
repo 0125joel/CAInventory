@@ -45,7 +45,7 @@ function Test-MpCAInvCondition02 {
         $candidates = @(foreach ($policy in $policies) {
             if (-not (Test-CAInvPolicyBlocks $policy)) { continue }
             if ('All' -notin @(Get-CAInvProperty $policy 'conditions.users.includeUsers' @())) { continue }
-            if ('All' -notin @(Get-CAInvProperty $policy 'conditions.applications.includeApplications' @())) { continue }
+            if (-not (Test-CAInvPolicyIncludesApplication -Policy $policy -Application 'All')) { continue }
             if (@(Get-CAInvPolicyNarrowing -Policy $policy -Allow Locations).Count -gt 0) { continue }
             $included = @(Get-CAInvProperty $policy 'conditions.locations.includeLocations' @() | Where-Object { $_ })
             $excluded = @(Get-CAInvProperty $policy 'conditions.locations.excludeLocations' @() | Where-Object { $_ -and $_ -ne 'none' })
@@ -66,7 +66,7 @@ function Test-MpCAInvCondition02 {
         })
         $on = @($candidates | Where-Object { Test-CAInvPolicyEnabled $_.Policy })
         if ($on.Count -gt 0) {
-            $summary = "$(Format-CAInvCount $on.Count 'policy' 'policies') that $(if ($on.Count -eq 1) { 'is' } else { 'are' }) on $(if ($on.Count -eq 1) { 'blocks' } else { 'block' }) sign-ins by location for all users and all resources."
+            $summary = "$(Format-CAInvCount $on.Count 'policy' 'policies') that $(if ($on.Count -eq 1) { 'is' } else { 'are' }) on $(if ($on.Count -eq 1) { 'blocks' } else { 'block' }) sign-ins by location for all users and all resources.$(Get-CAInvExcludedApplicationNote -Policies @($on | ForEach-Object { $_.Policy }))"
             return Complete-CAInvTest -Passed $true -Summary $summary -Table @($on | ForEach-Object { $_.Row }) -AffectedObjects @($on | ForEach-Object { $_.Policy }) -AffectedObjectType ConditionalAccess -Evidence @($on | ForEach-Object { $_.Policy })
         }
         $off = @($candidates | Where-Object { -not (Test-CAInvPolicyEnabled $_.Policy) })

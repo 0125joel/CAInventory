@@ -12,6 +12,10 @@ function Test-MpCAInvFoundation12 {
             $strength = [string](Get-CAInvProperty $Policy 'grantControls.authenticationStrength.id' '')
             @(Get-CAInvProperty $Policy 'grantControls.builtInControls' @()) + @(Get-CAInvProperty $Policy 'grantControls.termsOfUse' @()) + @(if ($strength) { $strength }) | Where-Object { $_ }
         }
+        # transferMethods is a flags enum: Graph returns one string such as 'deviceCodeFlow,authenticationTransfer'.
+        function Get-TransferMethod($Policy) {
+            @(@(Get-CAInvProperty $Policy 'conditions.authenticationFlows.transferMethods' @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
+        }
         function Test-PolicyWhole($Policy) { (Test-CAInvPolicyModernClients $Policy) -and @(Get-CAInvPolicyNarrowing -Policy $Policy).Count -eq 0 }
         # An authentication strength that is not 'none' also asks for MFA, but MFA never satisfies a demand for a strength.
         function Get-ProvenStrength($Policy) {
@@ -76,10 +80,20 @@ function Test-MpCAInvFoundation12 {
                     $_.id -ne $policy.id -and (Test-CAInvPolicyEnabled $_) -and (Test-PolicyWhole $_) -and -not (Get-CAInvProperty $_ 'conditions.applications.applicationFilter.mode') -and
                         $covers -and (Test-SameDemand $_ $policy) -and (Test-SameUsers $_ $policy)
                 })
+                $wholeBaseline = if ($baseline) { @($policies | Where-Object {
+                    $_.id -ne $policy.id -and (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyRequiresMfa $_) -and
+                        'All' -in @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -and
+                        'All' -in @(Get-CAInvProperty $_ 'conditions.applications.includeApplications' @()) -and
+                        @(Get-CAInvProperty $_ 'conditions.applications.excludeApplications' @() | Where-Object { $_ }).Count -eq 0 -and
+                        -not (Get-CAInvProperty $_ 'conditions.applications.applicationFilter.mode') -and (Test-PolicyWhole $_) -and
+                        (Test-SameDemand $_ $policy) -and (Test-SameUsers $_ $policy)
+                }) } else { @() }
                 $gap = $false
                 $judgement = if (-not (Test-CAInvPolicyEnabled $policy)) { 'Not counted: the policy is not on' }
                     elseif (@(Get-PolicyDemand $policy).Count -eq 0) { 'Not counted: the policy only sets session controls' }
                     elseif ((Test-CAInvPolicyBlocks $policy) -and (Test-PolicyWhole $policy)) { 'By design: the policy blocks every app except the ones it allows' }
+                    elseif ((Test-CAInvPolicyBlocks $policy) -and (Get-TransferMethod $policy) -contains 'deviceCodeFlow' -and $appKey -eq '01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9') { 'By design: Microsoft Learn asks for this exclusion when device code flow is blocked' }
+                    elseif ($wholeBaseline.Count -gt 0) { "Covered: $($wholeBaseline[0].displayName) is an MFA baseline for all users without app exclusions" }
                     elseif ($baseline) { $gap = $true; 'Gap: the MFA baseline for all users must apply to every app' }
                     elseif ($accepted.Names.Contains($appKey) -or ($name -and $accepted.Names.Contains($name))) { 'Accepted in CAInventory.AcceptedFindings' }
                     elseif ($covering.Count -gt 0) { "Covered: $($covering[0].displayName) asks the same for this app" }
@@ -100,7 +114,7 @@ function Test-MpCAInvFoundation12 {
         if ($gaps.Count -gt 0) {
             $affected = @($policies | Where-Object { $_.id -in @($gaps.PolicyId) })
             $appCount = @($gaps.AppId | Select-Object -Unique).Count
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $affected.Count 'policy' 'policies') that $(if ($affected.Count -eq 1) { 'is' } else { 'are' }) on $(if ($affected.Count -eq 1) { 'excludes' } else { 'exclude' }) $(Format-CAInvCount $appCount 'application') without another policy that asks the same, so sign-ins to $(if ($appCount -eq 1) { 'it' } else { 'them' }) skip that requirement.$($accepted.Note)" -Table $rows -Expected "No MFA baseline for all users excludes an app (Microsoft Learn: a baseline MFA policy targeting all users and all resources without any app exclusions; CIS Microsoft 365 Foundations Benchmark v7.0.0, 5.2.2.2), and every other excluded app is covered by another policy. To accept an exclusion outside the MFA baseline that you made on purpose, add 'MP.CA.Inv.Foundation-12|<app id or name>=yyyy-MM-dd' to CAInventory.AcceptedFindings." -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $exclusions
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $affected.Count 'policy' 'policies') that $(if ($affected.Count -eq 1) { 'is' } else { 'are' }) on $(if ($affected.Count -eq 1) { 'excludes' } else { 'exclude' }) $(Format-CAInvCount $appCount 'application') without another policy that asks the same, so sign-ins to $(if ($appCount -eq 1) { 'it' } else { 'them' }) skip that requirement.$($accepted.Note)" -Table $rows -Expected "No MFA baseline for all users excludes an app unless another policy is itself a complete baseline (Microsoft Learn: a baseline MFA policy targeting all users and all resources without any app exclusions; CIS Microsoft 365 Foundations Benchmark v7.0.0, 5.2.2.2), and every other excluded app is covered by another policy. To accept an exclusion outside the MFA baseline that you made on purpose, add 'MP.CA.Inv.Foundation-12|<app id or name>=yyyy-MM-dd' to CAInventory.AcceptedFindings." -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $exclusions
         }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $exclusions.Count 'app exclusion') $(if ($exclusions.Count -eq 1) { 'exists' } else { 'exist' }), and none of them is a gap; the table says why.$($accepted.Note)" -Table $rows -Evidence $exclusions
     }

@@ -254,7 +254,8 @@ function Resolve-CAInvTargetSetOutcome {
     $outcome = [pscustomobject]@{ Kind = $Kind; Passed = $Passed; Summary = $Summary; Note = '' }
     $inScope = @($set.Policies | Where-Object { $null -ne $_ })
     # Condition-12 judges the Global Secure Access setting; it reads the policies only to list who uses it.
-    $restsOnPolicies = $Use.CheckId -ne 'Condition-12'
+    # Identity-07 judges all dynamic groups, whatever the policies are; the policies only add a last-result read for the groups they use.
+    $restsOnPolicies = $Use.CheckId -notin @('Condition-12', 'Identity-07')
     if ($inScope.Count -eq 0 -and $restsOnPolicies) {
         $outcome.Kind = if ($Use.CheckId -eq 'Foundation-06') { 'Verdict' } else { 'Skipped' }
         $outcome.Passed = $false
@@ -271,7 +272,7 @@ function Resolve-CAInvTargetSetOutcome {
 
     if (-not $Use.Promote -or -not $restsOnPolicies -or $Kind -ne 'Verdict' -or -not $Passed) { return $outcome }
     # These judge a policy the same whether it is On or report-only, so there is nothing to switch on.
-    if ($Use.CheckId -in @('Foundation-01', 'Foundation-05', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01')) { return $outcome }
+    if ($Use.CheckId -in @('Foundation-01', 'Foundation-05', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01', 'Device-09', 'Device-11')) { return $outcome }
 
     $anyOn = @($inScope | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -eq 'enabled' }).Count -gt 0
     # Identity-11 can pass on a setting outside Conditional Access, so only its second run can tell.

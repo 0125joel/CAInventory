@@ -11,7 +11,7 @@ The compliant network location (`All Compliant Network locations`) is left out: 
 
 **Needs:** Graph `identity/conditionalAccess/namedLocations` and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 
-**Not proven:** policies in any state count as references, so a location used only by a disabled policy still passes. Whether a trusted location is marked trusted for a good reason is not checked.
+**Not proven:** policies in any state count as references, so a location used only by a disabled policy still passes. Whether a trusted location is marked trusted for a good reason is not checked. Whether the tenant has a trusted location at all is not judged.
 
 <!--- Results --->
 %TestResult%

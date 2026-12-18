@@ -120,7 +120,7 @@ function Get-CAInvCaMobilePlatforms {
     $include = @(Get-CAInvProperty $condition 'includePlatforms' @())
     $exclude = @(Get-CAInvProperty $condition 'excludePlatforms' @())
     $map = @{
-        all='all'; windows='windows'; windowsphone='windows'; ios='iOS'; android='Android'; macos='macOS'
+        all='all'; windows='windows'; windowsphone='windows'; ios='iOS'; android='Android'; macos='macOS'; linux='Linux'
     }
     foreach ($value in @($include) + @($exclude)) {
         if (-not $map.ContainsKey(([string]$value).ToLowerInvariant())) {
@@ -166,15 +166,20 @@ function Test-CAInvAppProtectionAudience {
     }
     if ($rolesIn.Count -gt 0) { $userSet.IncludeRoleUsers = @($roleUsersIn | Where-Object { $_ }) }
     $target = Get-CAInvUserIdSet @userSet
+    # A disabled account cannot sign in, so it is never blocked. Dropping it here also covers disabled members of a group and users that the policy names directly.
+    # The set comes back from the function as a plain array, so it is filtered and not edited.
+    $disabledIds = [System.Collections.Generic.HashSet[string]]::new([string[]]@($TenantUsers | Where-Object { (Get-CAInvProperty $_ 'accountEnabled') -eq $false } | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') }), [System.StringComparer]::OrdinalIgnoreCase)
+    $target = @($target | Where-Object { -not $disabledIds.Contains([string]$_) })
 
     $covered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($protection in $Protections) {
         $usersForPolicy = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         if ($protection.AllLicensedUsers) {
             foreach ($user in $TenantUsers) {
-                $licenses = Get-CAInvProperty $user 'assignedLicenses'
-                if ($null -eq $licenses) { throw 'The user response omits assignedLicenses needed for all-licensed-users targeting.' }
-                if (@($licenses).Count -gt 0) { [void]$usersForPolicy.Add([string]$user.id) }
+                # Get-CAInvProperty returns nothing for an empty array, so 'missing' tells an omitted property from an unlicensed user.
+                $licenses = Get-CAInvProperty $user 'assignedLicenses' 'missing'
+                if ($licenses -is [string] -and $licenses -eq 'missing') { throw 'The user response omits assignedLicenses needed for all-licensed-users targeting.' }
+                if (@($licenses | Where-Object { $_ }).Count -gt 0) { [void]$usersForPolicy.Add([string]$user.id) }
             }
         }
         if ($protection.IncludeGroups.Count -gt 0) {

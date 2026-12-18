@@ -53,8 +53,9 @@ function Test-MpCAInvEmergency07 {
             if (-not (Test-CAInvReadError $_)) { throw }
             $modeError = $_.Exception.Message
         }
-        # Windows Hello and Platform Credential for macOS are not governed by the passkey setting.
-        $passkeyNames = @($resistant | Where-Object { $_ -eq 'fido2SecurityKey' -or ($_ -like 'passKey*' -and $_ -ne 'passKeyDeviceBoundWindowsHello') })
+        # A passkey on Windows is also managed in the Passkey (FIDO2) method (Learn, 'Enable Microsoft Entra passkey on Windows').
+        # Windows Hello for Business and Platform Credential for macOS are not governed by that setting.
+        $passkeyNames = @($resistant | Where-Object { $_ -eq 'fido2SecurityKey' -or $_ -like 'passKey*' })
         # An item that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
         $evidence = @(foreach ($account in $accounts) {

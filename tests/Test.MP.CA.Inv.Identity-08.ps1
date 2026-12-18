@@ -45,7 +45,7 @@ function Test-MpCAInvIdentity08 {
             $rows = @(@($open | Sort-Object displayName | ForEach-Object {
                 [pscustomobject]@{ Group = $_.displayName; Protection = 'None'; 'Dynamic rule' = [bool]$_.membershipRule; 'Synced from on-premises' = ($_.onPremisesSyncEnabled -eq $true) }
             }) + $deletedRows)
-            $summary = "$($open.Count) of $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($open.Count -eq 1) { 'is' } else { 'are' }) not role-assignable and not in a restricted management administrative unit, so a regular group owner can change who the policy applies to or excludes.$deletedNote$(Format-CAInvUnreadNote -Reasons $unread -Singular 'group')"
+            $summary = "$($open.Count) of $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($open.Count -eq 1) { 'is' } else { 'are' }) not role-assignable and not in a restricted management administrative unit, so people without a privileged role can change who the policy applies to or excludes.$deletedNote$(Format-CAInvUnreadNote -Reasons $unread -Singular 'group')"
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every group that decides who a policy applies to is role-assignable or in a restricted management administrative unit.' -AffectedObjects $open -AffectedObjectType Groups -Evidence $evidence
         }
         if ($unread.Count -gt 0) { throw $unread[0] }

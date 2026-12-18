@@ -28,13 +28,14 @@ function Test-MpCAInvIdentity14 {
                 [pscustomobject]$row
             })
             if ($open.Count -eq 0) {
-                return Complete-CAInvTest -Passed $true -Summary "Your tenant accepts MFA or device claims from $(Format-CAInvCount $trusting.Count 'partner organization'), and you accepted $(if ($trusting.Count -eq 1) { 'it' } else { 'each of them' }) in CAInventory.AcceptedFindings.$($accepted.Note)" -Table $rows -Evidence $trusting
+                return Complete-CAInvTest -Passed $true -Summary "Your tenant accepts MFA or device claims from $(Format-CAInvCount $trusting.Count 'partner organization'), and you accepted $(if ($trusting.Count -eq 1) { 'it' } else { 'each of them' }) in CAInventory.AcceptedFindings. The default setting for all other organizations is not part of this check.$($accepted.Note)" -Table $rows -Evidence $trusting
             }
             $acceptedNote = if ($acceptedCount -gt 0) { " $(Format-CAInvCount $acceptedCount 'other partner organization') that you accepted in CAInventory.AcceptedFindings $(if ($acceptedCount -eq 1) { 'is' } else { 'are' }) not counted." } else { '' }
             return Complete-CAInvTest -Investigate -Summary "Your tenant accepts MFA or device claims from $(Format-CAInvCount $open.Count 'partner organization'). That is a trust choice only you can confirm.$acceptedNote$($accepted.Note)" -Table $rows -Expected 'Only partner organizations you know and trust are accepted for MFA, compliant device or hybrid joined device claims.' -Evidence $trusting
         }
         $passedSummary = if ($partners.Count -eq 0) { 'You have no partner organization settings, so no partner is trusted for MFA or device claims.' }
             else { "None of your $(Format-CAInvCount $partners.Count 'partner organization') is trusted for MFA or device claims." }
+        $passedSummary += ' The default setting for all other organizations is not part of this check.'
         Complete-CAInvTest -Passed $true -Summary $passedSummary -Evidence $partners
     }
     catch { Complete-CAInvTest -Investigate -Summary "Cross-tenant partner trust review unavailable: $($_.Exception.Message)" }

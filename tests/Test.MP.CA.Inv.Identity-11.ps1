@@ -20,10 +20,7 @@ function Test-MpCAInvIdentity11 {
             if ($targeting.Count -eq 0) { return [pscustomobject]@{ Status = 'NoPolicy'; Excluded = @() } }
             $enabled = @($targeting | Where-Object { $_.state -eq 'enabled' })
             if ($enabled.Count -eq 0) { return [pscustomobject]@{ Status = 'PolicyNotOn'; Excluded = @() } }
-            $enforcing = @($enabled | Where-Object {
-                (@(Get-CAInvProperty -InputObject $_ -Path 'grantControls.builtInControls' -Default @()) -contains 'mfa') -or
-                [bool](Get-CAInvProperty -InputObject $_ -Path 'grantControls.authenticationStrength.id' -Default '')
-            })
+            $enforcing = @($enabled | Where-Object { Test-CAInvPolicyRequiresMfa -Policy $_ })
             if ($enforcing.Count -eq 0) { return [pscustomobject]@{ Status = 'NoStepUp'; Excluded = @() } }
             $roleIds = @([string]$Target.id, [string](Get-CAInvProperty -InputObject $Target -Path 'templateId' -Default '') | Where-Object { $_ })
             $hasExclusion = @($enforcing | Where-Object {

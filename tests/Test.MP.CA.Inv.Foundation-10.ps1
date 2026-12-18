@@ -37,7 +37,13 @@ function Test-MpCAInvFoundation10 {
             $scope[$account.id] = [System.Collections.Generic.List[object]]::new()
             foreach ($policy in $restricting) {
                 try {
-                    if (-not (Test-CAInvPolicyIncludesUser -Policy $policy -UserId $account.id)) { continue }
+                    try { $includes = Test-CAInvPolicyIncludesUser -Policy $policy -UserId $account.id }
+                    catch {
+                        # An account that is already excluded needs no answer on the groups that include it: in scope and excluded.
+                        if (-not (Test-CAInvReadError $_) -or -not $excludedBy[[string]$policy.id].Ids.Contains([string]$account.id)) { throw }
+                        $includes = $true
+                    }
+                    if (-not $includes) { continue }
                     $scope[$account.id].Add($policy)
                     $excludedIds = $excludedBy[[string]$policy.id]
                     if ($excludedIds.Ids.Contains([string]$account.id)) { continue }
