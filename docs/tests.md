@@ -38,3 +38,7 @@ A reference means the test gives evidence for part of the control, not that the 
 - **Emergency accounts (`Emergency-01..09`)**: need `EmergencyAccountUpn` or `EmergencyAccountId`. An account without sign-in activity counts as never signed in.
 - **Lifecycle (`Govern-04`)**: lists Microsoft lifecycle dates. Whether each one affects the tenant shows in the related checks.
 - **Legacy sign-ins (`Condition-11`)**: each sign-in ID counts once, because Log Analytics can hold the same sign-in twice.
+
+## Sources
+
+For every check, the purpose and the source that decides its verdict (Microsoft best practice, Zero Trust, CIS) are listed in [test sources](test-sources.md).

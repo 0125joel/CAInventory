@@ -12,6 +12,7 @@ The sign-in log is condensed while it is read, so it takes much less memory and 
 
 ### Added
 
+- `docs/test-sources.md`: for every check, its purpose and the source that decides it (Microsoft best practice, then Zero Trust, then CIS).
 - `CAInventory.AcceptedFindings`: accept one object for one check with the date of your decision, as `TestId|object=yyyy-MM-dd`. Valid for 365 days, because CIS asks to review exceptions every year. The checks that read it, with the object:
   - `Auth-09`, `Identity-02` and `Identity-04`: an account (user id or user principal name) whose name looks like a service or shared account.
   - `Auth-18`: a federated domain.
