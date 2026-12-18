@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity23 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-23',Title='Authentication strength without SMS or voice for Entra-backed external users',Product='entra',Feature='conditional-access',Area='external-access',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre=('T1078.004','T1111'),Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strength-external-users',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-23',Title='Authentication strength without SMS or voice for Entra-backed external users',Product='entra',Feature='conditional-access',Area='external-access',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='T1111',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strength-external-users',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

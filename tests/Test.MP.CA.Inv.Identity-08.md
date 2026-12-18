@@ -7,7 +7,7 @@ A group used in an enabled CA policy (include or exclude) is not role-assignable
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Only these two protections are checked, not every possible membership-management path. PIM for Groups, which CIS 1.1.2 names for the emergency account group, is not read: it needs a permission this pack does not ask for.
+**Not proven:** Only these two protections are checked, not every possible membership-management path. PIM for Groups is not read: it needs a permission this pack does not ask for.
 
 <!--- Results --->
 %TestResult%
