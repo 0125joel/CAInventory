@@ -38,7 +38,7 @@ Connector, permissions and run options: [configuration](https://github.com/0125j
 
 ### Emergency accounts
 
-The `Emergency` checks need to know which accounts are your emergency accounts. The ten coverage checks (`Auth-19`, `Condition-03`, `Condition-07`, `Device-12`, `Foundation-09`, `Foundation-16`, `Foundation-17`, `Identity-21`, `Identity-22` and `Identity-23`) use them too: an emergency account that no policy covers is allowed, and without this setting the result is Skipped when only permanent Global Administrators are uncovered, because one of those may be an emergency account. Use UPNs, object IDs, or both; an account listed in both counts once.
+The `Emergency` checks need to know which accounts are your emergency accounts. The twelve coverage checks (`Auth-19`, `Condition-03`, `Condition-07`, `Device-07`, `Device-12`, `Evidence-09`, `Foundation-09`, `Foundation-16`, `Foundation-17`, `Identity-21`, `Identity-22` and `Identity-23`) use them too: an emergency account that no policy covers is allowed, and without this setting the result is Skipped when only permanent Global Administrators are uncovered, because one of those may be an emergency account. Use UPNs, object IDs, or both; an account listed in both counts once.
 
 ```json
 {

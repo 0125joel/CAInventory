@@ -15,7 +15,11 @@ function Test-MpCAInvCondition09 {
         $nonInteractive = @()
         $nonInteractiveError = $null
         try { $nonInteractive = @(Read-CAInvImpactNonInteractiveSignIn -Days $impactDays) }
-        catch { $nonInteractiveError = $_.Exception.Message; $nonInteractive = @() }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $nonInteractiveError = $_.Exception.Message
+            $nonInteractive = @()
+        }
         $sourceNote = Format-CAInvNonInteractiveSourceNote
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
         $legacyNon = @(Get-CAInvSuccessfulLegacySignIn -SignIn $nonInteractive)
