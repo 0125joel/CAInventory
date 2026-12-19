@@ -3,7 +3,7 @@ function Test-MpCAInvEmergency06 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
-    $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Emergency-06'
+    $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Emergency-06' -ValidDays 90
     if ($confirmation.Valid) {
         return Complete-CAInvTest -Passed $true -Summary "The emergency access procedure was confirmed on $($confirmation.Date). The confirmation expires on $($confirmation.Expires)."
     }
@@ -21,5 +21,5 @@ function Test-MpCAInvEmergency06 {
         $accounts = @(Read-CAInvEmergencyAccount)
         Complete-CAInvTest -Investigate -Summary $summary -Table $checklist -Expected $expected -Evidence $accounts
     }
-    catch { Complete-CAInvTest -Investigate -Summary "$summary Account context was not available: $($_.Exception.Message)" -Table $checklist -Expected $expected }
+    catch { Complete-CAInvTest -Investigate -KeepOnError -Summary "$summary Account context was not available: $($_.Exception.Message)" -Table $checklist -Expected $expected }
 }

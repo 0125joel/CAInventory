@@ -6,20 +6,20 @@ function Get-CAInvUserIdSet {
         [string[]] $IncludeGroups = @(),
         [string[]] $ExcludeUsers = @(),
         [string[]] $ExcludeGroups = @(),
-        [string[]] $IncludeRoles = @(),
-        [string[]] $ExcludeRoles = @(),
+        # Users that actively hold an included or excluded role. Holders outside the tenant users are dropped.
+        [string[]] $IncludeRoleUsers = @(),
+        [string[]] $ExcludeRoleUsers = @(),
         [switch] $AllUsers,
         [System.Collections.Generic.List[string]] $MissingGroups,
         [System.Collections.Generic.HashSet[string]] $KnownUserIds
     )
-    if ($IncludeRoles.Count -gt 0 -or $ExcludeRoles.Count -gt 0) {
-        throw 'Role-based targeting cannot be expanded to user IDs.'
-    }
     if ($IncludeUsers -contains 'GuestsOrExternalUsers') {
         throw 'Guest/external-user targeting cannot be resolved completely from the available audience.'
     }
     # 'None' is how Entra stores a policy that targets no users: it reaches nobody, which is a complete answer.
-    if ($IncludeUsers -contains 'None' -and $IncludeGroups.Count -eq 0) {
+    # Passing -IncludeRoleUsers, even empty, says that the policy includes roles.
+    $includesRoles = $PSBoundParameters.ContainsKey('IncludeRoleUsers')
+    if ($IncludeUsers -contains 'None' -and $IncludeGroups.Count -eq 0 -and -not $includesRoles) {
         return [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     }
     if ($TenantUsers.Count -eq 0) { throw 'The tenant user population is empty or unavailable.' }
@@ -45,6 +45,7 @@ function Get-CAInvUserIdSet {
         if (-not $knownUsers.Contains($id)) { throw "Included user '$id' did not resolve in the tenant population." }
         [void]$target.Add($id)
     }
+    foreach ($id in $IncludeRoleUsers) { if ($knownUsers.Contains($id)) { [void]$target.Add($id) } }
     if ($IncludeGroups.Count -gt 0) {
         $gone = @()
         $members = Read-CAInvIdentityMembership -GroupIds $IncludeGroups -MissingGroupIds ([ref]$gone)
@@ -56,9 +57,9 @@ function Get-CAInvUserIdSet {
             }
         }
     }
-    $includedAnything = $AllUsers -or $IncludeUsers.Count -gt 0 -or $IncludeGroups.Count -gt 0
+    $includedAnything = $AllUsers -or $IncludeUsers.Count -gt 0 -or $IncludeGroups.Count -gt 0 -or $includesRoles
     if ($target.Count -eq 0 -and -not $includedAnything) { throw 'The included user audience could not be resolved.' }
-    foreach ($id in $ExcludeUsers) { [void]$target.Remove([string]$id) }
+    foreach ($id in @($ExcludeUsers) + @($ExcludeRoleUsers)) { [void]$target.Remove([string]$id) }
     if ($ExcludeGroups.Count -gt 0) {
         $gone = @()
         $members = Read-CAInvIdentityMembership -GroupIds $ExcludeGroups -MissingGroupIds ([ref]$gone)
@@ -119,7 +120,7 @@ function Get-CAInvCaMobilePlatforms {
     $include = @(Get-CAInvProperty $condition 'includePlatforms' @())
     $exclude = @(Get-CAInvProperty $condition 'excludePlatforms' @())
     $map = @{
-        all='all'; windows='windows'; windowsphone='windows'; ios='iOS'; android='Android'; macos='macOS'
+        all='all'; windows='windows'; windowsphone='windows'; ios='iOS'; android='Android'; macos='macOS'; linux='Linux'
     }
     foreach ($value in @($include) + @($exclude)) {
         if (-not $map.ContainsKey(([string]$value).ToLowerInvariant())) {
@@ -154,19 +155,31 @@ function Test-CAInvAppProtectionAudience {
     }
     $missingGroups = [System.Collections.Generic.List[string]]::new()
     $knownUsers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $target = Get-CAInvUserIdSet -TenantUsers $TenantUsers -IncludeUsers $users -IncludeGroups $groups `
-        -ExcludeUsers @(Get-CAInvProperty $Policy 'conditions.users.excludeUsers' @()) `
-        -ExcludeGroups @(Get-CAInvProperty $Policy 'conditions.users.excludeGroups' @()) `
-        -IncludeRoles $rolesIn -ExcludeRoles $rolesOut -MissingGroups $missingGroups -KnownUserIds $knownUsers
+    # Conditional Access sees the users that actively hold the role.
+    $roleUsersIn = @($rolesIn | Where-Object { $_ } | ForEach-Object { Get-CAInvRoleHolderIds -RoleId $_ })
+    $roleUsersOut = @($rolesOut | Where-Object { $_ } | ForEach-Object { Get-CAInvRoleHolderIds -RoleId $_ })
+    $userSet = @{
+        TenantUsers = $TenantUsers; IncludeUsers = @($users | Where-Object { $_ }); IncludeGroups = $groups
+        ExcludeUsers = @(Get-CAInvProperty $Policy 'conditions.users.excludeUsers' @()); ExcludeRoleUsers = @($roleUsersOut | Where-Object { $_ })
+        ExcludeGroups = @(Get-CAInvProperty $Policy 'conditions.users.excludeGroups' @())
+        MissingGroups = $missingGroups; KnownUserIds = $knownUsers
+    }
+    if ($rolesIn.Count -gt 0) { $userSet.IncludeRoleUsers = @($roleUsersIn | Where-Object { $_ }) }
+    $target = Get-CAInvUserIdSet @userSet
+    # A disabled account cannot sign in, so it is never blocked. Dropping it here also covers disabled members of a group and users that the policy names directly.
+    # The set comes back from the function as a plain array, so it is filtered and not edited.
+    $disabledIds = [System.Collections.Generic.HashSet[string]]::new([string[]]@($TenantUsers | Where-Object { (Get-CAInvProperty $_ 'accountEnabled') -eq $false } | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') }), [System.StringComparer]::OrdinalIgnoreCase)
+    $target = @($target | Where-Object { -not $disabledIds.Contains([string]$_) })
 
     $covered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($protection in $Protections) {
         $usersForPolicy = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         if ($protection.AllLicensedUsers) {
             foreach ($user in $TenantUsers) {
-                $licenses = Get-CAInvProperty $user 'assignedLicenses'
-                if ($null -eq $licenses) { throw 'The user response omits assignedLicenses needed for all-licensed-users targeting.' }
-                if (@($licenses).Count -gt 0) { [void]$usersForPolicy.Add([string]$user.id) }
+                # Get-CAInvProperty returns nothing for an empty array, so 'missing' tells an omitted property from an unlicensed user.
+                $licenses = Get-CAInvProperty $user 'assignedLicenses' 'missing'
+                if ($licenses -is [string] -and $licenses -eq 'missing') { throw 'The user response omits assignedLicenses needed for all-licensed-users targeting.' }
+                if (@($licenses | Where-Object { $_ }).Count -gt 0) { [void]$usersForPolicy.Add([string]$user.id) }
             }
         }
         if ($protection.IncludeGroups.Count -gt 0) {
@@ -204,6 +217,5 @@ function Test-CAInvAppProtectionAudience {
     [pscustomobject]@{
         Uncovered=$uncovered; TargetCount=$target.Count
         GuestAmbiguousCount=$guestAmbiguous.Count; MissingGroups=@($missingGroups)
-        HasRoleTarget=($rolesIn.Count -gt 0 -or $rolesOut.Count -gt 0)
     }
 }

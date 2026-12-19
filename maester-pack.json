@@ -4,7 +4,7 @@
   "Guid": "33ff9682-fb51-4c32-8e9e-a8e67c1fb8ba",
   "Name": "CAInventory",
   "Description": "Check your tenant's readiness for Conditional Access and see rollout gaps, user registration and authentication methods in one Maester report.",
-  "Version": "0.3.1",
+  "Version": "0.3.3",
   "Publisher": "0125joel",
   "License": "MIT",
   "Homepage": "https://github.com/0125joel/CAInventory",
@@ -104,7 +104,12 @@
     "CAInventory.ManualConfirmations": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-15, Emergency-06 and Govern-02; a confirmation is valid for 365 days."
+      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-15, Emergency-06 and Govern-02; a confirmation is valid for 365 days, for Emergency-06 90 days."
+    },
+    "CAInventory.AcceptedFindings": {
+      "Type": "string[]",
+      "Default": [],
+      "Description": "Objects you accept for one check as 'TestId|object=yyyy-MM-dd' (for example 'MP.CA.Inv.Device-08|iOS=2026-12-06'). Applies to Auth-09, Identity-02 and Identity-04 (user id or user principal name), Auth-18 (federated domain), Device-08 (platform), Foundation-12 (application), Govern-01 (excluded user, group or role) and Identity-14 (partner tenant id); valid for 365 days."
     },
     "CAInventory.AttachReport": {
       "Type": "bool",
@@ -114,12 +119,12 @@
     "CAInventory.TargetPolicyInclude": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Target policy set for the Rollout waves page: policy ids or display names, * allowed as a wildcard (for example 'NEW-*'). An included report-only policy counts as On for the waves; the checks' own rows keep measuring the real state. Also sets the policies on the Policy impact page."
+      "Description": "Target policy set: policy ids or display names, * allowed as a wildcard (for example 'NEW-*'). The checks and report pages judge only these policies, and report-only ones count as On. The checks judge the design of the set; Foundation-06 fails while a policy in it is not on."
     },
     "CAInventory.TargetPolicyExclude": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Policies to leave out of the Rollout waves and Policy impact pages, also when they are On: policy ids or display names, * allowed as a wildcard (for example 'OLD-*'). Exclude wins over Include."
+      "Description": "Policies to leave out of the checks and report pages, also when they are On: policy ids or display names, * allowed as a wildcard (for example 'OLD-*'). All other policies are judged, and report-only ones count as On. Exclude wins over Include."
     },
     "CAInventory.ImpactLookbackDays": {
       "Type": "int",

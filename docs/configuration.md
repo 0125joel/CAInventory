@@ -4,7 +4,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. `Install-MtPack -Sc
 
 ## All settings
 
-The settings table is in the [README](https://github.com/0125joel/CAInventory/blob/v0.3.1/README.md#configuration--settings). The checks themselves always measure the tenant as it is; the target set only changes the two report pages.
+The settings table is in the [README](https://github.com/0125joel/CAInventory/blob/v0.3.3/README.md#configuration--settings). Without a target policy set the checks measure the tenant as it is. With one, they judge only the policies in the set: see [Target policy set](report-pages.md#target-policy-set).
 
 ## Full example
 
@@ -13,6 +13,7 @@ The settings table is in the [README](https://github.com/0125joel/CAInventory/bl
   "GlobalSettings": {
     "CAInventory.EmergencyAccountUpn": [ "breakglass1@contoso.onmicrosoft.com", "breakglass2@contoso.onmicrosoft.com" ],
     "CAInventory.ManualConfirmations": [ "MP.CA.Inv.Auth-15=2026-12-06" ],
+    "CAInventory.AcceptedFindings": [ "MP.CA.Inv.Device-08|iOS=2026-12-06" ],
     "CAInventory.TargetPolicyInclude": [ "NEW-*" ],
     "CAInventory.TargetPolicyExclude": [ "OLD-*" ],
     "CAInventory.WorkspaceId": "11111111-1111-1111-1111-111111111111",
@@ -22,13 +23,26 @@ The settings table is in the [README](https://github.com/0125joel/CAInventory/bl
 }
 ```
 
+## Accepted findings
+
+`CAInventory.AcceptedFindings` takes `TestId|object=yyyy-MM-dd`, where the object is the one the check names. An accepted object stays in the result and is marked. The date is valid for 365 days. One example per object type:
+
+| Check | Object | Example |
+|---|---|---|
+| `Identity-02` (also `Auth-09`, `Identity-04`) | user id or user principal name | `"MP.CA.Inv.Identity-02\|svc-backup@contoso.onmicrosoft.com=2026-12-06"` |
+| `Auth-18` | federated domain | `"MP.CA.Inv.Auth-18\|fabrikam.com=2026-12-06"` |
+| `Device-08` | platform: `Windows`, `iOS`, `macOS`, `Android Enterprise` or `Android` | `"MP.CA.Inv.Device-08\|iOS=2026-12-06"` |
+| `Foundation-12` | app id or display name | `"MP.CA.Inv.Foundation-12\|11111111-2222-3333-4444-555555555555=2026-12-06"` |
+| `Govern-01` | user, group or role, id or display name | `"MP.CA.Inv.Govern-01\|Pilot users=2026-12-06"` |
+| `Identity-14` | partner tenant id | `"MP.CA.Inv.Identity-14\|22222222-3333-4444-5555-666666666666=2026-12-06"` |
+
 ## Report-only minimum
 
 `CAInventory.ReportOnlyMinimumDays` (whole days, default `14`, range 1 to 30) sets how long a policy must be in report-only before the Policy impact page can show it as **No impact seen**. A report-only policy without blocks, prompts or unknown results that has been in report-only for fewer days shows as `Report-only for 5 of 14 days: too short to judge`; one whose start could not be determined shows as `Report-only start could not be determined: too short to judge`. Statuses for blocks, prompts, user actions, app protection and workload identities stay as they are, and On and Off policies are not affected. A value that is not a whole number from 1 to 30 falls back to `14`, and the page says so.
 
 ## Log Analytics
 
-With `Connect-Maester -Service Graph, Azure`, the pack finds the workspace through the Entra diagnostic settings. It needs read access to the diagnostic settings and the workspace (for example Log Analytics Reader). With several workspaces, the pack uses the one in the subscription selected in Azure (`Connect-AzAccount -Subscription` or `Set-AzContext`), or `CAInventory.WorkspaceId`, which wins. When neither decides, the checks that need Log Analytics end as `Investigate` and the Policy impact page reads Graph.
+With `Connect-Maester -Service Graph, Azure`, the pack finds the workspace through the Entra diagnostic settings. It needs read access to the diagnostic settings and the workspace (for example Log Analytics Reader). With several workspaces, the pack uses the one in the subscription selected in Azure (`Connect-AzAccount -Subscription` or `Set-AzContext`), or `CAInventory.WorkspaceId`, which wins. When neither decides, the checks that need Log Analytics end as `Skipped` and the Policy impact page reads Graph.
 
 The optional `CA.Inv.LogAnalytics` connector pins the tenant and workspace. It takes `TenantId` and `WorkspaceId` from, in this order:
 
@@ -51,5 +65,5 @@ Values set in both the connector and `GlobalSettings` must match. The connector 
 
 - Graph: the read-only scopes in `maester-pack.json`. `Connect-Maester` requests them.
 - Sign-in logs: Microsoft Entra ID P1 and `AuditLog.Read.All`. Without `Policy.Read.All`, Graph leaves the Conditional Access results out of the sign-ins.
-- Risky users and service principals: Microsoft Entra ID P2. Without it those checks end as `Investigate` (Forbidden).
+- Risky users and service principals: Microsoft Entra ID P2. Without it those checks end as `Skipped` (Forbidden).
 - Azure: `Az.Accounts` 2.2.0 or later.

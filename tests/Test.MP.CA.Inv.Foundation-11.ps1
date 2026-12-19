@@ -13,7 +13,7 @@ function Test-MpCAInvFoundation11 {
         $count = "You have $($policies.Count) of the maximum $limit Conditional Access policies; policies in every state count."
         $expected = "Fewer than $warning policies (80 percent of Microsoft's limit of $limit; this margin is CAInventory's own judgment), so there is room for what you still need to build. Remove policies you no longer use."
         if ($policies.Count -ge $limit) { return Complete-CAInvTest -Passed $false -Summary "$count No more policies fit." -Table $rows -Expected $expected -Evidence $evidence }
-        if ($policies.Count -ge $warning) { return Complete-CAInvTest -Investigate -Summary "$count Room is running out: that is $warning or more, the 80 percent margin CAInventory warns at." -Table $rows -Expected $expected -Evidence $evidence }
+        if ($policies.Count -ge $warning) { return Complete-CAInvTest -Passed $true -Summary "$count Room is running out: that is $warning or more, the 80 percent margin CAInventory warns at." -Table $rows -Evidence $evidence }
         Complete-CAInvTest -Passed $true -Summary $count -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Policy count unavailable: $($_.Exception.Message)" }

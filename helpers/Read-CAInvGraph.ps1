@@ -35,8 +35,9 @@ function Read-CAInvGraph {
     # About 45 checks read the full policy list, so it is read once per run and tenant for each combination of query
     # and headers (the Prefer header changes enum values, so those are separate entries). The objects are shared
     # between checks and must be treated as read-only; each call still gets a new array.
-    # Any other read is only cached while MP.CA.Inv.Report-01 runs; the pack module lives for the whole session.
+    # Any other read is only cached while MP.CA.Inv.Report-01 or a check under a target set runs; the pack module lives for the whole session.
     $isPolicyList = $relative -in @('identity/conditionalAccess/policies')
+    Clear-CAInvOwnedReadCache
     $cache = if ($isPolicyList) { Get-CAInvRunStore -Name Graph } else { $script:CAInvReadCache }
     $cacheKey = $null
     if ($null -ne $cache) {
@@ -46,42 +47,50 @@ function Read-CAInvGraph {
         else { '' }
         $cacheKey = 'graph|' + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query + '|' + $(if ($Headers) { ($Headers.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';' })
         if ($cache.ContainsKey($cacheKey)) {
-            # MP.CA.Inv.Report-01 evaluates the wave checks under the target policy set (TargetPolicies.ps1). The view
-            # returns a transformed list and leaves the cached objects as they are.
-            if ($isPolicyList -and $script:CAInvPolicyView) { return ConvertTo-CAInvPolicyView -Policies $cache[$cacheKey] }
+            # Under a target policy set (TargetPolicies.ps1) the checks get a transformed list; the cached objects stay as they are.
+            if ($isPolicyList) {
+                $view = Get-CAInvActivePolicyView -Policies $cache[$cacheKey]
+                if ($view) { return ConvertTo-CAInvPolicyView -Policies $cache[$cacheKey] -View $view }
+            }
             return $cache[$cacheKey]
         }
     }
-    $result = @(
-        if ($Headers) {
-            # Invoke-MtGraphRequest has no header parameter; page manually so required Prefer headers are sent.
-            $base = if ($ApiVersion -eq 'beta') { 'https://graph.microsoft.com/beta/' } else { 'https://graph.microsoft.com/v1.0/' }
-            $pairs = @()
-            if ($Filter) { $pairs += '$filter=' + [uri]::EscapeDataString($Filter) }
-            if ($QueryParameters) { $pairs += @($QueryParameters.GetEnumerator() | ForEach-Object { [uri]::EscapeDataString([string]$_.Key).Replace('%24', '$') + '=' + [uri]::EscapeDataString([string]$_.Value) }) }
-            $next = $base + $relative + $(if ($pairs.Count -gt 0) { '?' + ($pairs -join '&') })
-            while ($next) {
-                $page = Invoke-MgGraphRequest -Method GET -Uri $next -Headers $Headers -OutputType PSObject -ErrorAction Stop
-                if ($null -ne $page.PSObject.Properties['value']) { $page.value } else { $page }
-                $next = if ($null -ne $page.PSObject.Properties['@odata.nextLink']) { [string]$page.'@odata.nextLink' } else { $null }
+    try {
+        $result = @(
+            if ($Headers) {
+                # Invoke-MtGraphRequest has no header parameter; page manually so required Prefer headers are sent.
+                $base = if ($ApiVersion -eq 'beta') { 'https://graph.microsoft.com/beta/' } else { 'https://graph.microsoft.com/v1.0/' }
+                $pairs = @()
+                if ($Filter) { $pairs += '$filter=' + [uri]::EscapeDataString($Filter) }
+                if ($QueryParameters) { $pairs += @($QueryParameters.GetEnumerator() | ForEach-Object { [uri]::EscapeDataString([string]$_.Key).Replace('%24', '$') + '=' + [uri]::EscapeDataString([string]$_.Value) }) }
+                $next = $base + $relative + $(if ($pairs.Count -gt 0) { '?' + ($pairs -join '&') })
+                while ($next) {
+                    $page = Invoke-MgGraphRequest -Method GET -Uri $next -Headers $Headers -OutputType PSObject -ErrorAction Stop
+                    if ($null -ne $page.PSObject.Properties['value']) { $page.value } else { $page }
+                    $next = if ($null -ne $page.PSObject.Properties['@odata.nextLink']) { [string]$page.'@odata.nextLink' } else { $null }
+                }
             }
-        }
-        elseif ($Filter -and $QueryParameters) {
-            Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
-        }
-        elseif ($Filter) {
-            Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -Method GET -DisableBatching -ErrorAction Stop
-        }
-        elseif ($QueryParameters) {
-            Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
-        }
-        else {
-            Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Method GET -DisableBatching -ErrorAction Stop
-        }
-    )
+            elseif ($Filter -and $QueryParameters) {
+                Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
+            }
+            elseif ($Filter) {
+                Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -Method GET -DisableBatching -ErrorAction Stop
+            }
+            elseif ($QueryParameters) {
+                Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop
+            }
+            else {
+                Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Method GET -DisableBatching -ErrorAction Stop
+            }
+        )
+    }
+    catch { throw (ConvertTo-CAInvReadError -ErrorRecord $_ -GraphUri $relative) }
     # Stored only after a successful read, so an error never leaves a half-filled cache behind.
     if ($cacheKey) { $cache[$cacheKey] = $result }
-    if ($isPolicyList -and $script:CAInvPolicyView) { return ConvertTo-CAInvPolicyView -Policies $result }
+    if ($isPolicyList) {
+        $view = Get-CAInvActivePolicyView -Policies $result
+        if ($view) { return ConvertTo-CAInvPolicyView -Policies $result -View $view }
+    }
     $result
 }
 
@@ -164,24 +173,33 @@ function Get-CAInvLicense {
     return $capabilities
 }
 
-function Read-CAInvEmergencyAccount {
+function Resolve-CAInvEmergencyAccount {
+    <#
+    .SYNOPSIS
+    Looks up the configured emergency accounts: the ones that exist (Accounts), the entries that do not (Missing), and the first other read error (ReadError).
+    #>
     [CmdletBinding()]
+    [OutputType([pscustomobject])]
     param()
     $identifiers = @(
         @(Get-MtSetting -Name 'CAInventory.EmergencyAccountId' -Default @())
         @(Get-MtSetting -Name 'CAInventory.EmergencyAccountUpn' -Default @())
     ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique
     $accounts = @{}
+    $missing = [System.Collections.Generic.List[string]]::new()
+    $readError = $null
     foreach ($identifier in $identifiers) {
         $escaped = [uri]::EscapeDataString([string]$identifier)
         # The default user projection omits accountEnabled and onPremisesSyncEnabled.
         try {
             $resolved = @(Read-CAInvGraph -Uri "users/$escaped" -QueryParameters @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled' })
         } catch {
-            if (Test-CAInvGraphNotFound $_) {
-                throw "The configured emergency account '$identifier' does not exist in this tenant. Check CAInventory.EmergencyAccountUpn and CAInventory.EmergencyAccountId in maester-config.json."
+            if (-not (Test-CAInvGraphNotFound $_)) {
+                if (-not $readError) { $readError = $_ }
+                continue
             }
-            throw
+            $missing.Add([string]$identifier)
+            continue
         }
         if ($resolved.Count -ne 1 -or -not (Get-CAInvProperty $resolved[0] 'id')) {
             throw "The configured emergency account '$identifier' could not be resolved."
@@ -189,5 +207,21 @@ function Read-CAInvEmergencyAccount {
         $user = $resolved[0]
         $accounts[[string]$user.id] = $user
     }
-    $accounts.Values
+    [pscustomobject]@{ Accounts = @($accounts.Values); Missing = $missing.ToArray(); ReadError = $readError }
+}
+
+function Read-CAInvEmergencyAccount {
+    <#
+    .SYNOPSIS
+    Returns the configured emergency accounts that exist. MP.CA.Inv.Emergency-01 reports the ones that do not.
+    #>
+    [CmdletBinding()]
+    param()
+    $found = Resolve-CAInvEmergencyAccount
+    if ($found.ReadError) { throw $found.ReadError }
+    # Without this a typo would read as 'no emergency accounts are configured'.
+    if ($found.Accounts.Count -eq 0 -and $found.Missing.Count -gt 0) {
+        throw "None of the configured emergency accounts exists in this tenant: $($found.Missing -join ', '). Check CAInventory.EmergencyAccountUpn and CAInventory.EmergencyAccountId in maester-config.json."
+    }
+    $found.Accounts
 }

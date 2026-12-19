@@ -8,7 +8,8 @@ function Read-CAInvLogAnalytics {
             [System.InvalidOperationException]::new('Log Analytics cannot be read: connect Azure to the tenant; when several workspaces receive sign-in logs, select the subscription of one or set CAInventory.WorkspaceId.'),
             'CAInvNotConnectedLogAnalytics', 'ConnectionError', $null)
     }
-    # The cache is only set while MP.CA.Inv.Report-01 runs; the key includes the workspace.
+    # The cache is set while MP.CA.Inv.Report-01 or a check under a target set runs; the key includes the workspace.
+    Clear-CAInvOwnedReadCache
     $cacheKey = $null
     if ($script:CAInvReadCache) {
         $cacheKey = 'law|' + $state.WorkspaceId + '|' + $Query
@@ -18,10 +19,13 @@ function Read-CAInvLogAnalytics {
         [System.Net.NetworkCredential]::new('', $state.Token).Password
     }
     else { [string]$state.Token }
-    $response = Invoke-RestMethod -Method Post `
-        -Uri "https://api.loganalytics.io/v1/workspaces/$($state.WorkspaceId)/query" `
-        -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' `
-        -Body (@{ query = $Query } | ConvertTo-Json -Compress) -ErrorAction Stop
+    try {
+        $response = Invoke-RestMethod -Method Post `
+            -Uri "https://api.loganalytics.io/v1/workspaces/$($state.WorkspaceId)/query" `
+            -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' `
+            -Body (@{ query = $Query } | ConvertTo-Json -Compress) -ErrorAction Stop
+    }
+    catch { throw (ConvertTo-CAInvReadError -ErrorRecord $_) }
     $errorDetail = Get-CAInvProperty $response 'error'
     if ($null -eq $response -or $errorDetail) {
         throw "Log Analytics did not return complete query evidence: $($errorDetail | ConvertTo-Json -Depth 10 -Compress)"

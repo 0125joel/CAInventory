@@ -14,14 +14,19 @@ Per wave (emergency accounts, admins, end users): the conditions, their status (
 
 ### Target policy set
 
-When you replace Conditional Access, the new set is usually in report-only next to the old set that is still On. With `CAInventory.TargetPolicyInclude` and `CAInventory.TargetPolicyExclude`, the waves measure the new set:
+When you replace Conditional Access, the new set is usually in report-only next to the old set that is still On. With `CAInventory.TargetPolicyInclude` and `CAInventory.TargetPolicyExclude` you choose which policies are judged, by every check that reads policies and by the report pages:
 
-- an included report-only policy counts as On;
-- an excluded policy is left out, also when On;
-- an included Off policy stays Off;
-- every other policy keeps its state.
+- only Include: just those policies;
+- only Exclude: every other policy;
+- both: Include, minus Exclude (Exclude wins);
+- a report-only policy in the set counts as On, an Off policy stays Off;
+- a policy outside the set does not exist for the checks, also when it is On.
 
-The page shows which set it used and names entries that matched no policy. Checks that read sign-in history (`Condition-09..11`, `Evidence-01..02`) still show what really happened.
+The checks judge the design of the set. A check that passes only because report-only policies count as On is **Passed**, and its first line says `By design, not enforced yet` with the policies to switch on. When the check cannot be repeated with only the policies that are On, the line says `By design` and that this could not be confirmed. `Foundation-06` is **Failed** while a policy in the set is not On, so a run shows in one place whether the design is enforced. When every policy in the set is Off, there is no design to judge: checks that would pass are **Skipped**. When the set matches no policy, every check that reads the policies is **Skipped**, except an Investigate, which can be an error in the check itself. In both cases `Foundation-06` is **Failed**. Two groups of checks can still pass when every policy is Off: `Identity-11`, on a setting outside Conditional Access, and `Foundation-01`, `-05`, `-14`, `-15`, `Condition-08`, `Device-09`, `Device-11` and `Govern-01`, which do not depend on the policy state. In the raw data of a result, a report-only policy that counts as On has `state` `enabled` and `caiInvPromoted` `true`. In a finding table its State column reads `On (report-only in tenant)`. `Condition-12` judges the Global Secure Access setting, so its result does not depend on the set.
+
+Exceptions: `Foundation-11` counts every policy, because the limit is tenant-wide. `Foundation-06` judges the real states of the policies in the set. `Evidence-02` and the other checks that read sign-in history show what really happened. The Policy impact page keeps the real states, so it can tell blocked from would block.
+
+The results and pages say which set they used and name entries that matched no policy.
 
 ## Registration & methods
 

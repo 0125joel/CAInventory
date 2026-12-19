@@ -3,7 +3,7 @@ Credential storage, PAW use, physical access, and the emergency procedure cannot
 **Review question:** Has the emergency procedure been tested and documented?
 
 **How to read the result**
-- **Passed:** `CAInventory.ManualConfirmations` contains `MP.CA.Inv.Emergency-06=yyyy-MM-dd` with a date in the last 365 days. The pack records the review; it does not verify the content.
+- **Passed:** `CAInventory.ManualConfirmations` contains `MP.CA.Inv.Emergency-06=yyyy-MM-dd` with a date in the last 90 days, because Microsoft asks for a test at least every 90 days. The pack records the review; it does not verify the content.
 - **Investigate:** no valid confirmation is recorded. Manual evidence is required for credential vaulting, four-eyes access, privileged workstation use, physical access and the emergency runbook.
 
 The result lists what to confirm: credential vault and four-eyes access, privileged workstation, physical access, the runbook and its test, a permanent (not PIM-eligible) Global Administrator assignment, and a test at least every 90 days.

@@ -6,16 +6,7 @@ function Test-MpCAInvFoundation09 {
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         # Which users a policy targets does not matter: the baseline holds when every enabled user ends up covered.
-        $mfaPolicies = @(foreach ($policy in $policies) {
-            $controls = @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.builtInControls' -Default @())
-            $strength = [bool](Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength.id' -Default '')
-            $operator = Get-CAInvProperty -InputObject $policy -Path 'grantControls.operator' -Default 'AND'
-            $controlCount = $controls.Count + [int]$strength
-            if ($policy.state -eq 'enabled' -and
-                ($controls -contains 'mfa' -or $strength) -and ($operator -ne 'OR' -or $controlCount -le 1)) {
-                $policy
-            }
-        })
+        $mfaPolicies = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyRequiresMfa -Policy $_) })
         # The Microsoft template "Require MFA for all users" targets All resources with no other condition, so a
         # policy that narrows the resources or the sign-ins it applies to is not the baseline.
         $allScoped = @(foreach ($policy in $mfaPolicies) {
@@ -59,7 +50,9 @@ function Test-MpCAInvFoundation09 {
                     if (-not $spCache.ContainsKey($appKey)) {
                         $spCache[$appKey] = if ($keywords.ContainsKey($appKey)) { @($keywords[$appKey]) }
                             elseif ($appKey -match '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') {
-                                @(@(Read-CAInvGraph -Uri "servicePrincipals?`$filter=appId eq '$appKey'&`$select=id,appId,displayName" -ApiVersion v1.0).displayName)
+                                # Only the name comes from this read; without it the result shows the appId.
+                                try { @(@(Read-CAInvGraph -Uri "servicePrincipals?`$filter=appId eq '$appKey'&`$select=id,appId,displayName" -ApiVersion v1.0).displayName) }
+                                catch { if (-not (Test-CAInvReadError $_)) { throw }; Write-Verbose "Application name lookup for $appKey failed: $($_.Exception.Message)"; @() }
                             }
                             else { @($appKey) }
                     }
@@ -70,7 +63,7 @@ function Test-MpCAInvFoundation09 {
                     [pscustomobject]@{ Policy = $policyName; 'Excluded application' = "Apps that match the filter: $([string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.rule' ''))" }
                 }
             })
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $baseline.Count 'enabled policy' 'enabled policies') $(if ($baseline.Count -eq 1) { 'requires' } else { 'require' }) MFA on All resources, but every one excludes applications, so sign-ins to those apps skip the baseline." -Table $rows -Expected 'At least one baseline MFA policy has no application exclusions, or each excluded app is deliberate and covered by another MFA policy.' -AffectedObjects $baseline -AffectedObjectType ConditionalAccess -Evidence $baseline
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $baseline.Count 'enabled policy' 'enabled policies') $(if ($baseline.Count -eq 1) { 'requires' } else { 'require' }) MFA on All resources, but every one excludes applications, so sign-ins to those apps skip the baseline." -Table $rows -Expected 'At least one baseline MFA policy has no application exclusions (Microsoft Learn: a baseline MFA policy targeting all users and all resources without any app exclusions; CIS Microsoft 365 Foundations Benchmark v7.0.0, 5.2.2.2).' -AffectedObjects $baseline -AffectedObjectType ConditionalAccess -Evidence $baseline
         }
         # A policy that excludes applications or narrows the sign-ins does not count; it is named for an uncovered user.
         $narrowed = @($allScoped | Where-Object { $_.Policy -notin $complete -and $_.Reasons -notcontains 'does not target All resources' } | ForEach-Object Policy)

@@ -4,7 +4,7 @@ function Read-CAInvSignIn {
     Returns the interactive user sign-ins of the last CAInventory.LookbackDays days.
     .DESCRIPTION
     Five checks read the same sign-in log, and paging through it takes minutes in a busy tenant, so the rows are
-    read once and reused for the same tenant and window for up to 30 minutes. The objects are shared between
+    read once and reused for the same run, tenant and window. The objects are shared between
     checks and must be treated as read-only.
     #>
     [CmdletBinding()]
@@ -37,16 +37,87 @@ function Get-CAInvSignInReadStats {
     .SYNOPSIS
     Returns the statistics of the last read of the interactive or non-interactive sign-in log, or $null.
     .DESCRIPTION
-    Rows, Pages, Slices, Seconds (wall clock), Throttled (429 responses), Retries, Earliest (oldest createdDateTime
+    Rows (sign-ins), GroupedRows (rows kept for them), Pages, Slices, Seconds (wall clock), Throttled (429 responses), Retries, Earliest (oldest createdDateTime
     seen, so the window the log actually holds), From and To (the window asked for, To is the read time because the
     newest slice is open-ended), Days, EventType, Mode (Parallel or Sequential), ThrottleLimit, Duplicates (rows on a
     slice boundary that came back twice), ReadAt, Succeeded and Error. A cache hit keeps the stats of the read that
     filled the cache.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [ValidateSet('Interactive', 'NonInteractive')] [string] $Kind)
+    param([Parameter(Mandatory)] [string] $Kind)
     if (-not $script:CAInvSignInReadStats) { return $null }
     $script:CAInvSignInReadStats[$Kind]
+}
+
+function Measure-CAInvSignIn {
+    <#
+    .SYNOPSIS
+    The number of sign-ins behind -Rows. One row can stand for many identical sign-ins (CAInvSignInCount).
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Rows)
+    $total = 0
+    foreach ($row in $Rows) {
+        if ($null -eq $row) { continue }
+        $count = $row.PSObject.Properties['CAInvSignInCount']
+        $total += if ($count) { [int]$count.Value } else { 1 }
+    }
+    $total
+}
+
+function ConvertTo-CAInvSignInEvidence {
+    <#
+    .SYNOPSIS
+    Condensed sign-in rows as raw data for a finding: the count and the period under readable names, without the
+    internal CAInv fields.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Rows)
+    foreach ($row in $Rows) {
+        if ($null -eq $row) { continue }
+        $item = [ordered]@{ signIns = (Measure-CAInvSignIn $row); firstSeen = (Get-CAInvProperty $row 'CAInvFirstSeen' $row.createdDateTime); lastSeen = $row.createdDateTime }
+        foreach ($property in $row.PSObject.Properties) {
+            if ($property.Name -notlike 'CAInv*' -and $property.Name -notin @('id', 'createdDateTime')) { $item[$property.Name] = $property.Value }
+        }
+        [pscustomobject]$item
+    }
+}
+
+function Get-CAInvSignInDefinition {
+    <#
+    .SYNOPSIS
+    What one kind of sign-in is: its event type and the fields read for it. The one place to add a kind or a field
+    for Graph; the Log Analytics rows have their own query (SignInLogAnalytics.ps1) and need a new field there too.
+    .DESCRIPTION
+    Select is what the checks, LegacyTraffic.ps1 and the Policy impact page use; the full sign-in is large. The
+    reader keeps only these fields of each row, and of the nested objects only the parts listed in Nested and in
+    PolicyFields, so a field a new use case needs has to be added here or it is dropped.
+    Not tokenProtectionStatusDetails in Select: Graph answered 400 BadRequest with it (measured), so a Graph row
+    has no token protection code and a token protection failure from Graph stays a block.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([Parameter(Mandatory)] [string] $Kind)
+    $kinds = @{
+        # KeepTimes keeps the time of every sign-in, for a reader that counts a shorter window or an hour.
+        Interactive    = @{ EventType = 'interactiveUser'; KeepTimes = $true }
+        # Read for exactly the window it is used for, so the count is enough.
+        NonInteractive = @{ EventType = 'nonInteractiveUser'; KeepTimes = $false }
+    }
+    if (-not $kinds.ContainsKey($Kind)) { throw "Unknown kind of sign-in '$Kind'. Known: $(($kinds.Keys | Sort-Object) -join ', ')." }
+    @{
+        EventType    = $kinds[$Kind].EventType
+        KeepTimes    = $kinds[$Kind].KeepTimes
+        Select       = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName,signInEventTypes,deviceDetail,location,resourceDisplayName'
+        Nested       = @{
+            status                       = @('errorCode', 'failureReason')
+            deviceDetail                 = @('operatingSystem', 'isCompliant', 'trustType')
+            location                     = @('countryOrRegion')
+            tokenProtectionStatusDetails = @('signInSessionStatusCode')
+        }
+        PolicyFields = @('id', 'displayName', 'result', 'enforcedGrantControls', 'enforcedSessionControls')
+    }
 }
 
 function Read-CAInvSignInLog {
@@ -56,15 +127,15 @@ function Read-CAInvSignInLog {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)] [ValidateSet('Interactive', 'NonInteractive')] [string] $Kind,
+        [Parameter(Mandatory)] [string] $Kind,
         [Parameter(Mandatory)] [ValidateRange(1, 90)] [int] $Days,
         # Runs every slice in this runspace; the parallel runspaces cannot see test stubs or pack helpers.
         [switch] $Sequential
     )
-    $tenantId = [string](Get-MgContext -ErrorAction SilentlyContinue).TenantId
-    if ($script:CAInvSignInCache -isnot [hashtable] -or $script:CAInvSignInCache.ContainsKey('Rows')) { $script:CAInvSignInCache = @{} }
-    $cached = $script:CAInvSignInCache[$Kind]
-    if ($cached -and $cached.TenantId -eq $tenantId -and $cached.Days -eq $Days -and ([datetime]::UtcNow - $cached.ReadAt) -lt [timespan]::FromMinutes(30)) {
+    # Kept for the whole run and tenant: the checks and the report are far apart, and reading again costs minutes.
+    $cache = Get-CAInvRunStore -Name SignIn
+    $cached = $cache[$Kind]
+    if ($cached -and $cached.Days -eq $Days) {
         return $cached.Rows
     }
     # The parallel runspaces cannot call pack helpers, so the tenant is checked here, once, the way
@@ -76,10 +147,13 @@ function Read-CAInvSignInLog {
             throw 'The connected Graph tenant does not match CAInventory.TenantId.'
         }
     }
+    # A replaced window is let go before the new one is read, so both are never held at once.
+    $cache.Remove($Kind)
+    $cached = $null
     if (-not $script:CAInvSignInReadStats) { $script:CAInvSignInReadStats = @{} }
-    $eventType = if ($Kind -eq 'Interactive') { 'interactiveUser' } else { 'nonInteractiveUser' }
+    $eventType = (Get-CAInvSignInDefinition -Kind $Kind).EventType
     try {
-        $read = Read-CAInvSignInSlice -EventType $eventType -Days $Days -Sequential:$Sequential
+        $read = Read-CAInvSignInSlice -Kind $Kind -Days $Days -Sequential:$Sequential
     }
     catch {
         $script:CAInvSignInReadStats[$Kind] = [pscustomobject]@{
@@ -90,7 +164,7 @@ function Read-CAInvSignInLog {
     $read.Stats | Add-Member -NotePropertyName Kind -NotePropertyValue $Kind -Force
     $script:CAInvSignInReadStats[$Kind] = $read.Stats
     # Stored only after every slice was read, so an error never leaves a half-filled cache behind.
-    $script:CAInvSignInCache[$Kind] = @{ TenantId = $tenantId; Days = $Days; ReadAt = [datetime]::UtcNow; Rows = $read.Rows }
+    Set-CAInvRunStoreEntry -Name SignIn -Key $Kind -Value @{ Days = $Days; Rows = $read.Rows }
     $read.Rows
 }
 
@@ -108,11 +182,19 @@ function Read-CAInvSignInSlice {
     (300 s in the Graph SDK) is asked again up to twice. A slice that still fails stops
     the read with an error; no partial result is returned.
 
-    Returns Rows (unique by id, newest slice first) and Stats (see Get-CAInvSignInReadStats).
+    Each page is condensed as it arrives: a busy tenant repeats the same token refresh all day, and keeping each one
+    used more than 30 GB (measured). Sign-ins that are equal in every kept field become one row, over all days, with
+    CAInvSignInCount, the newest createdDateTime and CAInvFirstSeen, and for a kind with KeepTimes CAInvTimes (the
+    UTC ticks of every sign-in, so a shorter window or an hour can still be counted exactly). Only the fields of
+    Get-CAInvSignInDefinition are kept, and equal values are stored once and shared. Rows are read-only.
+    What still grows with the tenant: one row (about 3 KB) per different sign-in, 8 bytes per sign-in in CAInvTimes,
+    and while a day is read the ids of that day.
+
+    Returns Rows (condensed, newest slice first) and Stats (see Get-CAInvSignInReadStats).
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)] [ValidateSet('interactiveUser', 'nonInteractiveUser')] [string] $EventType,
+        [Parameter(Mandatory)] [string] $Kind,
         [Parameter(Mandatory)] [ValidateRange(1, 90)] [int] $Days,
         # Five matches the reporting API budget of 5 requests per 10 seconds; more would only buy 429s.
         [ValidateRange(1, 5)] [int] $ThrottleLimit = 5,
@@ -124,10 +206,12 @@ function Read-CAInvSignInSlice {
     # Whole seconds, so every boundary written into a filter is exactly the boundary of the next slice.
     $end = [datetimeoffset]::FromUnixTimeSeconds($Now.ToUnixTimeSeconds())
     $start = $end.AddDays(-$Days)
-    # The fields the five checks, LegacyTraffic.ps1 and the Policy impact page use; the full sign-in is large.
-    # Not tokenProtectionStatusDetails: Graph answered 400 BadRequest with it in \$select (measured), so a Graph
-    # row has no token protection code and a token protection failure from Graph stays a block.
-    $select = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName,signInEventTypes,deviceDetail,location,resourceDisplayName'
+    $definition = Get-CAInvSignInDefinition -Kind $Kind
+    $eventType = $definition.EventType
+    $select = $definition.Select
+    # Shared by every slice: one copy of each distinct value, and a serial number per copy to compare rows by.
+    $shared = [System.Collections.Concurrent.ConcurrentDictionary[string, object]]::new([System.StringComparer]::Ordinal)
+    $serials = [System.Collections.Concurrent.ConcurrentDictionary[object, string]]::new([System.Collections.Generic.ReferenceEqualityComparer]::Instance)
     # Without the Prefer header Graph returns reportOnly* and newer policy results as unknownFutureValue.
     $headers = @{ Prefer = 'include-unknown-enum-members' }
     # Lets the other slices stop at their next page once one slice has failed for good.
@@ -138,7 +222,7 @@ function Read-CAInvSignInSlice {
         $to = $end.AddDays(-$index)
         $from = $end.AddDays(-($index + 1))
         # Learn documents ge and le for createdDateTime, so neighbouring slices share their boundary second and a
-        # row exactly on it comes back twice; the merge below removes it by id. The newest slice has no upper bound,
+        # row exactly on it comes back twice; the reader leaves it to the newer slice. The newest slice has no upper bound,
         # so a sign-in logged during the read or a clock that runs behind Graph does not fall outside every slice.
         # The event type is always explicit: beta returns only interactive sign-ins without it, which would hide
         # what is read. Never filter on appliedConditionalAccessPolicies here: Graph then returns 0 rows without
@@ -157,9 +241,15 @@ function Read-CAInvSignInSlice {
             MaxTimeoutRetries = 2
             FallbackDelay = 5
             MaxDelay      = 120
+            KeepTimes     = $definition.KeepTimes
             ImportGraph   = $false
             GraphVersion  = $null
             Abort         = $abort
+            Fields        = [string[]]($definition.Select -split ',') + @('tokenProtectionStatusDetails')
+            Nested        = $definition.Nested
+            PolicyFields  = [string[]]$definition.PolicyFields
+            Shared        = $shared
+            Serials       = $serials
         }
     })
 
@@ -169,24 +259,101 @@ function Read-CAInvSignInSlice {
         $slice = $_
         $result = [pscustomobject]@{
             Index = $slice.Index; From = $slice.From; To = $slice.To; Rows = @(); Pages = 0; Throttled = 0
-            Retries = 0; Earliest = $null; Seconds = 0; Error = $null; Aborted = $false
+            Retries = 0; Earliest = $null; Seconds = 0; Error = $null; Fault = $false; Aborted = $false; SignIns = 0; Duplicates = 0
+        }
+        $unit = [string][char]0x1F
+        # The one shared copy of an object with only -Names of -Source. Properties the source does not have stay absent.
+        function Get-SharedObject {
+            param($Source, [string[]] $Names)
+            if ($null -eq $Source) { return $null }
+            $values = [ordered]@{}
+            $key = [System.Text.StringBuilder]::new('o')
+            foreach ($name in $Names) {
+                $property = $Source.PSObject.Properties[$name]
+                if ($null -eq $property) { continue }
+                $value = $property.Value
+                $values[$name] = $value
+                $null = $key.Append($unit).Append($name).Append('=')
+                if ($null -eq $value) { $null = $key.Append([char]0) }
+                elseif ($value -is [datetime]) { $null = $key.Append('d:').Append($value.ToString('o')) }
+                elseif ($value -is [string] -or $value -is [ValueType]) { $null = $key.Append($value.GetType().Name).Append(':').Append([string]$value) }
+                else { $null = $key.Append((ConvertTo-Json -InputObject $value -Depth 10 -Compress)) }
+            }
+            $slice.Shared.GetOrAdd($key.ToString(), [pscustomobject]$values)
+        }
+        function Get-TextHash {
+            param([string] $Text)
+            [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($Text)))
+        }
+        # The shared, trimmed copy of one field of a JSON sign-in. Turning a whole page into PowerShell objects costs
+        # far more time and memory than anything else here, so only a value not seen before is converted.
+        function Get-FieldValue {
+            param([string] $Name, [System.Text.Json.JsonElement] $Element)
+            switch ($Element.ValueKind.ToString()) {
+                'Null' { return $null }
+                'True' { return $true }
+                'False' { return $false }
+                'String' { $value = $Element.GetString(); return $slice.Shared.GetOrAdd('s' + $unit + $value, $value) }
+            }
+            $raw = $Element.GetRawText()
+            # Hashed, because the text of a policy list is tens of KB and is kept as long as the read lasts.
+            $key = 'r' + $unit + $Name + $unit + (Get-TextHash $raw)
+            $known = $null
+            if ($slice.Shared.TryGetValue($key, [ref]$known)) { return , $known }
+            # Only the kept parts, still as JSON. Equal text is the same value, also when a dropped part differs; then
+            # nothing has to be converted.
+            $isList = $Name -eq 'appliedConditionalAccessPolicies' -and $Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Array
+            $names = if ($isList) { $slice.PolicyFields } elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) { $slice.Nested[$Name] } else { $null }
+            if ($names) {
+                $part = [System.Text.Json.JsonElement]::new()
+                $builder = [System.Text.StringBuilder]::new()
+                $null = $builder.Append('[')
+                foreach ($entry in $(if ($isList) { $Element.EnumerateArray() } else { $Element })) {
+                    if ($builder.Length -gt 1) { $null = $builder.Append(',') }
+                    if ($entry.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) { $null = $builder.Append($entry.GetRawText()); continue }
+                    $separator = '{'
+                    foreach ($field in $names) {
+                        if (-not $entry.TryGetProperty($field, [ref]$part)) { continue }
+                        $null = $builder.Append($separator).Append('"').Append($field).Append('":').Append($part.GetRawText())
+                        $separator = ','
+                    }
+                    $null = $builder.Append($(if ($separator -eq '{') { '{}' } else { '}' }))
+                }
+                $raw = $builder.Append(']').ToString()
+            }
+            $kept = 'k' + $unit + $Name + $unit + (Get-TextHash $raw)
+            $value = $null
+            if (-not $slice.Shared.TryGetValue($kept, [ref]$value)) {
+                $value = ConvertFrom-Json -InputObject $raw -NoEnumerate
+                if ($names) {
+                    # An entry is shared too: two lists of 60 policies often differ in only one of them.
+                    $entries = [object[]]@(foreach ($entry in $value) { Get-SharedObject -Source $entry -Names $names })
+                    # Not through an if expression: that unrolls an empty list or a list of one.
+                    if ($isList) { $value = $entries } else { $value = $entries[0] }
+                }
+                $value = $slice.Shared.GetOrAdd($kept, $value)
+            }
+            return , $slice.Shared.GetOrAdd($key, $value)
         }
         $sliceWatch = [System.Diagnostics.Stopwatch]::StartNew()
         try {
             # A new runspace would otherwise autoload the newest installed version, not the one holding the
             # connection; the Graph context lives in that module's assembly and is shared by the whole process.
             if ($slice.ImportGraph) { Import-Module -Name Microsoft.Graph.Authentication -RequiredVersion $slice.GraphVersion -ErrorAction Stop }
-            $rows = [System.Collections.Generic.List[object]]::new()
+            # One row per distinct sign-in of this slice, in the order first seen (Graph returns newest first).
+            $groups = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+            $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            $order = [System.Collections.Generic.List[object]]::new()
             $earliest = $null
             $next = $slice.Uri
             while ($next) {
                 if ($slice.Abort['Failed']) { $result.Aborted = $true; throw 'Stopped because another slice of the sign-in log failed.' }
                 $attempt = 0
                 $timeouts = 0
-                $page = $null
+                $text = $null
                 while ($true) {
                     try {
-                        $page = Invoke-MgGraphRequest -Method GET -Uri $next -Headers $slice.Headers -OutputType PSObject -ErrorAction Stop
+                        $text = Invoke-MgGraphRequest -Method GET -Uri $next -Headers $slice.Headers -OutputType Json -ErrorAction Stop
                         break
                     }
                     catch {
@@ -225,25 +392,78 @@ function Read-CAInvSignInSlice {
                     }
                 }
                 $result.Pages++
-                if ($null -eq $page -or $null -eq $page.PSObject.Properties['value']) { throw 'A page of the sign-in log had no value array.' }
-                foreach ($row in @($page.value)) {
-                    $rows.Add($row)
-                    $raw = $row.createdDateTime
-                    $parsed = [datetimeoffset]::MinValue
-                    $when = if ($raw -is [datetimeoffset]) { $raw.ToUniversalTime() }
-                    elseif ($raw -is [datetime]) { [datetimeoffset]::new($raw.ToUniversalTime()) }
-                    elseif ($null -ne $raw -and [datetimeoffset]::TryParse([string]$raw, [cultureinfo]::InvariantCulture,
-                            [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) { $parsed.ToUniversalTime() }
-                    else { $null }
-                    if ($null -ne $when -and ($null -eq $earliest -or $when -lt $earliest)) { $earliest = $when }
+                if ([string]::IsNullOrWhiteSpace($text)) { throw 'A page of the sign-in log was empty.' }
+                $document = [System.Text.Json.JsonDocument]::Parse([string]$text)
+                $text = $null
+                try {
+                    $page = $document.RootElement
+                    $signIns = [System.Text.Json.JsonElement]::new()
+                    if ($page.ValueKind -ne 'Object' -or -not $page.TryGetProperty('value', [ref]$signIns) -or $signIns.ValueKind -ne 'Array') { throw 'A page of the sign-in log had no value array.' }
+                    foreach ($row in $signIns.EnumerateArray()) {
+                        $field = [System.Text.Json.JsonElement]::new()
+                        $raw = $null
+                        $when = $null
+                        if ($row.TryGetProperty('createdDateTime', [ref]$field)) {
+                            $raw = $field.ToString()
+                            $parsed = [datetimeoffset]::MinValue
+                            if ([datetimeoffset]::TryParse($raw, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)) {
+                                $when = $parsed.ToUniversalTime()
+                                $raw = $when.UtcDateTime
+                            }
+                        }
+                        # A sign-in in the boundary second also comes back in the next newer slice, which keeps it.
+                        if ($null -ne $slice.To -and $null -ne $when -and $when -ge $slice.To) { $result.Duplicates++; continue }
+                        $id = if ($row.TryGetProperty('id', [ref]$field)) { $field.ToString() } else { '' }
+                        if ($id -and -not $seen.Add($id)) { $result.Duplicates++; continue }
+                        $result.SignIns++
+                        if ($null -ne $when -and ($null -eq $earliest -or $when -lt $earliest)) { $earliest = $when }
+
+                        $compact = [ordered]@{}
+                        $key = [System.Text.StringBuilder]::new()
+                        foreach ($name in $slice.Fields) {
+                            if (-not $row.TryGetProperty($name, [ref]$field)) { continue }
+                            if ($name -eq 'id') { $compact[$name] = $id; continue }
+                            if ($name -eq 'createdDateTime') { $compact[$name] = $raw; continue }
+                            $value = Get-FieldValue -Name $name -Element $field
+                            $compact[$name] = $value
+                            $null = $key.Append($unit).Append($name).Append('=')
+                            if ($null -eq $value) { $null = $key.Append([char]0) }
+                            elseif ($value -is [string] -or $value -is [ValueType]) { $null = $key.Append([string]$value) }
+                            else {
+                                $serial = $null
+                                if (-not $slice.Serials.TryGetValue($value, [ref]$serial)) { $serial = $slice.Serials.GetOrAdd($value, [guid]::NewGuid().ToString('N')) }
+                                $null = $key.Append($serial)
+                            }
+                        }
+                        $groupKey = $key.ToString()
+                        $group = $null
+                        if (-not $groups.TryGetValue($groupKey, [ref]$group)) {
+                            $group = @{ Key = $groupKey; Index = $slice.Index; Position = $order.Count; Row = $compact; Count = 0; First = $when; FirstRaw = $raw; Last = $when; LastRaw = $raw; Times = [System.Collections.Generic.List[long]]::new() }
+                            $groups[$groupKey] = $group
+                            $order.Add($group)
+                        }
+                        $group.Count++
+                        if ($null -ne $when) {
+                            if ($null -eq $group.First -or $when -lt $group.First) { $group.First = $when; $group.FirstRaw = $raw }
+                            if ($null -eq $group.Last -or $when -gt $group.Last) { $group.Last = $when; $group.LastRaw = $raw }
+                            if ($slice.KeepTimes) { $group.Times.Add($when.UtcTicks) }
+                        }
+                    }
+                    $link = [System.Text.Json.JsonElement]::new()
+                    $next = if ($page.TryGetProperty('@odata.nextLink', [ref]$link)) { $link.GetString() } else { $null }
                 }
-                $next = if ($null -ne $page.PSObject.Properties['@odata.nextLink']) { [string]$page.'@odata.nextLink' } else { $null }
+                finally { $document.Dispose() }
             }
-            $result.Rows = $rows.ToArray()
+            $result.Rows = $order.ToArray()
             $result.Earliest = $earliest
         }
         catch {
             $result.Error = $_.Exception.Message
+            # An error in this code itself, not a failed request or a text thrown above. A parallel runspace cannot
+            # call Test-CAInvReadError, so the same distinction is made here.
+            $result.Fault = $_.Exception -is [System.Management.Automation.RuntimeException] -and
+                $_.Exception -isnot [System.Management.Automation.MethodInvocationException] -and
+                -not ($_.TargetObject -is [string] -and $_.FullyQualifiedErrorId -eq $_.TargetObject)
             $slice.Abort['Failed'] = $true
         }
         $result.Seconds = [Math]::Round($sliceWatch.Elapsed.TotalSeconds, 1)
@@ -267,11 +487,27 @@ function Read-CAInvSignInSlice {
             }
         }
     }
+    $merged = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+    $merge = {
+        # Merged per slice and then let go, so at most one copy of a sign-in that comes back every day is held.
+        foreach ($group in $_.Rows) {
+            $known = $null
+            if (-not $merged.TryGetValue($group.Key, [ref]$known)) { $merged[$group.Key] = $group; continue }
+            $known.Count += $group.Count
+            $known.Times.AddRange($group.Times)
+            if ($null -ne $group.First -and ($null -eq $known.First -or $group.First -lt $known.First)) { $known.First = $group.First; $known.FirstRaw = $group.FirstRaw }
+            if ($null -ne $group.Last -and ($null -eq $known.Last -or $group.Last -gt $known.Last)) { $known.Last = $group.Last; $known.LastRaw = $group.LastRaw }
+            # Slices finish in any order; the place in the newest one decides the order of the rows.
+            if ($group.Index -lt $known.Index) { $known.Index = $group.Index; $known.Position = $group.Position }
+        }
+        $_.Rows = $null
+        $_
+    }
     $results = @(if ($mode -eq 'Parallel') {
-        $items | ForEach-Object -Parallel $reader -ThrottleLimit $ThrottleLimit
+        $items | ForEach-Object -Parallel $reader -ThrottleLimit $ThrottleLimit | ForEach-Object -Process $merge
     }
     else {
-        $items | ForEach-Object -Process $reader
+        $items | ForEach-Object -Process $reader | ForEach-Object -Process $merge
     })
     $results = @($results | Sort-Object Index)
     $failed = @($results | Where-Object { $_.Error -and -not $_.Aborted } | Select-Object -First 1)
@@ -282,17 +518,18 @@ function Read-CAInvSignInSlice {
             "the slice $range failed: $($failed[0].Error)"
         }
         else { "only $($results.Count) of $($items.Count) slices returned" }
-        throw "The $EventType sign-in log could not be read completely; $what"
+        $text = "The $EventType sign-in log could not be read completely; $what"
+        if ($failed.Count -gt 0 -and $failed[0].Fault) { throw [System.InvalidOperationException]::new($text) }
+        throw "$text$(Get-CAInvImpactReadHint $text)"
     }
-    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    $duplicates = 0
     $rows = [System.Collections.Generic.List[object]]::new()
-    foreach ($result in $results) {
-        foreach ($row in $result.Rows) {
-            $id = [string]$row.id
-            if ($id -and -not $seen.Add($id)) { $duplicates++; continue }
-            $rows.Add($row)
-        }
+    foreach ($group in @($merged.Values | Sort-Object { $_.Index }, { $_.Position })) {
+        $row = $group.Row
+        if ($row.Contains('createdDateTime')) { $row['createdDateTime'] = $group.LastRaw }
+        $row['CAInvSignInCount'] = [int]$group.Count
+        $row['CAInvFirstSeen'] = $group.FirstRaw
+        if ($definition.KeepTimes) { $row['CAInvTimes'] = $group.Times.ToArray() }
+        $rows.Add([pscustomobject]$row)
     }
     $earliest = @($results | Where-Object { $null -ne $_.Earliest } | ForEach-Object { $_.Earliest } | Sort-Object | Select-Object -First 1)
     $stats = [pscustomobject]@{
@@ -301,13 +538,14 @@ function Read-CAInvSignInSlice {
         From          = $start
         To            = $end
         Earliest      = $(if ($earliest.Count -gt 0) { $earliest[0] } else { $null })
-        Rows          = $rows.Count
+        Rows          = [int](($results | Measure-Object -Property SignIns -Sum).Sum)
+        GroupedRows   = $rows.Count
         Pages         = [int](($results | Measure-Object -Property Pages -Sum).Sum)
         Slices        = $results.Count
         Seconds       = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
         Throttled     = [int](($results | Measure-Object -Property Throttled -Sum).Sum)
         Retries       = [int](($results | Measure-Object -Property Retries -Sum).Sum)
-        Duplicates    = $duplicates
+        Duplicates    = [int](($results | Measure-Object -Property Duplicates -Sum).Sum)
         Mode          = $mode
         ThrottleLimit = $(if ($mode -eq 'Parallel') { $ThrottleLimit } else { 1 })
         ReadAt        = [datetime]::UtcNow

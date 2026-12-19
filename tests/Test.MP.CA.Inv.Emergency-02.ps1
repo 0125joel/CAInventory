@@ -19,7 +19,7 @@ function Test-MpCAInvEmergency02 {
         if ($synced.Count -gt 0) { return Complete-CAInvTest -Passed $false -Summary "$($synced.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($synced.Count -eq 1) { 'is' } else { 'are' }) synchronized from on-premises, so an outage in the on-premises or hybrid chain can take $(if ($synced.Count -eq 1) { 'it' } else { 'them' }) down too." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence }
         $review = @($evidence | Where-Object { $_.Enabled -ne $true -or -not $_.PermanentGlobalAdmin })
         if ($review.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "No emergency account is synchronized, but $($review.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($review.Count -eq 1) { 'is' } else { 'are' }) disabled or $(if ($review.Count -eq 1) { 'has' } else { 'have' }) no permanent Global Administrator assignment." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            return Complete-CAInvTest -Passed $false -Summary "No emergency account is synchronized, but $($review.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($review.Count -eq 1) { 'is' } else { 'are' }) disabled or $(if ($review.Count -eq 1) { 'has' } else { 'have' }) no permanent Global Administrator assignment." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
         Complete-CAInvTest -Passed $true -Summary "Every emergency account is cloud-only, enabled and permanently assigned Global Administrator." -Table $rows -Evidence $evidence
     }

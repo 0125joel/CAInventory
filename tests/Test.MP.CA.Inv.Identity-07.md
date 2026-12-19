@@ -1,13 +1,13 @@
-A dynamic group whose membership processing is paused. Membership can as a result be stale, which skews your effective CA scope without you seeing it.
+A dynamic group whose membership processing is paused, or whose last processing failed. Membership can as a result be stale, which skews your effective CA scope without you seeing it.
 
 **How to read the result**
-- **Passed:** Every group with a dynamic membership rule reports processing state On. The table lists the groups with their state.
-- **Investigate:** Some dynamic groups report no processing state, or the groups cannot be read. Skipped when no dynamic group is returned.
-- **Failed:** A dynamic group has a processing state other than On.
+- **Passed:** Every group with a dynamic membership rule reports processing state On, and the last processing of every such group that an enabled or report-only policy includes or excludes did not fail. The table lists the groups with their state and last result.
+- **Skipped:** No dynamic group is returned. Also when the groups, the policies or the status of a group cannot be read and no gap is proven. Also when a dynamic group reports no processing state and none is paused.
+- **Failed:** A dynamic group has a processing state other than On, or a group that a policy uses reports a failed last processing (status Failed, with the error message when Graph returns one). A group that could not be read does not hide a paused or failed group; the result says how many checks could not be made.
 
-**Needs:** Graph `groups` with `membershipRuleProcessingState` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+**Needs:** Graph `groups` with `membershipRuleProcessingState` (Read-CAInvGraph), `identity/conditionalAccess/policies`, and beta `groups/{id}` with `membershipRuleProcessingStatus` for each dynamic group that a policy uses. Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Only the processing state is checked, not the membership rules.
+**Not proven:** The membership rules are not checked. The last processing status is read only for groups that a policy includes or excludes and that are set to On.
 
 <!--- Results --->
 %TestResult%

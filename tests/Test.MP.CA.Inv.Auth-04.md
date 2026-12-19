@@ -2,8 +2,7 @@ Inventories the authentication strength policies and their allowed combinations,
 
 **How to read the result**
 - **Passed:** Authentication strengths were returned. The result lists each with its type (built-in or custom), its allowed methods in plain words and the Conditional Access policies that use it.
-- **Investigate:** The strengths or Conditional Access policies could not be read.
-- **Skipped:** No authentication strengths were returned.
+- **Skipped:** No authentication strengths were returned. Also when the strengths or Conditional Access policies could not be read.
 
 **Needs:** Graph `identity/conditionalAccess/authenticationStrength/policies` and `identity/conditionalAccess/policies`; optional setting `CAInventory.TenantId`.
 

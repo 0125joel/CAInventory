@@ -8,7 +8,7 @@ function Test-MpCAInvAuth01 {
         if ($policy.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
         $configs = @(Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @())
         if ($configs.Count -eq 0) {
-            return Complete-CAInvTest -Investigate -Summary 'The authentication methods policy returned no method settings, so the legacy MFA and SSPR policies may still decide.' -Expected 'The authentication methods policy lists a setting for each method. If it does not, review the legacy MFA and SSPR policies.'
+            return Complete-CAInvTest -Skipped -SkipReason 'No method settings returned' -Summary 'The authentication methods policy returned no method settings, so the legacy MFA and SSPR policies may still decide.'
         }
         $migration = [string](Get-CAInvProperty $policy[0] 'policyMigrationState' '')
         $migrationText = switch ($migration.ToLowerInvariant()) {

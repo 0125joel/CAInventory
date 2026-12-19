@@ -1,6 +1,8 @@
 function Get-CAInvImpactReadHint {
     # Names the permission and license only when Graph refused access; a timeout or throttling has other causes.
     param([string] $Message)
+    # The sign-in log already adds the hint to its own error.
+    if ($Message -match 'needs AuditLog\.Read\.All') { return '' }
     if ($Message -match '\b40[13]\b|Forbidden|Unauthorized|Authorization_RequestDenied') { ' (needs AuditLog.Read.All and Microsoft Entra ID P1)' } else { '' }
 }
 
@@ -324,10 +326,10 @@ function Get-CAInvPolicyImpact {
     passed and never dropped.
     -TargetSet (Resolve-CAInvTargetPolicySet) fills Scope; the caller fills Window.ReadSeconds and AvailableFrom.
 
-    A row can stand for several identical sign-ins (Log Analytics condenses them, see SignInLogAnalytics.ps1):
-    CAInvSignInCount is then the number of sign-ins and createdDateTime the newest of them, and every per-sign-in
-    counter adds that weight. CAInvHadPolicies says the sign-ins listed policies although the condensed row kept
-    only the applied ones. A Graph row has neither property and weighs 1, so its result is unchanged.
+    A row can stand for several identical sign-ins (the Graph reader and Log Analytics both condense them, see
+    SignInLog.ps1 and SignInLogAnalytics.ps1): CAInvSignInCount is then the number of sign-ins and createdDateTime
+    the newest of them, and every per-sign-in counter adds that weight. CAInvHadPolicies says the sign-ins listed
+    policies although the Log Analytics row kept only the applied ones. A row without a count weighs 1.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -386,7 +388,7 @@ function Get-CAInvPolicyImpact {
         if ($null -eq $source.Rows) { continue }
         foreach ($row in $source.Rows) {
             if ($null -eq $row) { continue }
-            # Number of sign-ins this row stands for: 1 for a Graph row, the group size for a condensed row.
+            # Number of sign-ins this row stands for: 1 for a row without a count, the group size for a condensed row.
             $weight = 1
             $count = $row.CAInvSignInCount
             if ($null -ne $count) { $weight = [int]$count }
@@ -400,6 +402,11 @@ function Get-CAInvPolicyImpact {
                     if ([datetimeoffset]::TryParse([string]$raw, $invariant, $assumeUtc, [ref]$parsed)) { $when = $parsed.UtcDateTime }
                 }
                 if ($null -eq $when -or $when -lt $from) { continue }
+                # A condensed row can cover days outside this window; only its times inside count.
+                if ($null -ne $row.CAInvTimes) {
+                    $weight = 0
+                    foreach ($ticks in $row.CAInvTimes) { if ($ticks -ge $from.Ticks) { $weight++ } }
+                }
                 $interactiveCount += $weight
             }
             else { $nonInteractiveCount += $weight }

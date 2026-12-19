@@ -2,6 +2,134 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## 0.3.3
+
+The sign-in log is condensed while it is read, so it takes much less memory and time. Results are more often a fact (Passed, Failed or Skipped) and less often Investigate: where Microsoft Learn, Microsoft's Zero Trust Assessment or the CIS Microsoft 365 Foundations Benchmark decides, the check now follows it.
+
+**Expect different results after this update.** Your tenant did not change; the verdicts did. A check that cannot read its data now gives Skipped with the reason, not Investigate. Five checks change verdict the same way across the live tenants we compared with 0.3.1: `Evidence-04` now fails where it passed, `Govern-04` and `Identity-03` now fail where they gave Investigate, and `Foundation-12` and `Govern-01` now pass where they gave Investigate. Other checks change only in some tenants, depending on their configuration. Compare the report of this version with your previous one to see which checks changed in your tenant.
+
+- Validated with `Test-MtPack` (valid, `Low` risk), the local Pester regression suite, two independent reviews of the sign-in changes, and end-to-end runs against live tenants. On the tenants that ran both versions, the number of Investigate results dropped from 37 to 10.
+
+### Added
+
+- `docs/test-sources.md`: for every check, its purpose and the source that decides it (Microsoft best practice, then Zero Trust, then CIS).
+- `CAInventory.AcceptedFindings`: accept one object for one check with the date of your decision, as `TestId|object=yyyy-MM-dd`. Valid for 365 days, because CIS asks to review exceptions every year. The checks that read it, with the object:
+  - `Auth-09`, `Identity-02` and `Identity-04`: an account (user id or user principal name) whose name looks like a service or shared account.
+  - `Auth-18`: a federated domain.
+  - `Device-08`: a platform.
+  - `Foundation-12`: an excluded application (app id or name).
+  - `Govern-01`: an excluded user, group or role (id or name).
+  - `Identity-14`: a partner organization (tenant id).
+
+  An accepted object stays in the table and is marked. An entry with a wrong form, a future date or an old date does not count and is named in the result.
+- New check `Auth-20`: administrators are blocked from using self-service password reset (`allowedToUseSSPR` on the authorization policy, Microsoft Learn, Administrator reset policy differences). Zero Trust Assessment 21842 asks for the same setting. The check reads the same policy as `Identity-16`, so it needs no new permission. No CIS control covers this setting, and no ATT&CK technique is tagged.
+
+### Fixed
+
+- `Evidence-02` gave Investigate for the whole tenant when one sign-in had a Conditional Access value it did not know. It now reports the gaps that the other sign-ins prove, and names the unknown value. It also judges every sign-in on its own: an app with one evaluated sign-in used to hide other sign-ins that no policy evaluated.
+- `Evidence-02` no longer counts sign-ins to Windows itself as a coverage gap, because Conditional Access does not apply to them.
+- Every sign-in was kept with the result of every policy as separate objects, and a run was seen to use more than 30 GB. Identical sign-ins are now counted together while reading, only the fields the pack uses are kept, and equal values are stored once. With made-up sign-ins the checks and the Policy impact page were verified to give the same results as before this change. Memory still grows with the number of different sign-ins, about 3 KB each.
+- When the workspace in the Entra diagnostic settings was deleted or could not be read, the Policy impact page said that no workspace was selected. It now gives the real reason, and an `HTTP 404` from Azure is explained.
+- `Auth-05`, `Auth-06`, `Auth-07`, `Evidence-05` and `Evidence-06` were Skipped when the Entra diagnostic settings pointed to a workspace that was deleted. That workspace is now treated as absent, so the sign-in log from Graph is used and the result names the workspace that is gone.
+- `CAInventory.TargetPolicyInclude` or `CAInventory.TargetPolicyExclude` set to an empty text instead of a list gave an error. An empty text now means the setting is not set.
+- `Condition-10` no longer counts a block that another condition narrows. A policy that blocks only the device code flow, or only outside trusted locations, used to pass the check.
+- `Identity-05` counts only policies that include the synchronization account. Policies for guests or for other groups were listed as not excluding it.
+- `Device-04` no longer stops at a policy that excludes the Linux platform.
+
+### Changed
+
+- `Device-03` counts a Conditional Access policy as blocking a non-compliant device only when its target is Resources (formerly cloud apps). Before, a policy that targets an authentication context (for example Phish-resistant and SIF) or user actions also counted, so a non-compliant device could be reported as blocked by a policy that does not reach it. Basis: Microsoft Graph conditionalAccessApplications properties (includeApplications, includeAuthenticationContextClassReferences, includeUserActions), verified in GraphLens and Microsoft Learn.
+
+- `Device-02` judges only the platforms on which Intune manages a device. Before, a platform without any managed device (for example iOS or macOS in a Windows-only tenant) failed for having no compliance policy, although a policy there protects no device. A platform with managed devices and no assigned policy still fails. A platform without managed devices is not judged, and the table shows the managed devices per platform. The check is Skipped when Intune manages no device on these four platforms. This departs from ZT 24541 for a platform without devices: that test fails a tenant without a Windows policy even with no Windows device. Device-04 is unchanged and still fails a compliant-device policy on a platform without a compliance policy, because such a grant also blocks unmanaged devices.
+
+**All checks**
+
+- **Target policy set in every check.** `CAInventory.TargetPolicyInclude` and `CAInventory.TargetPolicyExclude` now decide which policies every check judges, not only the report pages. Include means only these, Exclude means all others, and report-only policies in the set count as On. Until now the checks measured the tenant as it is, and on the Rollout waves page Include did not leave out other policies that were On. `Foundation-11` and `Evidence-02` still use every policy, and `Foundation-06` shows the real states of the set. Without a target set nothing changes.
+
+- **Not measured is Skipped.** A check that could not read its data, or got incomplete data, gave Investigate. It is now Skipped with the reason, and with the missing permission when that is known (for example `Agreement.Read.All` for `Foundation-15`). An unexpected error in a check itself stays Investigate and says so.
+- **A failed read never hides a proven gap.** These checks keep a gap that the data proves as Failed when another item could not be read, and say how many items they could not check: `Auth-18`, `Auth-19`, `Condition-03`, `Device-04`, `Device-08`, `Device-11`, `Emergency-01`, `Emergency-03`, `Emergency-05`, `Emergency-07`, `Evidence-04`, `Foundation-05`, `Foundation-10`, `Foundation-14`, `Foundation-15`, `Foundation-17`, `Govern-01`, `Identity-03`, `Identity-05`, `Identity-06`, `Identity-07`, `Identity-08`, `Identity-10`, `Identity-11` and `Identity-19`.
+- **A target policy set is judged on its design.** A check that passes only because report-only policies count as On gave Investigate. It is now Passed, its first line starts with `By design`, and it names the policies to switch on. A check that passes because something is absent, such as `Condition-05` when no policy turns off resilience defaults, passes on the real states too and gets no such line. `Foundation-06` is Failed while a policy in the set is not on. A set that matches no policy, or holds only policies that are Off, gives Skipped instead of Investigate (`Foundation-06` is Failed; `Identity-07` judges all dynamic groups and is not skipped). An error in a check stays Investigate, also when the set matches no policy. `Device-09` and `Device-11` judge a policy the same in report-only and On.
+- **Coverage per user without emergency accounts in the settings.** `Auth-19`, `Condition-03`, `Condition-07`, `Device-12`, `Foundation-09`, `-16`, `-17`, `Identity-21`, `-22` and `-23` gave Investigate on every uncovered user. They now fail, unless every uncovered user holds a permanent Global Administrator assignment: such a user may be an emergency account, so then the result is Skipped.
+- **Data that Graph does not return** gives Skipped instead of Investigate in `Auth-01`, `Auth-13`, `Condition-10`, `Condition-11`, `Condition-12`, `Device-07`, `Device-09`, `Emergency-08`, `Evidence-01`, `Identity-07`, `Identity-09`, `Identity-17`, `Identity-18` and `Identity-19`.
+
+**Sign-in log**
+
+- Sign-ins from Graph are read as JSON and only new values are turned into objects. With 28,000 made-up sign-ins and 80 policies this took 5 seconds instead of 50 to 70, without the time Graph needs to answer.
+- The raw sign-ins shown below a finding are condensed: one row per group of identical sign-ins, with `signIns`, `firstSeen` and `lastSeen`, and without the sign-in `id` and unused fields such as the city.
+- After a successful read the sign-ins are kept for the whole Maester run (they were read again after 30 minutes, and kept for a next run within that time) and released after the report.
+
+**Authentication methods**
+
+- `Auth-03` fails unless Temporary Access Pass is on, targets all users and a code works only once. Zero Trust Assessment tests 21845 and 21846 decide.
+- `Auth-05`, `Auth-06` and `Auth-07` are Skipped, and name the value, when the pack does not know a method or sign-in value. `Auth-06` passes and lists enabled methods that nobody used, because no norm asks to turn one off. `Auth-07` fails on a method in use that no strength allows.
+- `Auth-08` passes a campaign managed by Microsoft (Microsoft Learn: Microsoft sets the method and the snoozes).
+- `Auth-10` fails on a member who is only in a nested group of a targeted group, because Microsoft Learn does not document how the campaign treats them.
+- `Auth-12` fails on an administrator without a phishing-resistant method. Users who are MFA-capable but not registered are listed and no longer give Investigate.
+- `Auth-18` fails on a federated domain that does not reject MFA claims from the federation partner (Microsoft Learn, Migrate from federation to cloud authentication), unless you accepted the domain. It still judges the other domains when one cannot be read.
+
+**Conditional Access**
+
+- `Condition-01`: a trusted IP location is never a gap, and a policy on `AllTrusted` counts as a user of every trusted IP location. Microsoft Learn: ID Protection uses trusted locations without a policy. Zero Trust Assessment test 21865 and CIS 5.2.2.14 ask for a trusted location. An untrusted IP, country or other named location that no policy uses fails.
+- `Condition-02` passes only when a policy that is on blocks all users and all resources by location (CIS 5.2.2.15, Level 2), and fails otherwise. A policy that excludes the Office 365 suite does not count, because that also excludes Exchange Online, SharePoint Online and Teams. When a counted policy excludes single applications, the result says so and points to `Foundation-12`. `Condition-07` and `Device-12` do the same.
+- `Condition-03` judges every administrator: a sign-in frequency of at most 4 hours, or 24 hours without Entra ID P2 (Zero Trust Assessment test 21825, CIS 5.2.2.4), in a policy that is on, covers all resources and is not narrowed. Fails without any session control too.
+- `Condition-04` needs token protection for Exchange Online, SharePoint Online and Teams together (Zero Trust Assessment test 21941, CIS 5.2.2.16), also when spread over several policies. A policy that includes Office 365 counts for the three apps, and one that excludes Office 365 for none of them.
+- `Condition-05` passes with a note when only report-only or off policies disable resilience defaults.
+- `Condition-06` fails when a policy that is on turns off Continuous Access Evaluation. Strict location enforcement passes, with a note. A mode the pack does not know is Skipped.
+- `Condition-08` passes when every policy that uses the retired approved client app control also accepts an app protection policy (OR), and fails otherwise.
+- `Condition-10` fails on a successful legacy sign-in after the last change of the blocking policy, and passes with a note on older ones. The date is the last change, not the moment the policy started to block, so sign-ins before it may have got past an earlier version. A policy counts for a legacy client type only when it applies to all resources without an excluded application (Microsoft's template). For Exchange ActiveSync a policy for Exchange Online also counts, because Microsoft Learn says it should be the only app. A block for only part of the resources is listed as such and fails.
+
+**Devices**
+
+- `Device-03` fails when a noncompliant device that was used in the last 30 days is on a platform where a policy requires a compliant device. The grace period does not count. There is no norm for this line; it is our own choice.
+- `Device-06` fails when the compliance validity period is longer than 30 days, the Microsoft default.
+- `Device-07` passes only when an enabled policy on the register or join devices user action requires MFA for every enabled user (Microsoft Learn, Require multifactor authentication for device registration: all users, emergency accounts excluded), the legacy setting is off and the limit is 10 devices or fewer (Microsoft Learn, Manage device identities; Zero Trust Assessment tests 21872 and 21837). A policy that covers only some users, or only part of the sign-ins, fails.
+- `Device-08` follows CIS 4.2: the default restriction blocks personal devices on every platform. One blocked platform used to be enough.
+- `Device-09` passes and lists app protection policies that are not assigned or have no apps, because they block nobody. A Conditional Access policy counts as requiring app protection only when the user cannot meet the grant another way (operator AND, or app protection is the only control). It fails only when no assigned app protection policy has deployed apps.
+- `Device-11` looks up the active holders of a targeted role. A policy that still accepts an approved client app passes and is named. Disabled accounts are not counted as target, Linux is a known platform, and a platform that cannot be read in one policy no longer hides a gap in another. A user without a license is no longer reported as a missing property.
+
+**Emergency access**
+
+- `Emergency-01` fails when a configured emergency account does not exist in the tenant, and names it. The other checks no longer stop on such an account: they use the accounts that exist. It fails without configured accounts when fewer than two users can be one, and is Skipped otherwise. It passes when two configured accounts are in order, and lists other Global Administrators.
+- `Emergency-02` fails on an account that is disabled or has no permanent Global Administrator assignment (Microsoft asks for an active permanent assignment, CIS 1.1.2 for accounts that are not disabled).
+- `Emergency-03` resolves excluded roles and groups, and fails on an account that is not excluded. An account that a policy excludes directly is excluded, also when a group of that policy cannot be read; `Foundation-10` does the same.
+- `Emergency-04` fails when an account is not directly excluded and the campaign targets it directly or through a nested group.
+- `Emergency-06`: a confirmation is valid for 90 days instead of 365, because Microsoft asks for a test at least every 90 days.
+- `Emergency-07` fails on an account with no phishing-resistant method that is turned on, and on a certificate when the tenant treats certificates as single-factor. It passes and notes when accounts share the same methods. Whether the tenant treats certificates as multifactor is looked up. A passkey on Windows counts only while the Passkey (FIDO2) method is on (Microsoft Learn, Enable Microsoft Entra passkey on Windows); Windows Hello for Business does not depend on it.
+
+**Evidence**
+
+- `Evidence-04` checks the 15 log categories of Microsoft's Zero Trust Assessment (test 21860), with any destination, and fails on a category that goes nowhere or a workspace that no longer exists. Several workspaces are fine.
+
+**Foundation**
+
+- `Foundation-01` fails when no Entra ID P1 is found, or a policy needs a license the tenant does not have (P2 for risk, Intune Plan 1 for a compliant device or app protection).
+- `Foundation-09` also fails when the MFA baseline excludes an application, directly or by filter (Microsoft Learn, CIS 5.2.2.2; Zero Trust Assessment test 35001 excludes Azure Rights Management Services, which still counts here). A policy with MFA as one alternative among other controls (operator OR) is not a baseline. A name that cannot be looked up no longer stops the result; the app id is shown.
+- `Foundation-10` fails when an emergency account is not excluded from a Microsoft-managed policy that is on (enabled), and resolves excluded roles. A gap in a Microsoft-managed policy that is in report-only is named in the result and the table but does not fail, because Microsoft can switch it on.
+- `Foundation-11` passes from 192 policies with a note that room is running out, and fails at the limit of 240.
+- `Foundation-12` judges each excluded application: allowed in a policy that blocks everything else, covered by another policy that is on, or a gap. Office 365 and Microsoft Admin Portals count as apps, and a policy for Office 365 covers Exchange Online, SharePoint Online and Teams. Excluding the Device Registration Service from a policy that blocks device code flow is by design (Microsoft Learn). The MFA baseline for all users fails with an excluded application (CIS 5.2.2.2), unless another policy that is on is itself a complete baseline for the same users: all users, all resources, no app exclusion and no narrowing condition.
+- `Foundation-14` names an excluded app that does not exist in the tenant instead of skipping the check.
+- `Foundation-15` only needs a list that a policy refers to.
+
+**Governance**
+
+- `Govern-01` fails on an excluded user, group or role that nothing accounts for. Emergency accounts, the Directory Synchronization Accounts role and its holders, a group that no longer exists, groups in an active access review that covers everyone in them, and accepted objects are accounted for. Guest and external user types are listed, not judged.
+- `Govern-04` runs the checks related to a Microsoft change and fails only when one of them fails.
+
+**Identity**
+
+- `Identity-03` fails on every member who cannot do MFA (CIS 5.2.3.4) and resolves excluded roles.
+- `Identity-05` judges policies that target applications (not only authentication contexts or user actions), resolves excluded groups and roles, and is Skipped when only applications (service principals) hold the role.
+- `Identity-06` fails on an excluded group without an owner. Groups synced from on-premises and groups managed in Exchange have no owners in Graph, so they are listed and never a gap.
+- `Identity-07` also fails on a dynamic group that a policy uses and whose last processing failed.
+- `Identity-08` fails on a group that is not protected, and accepts a restricted management administrative unit.
+- `Identity-09` passes on two to four Global Administrators and fails on one and on five or more (Microsoft Learn: fewer than five; CIS 1.1.3: two to four). A group that cannot be read gives Skipped below five users, because it may add people, and a note above that.
+- `Identity-10` allows emergency accounts and the synchronization account in an exclusion group and fails on any other holder of a directory role.
+- `Identity-11` also requires approval with an approver for Global Administrator (Zero Trust Assessment test 21817, CIS 5.3.4). A policy with MFA and another control (operator OR) does not enforce the authentication context.
+- `Identity-16` fails when guests have the same access as members or the Limited level. Zero Trust Assessment test 21792 asks for Restricted; CIS 5.1.6.2 also accepts Limited, and Zero Trust comes first.
+- `Identity-18` fails on a service principal with an active risk (Zero Trust Assessment test 21862).
+- `Identity-19` is now High and fails when a user who is not an emergency account has a permanent Global Administrator assignment (Microsoft Learn, PIM deployment plan; Zero Trust Assessment test 21815; CIS 5.3.1). A user who holds the role through a group is listed and never fails, because PIM for Groups can make that membership temporary.
+- `Identity-20` no longer counts trust for MFA or hybrid joined devices as a way in for guests: the policy asks for a compliant device. It fails when no partner or default setting accepts compliant devices.
+
 ## 0.3.1
 
 Checks that pass only when the result is true. The coverage checks now judge every user instead of one all-users policy, and several checks that passed too easily now test what they say.

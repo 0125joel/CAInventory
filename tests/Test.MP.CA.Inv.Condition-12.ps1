@@ -15,7 +15,7 @@ function Test-MpCAInvCondition12 {
         $signaling = [string](Get-CAInvProperty $settings[0] 'signalingStatus' '')
         $locationName = @($compliant | ForEach-Object { [string]$_.displayName }) -join ', '
         if ($settings.Count -eq 0 -or -not $signaling) {
-            return Complete-CAInvTest -Investigate -Summary 'A compliant network location exists, but Global Secure Access did not return its Conditional Access signaling setting.' -Table @([pscustomobject]@{ Setting = 'Compliant network location'; Value = $locationName; Wanted = 'Exists' }, [pscustomobject]@{ Setting = 'Conditional Access signaling'; Value = 'Not returned'; Wanted = 'Enabled' }) -Expected 'The Global Secure Access Conditional Access signaling setting can be read and is enabled.'
+            return Complete-CAInvTest -Skipped -SkipReason 'Setting not returned' -Summary 'A compliant network location exists, but Global Secure Access did not return its Conditional Access signaling setting.' -Table @([pscustomobject]@{ Setting = 'Compliant network location'; Value = $locationName; Wanted = 'Exists' }, [pscustomobject]@{ Setting = 'Conditional Access signaling'; Value = 'Not returned'; Wanted = 'Enabled' })
         }
         $table = @([pscustomobject]@{ Setting = 'Compliant network location'; Value = $locationName; Wanted = 'Exists' }, [pscustomobject]@{ Setting = 'Conditional Access signaling'; Value = $signaling; Wanted = 'Enabled' })
         if ($signaling -eq 'disabled') {
@@ -41,7 +41,7 @@ function Test-MpCAInvCondition12 {
                 else { "$(Format-CAInvCount $usage.Count 'enabled policy' 'enabled policies') $(if ($usage.Count -eq 1) { 'uses' } else { 'use' }) the compliant network location." }
             return Complete-CAInvTest -Passed $true -Summary "Global Secure Access signaling for Conditional Access is enabled. $context" -Table @($table + $usage) -Evidence $settings
         }
-        Complete-CAInvTest -Investigate -Summary "Global Secure Access signaling for Conditional Access is $signaling, which this check does not recognise. Check the setting in Global Secure Access." -Table $table -Expected 'Conditional Access signaling is enabled in Global Secure Access whenever a policy uses the compliant network location.' -Evidence $settings
+        Complete-CAInvTest -Skipped -SkipReason 'Unknown setting value' -Summary "Global Secure Access signaling for Conditional Access is $signaling, which this check does not recognise. Check the setting in Global Secure Access." -Table $table -Evidence $settings
     }
     catch { Complete-CAInvTest -Investigate -Summary "Global Secure Access could not be assessed: $($_.Exception.Message)" }
 }

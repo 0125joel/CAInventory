@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity23 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-23',Title='Authentication strength without SMS or voice for Entra-backed external users',Product='entra',Feature='conditional-access',Area='external-access',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre=('T1078.004','T1111'),Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strength-external-users',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-23',Title='Authentication strength without SMS or voice for Entra-backed external users',Product='entra',Feature='conditional-access',Area='external-access',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='T1111',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strength-external-users',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -108,8 +108,8 @@ function Test-MpCAInvIdentity23 {
         $summary = "Not every B2B collaboration member, B2B direct connect, local guest and service provider user has to use an authentication strength without SMS or voice. $($parts -join ' ')$noteText"
         $affected = @(@($used) + @($qualifying) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
         $evidence = if ($userCoverage.Evidence.Count -gt 0) { $userCoverage.Evidence } else { $affected }
-        if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Investigate') {
-            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -MaxRows 60 -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
+        if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Skipped') {
+            return Complete-CAInvTest -Skipped -Summary "Coverage could not be fully measured. $($parts -join ' ')" -Table $rows -MaxRows 60 -Evidence $evidence
         }
         Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -MaxRows 60 -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
     }

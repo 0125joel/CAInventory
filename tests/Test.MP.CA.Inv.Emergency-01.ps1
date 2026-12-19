@@ -4,7 +4,16 @@ function Test-MpCAInvEmergency01 {
     [OutputType([bool])]
     param()
     try {
-        $accounts = @(Read-CAInvEmergencyAccount)
+        $found = Resolve-CAInvEmergencyAccount
+        $accounts = @($found.Accounts)
+        if ($found.Missing.Count -gt 0) {
+            $rows = @(
+                @($found.Missing | ForEach-Object { [pscustomobject]@{ Account = $_; Status = 'Configured, but does not exist in this tenant' } })
+                @($accounts | ForEach-Object { [pscustomobject]@{ Account = $_.userPrincipalName; Status = 'Configured emergency account' } })
+            )
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $found.Missing.Count 'configured emergency account') $(if ($found.Missing.Count -eq 1) { 'does' } else { 'do' }) not exist in this tenant: $($found.Missing -join ', '). $(Format-CAInvCount $accounts.Count 'configured account') $(if ($accounts.Count -eq 1) { 'does' } else { 'do' }) exist.$(if ($found.ReadError) { Format-CAInvUnreadNote -Reasons $found.ReadError.Exception.Message -Singular 'configured account' }) The other checks use only the accounts that exist." -Table $rows -Expected 'Every account in CAInventory.EmergencyAccountId and CAInventory.EmergencyAccountUpn exists in this tenant, and there are at least two.' -Evidence $rows
+        }
+        if ($found.ReadError) { throw $found.ReadError }
         $roles = @(Read-CAInvIdentityRole)
         $ga = @($roles | Where-Object { $_.roleTemplate -eq '62e90394-69f5-4237-9190-012177145e10' -or $_.roleName -eq 'Global Administrator' })
         $permanentIds = @(Get-CAInvPermanentGlobalAdminId -Roles $roles)
@@ -16,7 +25,12 @@ function Test-MpCAInvEmergency01 {
                 else { "$(Format-CAInvCount $labels.Count 'user') $(if ($labels.Count -eq 1) { 'holds' } else { 'hold' }) a permanent Global Administrator assignment: $((@($labels | Select-Object -First 5)) -join '; ')$(if ($labels.Count -gt 5) { " and $($labels.Count - 5) more" })." }
             $rows = @($labels | ForEach-Object { [pscustomobject]@{ Account = $_; Role = 'Global Administrator (permanent)' } })
             $affected = @($permanentUserIds | ForEach-Object { [pscustomobject]@{ id = $_; displayName = $names[$_] } })
-            return Complete-CAInvTest -Investigate -Summary "No emergency accounts are configured, so none can be counted. $found Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." -Table $rows -Expected 'At least two cloud-only emergency accounts are named in CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.' -AffectedObjects $affected -AffectedObjectType Users -Evidence @($ga | Where-Object { $_.principalId -in $permanentUserIds })
+            # Fewer than two possible accounts proves there are no two emergency accounts. Two or more proves nothing.
+            $possible = @(Read-CAInvIdentityUser | Where-Object { $_.id -in $permanentUserIds -and $_.onPremisesSyncEnabled -ne $true -and $_.accountEnabled -ne $false }).Count
+            if ($possible -ge 2) {
+                return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "No emergency accounts are configured, so none can be counted. $found Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." -Table $rows
+            }
+            return Complete-CAInvTest -Passed $false -Summary "No emergency accounts are configured, and $(if ($possible -eq 0) { 'no enabled, cloud-only user holds' } else { 'only one enabled, cloud-only user holds' }) a permanent Global Administrator assignment, so there are no two emergency accounts as Microsoft describes them. $found Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." -Table $rows -Expected 'At least two cloud-only emergency accounts are named in CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.' -AffectedObjects $affected -AffectedObjectType Users -Evidence @($ga | Where-Object { $_.principalId -in $permanentUserIds })
         }
         $timeBound = @($ga | Where-Object { $_.assignmentType -eq 'Assigned' -and -not [string]::IsNullOrEmpty([string]$_.endDateTime) })
         $users = @(Read-CAInvIdentityUser)
@@ -42,7 +56,7 @@ function Test-MpCAInvEmergency01 {
         }
         if ($shortlist.Count -gt 0 -or $expiringCandidates.Count -gt 0) {
             $other = @($shortlist + $expiringCandidates | Sort-Object id -Unique).Count
-            return Complete-CAInvTest -Investigate -Summary "$count emergency accounts are configured. $(Format-CAInvCount $other 'other cloud-only account') $(if ($other -eq 1) { 'holds' } else { 'hold' }) Global Administrator and $(if ($other -eq 1) { 'might be an emergency, regular admin or service account' } else { 'might be emergency, regular admin or service accounts' })." -Table $rows -Expected 'Each cloud-only Global Administrator listed is either added to the emergency account settings or confirmed as a regular admin or service account. A Global Administrator assignment of an emergency account does not expire.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            return Complete-CAInvTest -Passed $true -Summary "$count emergency accounts are configured and exist in the tenant. $(Format-CAInvCount $other 'other cloud-only account') $(if ($other -eq 1) { 'holds' } else { 'hold' }) Global Administrator; add $(if ($other -eq 1) { 'it' } else { 'one' }) to the settings if it is an emergency account too." -Table $rows -Evidence $evidence
         }
         Complete-CAInvTest -Passed $true -Summary "$count emergency accounts are configured and exist in the tenant." -Table $rows -Evidence $evidence
     }

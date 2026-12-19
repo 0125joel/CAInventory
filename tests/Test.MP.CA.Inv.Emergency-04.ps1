@@ -48,7 +48,7 @@ function Test-MpCAInvEmergency04 {
         $review = @($evidence | Where-Object Review -eq $true)
         if ($review.Count -gt 0) {
             $campaignScope = if ($microsoftManaged) { ' The campaign is Microsoft-managed, so Microsoft decides whom it targets; this check treats every user as in scope.' } else { '' }
-            return Complete-CAInvTest -Investigate -Summary "$($review.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') can be asked by the registration campaign to register a method, because $(if ($review.Count -eq 1) { 'it is' } else { 'they are' }) targeted and not directly excluded.$campaignScope" -Table $rows -Expected 'The registration campaign is off, or every emergency account is excluded from it directly (as a user or through a group the campaign excludes).' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            return Complete-CAInvTest -Passed $false -Summary "$($review.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') can be asked by the registration campaign to register a method, because $(if ($review.Count -eq 1) { 'it is' } else { 'they are' }) targeted and not directly excluded.$campaignScope" -Table $rows -Expected 'The registration campaign is off, or every emergency account is excluded from it directly (as a user or as a direct member of an excluded group).' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
         Complete-CAInvTest -Passed $true -Summary "Every emergency account is directly excluded from the registration campaign or not targeted by it." -Table $rows -Evidence $evidence
     }

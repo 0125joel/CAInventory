@@ -50,7 +50,7 @@ function Test-MpCAInvCondition07 {
         }
         $transfer = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_ -IgnoreAuthenticationFlows) -and (Test-CAInvPolicyBlocks $_) -and (Get-TransferMethod $_) -contains 'authenticationTransfer' })
         $transferNote = if ($transfer.Count -gt 0) { "$(Format-CAInvCount $transfer.Count 'policy' 'policies') also $(if ($transfer.Count -eq 1) { 'blocks' } else { 'block' }) authentication transfer." } else { 'Authentication transfer is not blocked, which is fine unless you want to stop users moving a session to a mobile device.' }
-        Complete-CAInvTest -Passed $true -Summary "Device code flow is blocked for every user on all resources, through $(Format-CAInvCount $qualifying.Count 'policy' 'policies'). $transferNote$($coverage.Note)" -Table $(if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | ForEach-Object { Get-FlowRow $_ }) }) -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
+        Complete-CAInvTest -Passed $true -Summary "Device code flow is blocked for every user on all resources, through $(Format-CAInvCount $qualifying.Count 'policy' 'policies'). $transferNote$($coverage.Note)$(Get-CAInvExcludedApplicationNote -Policies $qualifying -IgnoreApplication '01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9')" -Table $(if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | ForEach-Object { Get-FlowRow $_ }) }) -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
     }
     catch { Complete-CAInvTest -Investigate -Summary "Authentication flows could not be read: $($_.Exception.Message)" }
 }

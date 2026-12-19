@@ -18,9 +18,18 @@ function Read-CAInvArm {
     if ($Path -match '[?#]' -or $Path.StartsWith('//') -or $Path -match '(^|/)\.\.(/|$)') {
         throw 'ARM paths must be relative resource paths without a query or fragment.'
     }
-    $response = Invoke-AzRestMethod -Method GET -Path "${Path}?api-version=$ApiVersion" -ErrorAction Stop
+    try { $response = Invoke-AzRestMethod -Method GET -Path "${Path}?api-version=$ApiVersion" -ErrorAction Stop }
+    catch { throw (ConvertTo-CAInvReadError -ErrorRecord $_) }
     if ($null -eq $response -or $response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
-        throw "ARM could not read '$Path': HTTP $(Get-CAInvProperty $response 'StatusCode')."
+        $status = Get-CAInvProperty $response 'StatusCode'
+        $hint = if ($status -eq 404) { ' It was deleted or moved, or this account has no access to it.' } else { '' }
+        $code = try { [string](Get-CAInvProperty ($response.Content | ConvertFrom-Json -ErrorAction Stop) 'error.code' '') } catch { '' }
+        $failure = [System.InvalidOperationException]::new("ARM could not read '$Path': HTTP $status.$hint")
+        $failure.Data['CAInvRead'] = $true
+        # Azure answers these two only to an account that may look there; without access it answers 403 or
+        # SubscriptionNotFound. So only these prove that the resource is gone.
+        $failure.Data['CAInvArmGone'] = $status -eq 404 -and $code -in @('ResourceNotFound', 'ResourceGroupNotFound')
+        throw $failure
     }
     if ([string]::IsNullOrWhiteSpace($response.Content)) { throw "ARM returned no content for '$Path'." }
     $result = $response.Content | ConvertFrom-Json -Depth 50 -ErrorAction Stop

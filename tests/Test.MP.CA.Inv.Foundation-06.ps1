@@ -9,6 +9,15 @@ function Test-MpCAInvFoundation06 {
         $on = @($rows | Where-Object State -eq 'On').Count
         $reportOnly = @($rows | Where-Object State -eq 'Report-only').Count
         $off = @($rows | Where-Object State -eq 'Off').Count
+        $target = Get-CAInvTargetPolicySetting
+        if (($target.Include.Count + $target.Exclude.Count) -gt 0) {
+            # The other checks judge the design of the target set; this one says whether it protects anyone yet.
+            $notOn = @($policies | Where-Object { [string](Get-CAInvProperty $_ 'state' '') -ne 'enabled' })
+            if ($notOn.Count -gt 0) {
+                $first = @($rows | Sort-Object @{ Expression = { $_.State -eq 'On' } }, Policy)
+                return Complete-CAInvTest -Passed $false -Summary "$($notOn.Count) of $(Format-CAInvCount $policies.Count 'policy' 'policies') in your target set $(if ($notOn.Count -eq 1) { 'is' } else { 'are' }) not on: $on on, $reportOnly in report-only and $off off. Only policies that are on protect sign-ins." -Table $first -MaxRows 60 -Expected 'Every policy in your target set is on.' -AffectedObjects $notOn -AffectedObjectType ConditionalAccess -Evidence $policies
+            }
+        }
         Complete-CAInvTest -Passed $true -Summary "You have $(Format-CAInvCount $policies.Count 'Conditional Access policy' 'Conditional Access policies'): $on on, $reportOnly in report-only and $off off. Only policies that are on protect sign-ins." -Table $rows -MaxRows 60 -AffectedObjects $policies -AffectedObjectType ConditionalAccess -Evidence $policies
     }
     catch { Complete-CAInvTest -Investigate -Summary "CA policy inventory unavailable: $($_.Exception.Message)" }
