@@ -37,6 +37,8 @@ A check now passes only when it tested something. **Expect different results aft
 - `Foundation-06` without a target set is an inventory: Skipped with the reason "Inventory, not a control." With a target set it passes when every policy in the set is on, and fails when none matches the set.
 - `Foundation-10` recognizes a Microsoft-managed policy only by the `Microsoft-managed:` name prefix. Policies named like Baseline security mode policies no longer count, because an administrator creates those and Microsoft does not switch them on.
 - `Govern-04` gives Investigate when `config/lifecycle-dates.json` has no review date (`reviewedOn`) or one older than 180 days, because newer Microsoft dates may be missing. A related check that failed still fails the check.
+- `Device-11` decides per user whether a policy's guest or external user exclusion leaves a user out, so it no longer gives Investigate for guests the policy excludes. It gives Investigate only when the exclusion names specific external tenants.
+- `Condition-09` and `Condition-10` say whether the non-interactive sign-ins came from Log Analytics or from Graph, and why Log Analytics was not used. Graph is much slower in a large tenant; connect Azure so the pack can use the workspace.
 
 ## 0.3.3
 

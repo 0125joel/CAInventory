@@ -7,6 +7,8 @@ Counts observed sign-ins with a legacy client (IMAP, POP, SMTP, MAPI, ActiveSync
 - **Failed:** At least one successful interactive or non-interactive sign-in used a known legacy client (unknown client types are excluded).
 - **Skipped:** No interactive sign-in data was returned; legacy usage cannot be assessed. Also when data cannot be read. Also when no legacy use was seen in the interactive sign-ins, but the non-interactive sign-ins could not be read.
 
+The result says whether the non-interactive sign-ins came from Log Analytics or from Graph, and why Log Analytics was not used. Graph is much slower for a large tenant; connect Azure (Connect-Maester -Service Graph, Azure) so the pack can use the workspace.
+
 **Needs:** Graph `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90) for interactive sign-ins; non-interactive sign-ins from Log Analytics, or from Graph when the workspace cannot be used, filtered by `CAInventory.ImpactLookbackDays` (default 14, 1 to 30); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
 **Not proven:** not observing legacy sign-ins is not proof of non-use or complete retention: a Passed result only covers the sign-ins that were returned. The non-interactive window is shorter than the interactive one, so older non-interactive use is not covered. Unknown client types are not counted as legacy.

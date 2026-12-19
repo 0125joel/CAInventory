@@ -37,7 +37,7 @@ function Test-MpCAInvDevice11 {
             return Complete-CAInvTest -Skipped -SkipReason 'No policy requires app protection' -Summary 'No policy that is on or in report-only requires app protection, so there is no audience to compare.'
         }
 
-        $tenantUsers = @(Read-CAInvGraph 'users?$select=id,userPrincipalName,userType,assignedLicenses,accountEnabled')
+        $tenantUsers = @(Read-CAInvGraph 'users?$select=id,userPrincipalName,userType,assignedLicenses,accountEnabled,externalUserState,creationType')
         if (@($tenantUsers | Where-Object { (Get-CAInvProperty $_ 'accountEnabled') -ne $false }).Count -eq 0) { throw 'The tenant user population could not be established.' }
         $ios = @(Get-CAInvAppProtectionTargets -CollectionUri 'deviceAppManagement/iosManagedAppProtections')
         $android = @(Get-CAInvAppProtectionTargets -CollectionUri 'deviceAppManagement/androidManagedAppProtections')
@@ -92,8 +92,8 @@ function Test-MpCAInvDevice11 {
                     foreach ($userId in @($coverage.Uncovered | Select-Object -First 10)) { $uncoveredIds.Add([string]$userId) }
                 }
                 elseif ($coverage.GuestAmbiguousCount -gt 0) {
-                    $uncertain.Add("$label has $($coverage.GuestAmbiguousCount) uncovered user(s) that the guest/external-user exclusion may remove; userType alone cannot decide that.")
-                    $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Needs review'; 'In scope'=$coverage.TargetCount; 'Not covered'=$coverage.GuestAmbiguousCount; Detail='These users may be guests that the policy excludes; the user type alone cannot tell.' })
+                    $uncertain.Add("$label has $($coverage.GuestAmbiguousCount) uncovered external user(s) whose home tenant decides whether the policy excludes them; the home tenant is not read.")
+                    $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Needs review'; 'In scope'=$coverage.TargetCount; 'Not covered'=$coverage.GuestAmbiguousCount; Detail='These external users are excluded only if their home tenant is in the excluded list; the home tenant is not read.' })
                 }
                 else { $checked.Add($label) }
             }

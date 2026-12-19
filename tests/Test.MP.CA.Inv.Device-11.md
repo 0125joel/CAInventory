@@ -6,11 +6,13 @@ Compares per platform who falls under a CA policy that enforces app protection w
 - **Passed:** every non-disabled CA policy that requires app protection has its measured target users inside an assigned app protection policy on each iOS and Android platform in scope. A policy that accepts an approved client app instead also needs that coverage.
 - **Failed:** a combination has uncovered target users or no assigned protection. This includes a policy that accepts an approved client app instead, when its users are uncovered or no app protection policy is assigned for the platform. A policy and platform that could not be read does not hide this; the result says how many were not checked.
 - **Skipped:** the Intune Plan 1 capability was not detected, no policy is on or in report-only that requires app protection, or the policies requiring app protection only target platforms other than iOS and Android. Also when data cannot be read for a policy and platform and no other one fails.
-- **Investigate:** uncovered users may be guests that the policy excludes, which the user type alone cannot tell.
+- **Investigate:** uncovered external users when the policy excludes guests only for a list of external tenants, because their home tenant decides and is not read.
+
+A user whose guest type the policy excludes (internal guest, B2B collaboration guest or member) is left out, as Conditional Access does.
 
 **Needs:** Graph `subscribedSkus`, `identity/conditionalAccess/policies`, `users` (with `accountEnabled`), `groups/{id}/transitiveMembers`, active role assignments for targeted roles, and the iOS and Android `managedAppProtections` with assignments; `CAInventory.TenantId` (optional).
 
-**Not proven:** nested group interpretation and collection completeness remain limitations. Whether an approved client app gives the same protection as app protection is not checked. Whether a disabled account is enabled again later is not judged.
+**Not proven:** nested group interpretation and collection completeness remain limitations. Whether an approved client app gives the same protection as app protection is not checked. Whether a disabled account is enabled again later is not judged. B2B direct connect users and service providers have no user object, so they are not counted.
 
 <!--- Results --->
 %TestResult%
