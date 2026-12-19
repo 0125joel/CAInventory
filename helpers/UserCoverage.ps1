@@ -422,7 +422,8 @@ function Get-CAInvUserCoverage {
     $unknownItems = @($open | Where-Object Status -eq 'Unknown')
     $allowed = @($open | Where-Object { $_.Status -in @('Emergency', 'Sync') })
     $total = $Users.Count
-    $count = "$covered of $(Format-CAInvCount $total 'user') $(if ($covered -eq 1) { 'is' } else { 'are' }) covered."
+    $count = if ($total -eq 0) { 'No users are in scope, so no user was tested against the policy.' }
+        else { "$covered of $(Format-CAInvCount $total 'user') $(if ($covered -eq 1) { 'is' } else { 'are' }) covered." }
     $names = Format-CAInvNameList -Names @($uncovered | Sort-Object { Format-CAInvUserName $_.User } | ForEach-Object { Format-CAInvUserName $_.User })
     $parts = [System.Collections.Generic.List[string]]::new()
     $parts.Add($count)
@@ -451,7 +452,7 @@ function Get-CAInvUserCoverage {
     # Only a read that failed, or a home tenant that cannot be read, stands between these users and a verdict: not measured, so Skipped.
     $proven = @($uncovered | Where-Object { $emergencyConfigured -or $_.Id -notin $candidates })
     $verdict = if ($proven.Count -gt 0) { 'Failed' }
-        elseif ($uncovered.Count -gt 0 -or $unknownItems.Count -gt 0) { 'Skipped' }
+        elseif ($uncovered.Count -gt 0 -or $unknownItems.Count -gt 0 -or $total -eq 0) { 'Skipped' }
         else { 'Passed' }
     $goneText = if ($gone.Count -gt 0) { " $(Format-CAInvCount $gone.Count 'group') that a policy uses no longer $(if ($gone.Count -eq 1) { 'exists' } else { 'exist' }) and $(if ($gone.Count -eq 1) { 'includes or excludes' } else { 'include or exclude' }) nobody (see MP.CA.Inv.Foundation-05)." } else { '' }
     $note = if ($verdict -ne 'Passed') { '' } else {
@@ -487,6 +488,10 @@ function Complete-CAInvUserCoverage {
     )
     $summary = "$Lead $($Coverage.Summary)"
     $policies = @($AffectedObjects | Where-Object { $_ })
+    if ($Coverage.Total -eq 0) {
+        # Nobody to test: not measured, so Skipped. The summary keeps what the caller added, such as roles that could not be read.
+        return Complete-CAInvTest -Skipped -Summary $Coverage.Summary -Evidence $Coverage.Evidence
+    }
     if ($Coverage.Verdict -eq 'Skipped') {
         # The lead states a gap, which nothing proved here.
         return Complete-CAInvTest -Skipped -Summary "Coverage could not be fully measured. $($Coverage.Summary)" -Table $Coverage.Rows -MaxRows 60 -Evidence $Coverage.Evidence

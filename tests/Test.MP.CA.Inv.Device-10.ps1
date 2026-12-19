@@ -54,13 +54,7 @@ function Test-MpCAInvDevice10 {
         } })
         $connectorRows = @($described | ForEach-Object { [pscustomobject]@{ Connector = $_.Name; State = $_.StateText; 'Last heartbeat' = $_.Heartbeat } })
 
-        if ($usesThreatProtection.Count -eq 0) {
-            $enabled = @($described | Where-Object State -eq 'enabled')
-            if ($enabled.Count -gt 0) {
-                return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $enabled.Count 'mobile threat defense connector') $(if ($enabled.Count -eq 1) { 'is' } else { 'are' }) enabled. No assigned compliance policy requires a device threat level yet.$unassignedNote" -Table $connectorRows -Evidence $evidence
-            }
-            return Complete-CAInvTest -Skipped -Summary "No assigned compliance policy requires a device threat level, so no mobile threat defense connector is needed.$unassignedNote$(if ($described.Count -gt 0) { " $(Format-CAInvCount $described.Count 'connector') $(if ($described.Count -eq 1) { 'exists' } else { 'exist' }), but none is enabled." })" -Table $connectorRows -Evidence $evidence
-        }
+        if ($usesThreatProtection.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a threat level' -Summary "No assigned compliance policy requires a device threat level, so no mobile threat defense connector is tested here. A connector can also feed app protection policies, which this check does not read. Connectors: $connectorText.$unassignedNote" -Table $connectorRows -Evidence $evidence }
 
         $rows = @(foreach ($policy in $usesThreatProtection) {
             $platform = Get-Device10Platform $policy

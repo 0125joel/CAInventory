@@ -37,9 +37,12 @@ function Test-MpCAInvIdentity04 {
             }
             if ($proven) { $user } elseif ($userUnread) { $unread.Add($userUnread) }
         })
+        # Package 5 (decision 2026-12-19): a name pattern never proves that no such account is in scope; a person must confirm it.
         if ($candidates.Count -eq 0) {
             if ($unread.Count -gt 0) { throw $unread[0] }
-            return Complete-CAInvTest -Passed $true -Summary 'No account whose name looks like a service or shared account falls in scope of an all-users policy.'
+            $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Identity-04'
+            if ($confirmation.Valid) { return Complete-CAInvTest -Passed $true -Summary "No account whose name looks like a service or shared account falls in scope of an all-users policy, and a person confirmed on $($confirmation.Date) that no such account is in scope. The confirmation is valid until $($confirmation.Expires)." }
+            return Complete-CAInvTest -Investigate -Summary "No account whose name looks like a service or shared account falls in scope of an all-users policy. A name does not prove that no such account is in scope. Confirm it.$($confirmation.Note)" -Expected 'A person confirmed that no service or shared account is in scope of an all-users policy, recorded in CAInventory.ManualConfirmations.'
         }
         $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Identity-04'
         $activity = Get-CAInvIdentityActivity -Users $candidates

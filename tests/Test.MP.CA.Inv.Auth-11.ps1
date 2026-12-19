@@ -18,7 +18,7 @@ function Test-MpCAInvAuth11 {
             [pscustomobject]@{ Measure = 'Need review'; Users = $review }
         )
         $summary = "Of $(Format-CAInvCount $users.Count 'user'), $mfa registered for MFA and $phish $(if ($phish -eq 1) { 'has' } else { 'have' }) a phishing-resistant method (such as a passkey or Windows Hello). $review $(if ($review -eq 1) { 'needs' } else { 'need' }) review."
-        Complete-CAInvTest -Passed $true -Summary $summary -Table $rows
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary $summary -Table $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "Registration readiness could not be read: $($_.Exception.Message)" -Expected 'The registration report, role assignments and group memberships can be read.' }
 }

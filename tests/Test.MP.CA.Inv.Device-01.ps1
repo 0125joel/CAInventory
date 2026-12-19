@@ -10,7 +10,7 @@ function Test-MpCAInvDevice01 {
             [pscustomobject]@{ Source = 'Entra devices'; Devices = $devices.Count }
             [pscustomobject]@{ Source = 'Intune managed devices'; Devices = $managed.Count }
         )
-        Complete-CAInvTest -Passed $true -Summary "The tenant has $(Format-CAInvCount $devices.Count 'Entra device') and $(Format-CAInvCount $managed.Count 'Intune managed device')." -Table $rows
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "The tenant has $(Format-CAInvCount $devices.Count 'Entra device') and $(Format-CAInvCount $managed.Count 'Intune managed device')." -Table $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "The device counts could not be read: $($_.Exception.Message)" }
 }

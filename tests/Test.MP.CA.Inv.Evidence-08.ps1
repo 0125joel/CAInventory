@@ -11,7 +11,7 @@ function Test-MpCAInvEvidence08 {
         $since = [datetimeoffset]::UtcNow.AddDays(-$days).ToString('yyyy-MM-ddTHH:mm:ssZ')
         $detections = @(Read-CAInvGraph "identityProtection/riskDetections?`$filter=detectedDateTime ge $since")
         if ($detections.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "No risk detections in the last $days days."
+            return Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "No risk detections in the last $days days."
         }
         $rows = @($detections | Group-Object { [string](Get-CAInvProperty $_ 'riskEventType' '') } | Sort-Object Count -Descending | ForEach-Object {
             [pscustomobject]@{
@@ -20,7 +20,7 @@ function Test-MpCAInvEvidence08 {
                 Users            = @($_.Group | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
             }
         })
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $detections.Count 'risk detection') in the last $days days, so risk-based policies had something to act on." -Table $rows -Evidence $detections
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount $detections.Count 'risk detection') in the last $days days, so risk-based policies had something to act on." -Table $rows -Evidence $detections
     }
     catch { Complete-CAInvTest -Investigate -Summary "Risk detections could not be read: $($_.Exception.Message)" }
 }

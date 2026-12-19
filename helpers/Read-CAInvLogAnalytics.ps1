@@ -22,7 +22,7 @@ function Read-CAInvLogAnalytics {
     try {
         $response = Invoke-RestMethod -Method Post `
             -Uri "https://api.loganalytics.io/v1/workspaces/$($state.WorkspaceId)/query" `
-            -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' `
+            -Headers @{ Authorization = "Bearer $token"; Prefer = 'include-permissions=true' } -ContentType 'application/json' `
             -Body (@{ query = $Query } | ConvertTo-Json -Compress) -ErrorAction Stop
     }
     catch { throw (ConvertTo-CAInvReadError -ErrorRecord $_) }
@@ -31,6 +31,17 @@ function Read-CAInvLogAnalytics {
         throw "Log Analytics did not return complete query evidence: $($errorDetail | ConvertTo-Json -Depth 10 -Compress)"
     }
     if ($null -eq (Get-CAInvProperty $response 'tables')) { throw 'Log Analytics response has no tables.' }
+    # Learn: without access to a table the API still answers 200 and silently leaves that table out. A denied table
+    # that the query uses means the answer is incomplete, so it is a read error and never an empty result.
+    $denied = @(foreach ($section in @('resources', 'dataSources')) {
+        foreach ($entry in @(Get-CAInvProperty $response "permissions.$section" @())) {
+            foreach ($table in @(Get-CAInvProperty $entry 'denyTables' @())) { [string]$table }
+        }
+    }) | Where-Object { $_ } | Select-Object -Unique
+    $used = @($denied | Where-Object { $Query -match ('\b' + [regex]::Escape($_) + '\b') })
+    if ($used.Count -gt 0) {
+        throw "Log Analytics does not let this account read the table(s) $($used -join ', '), so the query result is incomplete. Give the account read access to these tables (for example Log Analytics Reader on the workspace)."
+    }
     $result = @(foreach ($table in $response.tables) {
         foreach ($row in $table.rows) {
             if ($row.Count -ne $table.columns.Count) { throw 'Log Analytics row does not match its column schema.' }

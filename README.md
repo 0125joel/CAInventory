@@ -2,7 +2,7 @@
 
 See what needs attention before you roll out or replace Conditional Access. CAInventory checks Microsoft Entra ID and Intune, optionally with Log Analytics, and puts the results in your Maester report. It only reads.
 
-- **105 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
+- **106 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
 - **Three report pages**, added by `MP.CA.Inv.Report-01`: Rollout waves, Registration & methods, and Policy impact.
 
 ```powershell
@@ -10,8 +10,6 @@ Install-MtPack 0125joel/CAInventory
 ```
 
 How to connect and run is at the top of the [pack page](https://packs.maester.cloud/p/ca.inv).
-
-> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs of 0.3.3 in a production tenant and a test tenant, with two independent reviews of the sign-in changes. 0.3.1 also ran in a production tenant. 0.3.0 ran in a test tenant and two production tenants (one with about 500,000 non-interactive sign-ins in 14 days). The checks of 0.2.0 ran in five tenants. Not a complete readiness or compliance assessment.
 
 ## Configuration & Settings
 
@@ -21,8 +19,8 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | --- | --- | --- | --- |
 | `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered permanent Global Administrator gives Skipped, because it may be one. |
 | `EmergencyAccountId` | list | `[]` | Object IDs of the emergency accounts, instead of UPNs. |
-| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Emergency-06` and `Govern-02`. The test passes for 365 days, `Emergency-06` for 90 days. |
-| `AcceptedFindings` | list | `[]` | `TestId\|object=yyyy-MM-dd` for `Auth-09`, `Identity-02` and `Identity-04` (user id or user principal name), `Auth-18` (federated domain), `Device-08` (platform), `Foundation-12` (app id or name), `Govern-01` (id or name of an excluded user, group or role) and `Identity-14` (partner tenant id). Valid for 365 days. The result keeps naming what you accepted. One example per type: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.3/docs/configuration.md#accepted-findings). |
+| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-09`, `Auth-15`, `Emergency-06`, `Govern-02`, `Identity-02` and `Identity-04`. The test passes for 365 days, `Emergency-06` for 90 days. |
+| `AcceptedFindings` | list | `[]` | `TestId\|object=yyyy-MM-dd` for `Auth-09`, `Identity-02` and `Identity-04` (user id or user principal name), `Auth-18` (federated domain), `Device-08` (platform), `Foundation-12` (app id or name), `Govern-01` (id or name of an excluded user, group or role) and `Identity-14` (partner tenant id). Valid for 365 days. The result keeps naming what you accepted. One example per type: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.4/docs/configuration.md#accepted-findings). |
 | `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Only these policies are judged, by the checks and the report pages, and report-only ones count as On. |
 | `TargetPolicyExclude` | list | `[]` | All policies except these are judged, and report-only ones count as On. Left out also when On. Wins over Include. |
 | `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page. |
@@ -34,11 +32,11 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | `IncludeSensitiveMethodDetails` | true/false | `false` | Lets `Auth-14` read each user's methods. The output lists users. |
 | `AttachReport` | true/false | `true` | `false` leaves the three report pages out. |
 
-Connector, permissions and run options: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.3/docs/configuration.md).
+Connector, permissions and run options: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.4/docs/configuration.md).
 
 ### Emergency accounts
 
-The `Emergency` checks need to know which accounts are your emergency accounts. The ten coverage checks (`Auth-19`, `Condition-03`, `Condition-07`, `Device-12`, `Foundation-09`, `Foundation-16`, `Foundation-17`, `Identity-21`, `Identity-22` and `Identity-23`) use them too: an emergency account that no policy covers is allowed, and without this setting the result is Skipped when only permanent Global Administrators are uncovered, because one of those may be an emergency account. Use UPNs, object IDs, or both; an account listed in both counts once.
+The `Emergency` checks need to know which accounts are your emergency accounts. The twelve coverage checks (`Auth-19`, `Condition-03`, `Condition-07`, `Device-07`, `Device-12`, `Evidence-09`, `Foundation-09`, `Foundation-16`, `Foundation-17`, `Identity-21`, `Identity-22` and `Identity-23`) use them too: an emergency account that no policy covers is allowed, and without this setting the result is Skipped when only permanent Global Administrators are uncovered, because one of those may be an emergency account. Use UPNs, object IDs, or both; an account listed in both counts once.
 
 ```json
 {
@@ -117,14 +115,14 @@ Some checks cannot be read from the tenant. Record the date you reviewed them; t
 - **Registration & methods**: every member user with registration status and methods, and observed method use.
 - **Policy impact**: per policy, which users it blocked, or would block or prompt in report-only, from interactive and non-interactive sign-ins.
 
-The pages list users. Treat the report as confidential. Details: [report pages](https://github.com/0125joel/CAInventory/blob/v0.3.3/docs/report-pages.md).
+The pages list users. Treat the report as confidential. Details: [report pages](https://github.com/0125joel/CAInventory/blob/v0.3.4/docs/report-pages.md).
 
 ## Test Families & Coverage
 
 | Family | Numbers | Count | Covers | Needs |
 | --- | --- | ---: | --- | --- |
 | Foundation | `01..17` (no 08) | 16 | Licensing, Security Defaults, policy inventory, exclusions, report-only baseline, MFA for Azure management and admin portals | Graph |
-| Identity | `01..23` | 23 | Privileged roles, PIM, synced, guest and workload accounts, service principals, guest MFA (Require MFA and SMS-free authentication strength), security info registration | Graph |
+| Identity | `01..24` | 24 | Privileged roles, PIM, synced, guest and workload accounts, service principals, guest MFA (Require MFA and SMS-free authentication strength), security info registration, device and app requirements for external users | Graph |
 | Auth | `01..20` | 20 | Methods, strengths, registration campaign and readiness, method use, phishing-resistant admins, administrator SSPR | Graph; Log Analytics for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-14` |
 | Device | `01..12` | 12 | Enrollment, compliance, grace and validity periods, app protection, unknown platforms | Graph, Intune |
 | Condition | `01..12` | 12 | Named locations, legacy authentication, device code flow, client apps, risk and session controls | Graph |
@@ -133,4 +131,4 @@ The pages list users. Treat the report as confidential. Details: [report pages](
 | Govern | `01, 02, 04, 05` | 4 | Change governance, Microsoft lifecycle dates, test metadata | Graph |
 | Report | `01` | 1 | The three report pages (not a control) | Graph; Log Analytics for the method matrix and, optionally, Policy impact |
 
-Test IDs are `MP.CA.Inv.<Family>-<number>`, for example `MP.CA.Inv.Auth-05`. What the results mean, filtering and framework mappings: [tests](https://github.com/0125joel/CAInventory/blob/v0.3.3/docs/tests.md). Something not working: [troubleshooting](https://github.com/0125joel/CAInventory/blob/v0.3.3/docs/troubleshooting.md).
+Test IDs are `MP.CA.Inv.<Family>-<number>`, for example `MP.CA.Inv.Auth-05`. What the results mean, filtering and framework mappings: [tests](https://github.com/0125joel/CAInventory/blob/v0.3.4/docs/tests.md). Something not working: [troubleshooting](https://github.com/0125joel/CAInventory/blob/v0.3.4/docs/troubleshooting.md).

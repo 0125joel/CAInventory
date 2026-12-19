@@ -1,7 +1,7 @@
 Counts the non-human identities and shows which ones Conditional Access can reach. User policies never apply to them. Conditional Access for workload identities covers only single-tenant apps registered in your own tenant and needs Workload ID Premium; Microsoft, third-party and multitenant apps and managed identities are not covered, and Microsoft suggests access reviews for managed identities.
 
 **How to read the result**
-- **Passed:** At least one service principal is returned. The table splits them into apps registered in this tenant, other apps, managed identities and other types.
+- **Skipped (Inventory, not a control):** At least one service principal is returned. The table splits them into apps registered in this tenant, other apps, managed identities and other types.
 - **Skipped:** The service principals cannot be read. Also when no service principals are returned.
 
 **Needs:** Graph `servicePrincipals` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

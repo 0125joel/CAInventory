@@ -79,19 +79,36 @@ function Get-CAInvRoleHolderIds {
     .DESCRIPTION
     Conditional Access targets users actively assigned a role (Microsoft Learn), so eligible assignments that are
     not activated, administrative-unit scoped assignments and service principals are left out. Reads
-    roleManagement/directory/roleAssignmentScheduleInstances filtered on roleDefinitionId once per role and run
-    (run store RoleHolders); a failed read is kept for the run as well and throws on every call. Group members come
-    from Get-CAInvGroupMemberSet, so a group is read once per run whatever reads it.
+    roleManagement/directory/roleAssignmentScheduleInstances once per run (all active assignments, grouped by role,
+    run store RoleHolders key __instances) instead of once per role; a failed read is kept for the run as well and
+    throws on every call. Group members come from Get-CAInvGroupMemberSet, so a group is read once per run whatever
+    reads it.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
     param([Parameter(Mandatory)] [string] $RoleId)
     $store = Get-CAInvRunStore -Name RoleHolders
+    if (-not $store.ContainsKey('__instances')) {
+        try {
+            $byRole = @{}
+            foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances' -QueryParameters @{ '$expand' = 'principal' } -ApiVersion v1.0)) {
+                if (-not $instance) { continue }
+                $role = [string](Get-CAInvProperty -InputObject $instance -Path 'roleDefinitionId' -Default '')
+                if (-not $byRole.ContainsKey($role)) { $byRole[$role] = [System.Collections.Generic.List[object]]::new() }
+                $byRole[$role].Add($instance)
+            }
+            $store['__instances'] = @{ ByRole = $byRole; Error = '' }
+        }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $store['__instances'] = @{ ByRole = @{}; Error = [string]$_.Exception.Message }
+        }
+    }
     if (-not $store.ContainsKey($RoleId)) {
         try {
+            if ($store['__instances'].Error) { throw $store['__instances'].Error }
             $ids = [System.Collections.Generic.List[string]]::new()
-            $filter = "roleDefinitionId eq '$($RoleId -replace "'", "''")'"
-            foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances' -Filter $filter -QueryParameters @{ '$expand' = 'principal' } -ApiVersion v1.0)) {
+            foreach ($instance in @($store['__instances'].ByRole[$RoleId])) {
                 if (-not $instance -or [string](Get-CAInvProperty -InputObject $instance -Path 'directoryScopeId' -Default '') -ne '/') { continue }
                 $principalId = [string](Get-CAInvProperty -InputObject $instance -Path 'principalId' -Default '')
                 switch ([string](Get-CAInvProperty -InputObject $instance -Path 'principal.@odata.type' -Default '')) {

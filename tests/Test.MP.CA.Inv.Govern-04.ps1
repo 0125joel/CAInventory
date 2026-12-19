@@ -9,6 +9,18 @@ function Test-MpCAInvGovern04 {
         if ($items.Count -eq 0) { throw 'The lifecycle date catalog is missing or empty.' }
         $warnDays = Get-CAInvProperty $config 'warnWithinDays'
         if ($null -eq $warnDays -or [int]$warnDays -lt 0) { throw 'The lifecycle warning window is missing or invalid.' }
+        # The catalogue is our own list of Learn dates. A person records when it was last checked against Learn.
+        $maxAgeDays = 180
+        $rawReviewed = [string](Get-CAInvProperty $config 'reviewedOn' '')
+        $reviewed = [datetime]::MinValue
+        $stale = $null
+        if (-not [datetime]::TryParseExact($rawReviewed, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$reviewed)) {
+            $stale = "The catalogue has no valid review date (reviewedOn), so it is not known whether it holds the current Microsoft dates."
+        }
+        elseif (([datetime]::UtcNow.Date - $reviewed.Date).Days -gt $maxAgeDays) {
+            $stale = "The catalogue was last reviewed on $rawReviewed, more than $maxAgeDays days ago, so newer Microsoft dates may be missing."
+        }
+        $staleExpected = 'config/lifecycle-dates.json is checked against Microsoft Learn at least every 180 days, and reviewedOn records the date.'
         $catalog = @(Read-CAInvConfig 'checkids' | ForEach-Object { $_.checks })
         $knownIds = @($catalog | ForEach-Object { [string]$_.checkId })
         $now = [datetime]::UtcNow.Date
@@ -62,9 +74,11 @@ function Test-MpCAInvGovern04 {
             if ($hit -gt 0) {
                 return Complete-CAInvTest -Passed $false -Summary "$lead, and for $hit of them a related check failed in this tenant.$openNote" -Table $rows -Expected 'No check that is related to a past or coming Microsoft change fails.' -Evidence $review
             }
+            if ($stale) { return Complete-CAInvTest -Investigate -Summary "$lead. $stale$openNote" -Table $rows -Expected $staleExpected -Evidence $review }
             if ($open -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'Related checks gave no verdict' -Summary "$lead.$openNote No related check failed for the others." -Table $rows -Evidence $review }
             return Complete-CAInvTest -Passed $true -Summary "$lead, and no related check failed in this tenant." -Table $rows -Evidence $review
         }
+        if ($stale) { return Complete-CAInvTest -Investigate -Summary "No Microsoft change date in the catalog has passed or falls within the next $warnDays days. $stale" -Expected $staleExpected }
         Complete-CAInvTest -Passed $true -Summary "No Microsoft change date in the catalog has passed or falls within the next $warnDays days."
     }
     catch { Complete-CAInvTest -Investigate -KeepOnError -Summary "Microsoft functionality lifecycle dates could not be assessed: $($_.Exception.Message)" }

@@ -47,10 +47,33 @@ function Test-MpCAInvEvidence09 {
         $shown = @($userRiskPolicies + $signInRiskPolicies | Sort-Object id -Unique | Sort-Object displayName)
         $rows = @($shown | ForEach-Object { Get-RiskRow $_ })
 
-        if ($problems.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "The recommended risk policies are in place: $(Format-CAInvCount $userRisk.Count 'user risk policy' 'user risk policies') and $(Format-CAInvCount $signInRisk.Count 'sign-in risk policy' 'sign-in risk policies')." -Table $rows -AffectedObjects $shown -AffectedObjectType ConditionalAccess -Evidence $shown
+        # Together, the user risk policies and the sign-in risk policies must include every enabled user. Each group is
+        # measured on its own, so a user left out of one group is a gap even when the other group covers the user.
+        # Learn (Authentication and Conditional Access for External ID): user risk cannot be resolved for external
+        # users, and Microsoft advises excluding them from the user risk and sign-in risk policies. They are left out.
+        $users = @(Get-CAInvCoverageUser | Where-Object { (Get-CAInvUserGuestType -User $_) -notin @('b2bCollaborationGuest', 'b2bCollaborationMember') })
+        $userCoverage = if ($userRisk.Count -gt 0) { Get-CAInvUserCoverage -Policies $userRisk -Users $users } else { $null }
+        $signInCoverage = if ($signInRisk.Count -gt 0) { Get-CAInvUserCoverage -Policies $signInRisk -Users $users } else { $null }
+        if ($userCoverage -and $userCoverage.Verdict -eq 'Failed') { $problems += "user risk policies leave users uncovered: $($userCoverage.Summary)" }
+        if ($signInCoverage -and $signInCoverage.Verdict -eq 'Failed') { $problems += "sign-in risk policies leave users uncovered: $($signInCoverage.Summary)" }
+        # A null coverage result has no rows, so each group's rows are read only when that coverage exists.
+        $userRows = if ($userCoverage) { @($userCoverage.Rows | Where-Object { $_ } | ForEach-Object { $_ | Add-Member -NotePropertyName Risk -NotePropertyValue 'User risk' -PassThru -Force }) } else { @() }
+        $signInRows = if ($signInCoverage) { @($signInCoverage.Rows | Where-Object { $_ } | ForEach-Object { $_ | Add-Member -NotePropertyName Risk -NotePropertyValue 'Sign-in risk' -PassThru -Force }) } else { @() }
+        $table = @($rows) + @($userRows) + @($signInRows)
+        $skippedCoverage = @($userCoverage, $signInCoverage | Where-Object { $_ -and $_.Verdict -eq 'Skipped' })
+
+        if ($problems.Count -gt 0) {
+            return Complete-CAInvTest -Passed $false -Summary ('Risk-based Conditional Access is incomplete, so risky users and sign-ins are not stopped automatically: ' + ($problems -join '; ') + '.') -Table $table -MaxRows 60 -Expected 'A policy that is on requires risk remediation or a password change at high user risk, and a separate policy that is on requires MFA or blocks at high sign-in risk. Neither policy combines both risks. Together they include every enabled user; only emergency accounts and external users are left out.' -AffectedObjects $shown -AffectedObjectType ConditionalAccess -Evidence $shown
         }
-        Complete-CAInvTest -Passed $false -Summary ('Risk-based Conditional Access is incomplete, so risky users and sign-ins are not stopped automatically: ' + ($problems -join '; ') + '.') -Table $rows -Expected 'A policy that is on requires risk remediation or a password change at high user risk, and a separate policy that is on requires MFA or blocks at high sign-in risk. Neither policy combines both risks.' -AffectedObjects $shown -AffectedObjectType ConditionalAccess -Evidence $shown
+        if ($users.Count -eq 0) {
+            return Complete-CAInvTest -Skipped -SkipReason 'No users in scope' -Summary 'No enabled internal user was read (external users are left out), so the coverage of the risk policies is not measured.'
+        }
+        if ($skippedCoverage.Count -gt 0) {
+            return Complete-CAInvTest -Skipped -Summary "The recommended risk policies exist, but their coverage could not be fully measured. $(@($skippedCoverage | ForEach-Object { $_.Summary }) -join ' ')" -Table $table -MaxRows 60
+        }
+        $userNote = if ($userCoverage) { $userCoverage.Note } else { '' }
+        $signInNote = if ($signInCoverage) { $signInCoverage.Note } else { '' }
+        Complete-CAInvTest -Passed $true -Summary "The recommended risk policies are in place: $(Format-CAInvCount $userRisk.Count 'user risk policy' 'user risk policies') and $(Format-CAInvCount $signInRisk.Count 'sign-in risk policy' 'sign-in risk policies'). Together they include every enabled user except external users.$userNote$signInNote" -Table $table -AffectedObjects $shown -AffectedObjectType ConditionalAccess -Evidence $shown
     }
     catch { Complete-CAInvTest -Investigate -Summary "Risk-based CA policies could not be read: $($_.Exception.Message)" }
 }

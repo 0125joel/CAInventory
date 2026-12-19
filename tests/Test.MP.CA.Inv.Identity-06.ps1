@@ -57,16 +57,16 @@ function Test-MpCAInvIdentity06 {
         if ($readable.Count -eq 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'Owners not available in Graph' -Summary "Graph does not return the owners of any group excluded from enabled policies, so ownership cannot be checked.$deletedNote" -Table @($notReturnedRows + $deletedRows)
         }
-        $noOwner = @($readable | Where-Object OwnerCount -eq 0)
+        $noOwner = @($readable | Where-Object OwnerCount -lt 2)
         if ($noOwner.Count -gt 0) {
-            $rows = @(@($noOwner | ForEach-Object { [pscustomobject]@{ Group = $_.Name; Owners = 0 } }) + $notReturnedRows + $deletedRows)
-            $verb = if ($noOwner.Count -eq 1) { 'has' } else { 'have' }
-            $who = if ($noOwner.Count -eq 1) { 'it' } else { 'them' }
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $noOwner.Count 'group') excluded from enabled policies $verb no owner, so nobody is accountable for who is in $who.$notReturnedNote$deletedNote$(Format-CAInvUnreadNote -Reasons $unread -Singular 'excluded group' -Plural 'excluded groups')" -Table $rows -Expected 'Every group that a policy excludes has at least one owner who is accountable for its members.' -AffectedObjects @($noOwner | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $evidence
+            $rows = @(@($noOwner | ForEach-Object { [pscustomobject]@{ Group = $_.Name; Owners = $_.OwnerCount } }) + $notReturnedRows + $deletedRows)
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $noOwner.Count 'group') excluded from enabled policies $(if ($noOwner.Count -eq 1) { 'has' } else { 'have' }) fewer than two owners, so continuity of who decides on $(if ($noOwner.Count -eq 1) { 'its' } else { 'their' }) members depends on one person or nobody.$notReturnedNote$deletedNote$(Format-CAInvUnreadNote -Reasons $unread -Singular 'excluded group' -Plural 'excluded groups')" -Table $rows -Expected 'Every group excluded from an enabled policy has at least two owners (Microsoft Learn).' -AffectedObjects @($noOwner | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $evidence
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
+        # Learn: Graph does not return the owners of these groups, so they are not proven to have fewer than two.
+        if ($notReturned.Count -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'Owners not available in Graph' -Summary "$(Format-CAInvCount $notReturned.Count 'excluded group') could not be checked, because Graph does not return $(if ($notReturned.Count -eq 1) { 'its' } else { 'their' }) owners. The other $(Format-CAInvCount $readable.Count 'group') $(if ($readable.Count -eq 1) { 'has' } else { 'have' }) at least two owners.$deletedNote" -Table @(@($readable | Sort-Object Name | ForEach-Object { [pscustomobject]@{ Group = $_.Name; Owners = $_.OwnerCount } }) + $notReturnedRows + $deletedRows) }
         $rows = @(@($readable | Sort-Object Name | ForEach-Object { [pscustomobject]@{ Group = $_.Name; Owners = $_.OwnerCount } }) + $notReturnedRows + $deletedRows)
-        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $readable.Count 'group') excluded from enabled policies $(if ($readable.Count -eq 1) { 'has' } else { 'have' }) an owner.$notReturnedNote$deletedNote" -Table $rows -AffectedObjects @($readable | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $evidence
+        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $readable.Count 'group') excluded from enabled policies $(if ($readable.Count -eq 1) { 'has' } else { 'have' }) at least two owners.$deletedNote" -Table $rows -AffectedObjects @($readable | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "CA exclusion-group ownership incomplete: $($_.Exception.Message)" }
 }

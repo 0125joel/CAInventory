@@ -205,14 +205,26 @@ function Test-CAInvAppProtectionAudience {
         foreach ($id in $usersForPolicy) { [void]$covered.Add($id) }
     }
     $uncovered = @($target | Where-Object { -not $covered.Contains($_) })
-    # The guest/external exclusion removes users the user list cannot always classify (userType Guest vs Member), so those are reported apart.
+    # The guest/external exclusion removes a user whose guest type it lists (Get-CAInvUserGuestType). For an external
+    # user it does so only when it covers all external tenants; with a list of tenants the user's home tenant decides,
+    # which is not read, so that user stays undecided.
     $guestAmbiguous = @()
     if ($guestTypes.Count -gt 0 -and $uncovered.Count -gt 0) {
-        $typeById = @{}
-        foreach ($user in $TenantUsers) { $typeById[[string]$user.id] = [string](Get-CAInvProperty $user 'userType' '') }
-        $memberExternal = ($guestTypes | Where-Object { $_ -in @('b2bCollaborationMember', 'b2bDirectConnectUser') }).Count -gt 0
-        $guestAmbiguous = @($uncovered | Where-Object { $typeById[$_] -eq 'Guest' -or $memberExternal -or -not $typeById[$_] })
-        $uncovered = @($uncovered | Where-Object { $_ -notin $guestAmbiguous })
+        $kind = [string](Get-CAInvProperty $Policy 'conditions.users.excludeGuestsOrExternalUsers.externalTenants.membershipKind' 'all')
+        $allTenants = $kind -in @('all', '')
+        $userById = @{}
+        foreach ($user in $TenantUsers) { $userById[[string](Get-CAInvProperty $user 'id' '')] = $user }
+        $excluded = [System.Collections.Generic.List[string]]::new()
+        $undecided = [System.Collections.Generic.List[string]]::new()
+        foreach ($id in $uncovered) {
+            $user = $userById[[string]$id]
+            if (-not $user) { $undecided.Add([string]$id); continue }
+            $type = Get-CAInvUserGuestType -User $user
+            if (-not $type -or $type -notin $guestTypes) { continue }
+            if ($type -eq 'internalGuest' -or $allTenants) { $excluded.Add([string]$id) } else { $undecided.Add([string]$id) }
+        }
+        $guestAmbiguous = @($undecided)
+        $uncovered = @($uncovered | Where-Object { $_ -notin $excluded -and $_ -notin $undecided })
     }
     [pscustomobject]@{
         Uncovered=$uncovered; TargetCount=$target.Count

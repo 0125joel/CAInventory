@@ -2,6 +2,59 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## 0.3.4
+
+A check now passes only when it tested something. **Expect different results after this update.** Your tenant did not change; the verdicts did.
+
+**New permission:** `UserAuthMethod-Passkey.Read.All` (for `Emergency-07`). Grant it to your Maester app before you run this version.
+
+### Added
+
+- `Identity-24` App protection or approved client app required from external users: fails when an enabled policy requires an approved client app or an app protection policy from B2B collaboration guests or members. Microsoft does not support these controls for B2B users, because only their home tenant can manage their device, so such a policy blocks them. The pack now has 106 checks.
+
+### Changed
+
+#### A pass must be earned
+
+- **Inventory checks give no verdict.** `Auth-01`, `Auth-04`, `Auth-05`, `Auth-11`, `Auth-14`, `Device-01`, `Evidence-01`, `Evidence-03`, `Evidence-08`, `Foundation-02`, `Foundation-13`, `Identity-01`, `Identity-15` and `Identity-17` record facts for context and test nothing. They gave Passed; they now give Skipped with the reason "Inventory, not a control." and keep their table. They no longer count toward the pass rate. `Foundation-06` without a target set is an inventory too.
+- **No users in scope is not a pass.** A check that measures policy coverage per user gave Passed when no user was in scope. It now gives Skipped and says why, also when the users could not be read. This affects `Auth-19`, `Condition-03`, `Condition-07`, `Device-07`, `Device-12`, `Evidence-09`, `Foundation-09`, `Foundation-16`, `Foundation-17`, `Identity-21`, `Identity-22` and `Identity-23`.
+- **No relevant policy is not a pass.** `Device-04`, `Device-10` and `Device-11` gave Passed when no enabled policy required the control they compare. They now give Skipped.
+- **Name patterns prove nothing on their own.** `Auth-09`, `Identity-02` and `Identity-04` look for service, shared or test accounts by name. When no name matched they gave Passed; they now give Investigate until a person confirms it in `CAInventory.ManualConfirmations` (valid 365 days).
+
+#### Legacy authentication
+
+- `Condition-09` and `Condition-10` also read the non-interactive sign-ins (window `CAInventory.ImpactLookbackDays`, default 14), as Microsoft Learn asks when you look for legacy authentication. Legacy use in either log fails `Condition-09`. When the non-interactive sign-ins cannot be read, both checks give Skipped instead of Passed.
+- Both checks say whether the non-interactive sign-ins came from Log Analytics or from Graph, and why Log Analytics was not used. Graph is much slower in a large tenant; connect Azure so the pack can use the workspace.
+- `Condition-11` is a breakdown of the legacy use that `Condition-09` finds. It gave Passed when it found legacy use; it now gives Skipped with the reason "Breakdown only, verdict in Condition-09." and keeps its table.
+
+#### Per check
+
+- `Auth-06`: a method that is on, registered and not used in the window gave Passed; it now gives Investigate, so a person decides whether it can be turned off.
+- `Auth-08`: a campaign managed by Microsoft, or one where Graph does not return whether registration is required after the snoozes, gives Skipped instead of Passed.
+- `Auth-12` also checks guest administrators, and gives Skipped when an administrator has no row in the registration report.
+- `Device-07`: a device limit above 10 fails even when the user coverage cannot be measured. Before, a coverage result of Skipped hid the proven limit.
+- `Device-08` reads the enrollment restrictions from the beta API. Version 1.0 does not return the Android Enterprise restriction, so the check was always Skipped.
+- `Device-11`: users in an app protection migration without protection fail the check. A policy's guest or external user exclusion is decided per user, so the check gives Investigate only when the exclusion names specific external tenants.
+- `Emergency-07` counts only a FIDO2 security key and a certificate that counts as multifactor, as Microsoft recommends for emergency accounts. Windows Hello for Business, Platform Credential, synced passkeys and passkeys in Authenticator or Windows Hello no longer count. Microsoft's own classification in the registration report decides which kind of passkey an account has, so the pack keeps no list of authenticator IDs. A security key counts only when every device-bound key is attested, and gives Investigate when one is not, because without attestation no attribute of a passkey is guaranteed. When the report has values the pack does not know, the check gives Investigate and names them. When the FIDO2 methods cannot be read, it gives Skipped.
+- `Evidence-02` counts only successful sign-ins and fails when an enforced Conditional Access policy did not apply to one of them. Results of report-only policies and of policies skipped by an all-apps exclusion do not count as coverage. Sign-ins whose policy result is not returned give Skipped.
+- `Evidence-04` reads each destination of a diagnostic setting in Azure Resource Manager. A destination that no longer exists fails the check; one that cannot be read gives Skipped.
+- `Evidence-09` measures the user and sign-in risk policies per user. External users (B2B guests and B2B members) are left out, because Microsoft advises excluding them from risk policies: their user risk cannot be remediated in your tenant.
+- `Foundation-06` with a target set passes when every policy in the set is on, and fails when none matches the set.
+- `Foundation-10` recognizes a Microsoft-managed policy only by the `Microsoft-managed:` name prefix. Policies named like Baseline security mode policies no longer count, because an administrator creates those and Microsoft does not switch them on.
+- `Govern-04` gives Investigate when `config/lifecycle-dates.json` has no review date (`reviewedOn`) or one older than 180 days, because newer Microsoft dates may be missing. A related check that failed still fails the check.
+- `Identity-06`: a group with fewer than two owners fails. When Graph does not return the owners, the check gives Skipped.
+- `Identity-07`: a group in use whose last processing status is not Succeeded gives Skipped instead of Passed.
+- `Identity-09` gives Skipped when the type of an assigned principal is not returned and fewer than five users are counted.
+- `Identity-12` follows CIS 5.3.3: each of six privileged roles (Global, Exchange, SharePoint, Teams, Security and Privileged Role Administrator) needs an access review that repeats at least monthly and has no end date.
+- `Identity-15` still shows the guest count and cross-tenant trust when the identity providers cannot be read, and names why. A read error in this inventory check is Skipped, not Investigate.
+- `Identity-19` also counts eligible Global Administrator assignments. When none can be read it gives Skipped.
+- `Identity-20` counts external users (B2B collaboration guests and members) through every route a device policy reaches them, and judges the cross-tenant trust per device control. Internal guests no longer count. A group or role that cannot be read gives Skipped.
+
+#### Reading and speed
+
+- The active holders of directory roles are read in one Graph call per run instead of one call per role. In a tenant whose policies target every administrator role, checks such as `Condition-03` no longer make about a hundred calls in a row, which made them slow and could hit throttling.
+- Log Analytics queries ask the workspace which tables the account may read. When a table the query uses is denied, the read counts as failed instead of complete: the check gives Skipped, and the non-interactive sign-in read falls back to Graph. Log Analytics otherwise leaves such a table out without an error.
+
 ## 0.3.3
 
 The sign-in log is condensed while it is read, so it takes much less memory and time. Results are more often a fact (Passed, Failed or Skipped) and less often Investigate: where Microsoft Learn, Microsoft's Zero Trust Assessment or the CIS Microsoft 365 Foundations Benchmark decides, the check now follows it.

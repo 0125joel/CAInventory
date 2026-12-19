@@ -3,7 +3,7 @@ Records per authentication method whether it is on or off and how the targeting 
 **Review question:** Are the right authentication methods on for what you're about to require?
 
 **How to read the result**
-- **Passed:** The authentication methods policy returned one or more method settings. The result lists each method as On or Off with the groups it targets.
+- **Skipped (Inventory, not a control):** The authentication methods policy returned one or more method settings. The result lists each method as On or Off with the groups it targets.
 - **Skipped:** The policy could not be read. Also when the policy returned no method settings.
 
 **Needs:** Graph `policies/authenticationMethodsPolicy` (beta: v1.0 leaves out hardware OATH tokens, password and federated identity credentials); optional setting `CAInventory.TenantId`.

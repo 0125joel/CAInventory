@@ -7,14 +7,11 @@ function Test-MpCAInvFoundation10 {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $managed = @(foreach ($policy in $policies) {
             $origin = $null
-            if ($policy.displayName -like 'Microsoft-managed:*') { $origin = 'Microsoft-managed prefix (indicator, not Graph-confirmed origin)' }
-            elseif ($policy.displayName -in @('Require phishing resistant authentication for admins','Block legacy authentication')) {
-                $origin = 'Baseline security mode name match (low-confidence; customer policies can share the name)'
-            }
+            if ($policy.displayName -like 'Microsoft-managed:*') { $origin = 'Microsoft-managed name prefix (Learn)' }
             if ($origin) { [pscustomobject]@{ Policy=$policy; Origin=$origin } }
         })
         if ($managed.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'No policy is named like a Microsoft-managed policy or a Baseline security mode policy.'
+            return Complete-CAInvTest -Passed $true -Summary 'No policy has a name that starts with Microsoft-managed:, so there is no Microsoft-managed policy (Learn: their names start with it and cannot be changed).'
         }
         $restricting = @(foreach ($entry in $managed) {
             $policy = $entry.Policy
@@ -83,18 +80,18 @@ function Test-MpCAInvFoundation10 {
                 if ($_.Policy.state -eq 'enabledForReportingButNotEnforced' -and $_.Policy.displayName -like 'Microsoft-managed:*') { 'Report-only: a Microsoft-managed policy can switch on by itself after 30 days' }
                 if ($noAccounts -and $_.Policy.state -ne 'disabled') { 'No emergency account configured to check' }
             ) -join '; '
-            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Recognized = if ($_.Origin -like 'Microsoft-managed*') { 'Microsoft-managed name' } else { 'Baseline security mode name' }; Review = $review }
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Recognized = 'Microsoft-managed name'; Review = $review }
         })
         $affected = @($managed | ForEach-Object { $_.Policy })
         if ($noAccounts) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "$(Format-CAInvCount $restricting.Count 'policy' 'policies') named like Microsoft-managed or Baseline security mode $(if ($restricting.Count -eq 1) { 'restricts' } else { 'restrict' }) sign-in or can be switched on by Microsoft, but no emergency account is configured, so the exclusions could not be checked. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." -Table $rows
+            return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "$(Format-CAInvCount $restricting.Count 'policy' 'policies') named like Microsoft-managed $(if ($restricting.Count -eq 1) { 'restricts' } else { 'restrict' }) sign-in or can be switched on by Microsoft, but no emergency account is configured, so the exclusions could not be checked. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn." -Table $rows
         }
         $waiting = @($reportOnly | Where-Object { $_.Policy.displayName -like 'Microsoft-managed:*' }).Count
         $reportNote = if ($waiting -gt 0) { " $waiting $(if ($waiting -eq 1) { 'is' } else { 'are' }) still in report-only and can be switched on by Microsoft; set $(if ($waiting -eq 1) { 'it' } else { 'them' }) to Off if you do not want that." } else { '' }
         if ($notApplicable) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No managed policy includes the emergency accounts' -Summary "None of the $(Format-CAInvCount $restricting.Count 'policy' 'policies') named like Microsoft-managed or Baseline security mode that $(if ($restricting.Count -eq 1) { 'restricts' } else { 'restrict' }) sign-in includes an emergency account (they target other users or groups, guests, or agent or workload identities), so there is no exclusion to check." -Table $rows
+            return Complete-CAInvTest -Skipped -SkipReason 'No managed policy includes the emergency accounts' -Summary "None of the $(Format-CAInvCount $restricting.Count 'policy' 'policies') named like Microsoft-managed that $(if ($restricting.Count -eq 1) { 'restricts' } else { 'restrict' }) sign-in includes an emergency account (they target other users or groups, guests, or agent or workload identities), so there is no exclusion to check." -Table $rows
         }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $managed.Count 'policy' 'policies') $(if ($managed.Count -eq 1) { 'is' } else { 'are' }) named like Microsoft-managed or Baseline security mode, $(if ($waitingGaps.Count -gt 0) { 'and the ones that are on and restrict sign-in for your emergency accounts exclude them.' } else { 'and the ones that restrict sign-in for your emergency accounts, now or once Microsoft switches them on, exclude them.' })$(if ($waitingNote) { " $waitingNote" })$reportNote" -Table $(if ($waitingGaps.Count -gt 0) { $gapRows } else { $rows }) -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $managed.Count 'policy' 'policies') $(if ($managed.Count -eq 1) { 'is' } else { 'are' }) named like Microsoft-managed, $(if ($waitingGaps.Count -gt 0) { 'and the ones that are on and restrict sign-in for your emergency accounts exclude them.' } else { 'and the ones that restrict sign-in for your emergency accounts, now or once Microsoft switches them on, exclude them.' })$(if ($waitingNote) { " $waitingNote" })$reportNote" -Table $(if ($waitingGaps.Count -gt 0) { $gapRows } else { $rows }) -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Managed-policy inventory/exclusion assessment incomplete: $($_.Exception.Message)" }
 }
