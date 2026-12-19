@@ -7,7 +7,7 @@ function Test-MpCAInvAuth12 {
         $missing = $null
         $users = @(Read-CAInvRegistrationReadiness -IncludeGuestAdmin -MissingAdmin ([ref]$missing))
         $missing = @($missing | Where-Object { $_ })
-        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No registration report rows remain after guest and synchronization-account filtering.' }
+        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No registration report rows remain after leaving out guests that hold no admin role and synchronization accounts.' }
 
         $adminGaps = @($users | Where-Object { $_.IsAdmin -and -not $_.PhishingResistant })
         $otherReview = @($users | Where-Object { $_.MfaCapable -and -not $_.MfaRegistered -and -not ($_.IsAdmin -and -not $_.PhishingResistant) })

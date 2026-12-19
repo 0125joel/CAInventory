@@ -40,8 +40,9 @@ A check now passes only when it tested something. **Expect different results aft
 - `Device-11` decides per user whether a policy's guest or external user exclusion leaves a user out, so it no longer gives Investigate for guests the policy excludes. It gives Investigate only when the exclusion names specific external tenants.
 - `Condition-09` and `Condition-10` say whether the non-interactive sign-ins came from Log Analytics or from Graph, and why Log Analytics was not used. Graph is much slower in a large tenant; connect Azure so the pack can use the workspace.
 - `Device-08` reads the enrollment restrictions from the beta API. Version 1.0 does not return the Android Enterprise restriction, so the check was always Skipped.
-- Log Analytics queries ask the workspace which tables the account may read. When a table the query uses is denied, the check gives Skipped instead of treating the incomplete answer as complete, because Log Analytics otherwise leaves such a table out without an error.
+- Log Analytics queries ask the workspace which tables the account may read. When a table the query uses is denied, the read counts as failed instead of complete: the check gives Skipped, and the non-interactive sign-in read falls back to Graph, because Log Analytics otherwise leaves such a table out without an error.
 - `Identity-15` still shows the guest count and cross-tenant trust when the identity providers cannot be read, and names why. A read error in this inventory check is now Skipped, not Investigate.
+- `Evidence-09` leaves external users (B2B guests and B2B members) out of the risk policy coverage. Microsoft advises excluding them from user risk and sign-in risk policies, because their user risk cannot be remediated in your tenant, so excluding them no longer gives Failed.
 
 ## 0.3.3
 

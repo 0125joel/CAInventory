@@ -58,7 +58,7 @@ function Test-MpCAInvEvidence04 {
             $checks = @(
                 @('properties.workspaceId', 'workspace', '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.OperationalInsights/workspaces/[^/]+$', '2023-09-01', -1),
                 @('properties.storageAccountId', 'storage account', '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.Storage/storageAccounts/[^/]+$', '2023-05-01', -1),
-                @('properties.eventHubAuthorizationRuleId', 'event hub namespace', '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.EventHub/namespaces/[^/]+/authorizationRules/[^/]+$', '2024-01-01', -3),
+                @('properties.eventHubAuthorizationRuleId', 'event hub authorization rule', '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.EventHub/namespaces/[^/]+/authorizationRules/[^/]+$', '2024-01-01', -3),
                 @('properties.marketplacePartnerId', 'partner solution', '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/[^/]+/[^/]+/[^/]+$', '', -1)
             )
             foreach ($check in $checks) {
