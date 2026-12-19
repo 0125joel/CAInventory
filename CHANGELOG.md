@@ -12,6 +12,7 @@ A check now passes only when it tested something. **Expect different results aft
 
 ### Changed
 
+- The active holders of directory roles are read in one Graph call per run instead of one call per role. In a tenant whose policies target every administrator role, checks such as `Condition-03` no longer make about a hundred calls in a row, which made them slow and could hit throttling.
 - **Inventory checks give no verdict.** `Foundation-02`, `Foundation-13`, `Identity-01`, `Identity-15`, `Identity-17`, `Auth-01`, `Auth-04`, `Auth-05`, `Auth-11`, `Auth-14`, `Device-01`, `Evidence-01`, `Evidence-03` and `Evidence-08` record facts for context and test nothing. They gave Passed; they now give Skipped with the reason "Inventory, not a control." and keep their table. They no longer count toward the pass rate.
 - **No users in scope is not a pass.** A check that measures policy coverage per user gave Passed when no user was in scope, because nobody was left uncovered. It now gives Skipped and says that no user is in scope, together with the reason when the users could not be read (for example admin roles whose holders could not be read). This affects `Foundation-09`, `Foundation-16`, `Foundation-17`, `Auth-19`, `Condition-03`, `Condition-07`, `Device-07`, `Device-12`, `Identity-21`, `Identity-22` and `Identity-23`.
 - `Device-07`: a device limit above 10 now fails even when the user coverage cannot be measured. Before, a coverage result of Skipped hid the proven limit.
