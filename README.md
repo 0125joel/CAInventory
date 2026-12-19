@@ -2,7 +2,7 @@
 
 See what needs attention before you roll out or replace Conditional Access. CAInventory checks Microsoft Entra ID and Intune, optionally with Log Analytics, and puts the results in your Maester report. It only reads.
 
-- **104 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
+- **105 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
 - **Three report pages**, added by `MP.CA.Inv.Report-01`: Rollout waves, Registration & methods, and Policy impact.
 
 ```powershell
@@ -11,7 +11,7 @@ Install-MtPack 0125joel/CAInventory
 
 How to connect and run is at the top of the [pack page](https://packs.maester.cloud/p/ca.inv).
 
-> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs of 0.3.3 in a production tenant and a test tenant, with two independent reviews of the sign-in changes. 0.3.2 ran in a test tenant with and without a target set, checked against the raw Graph data. 0.3.1 also ran in a production tenant. 0.3.0 ran in a test tenant and two production tenants (one with about 500,000 non-interactive sign-ins in 14 days). The checks of 0.2.0 ran in five tenants. Not a complete readiness or compliance assessment.
+> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs of 0.3.3 in a production tenant and a test tenant, with two independent reviews of the sign-in changes. 0.3.1 also ran in a production tenant. 0.3.0 ran in a test tenant and two production tenants (one with about 500,000 non-interactive sign-ins in 14 days). The checks of 0.2.0 ran in five tenants. Not a complete readiness or compliance assessment.
 
 ## Configuration & Settings
 
@@ -125,7 +125,7 @@ The pages list users. Treat the report as confidential. Details: [report pages](
 | --- | --- | ---: | --- | --- |
 | Foundation | `01..17` (no 08) | 16 | Licensing, Security Defaults, policy inventory, exclusions, report-only baseline, MFA for Azure management and admin portals | Graph |
 | Identity | `01..23` | 23 | Privileged roles, PIM, synced, guest and workload accounts, service principals, guest MFA (Require MFA and SMS-free authentication strength), security info registration | Graph |
-| Auth | `01..19` | 19 | Methods, strengths, registration campaign and readiness, method use, phishing-resistant admins | Graph; Log Analytics for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-14` |
+| Auth | `01..20` | 20 | Methods, strengths, registration campaign and readiness, method use, phishing-resistant admins, administrator SSPR | Graph; Log Analytics for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-14` |
 | Device | `01..12` | 12 | Enrollment, compliance, grace and validity periods, app protection, unknown platforms | Graph, Intune |
 | Condition | `01..12` | 12 | Named locations, legacy authentication, device code flow, client apps, risk and session controls | Graph |
 | Emergency | `01..09` | 9 | Emergency accounts: count, exclusions, authentication, sign-in activity | Graph and `EmergencyAccountUpn` or `EmergencyAccountId` |

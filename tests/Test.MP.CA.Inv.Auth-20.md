@@ -3,7 +3,7 @@ Checks whether administrators are blocked from using self-service password reset
 **How to read the result**
 - **Passed:** `allowedToUseSSPR` is `false`. Administrators cannot reset their own password through SSPR.
 - **Failed:** `allowedToUseSSPR` is `true`. Administrators can reset their password through SSPR, outside the controlled process for privileged accounts.
-- **Investigate:** The authorization policy cannot be read, or the setting is missing from it. The result shows what was not returned.
+- **Skipped:** The authorization policy cannot be read, or the setting is missing from it. The result says what was not returned.
 
 **Needs:** Graph `policies/authorizationPolicy` (Read-CAInvGraph, v1.0). This is the same read as Identity-16. Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

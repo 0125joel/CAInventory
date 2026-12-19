@@ -5,7 +5,7 @@ function Test-MpCAInvAuth20 {
     param()
     try {
         $policies = @(Read-CAInvGraph -Uri 'policies/authorizationPolicy' -ApiVersion v1.0)
-        if ($policies.Count -ne 1) { throw 'Authorization policy unavailable.' }
+        if ($policies.Count -ne 1) { return Complete-CAInvTest -Skipped -SkipReason 'Authorization policy not returned' -Summary 'Graph did not return the tenant authorization policy, so the administrator setting cannot be judged.' }
         $value = $policies[0].allowedToUseSSPR
         $rows = @([pscustomobject]@{ Setting = 'Administrators can use self-service password reset (allowedToUseSSPR)'; Value = [string]$value })
         $expected = 'Set allowedToUseSSPR to false on the tenant authorization policy (Microsoft Learn, Administrator reset policy differences). The change can take up to 60 minutes.'
@@ -15,7 +15,7 @@ function Test-MpCAInvAuth20 {
         if ($value -eq $true) {
             return Complete-CAInvTest -Passed $false -Summary 'Administrators can use self-service password reset, which bypasses the controlled password process for privileged accounts.' -Table $rows -Expected $expected -Evidence $policies
         }
-        Complete-CAInvTest -Investigate -Summary 'The allowedToUseSSPR setting is missing from the authorization policy, so the administrator setting cannot be judged.' -Table $rows -Expected $expected -Evidence $policies
+        Complete-CAInvTest -Skipped -SkipReason 'allowedToUseSSPR not returned' -Summary 'The allowedToUseSSPR setting is missing from the authorization policy, so the administrator setting cannot be judged.' -Table $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "Administrator SSPR data unavailable: $($_.Exception.Message)" }
 }
