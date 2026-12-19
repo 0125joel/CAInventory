@@ -98,7 +98,7 @@ function Test-MpCAInvFoundation12 {
                     elseif ($accepted.Names.Contains($appKey) -or ($name -and $accepted.Names.Contains($name))) { 'Accepted in CAInventory.AcceptedFindings' }
                     elseif ($covering.Count -gt 0) { "Covered: $($covering[0].displayName) asks the same for this app" }
                     else { $gap = $true; 'Gap: no other policy asks the same for this app' }
-                [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; State=$policy.state; AppId=$appKey; Application=$name; Gap=$gap; Judgement=$judgement }
+                [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; State=$policy.state; Promoted=[bool](Get-CAInvProperty $policy 'caiInvPromoted' $false); AppId=$appKey; Application=$name; Gap=$gap; Judgement=$judgement }
             }
         })
         if ($exclusions.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary "No policy excludes an application.$($accepted.Note)" }
@@ -106,7 +106,7 @@ function Test-MpCAInvFoundation12 {
             [pscustomobject]@{
                 Application = if ($_.Application) { $_.Application } else { "Name not found ($($_.AppId))" }
                 'Excluded from policy' = $_.Policy
-                State = (Get-CAInvPolicyRow -Policy ([pscustomobject]@{ displayName = $_.Policy; state = $_.State })).State
+                State = (Get-CAInvPolicyRow -Policy ([pscustomobject]@{ displayName = $_.Policy; state = $_.State; caiInvPromoted = $_.Promoted })).State
                 Judgement = $_.Judgement
             }
         })

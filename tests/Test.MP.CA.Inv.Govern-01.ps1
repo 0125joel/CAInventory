@@ -21,7 +21,7 @@ function Test-MpCAInvGovern01 {
                 }
             )
             $signal = [pscustomobject]@{
-                PolicyId = $policy.id; PolicyName = $policy.displayName; State = $policy.state
+                PolicyId = $policy.id; PolicyName = $policy.displayName; State = $policy.state; Promoted = [bool](Get-CAInvProperty $policy 'caiInvPromoted' $false)
                 ExcludedUsers = @($excludedUsers | Where-Object { $_ -ne 'GuestsOrExternalUsers' })
                 ExcludedGuests = $excludedGuests
                 ExcludedGroups = @(Get-CAInvProperty $users 'excludeGroups' @() | Where-Object { $_ })
@@ -131,7 +131,7 @@ function Test-MpCAInvGovern01 {
             $signal = $_
             [pscustomobject]@{
                 Policy = $signal.PolicyName
-                State = (Get-CAInvPolicyRow -Policy ([pscustomobject]@{ displayName = $signal.PolicyName; state = $signal.State })).State
+                State = (Get-CAInvPolicyRow -Policy ([pscustomobject]@{ displayName = $signal.PolicyName; state = $signal.State; caiInvPromoted = $signal.Promoted })).State
                 'Not accounted for' = Get-ExclusionLabel $signal.Open $names
                 'Excluded users' = Get-ExclusionLabel $signal.ExcludedUsers $names
                 'Excluded groups' = Get-ExclusionLabel $signal.ExcludedGroups $names
