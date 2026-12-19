@@ -23,7 +23,7 @@ Maester's own tests (`MT.<id>`) are a further reference. They are compared with 
 | Judgement | A person decides. The check says so, and the result can be accepted with `CAInventory.AcceptedFindings` where that applies. |
 | Open | Not settled yet. The check is kept as it is until the question is answered. |
 
-Sources were read on 2026-12-17 and the decisions after that date are included. The check text in `tests/Test.MP.CA.Inv.<ID>.md` gives the detailed wording and the "Not proven" part of each check. This page is a summary and does not replace that text.
+Sources were read on 2026-12-17 and again on 2026-12-19 for the checks decided that day. Decisions after 2026-12-17 are included. The check text in `tests/Test.MP.CA.Inv.<ID>.md` gives the detailed wording and the "Not proven" part of each check. This page is a summary and does not replace that text.
 
 ## Foundation
 
@@ -34,10 +34,10 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Foundation-03 | Checks that security defaults are off, because Conditional Access cannot be used with them. | Norm | Learn, security defaults must be off for Conditional Access | Passed does not show that the tenant is protected; other checks do. |
 | Foundation-04 | Checks whether legacy per-user MFA is still enabled. | Norm | Learn, turn off per-user MFA and use Conditional Access | |
 | Foundation-05 | Finds Conditional Access policies that point to a group that no longer exists. | Own rule | Dead reference, our consistency rule. MT.1038 and MT.1066 cover related cases. | Microsoft gives no line for this. |
-| Foundation-06 | Records whether each policy is on, report-only or off. | Own rule | Decision of 2026-12-18: a target set is judged on its design, and it fails while its policies are not On. | Report-only enforces nothing. |
+| Foundation-06 | Records whether each policy is on, report-only or off. | Own rule | Decision of 2026-12-18: a target set is judged on its design, and it fails while its policies are not On. Decision of 2026-12-19: without a target set the check is an inventory. | Report-only enforces nothing. Without a target set the result is Skipped with the reason "Inventory, not a control." |
 | Foundation-07 | Flags an enabled policy for everyone with no exclusion, which can lock out emergency accounts. | Norm | Learn, exclude emergency accounts. MT.1005. | |
 | Foundation-09 | Checks that every enabled user must do MFA through a policy that matches the Microsoft template "Require MFA for all users". | Norm | Learn template "Require MFA for all users"; CIS 5.2.2.2 | |
-| Foundation-10 | Flags Microsoft-managed policies that switch on by themselves after 30 days, and checks that emergency accounts are excluded from them. | Norm | Learn, Microsoft-managed policies: on after no less than 30 days, exclude emergency accounts | |
+| Foundation-10 | Flags Microsoft-managed policies that switch on by themselves after 30 days, and checks that emergency accounts are excluded from them. | Norm | Learn, Microsoft-managed policies: on after no less than 30 days, exclude emergency accounts; "Microsoft-managed policy names start with Microsoft-managed:" and they cannot be renamed | Graph has no property that proves the origin of a policy, so the check finds them by the name prefix. A policy of your own with that prefix is counted too (Not proven). Decision of 2026-12-19. |
 | Foundation-11 | Checks that the tenant stays under the limit of 240 Conditional Access policies. | Norm | Learn, limit of 240 policies in any state | Report-only and disabled policies count too. |
 | Foundation-12 | Lists the applications excluded from a policy, by name. | Norm | Learn baseline (no app exclusions); CIS 5.2.2.2. ZT 35001 asks to exclude Azure Rights Management Services; the check does not follow that. | Failed when an excluded app is not covered elsewhere. Another enabled policy that is a complete baseline for the same users covers it. Decision of 2026-12-18. |
 | Foundation-13 | Counts the service principals and app registrations as context. | Inventory | none | |
@@ -51,28 +51,29 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Test | Purpose | Basis | Source of truth | Note |
 |---|---|---|---|---|
 | Identity-01 | Counts members, guests, synced and cloud-only accounts, and groups. | Inventory | none | |
-| Identity-02 | Lists accounts whose name looks like a service, shared or test account. | Judgement | Human judgement. The name is a heuristic. | |
+| Identity-02 | Lists accounts whose name looks like a service, shared or test account. | Judgement | Human judgement. The name is a heuristic. | A name never proves that there is no such account: no hit is Investigate. Passed only after a person confirms or accepts. |
 | Identity-03 | Checks that every member in an enabled "All users" policy is MFA-capable. | Norm | CIS 5.2.3.4, which counts every member. Learn gives no line. | Decision of 2026-12-17. Dormant accounts count too. |
-| Identity-04 | Checks that service-like accounts in an "All users" policy can do MFA. | Judgement | Human judgement. The name is a heuristic. | |
+| Identity-04 | Checks that service-like accounts in an "All users" policy can do MFA. | Judgement | Human judgement. The name is a heuristic. | No hit is Investigate, because a name proves no absence. Passed only after a person confirms or accepts. |
 | Identity-05 | Checks that the directory synchronization account is excluded from user policies. | Norm | Learn templates exclude the Directory Synchronization Accounts role. MT.1020. | Application identities are outside user policies. |
-| Identity-06 | Flags an exclusion group without an owner. | Norm | Learn, at least two owners | Zero owners fail. Learn asks for two, so we are less strict. |
-| Identity-07 | Flags a dynamic group whose membership processing is paused or failed. | Norm | Learn, processing error: membership is not updated. MT.1265 reads the status. | |
+| Identity-06 | Flags an exclusion group without enough owners. | Norm | Learn, at least two owners; Graph: owners are not available for groups synchronized from on premises or created in Exchange | Fewer than two owners is Failed (decision of 2026-12-19, follows Learn). A group whose owners Graph does not return makes the check Skipped, unless a measured group already fails. |
+| Identity-07 | Flags a dynamic group whose membership processing is paused or failed. | Norm | Learn, processing error: membership is not updated. MT.1265 reads the status. | A used group without a read last status (Succeeded or Failed) is Skipped, never Passed. |
 | Identity-08 | Checks that a group used in a policy is role-assignable or in a restricted management administrative unit. | Own rule | No Learn line for groups in policies. CIS 1.1.2 for the emergency group. MT.1035 is a reference for all groups, not a decision. ZT 21832 is not built. | A restricted unit blocks access reviews and PIM for its groups (see below). |
-| Identity-09 | Counts the Global Administrators and checks that there are two to four. | Norm | Learn: fewer than five, and two emergency accounts with the role; CIS 1.1.3: two to four | One Global Administrator is Failed too. |
+| Identity-09 | Counts the Global Administrators and checks that there are two to four. | Norm | Learn: fewer than five, and two emergency accounts with the role; CIS 1.1.3: two to four | One Global Administrator is Failed too. A principal whose type is not read counts as not read: below five users that is Skipped. |
 | Identity-10 | Flags an admin role holder who is in a group excluded from Conditional Access. | Own rule | Our rule: only emergency accounts and the sync account belong in an exclusion. | |
 | Identity-11 | Checks that the PIM activation rule for each phishing-resistant admin role requires MFA or an enforced authentication context and a justification, and approval for Global Administrator. | Norm | Learn, PIM deployment plan (example approval for Global Administrator); ZT 21817; CIS 5.3.4 | Failed without approval or approver. Decision of 2026-12-17. |
-| Identity-12 | Checks that access reviews exist for privileged role assignments. | Norm | Learn, best practices for roles; CIS 5.3.3 | ZT 21855 is not built. Needs Entra ID Governance P2. |
+| Identity-12 | Checks that recurring access reviews cover the privileged roles. | Norm | Learn, PIM access reviews: review regularly, a review occurs once by default; CIS 5.3.3 (read through Maester): six roles, at least monthly | Decision of 2026-12-19: the six CIS roles, each at least monthly, with no end date. A one-time or ended review does not count. A recurring series that has not started yet is Passed. ZT 21855 is not built. Needs Entra ID Governance P2. |
 | Identity-13 | Checks protected actions tied to Conditional Access policy management. | Norm | Learn, lists it as an optional extra layer, not a must. ZT 21831 is not built. | Weak norm: Learn calls it optional. |
 | Identity-14 | Checks whether the tenant trusts MFA or device compliance from partner tenants. | Judgement | Human judgement, can be accepted. | |
 | Identity-15 | Inventories cross-tenant settings, external identity providers and guests. | Inventory | none | |
 | Identity-16 | Checks that the guest role is Restricted. | Norm | ZT 21792 (Restricted); CIS 5.1.6.2 also accepts Limited | Zero Trust comes first, so Limited fails. |
 | Identity-17 | Counts non-human identities and shows which ones Conditional Access can reach. | Inventory | none | |
 | Identity-18 | Checks for workload identities with active risk. | Norm | ZT 21862 | Needs a Workload Identities Premium license. |
-| Identity-19 | Checks that only the emergency accounts hold a permanent Global Administrator assignment. | Norm | Learn, PIM deployment plan: zero permanent assignments outside emergency accounts; ZT 21815; CIS 5.3.1 | Failed when a user outside the emergency accounts is permanent. Decision of 2026-12-17. |
-| Identity-20 | Checks that a compliant-device requirement does not apply to guests from a tenant you do not trust. | Norm | Learn: no managed device policy for external users unless you trust their home tenant | |
+| Identity-19 | Checks that only the emergency accounts hold a permanent Global Administrator assignment. | Norm | Learn, PIM deployment plan: zero permanent assignments outside emergency accounts; Learn: a Global Administrator cannot remove their own assignment; ZT 21815; CIS 5.3.1 | Failed when a user outside the emergency accounts is permanent. Decision of 2026-12-17. Active and eligible assignments are read; none read at all is Skipped, because a tenant always has one. |
+| Identity-20 | Checks that a compliant-device requirement does not apply to guests from a tenant you do not trust. | Norm | Learn: no managed device policy for external users unless you trust their home tenant | External users (B2B collaboration guests and members, as Learn defines them) count through every route: all users, guest types, groups, roles and direct assignment. Membership or guest type that cannot be read is Skipped. App protection and approved app for external users are checked by Identity-24. |
 | Identity-21 | Checks that B2B guests and other external users have to do MFA through an enabled policy. | Norm | Learn, MFA grant control for guests. ZT 21851 is not built. | |
 | Identity-22 | Checks that every enabled user is covered by a policy for registering security information. | Norm | ZT 21806 | |
 | Identity-23 | Checks that external users with an Entra account use an MFA strength without SMS or voice. | Norm | Learn | Stricter than Learn: Learn recommends the built-in MFA strength, but the check asks for a strength without SMS or voice. |
+| Identity-24 | Checks that no enabled policy requires an approved client app or app protection from external users. | Norm | Learn, Authentication and Conditional Access for External ID: these grant controls are not supported for B2B users | External users count through every route, as in Identity-20. Membership or guest type that cannot be read is Skipped. |
 
 ## Auth
 
@@ -83,13 +84,13 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Auth-03 | Checks that a Temporary Access Pass targets all users and is single use. | Norm | ZT 21845 (all users and a policy on security info registration); ZT 21846 (one-time use) | Failed when not all users are targeted or a code works more than once. Learn explains the method but gives no line. Policy coverage is Identity-22. |
 | Auth-04 | Lists the authentication strength policies and their allowed combinations. | Inventory | none | |
 | Auth-05 | Combines allowed, registered, eligible and used per method. | Inventory | none | |
-| Auth-06 | Flags a method that is on and registered but unused in the window. | Own rule | Our rule on use | |
+| Auth-06 | Flags a method that is on and registered but unused in the window. | Own rule | Decision of 2026-12-19; Learn describes only monitoring of registration and use | A method without observed use is Investigate: a person decides whether it can be turned off. Usage that cannot be read is Skipped. |
 | Auth-07 | Flags a used method that is not in the allowed combinations of the planned strength. | Own rule | Our rule on use; without observed use the check is Skipped. | |
 | Auth-08 | Records whether the registration campaign is on, and whom it targets. | Norm | Learn, registration campaign | Skipped when Microsoft manages the campaign, or when Graph does not return whether registration is required after the snoozes. |
-| Auth-09 | Checks that old-school service and shared accounts fall outside the registration campaign. | Norm | Learn, registration campaign | |
+| Auth-09 | Checks that old-school service and shared accounts fall outside the registration campaign. | Norm | Learn, registration campaign | The account type is found by name, which never proves absence: no hit is Investigate. Passed only after a person confirms or accepts. |
 | Auth-10 | Checks that the registration campaign does not rely on nested groups. | Norm | Learn, service limits: the campaign is not among the scenarios that support nested groups | Learn does not say literally that nesting is unsupported. |
 | Auth-11 | Summarizes the MFA, passwordless and phishing-resistant registration counts. | Inventory | none | Readiness report, includes reporting latency. |
-| Auth-12 | Counts users who are MFA-capable but not registered, and admins without a phishing-resistant method. | Norm | ZT 21782 | |
+| Auth-12 | Counts users who are MFA-capable but not registered, and admins without a phishing-resistant method. | Norm | ZT 21782 | Every administrator from the role assignments needs a registration row; a missing row is Skipped. A guest administrator without a phishing-resistant method in this tenant is Failed (decision of 2026-12-19). |
 | Auth-13 | Checks the strongest registered method per user against a minimum. | Own rule | Our minimum (default: Microsoft's built-in MFA strength). ZT 21801 wants phishing-resistant for all. | The minimum is our choice, so the ZT line is the stricter view. |
 | Auth-14 | Lists the registered method types per member. Sensitive, only when `CAInventory.IncludeSensitiveMethodDetails` is true. | Inventory | none | |
 | Auth-15 | Asks a person to confirm SSPR settings the Graph does not show. | Judgement | ZT 21870 is not built. Manual check. | |
@@ -112,7 +113,7 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Condition-07 | Checks that device code flow is blocked for every enabled user. | Norm | ZT 21808; CIS 5.2.2.12 | |
 | Condition-08 | Flags policies with the "approved client app" grant control, which is read-only from 2026-06-30. | Norm | Learn, migrate approved client app: OR with app protection | MT.1072 also fails the OR form. Learn describes that form as the migration step. |
 | Condition-09 | Counts observed sign-ins with legacy clients in the interactive and non-interactive logs. | Norm | Learn template and "Identify legacy authentication use" (also the non-interactive log); ZT 21796 (21795 is not built) | The non-interactive window is `CAInventory.ImpactLookbackDays` (default 14), shorter than the interactive one. |
-| Condition-10 | Checks that an enabled policy blocks legacy authentication. | Norm | Learn template; ZT 21796 | |
+| Condition-10 | Checks that an enabled policy blocks legacy authentication. | Norm | Learn template; Learn, block legacy authentication: also check the non-interactive sign-ins; ZT 21796 | Evidence after the block comes from both sign-in logs. Skipped when the non-interactive log cannot be read. A successful Exchange ActiveSync sign-in after the block stays Failed, although Learn warns the log can be inaccurate there (decision of 2026-12-19). |
 | Condition-11 | Gives a breakdown of legacy sign-ins by user, app and device, when Condition-09 finds use. | Norm | Learn template; ZT 21796 | A breakdown only. The verdict is Condition-09's, so the result is Skipped with the reason "Breakdown only, verdict in Condition-09." |
 | Condition-12 | Checks that the compliant network condition is enabled. | Norm | ZT 25380 | |
 
@@ -123,14 +124,14 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Device-01 | Counts Entra device objects and Intune managed devices. | Inventory | none | |
 | Device-02 | Checks that each platform with Intune managed devices has an assigned device compliance policy. | Norm, with one own rule | Learn ("create a policy for each PC, phone, or tablet platform"); ZT 24541, 24542, 24543, 24545, 24547 (24546 is enrollment, 24544 does not exist). ZT 24541 fails a tenant without a Windows policy even with no Windows device, so the platform rule differs from ZT there. | Decision of 2026-12-18: a platform without managed devices is not judged, because a policy for it protects no device. Device-05 still covers devices without a policy. |
 | Device-03 | Counts the compliant managed devices and fails a non-compliant recently used device under a compliance requirement. | Own rule | Decision of 2026-12-17. No norm gives a percentage, so the threshold is our choice. | The grace period does not count as a failure. |
-| Device-04 | Cross-checks compliant-device requirements in policies against compliance policy coverage per platform. | Own rule | Our consistency rule. ZT 24824 asks a different question. | |
+| Device-04 | Cross-checks compliant-device requirements in policies against compliance policy coverage per platform. | Own rule | Our consistency rule. ZT 24824 asks a different question. | No policy that requires a compliant device means nothing was tested: Skipped. |
 | Device-05 | Checks that devices without a compliance policy are marked not compliant by default. | Norm | Learn; ZT 24541, 24542, 24543, 24545, 24547; MT.1054 | |
 | Device-06 | Checks that the compliance reporting period is 30 days or less. | Own rule | No norm publishes a value (Zero Trust, CIS and CISA do not). The limit is our choice; the Microsoft default is 30 days. | |
 | Device-07 | Checks that device registration and join is covered by a Conditional Access policy, and that the device limit is 10 or fewer. | Norm | Learn, manage device identities: use the "Register or join devices" user action; ZT 21872 (legacy setting); ZT 21837 (device limit of 10) | Decision of 2026-12-18: the legacy MFA setting alone fails, and the policy must reach every enabled user. |
 | Device-08 | Checks that personal (BYOD) device enrollment is blocked per platform. | Norm | CIS 4.2 (Level 1) | Decision of 2026-12-17. The default restriction counts, per platform. A fully blocked platform also passes. |
 | Device-09 | Checks that the app protection policy exists and is assigned. | Norm | ZT 24827 | |
-| Device-10 | Checks that a mobile threat defense connector is enabled for the platforms that need threat level. | Norm | Learn, Mobile Threat Defense connector status | |
-| Device-11 | Compares per platform who falls under an app protection requirement with who has an app protection policy. | Norm | ZT 24548, 24549 | |
+| Device-10 | Checks that a mobile threat defense connector is enabled for the platforms that need threat level. | Norm | Learn, Mobile Threat Defense connector status | No compliance policy that requires a threat level is Skipped. The connector can also feed app protection, which this check does not read. |
+| Device-11 | Compares per platform who falls under an app protection requirement with who has an app protection policy. | Own rule | Learn: "Require app protection policy is enforced when the app supports that grant control." ZT 24548 and 24549 check only that a policy exists and is assigned. | A policy with approved client app or app protection counts as an app protection requirement (decision of 2026-12-19). No relevant policy is Skipped. |
 | Device-12 | Checks that access from unknown or unsupported platforms is blocked for every enabled user. | Norm | Learn, conditions: recommends a policy for unsupported platforms. MT.1015 asks for one policy. | MT.1015 is looser: it accepts a block for all platforms without an excluded platform. We check coverage per user. |
 
 ## Emergency
@@ -143,7 +144,7 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Emergency-04 | Checks that the emergency account is outside the registration campaign. | Norm | Learn, emergency access; ZT 21835 | |
 | Emergency-05 | Checks that the emergency account was tested within the window. | Norm | Learn, emergency access (Microsoft states a cadence); ZT 21835 | |
 | Emergency-06 | Asks a person to validate credential storage, PAW use and the emergency procedure. | Judgement | Human judgement. The tenant cannot show these. | |
-| Emergency-07 | Checks that the emergency account can sign in with a strong method. | Norm | Learn, emergency access (passkey or certificate); ZT 21835 | |
+| Emergency-07 | Checks that the emergency account can sign in with a strong method. | Norm | Learn, emergency access: passkey (FIDO2) with a security key, or certificate-based authentication; ZT 21835 | Only a FIDO2 security key and certificate-based authentication count (decision of 2026-12-19). Windows Hello for Business, Platform Credential and synced or Authenticator passkeys do not. Microsoft's classification in the registration report decides the kind of passkey; the pack keeps no AAGUID list (decision of 2026-12-19). The FIDO2 methods decide attestation: a device-bound key without attestation is Investigate, because Learn says no attribute is guaranteed without it. FIDO2 methods that cannot be read are Skipped. An unknown report value is Investigate and names the detected value (decision of 2026-12-19). |
 | Emergency-08 | Checks that a way in exists that does not depend on PIM activation. | Norm | Learn, emergency access: Global Administrator permanently active, not eligible | |
 | Emergency-09 | Checks that the emergency account uses the .onmicrosoft.com domain. | Norm | Learn, emergency access | CIS 1.1.2 audit names the domain, but it is not tagged: Maester's cis-m365 framework has no 1.1.2 entry. Decided 2026-12-18. |
 
@@ -152,14 +153,14 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Test | Purpose | Basis | Source of truth | Note |
 |---|---|---|---|---|
 | Evidence-01 | Summarizes sign-ins in the window: total, failed and with Conditional Access applied. | Inventory | none | Not seeing a sign-in in the window is not proof of non-use. |
-| Evidence-02 | Lists applications with interactive sign-ins and no Conditional Access applied. | Own rule | Our rule on evidence | |
+| Evidence-02 | Lists applications with interactive sign-ins and no Conditional Access applied. | Norm | Learn: a baseline policy for all users and all resources without exclusions; the policy intent cannot be enforced on excluded users | Coverage is read per policy result in the sign-in, not from the overall status, which Learn says can show success when no policy applied. Covered: at least one enabled policy has result success or failure. Only notApplied, notEnabled, notAppliedAllAppsExclusion or report-only is Failed. Only successful sign-ins count, because Conditional Access applies after the first factor (Learn). A result that cannot be read (unknown) is Skipped. Configured emergency accounts and Windows sign-in are shown, not counted (decision of 2026-12-19). No sign-ins read is Skipped. |
 | Evidence-03 | Counts Conditional Access policy changes in the window. | Inventory | none | |
-| Evidence-04 | Checks that sign-in and audit logs go to a destination you keep. | Norm | ZT 21860 (same 15 categories) | |
+| Evidence-04 | Checks that sign-in and audit logs go to a destination you keep. | Norm | ZT 21860 (same 15 categories); Learn: the destination must exist | Every destination type (workspace, storage account, event hub, partner) is checked for existence. A removed destination is Failed, one that cannot be read is Skipped (decision of 2026-12-19). |
 | Evidence-05 | Gives the window you can actually use, from the Log Analytics retention or the Graph retention. | Own rule | Our rule on evidence | |
 | Evidence-06 | Checks whether the effective window equals the desired one and whether diagnostic settings exist. | Own rule | Our rule on evidence | |
 | Evidence-07 | Counts users with active risk. | Open | ZT 21861 (no high-risk user still at risk). Open, not changed. | Do not change until the question is settled. |
 | Evidence-08 | Counts risk detections in the window. | Inventory | none | |
-| Evidence-09 | Checks the risk policies that Microsoft recommends. | Norm | Learn, risk policies; ZT 21797 and 21799 | |
+| Evidence-09 | Checks the risk policies that Microsoft recommends. | Norm | Learn, risk policies: include all users, exclude emergency access; ZT 21797 and 21799 | Coverage is measured: the users of all enabled risk policies together are compared with all enabled users. A group that cannot be read is Skipped (decision of 2026-12-19). |
 
 ## Govern
 
@@ -167,7 +168,7 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 |---|---|---|---|---|
 | Govern-01 | Lists the exclusions in Conditional Access and checks that each one is accounted for (owner, reason, review). | Norm | Learn, access reviews for exclusions | |
 | Govern-02 | Asks a person to confirm the governance questions in the manual register. | Judgement | Human judgement. The tenant cannot show these. | |
-| Govern-04 | Checks the lifecycle dates in `config/lifecycle-dates.json` against the run date. | Norm | Learn, lifecycle dates of the features Conditional Access relies on | |
+| Govern-04 | Checks the lifecycle dates in `config/lifecycle-dates.json` against the run date. | Norm | Learn, lifecycle dates of the features Conditional Access relies on | The catalogue records when it was last reviewed. A catalogue without a review date, or one reviewed more than 180 days ago, is Investigate (decision of 2026-12-19). A related check that failed still fails it. |
 | Govern-05 | Tests the check catalog itself: every test has a CheckId, a matching title and severity, and its metadata. | Own rule | Our rule on the catalog. It tests the pack, not the tenant. | |
 
 ## Report

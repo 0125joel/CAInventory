@@ -48,6 +48,7 @@
       "AuditLog.Read.All",
       "Agreement.Read.All",
       "UserAuthenticationMethod.Read.All",
+      "UserAuthMethod-Passkey.Read.All",
       "Device.Read.All",
       "DeviceManagementManagedDevices.Read.All",
       "DeviceManagementConfiguration.Read.All",

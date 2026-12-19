@@ -101,13 +101,18 @@ function Read-CAInvIdentityRole {
 
 function Read-CAInvIdentityMembership {
     [CmdletBinding()]
-    param([string[]] $GroupIds, [switch] $Direct, [ref] $MissingGroupIds)
+    param([string[]] $GroupIds, [switch] $Direct, [ref] $MissingGroupIds,
+        # Return each member as id and @odata.type (empty when Graph does not return it) instead of the id alone.
+        [switch] $WithType)
     $members = @{}
     $missing = [System.Collections.Generic.List[string]]::new()
     $relationship = if ($Direct) { 'members' } else { 'transitiveMembers' }
     foreach ($id in @($GroupIds | Where-Object { $_ } | Select-Object -Unique)) {
         try {
-            $members[$id] = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0 | ForEach-Object { $_.id })
+            $read = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0)
+            $members[$id] = if ($WithType) {
+                @($read | ForEach-Object { [pscustomobject]@{ id = [string]$_.id; type = [string](Get-CAInvProperty $_ '@odata.type' '') } })
+            } else { @($read | ForEach-Object { $_.id }) }
         }
         catch {
             # A group that no longer exists has no members; other failures still abort the caller.

@@ -3,14 +3,14 @@ Compares per platform who falls under a CA policy that enforces app protection w
 **Review question:** Do all users of this CA policy fall under an app protection policy?
 
 **How to read the result**
-- **Passed:** no non-disabled CA policy requires app protection as a mandatory grant, or every mandatory iOS/Android policy combination has its measured target users inside an assigned app protection policy. Also Passed when users are only let in because the policy still accepts an approved client app; the result names those policies.
-- **Failed:** a mandatory combination has uncovered target users or no assigned protection. A policy and platform that could not be read does not hide this; the result says how many were not checked.
-- **Skipped:** the Intune Plan 1 capability was not detected, or the policies requiring app protection only target platforms other than iOS and Android. Also when data cannot be read for a policy and platform and no other one fails.
-- **Investigate:** uncovered users may be guests that the policy excludes, which the user type alone cannot tell. Not in the migration state: there nobody is blocked, so uncovered and possible guests are listed as not blocked.
+- **Passed:** every non-disabled CA policy that requires app protection has its measured target users inside an assigned app protection policy on each iOS and Android platform in scope. A policy that accepts an approved client app instead also needs that coverage.
+- **Failed:** a combination has uncovered target users or no assigned protection. This includes a policy that accepts an approved client app instead, when its users are uncovered or no app protection policy is assigned for the platform. A policy and platform that could not be read does not hide this; the result says how many were not checked.
+- **Skipped:** the Intune Plan 1 capability was not detected, no policy is on or in report-only that requires app protection, or the policies requiring app protection only target platforms other than iOS and Android. Also when data cannot be read for a policy and platform and no other one fails.
+- **Investigate:** uncovered users may be guests that the policy excludes, which the user type alone cannot tell.
 
 **Needs:** Graph `subscribedSkus`, `identity/conditionalAccess/policies`, `users` (with `accountEnabled`), `groups/{id}/transitiveMembers`, active role assignments for targeted roles, and the iOS and Android `managedAppProtections` with assignments; `CAInventory.TenantId` (optional).
 
-**Not proven:** nested group interpretation and collection completeness remain limitations. Whether a disabled account is enabled again later is not judged.
+**Not proven:** nested group interpretation and collection completeness remain limitations. Whether an approved client app gives the same protection as app protection is not checked. Whether a disabled account is enabled again later is not judged.
 
 <!--- Results --->
 %TestResult%

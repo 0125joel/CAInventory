@@ -55,6 +55,13 @@ function Test-MpCAInvIdentity07 {
             $rows = @($unknown | Sort-Object displayName | ForEach-Object { [pscustomobject]@{ Group = $_.displayName; 'Processing state' = 'Not reported'; 'Last result' = 'Not read' } })
             return Complete-CAInvTest -Skipped -SkipReason 'Processing state not returned' -Summary "$(Format-CAInvCount $unknown.Count 'dynamic group') did not report a processing state, so it is not known whether membership is up to date." -Table $rows -AffectedObjects $unknown -AffectedObjectType Groups -Evidence $unknown
         }
+        # Rule 3: a used group without a finished last processing is not a result.
+        $usedOn = @($dynamic | Where-Object { $_.membershipRuleProcessingState -eq 'On' -and [string]$_.id -in $usedIds })
+        $notFinal = @($usedOn | Where-Object { (Get-LastResult $_) -ne 'Succeeded' })
+        if ($notFinal.Count -gt 0) {
+            $rows = @($notFinal | Sort-Object displayName | ForEach-Object { [pscustomobject]@{ Group = $_.displayName; 'Processing state' = $_.membershipRuleProcessingState; 'Last result' = (Get-LastResult $_) } })
+            return Complete-CAInvTest -Skipped -SkipReason 'Last processing status not final' -Summary "$(Format-CAInvCount $notFinal.Count 'dynamic group') that a policy uses $(if ($notFinal.Count -eq 1) { 'has' } else { 'have' }) no finished last processing (Succeeded or Failed), so it is not known whether the membership is up to date." -Table $rows
+        }
         $rows = @($dynamic | Sort-Object displayName | ForEach-Object { [pscustomobject]@{ Group = $_.displayName; 'Processing state' = $_.membershipRuleProcessingState; 'Last result' = (Get-LastResult $_) } })
         Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $dynamic.Count 'dynamic group') $(if ($dynamic.Count -eq 1) { 'is' } else { 'are' }) processing $(if ($dynamic.Count -eq 1) { 'its' } else { 'their' }) membership rule." -Table $rows -Evidence @($dynamic | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName; membershipRuleProcessingState = $_.membershipRuleProcessingState } })
     }

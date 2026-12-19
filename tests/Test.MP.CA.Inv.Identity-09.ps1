@@ -9,6 +9,8 @@ function Test-MpCAInvIdentity09 {
         $groupMembers = @{}
         # A group that cannot be read may add people, so it never hides a count of five or more.
         $unread = [System.Collections.Generic.List[string]]::new()
+        # Learn and CIS 1.1.3: a principal whose type Graph does not return is not known to be a person.
+        $untyped = 0
         $people = [System.Collections.Generic.List[object]]::new()
         $servicePrincipals = [System.Collections.Generic.List[object]]::new()
         foreach ($assignment in $ga) {
@@ -32,12 +34,14 @@ function Test-MpCAInvIdentity09 {
                 foreach ($member in $groupMembers[$groupId]) {
                     $entry = [pscustomobject]@{ id = [string]$member.id; displayName = $(if ($member.displayName) { [string]$member.displayName } else { [string]$member.id }); Assignment = $kind; ViaGroup = $groupName }
                     $memberType = [string](Get-CAInvProperty $member '@odata.type' '')
+                    if (-not $memberType) { $untyped++ }
                     if ($memberType -like '*user') { $people.Add($entry) }
                     elseif ($memberType -like '*servicePrincipal') { $servicePrincipals.Add($entry) }
                 }
             }
             else {
                 $entry = [pscustomobject]@{ id = [string]$assignment.principalId; displayName = $(if ($assignment.principalName) { [string]$assignment.principalName } else { [string]$assignment.principalId }); Assignment = $kind; ViaGroup = '' }
+                if (-not $type -or -not ($type -like '*user' -or $type -like '*servicePrincipal' -or $type -like '*group')) { $untyped++ }
                 if ($type -like '*user') { $people.Add($entry) }
                 elseif ($type -like '*servicePrincipal') { $servicePrincipals.Add($entry) }
             }
@@ -59,6 +63,7 @@ function Test-MpCAInvIdentity09 {
         $summary = "$(Format-CAInvCount $userIds.Count 'user') $(if ($userIds.Count -eq 1) { 'holds' } else { 'hold' }) the Global Administrator role, counting permanent, active time-bound and eligible assignments, directly or through a group. Microsoft recommends fewer than five.$spText"
         $expected = 'Two to four people hold the Global Administrator role, counting active and eligible assignments together.'
         if ($userIds.Count -lt 5 -and $unread.Count -gt 0) { throw $unread[0] }
+        if ($userIds.Count -lt 5 -and $untyped -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'Principal type not returned' -Summary "$(Format-CAInvCount $untyped 'Global Administrator principal') $(if ($untyped -eq 1) { 'has' } else { 'have' }) no type that Graph returned, so the number of people with the role is not known.$spText" -Table $rows -Evidence $ga }
         if ($userIds.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No users with the role' -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Evidence $ga }
         if ($userIds.Count -eq 1) { return Complete-CAInvTest -Passed $false -Summary "$summary With one, nobody can step in when that account is locked out." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga }
         if ($userIds.Count -ge 5) { return Complete-CAInvTest -Passed $false -Summary "$summary$(Format-CAInvUnreadNote -Reasons $unread -Singular 'group')" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga }

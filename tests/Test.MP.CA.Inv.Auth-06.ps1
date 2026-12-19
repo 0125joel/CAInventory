@@ -16,11 +16,12 @@ function Test-MpCAInvAuth06 {
                     'Sign-ins'         = "0 in $days days"
                 }
             })
+            # A sign-in value this pack does not know may be one of these methods, so their non-use is not proven.
             if ($matrix.UnknownMethods.Count -gt 0) {
-                return Complete-CAInvTest -Skipped -SkipReason 'Unknown sign-in values' -Summary "$(Format-CAInvCount $candidates.Count 'method is' 'methods are') on and registered by users, but not used to sign in during the last $days days: $(@($candidates | ForEach-Object { Get-CAInvMethodLabel $_.Method }) -join ', '). A listed method may still be used under a sign-in value this pack does not know: $(@($matrix.UnknownMethods) -join ', ')."
+                return Complete-CAInvTest -Skipped -SkipReason 'Unknown sign-in values' -Summary "$(Format-CAInvCount $candidates.Count 'method is' 'methods are') on and registered by users, and no sign-in with $(if ($candidates.Count -eq 1) { 'it' } else { 'them' }) was recognized in the last $days days, but this pack does not know these sign-in values: $(@($matrix.UnknownMethods) -join ', ')." -Table $rows -Evidence $candidates
             }
-            $summary = "$(Format-CAInvCount $candidates.Count 'method is' 'methods are') on and registered by users, but not used to sign in during the last $days days. You can turn off what nobody needs."
-            return Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Evidence $candidates
+            # Package 5 (decision 2026-12-19): a method that is on, registered and not used in the window is Investigate, not Passed.
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $candidates.Count 'method is' 'methods are') on and registered by users, but not used to sign in during the last $days days. Decide for each whether it can be turned off." -Table $rows -Expected 'Every method that is on is still needed. Turn off what nobody uses.' -Evidence $candidates
         }
         if ($matrix.UnknownMethods.Count -gt 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'Unknown sign-in values' -Summary "Unused methods cannot be identified, because this pack does not know these sign-in values: $(@($matrix.UnknownMethods) -join ', ')."

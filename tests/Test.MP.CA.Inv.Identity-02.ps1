@@ -8,8 +8,11 @@ function Test-MpCAInvIdentity02 {
         $candidates = @($users | Where-Object {
             $_.userType -eq 'Member' -and "$($_.userPrincipalName) $($_.displayName)" -match '(?i)\b(svc|service|sa-|admin-svc|shared|room|equip|test|automation|noreply|no-reply)\b'
         })
+        # Package 5 (decision 2026-12-19): a name pattern never proves that there are none; a person must confirm it.
         if ($candidates.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'No member account has a name that looks like a service, shared or test account.'
+            $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Identity-02'
+            if ($confirmation.Valid) { return Complete-CAInvTest -Passed $true -Summary "No member account has a name that looks like a service, shared or test account, and a person confirmed on $($confirmation.Date) that there are none. The confirmation is valid until $($confirmation.Expires)." }
+            return Complete-CAInvTest -Investigate -Summary "No member account has a name that looks like a service, shared or test account. A name does not prove that there are none. Confirm it.$($confirmation.Note)" -Expected 'A person confirmed that there are no service, shared or test accounts, recorded in CAInventory.ManualConfirmations.'
         }
         $activity = Get-CAInvIdentityActivity -Users $candidates
         $evidence = @(foreach ($row in $activity.Rows) {
