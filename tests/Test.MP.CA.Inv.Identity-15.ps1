@@ -27,5 +27,6 @@ function Test-MpCAInvIdentity15 {
             GuestCount=$guests.Count; IdentityProviders=$providers; DefaultInboundTrust=$default[0].inboundTrust
         })
     }
-    catch { Complete-CAInvTest -Skipped -SkipReason 'Inventory not read' -Summary "External identity inventory incomplete: $($_.Exception.Message)" }
+    # Investigate lets Complete-CAInvTest pass the inventory skip through and turn a read error into Skipped.
+    catch { Complete-CAInvTest -Investigate -Summary "External identity inventory incomplete: $($_.Exception.Message)" }
 }
