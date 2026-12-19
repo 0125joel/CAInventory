@@ -7,7 +7,8 @@ function Test-MpCAInvDevice08 {
         $license = Get-CAInvLicense
         if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' }
         # CIS judges the default restriction: it applies to everyone until a restriction with a higher priority is assigned.
-        $configs = @(Read-CAInvGraph 'deviceManagement/deviceEnrollmentConfigurations')
+        # Beta: v1.0 has no androidForWorkRestriction, so Android Enterprise would never be known (Learn, resource type).
+        $configs = @(Read-CAInvGraph -Uri 'deviceManagement/deviceEnrollmentConfigurations' -ApiVersion beta)
         $default = @($configs | Where-Object { [string](Get-CAInvProperty $_ 'id' '') -match 'DefaultPlatformRestrictions' -and (Get-CAInvProperty $_ 'priority' 0) -eq 0 })
         if ($default.Count -ne 1) { throw 'The default device platform restriction was not returned.' }
         $platforms = [ordered]@{ windowsRestriction = 'Windows'; iosRestriction = 'iOS'; macOSRestriction = 'macOS'; androidForWorkRestriction = 'Android Enterprise'; androidRestriction = 'Android' }

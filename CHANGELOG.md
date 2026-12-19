@@ -39,6 +39,9 @@ A check now passes only when it tested something. **Expect different results aft
 - `Govern-04` gives Investigate when `config/lifecycle-dates.json` has no review date (`reviewedOn`) or one older than 180 days, because newer Microsoft dates may be missing. A related check that failed still fails the check.
 - `Device-11` decides per user whether a policy's guest or external user exclusion leaves a user out, so it no longer gives Investigate for guests the policy excludes. It gives Investigate only when the exclusion names specific external tenants.
 - `Condition-09` and `Condition-10` say whether the non-interactive sign-ins came from Log Analytics or from Graph, and why Log Analytics was not used. Graph is much slower in a large tenant; connect Azure so the pack can use the workspace.
+- `Device-08` reads the enrollment restrictions from the beta API. Version 1.0 does not return the Android Enterprise restriction, so the check was always Skipped.
+- Log Analytics queries ask the workspace which tables the account may read. When a table the query uses is denied, the check gives Skipped instead of treating the incomplete answer as complete, because Log Analytics otherwise leaves such a table out without an error.
+- `Identity-15` still shows the guest count and cross-tenant trust when the identity providers cannot be read, and names why. A read error in this inventory check is now Skipped, not Investigate.
 
 ## 0.3.3
 
