@@ -8,10 +8,12 @@ function Test-MpCAInvIdentity19 {
         if (-not $license.EntraIdP2 -and -not $license.EntraIdGovernance) {
             return Complete-CAInvTest -Skipped -SkipReason 'Entra ID P2 not present' -Summary 'Entra ID P2 or Governance is not present. Without PIM an assignment cannot be made eligible, so a permanent assignment cannot be judged.'
         }
-        $roles = @(Read-CAInvIdentityRole)
+        $roles = @(Read-CAInvIdentityRole -IncludeEligible)
         $ga = @($roles | Where-Object {
             $_.roleTemplate -eq '62e90394-69f5-4237-9190-012177145e10' -or $_.roleName -eq 'Global Administrator'
         })
+        # Learn: a Global Administrator cannot remove their own assignment, so a tenant always has one.
+        if ($ga.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No Global Administrator assignments read' -Summary 'No Global Administrator assignment was read, active or eligible. A tenant always has one (Learn: a Global Administrator cannot remove their own assignment), so the read is incomplete.' }
         $noType = @($ga | Where-Object { -not $_.principalType })
         $permanent = @($ga | Where-Object {
             $_.principalType -like '*user*' -and $_.assignmentType -eq 'Assigned' -and -not $_.endDateTime
@@ -34,7 +36,7 @@ function Test-MpCAInvIdentity19 {
             }
         }
         if ($permanent.Count -eq 0 -and $viaGroup.Count -eq 0 -and $noType.Count -eq 0 -and $unread.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'No user has a permanent Global Administrator assignment.'
+            return Complete-CAInvTest -Passed $true -Summary 'No user has a permanent Global Administrator assignment; all assignments are eligible or time-bound.'
         }
         $daily = @()
         $groupRows = @()

@@ -16,7 +16,7 @@ function Test-MpCAInvIdentity15 {
             [pscustomobject]@{ Item = 'Trust compliant devices from other tenants by default'; Value = ((Get-CAInvProperty -InputObject $default[0] -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $false) -eq $true) }
             [pscustomobject]@{ Item = 'Trust hybrid joined devices from other tenants by default'; Value = ((Get-CAInvProperty -InputObject $default[0] -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $false) -eq $true) }
         )
-        Complete-CAInvTest -Passed $true -Summary "Your tenant has $(Format-CAInvCount $guests.Count 'guest') and $(Format-CAInvCount $providers.Count 'external identity provider'). Other tenants are $(if ($default[0].inboundTrust.isMfaAccepted -eq $true) { 'trusted' } else { 'not trusted' }) for MFA by default." -Table $rows -Evidence ([pscustomobject]@{
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Your tenant has $(Format-CAInvCount $guests.Count 'guest') and $(Format-CAInvCount $providers.Count 'external identity provider'). Other tenants are $(if ($default[0].inboundTrust.isMfaAccepted -eq $true) { 'trusted' } else { 'not trusted' }) for MFA by default." -Table $rows -Evidence ([pscustomobject]@{
             GuestCount=$guests.Count; IdentityProviders=$providers; DefaultInboundTrust=$default[0].inboundTrust
         })
     }

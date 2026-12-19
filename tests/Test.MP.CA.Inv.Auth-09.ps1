@@ -85,9 +85,14 @@ function Test-MpCAInvAuth09 {
             $summary = "$(Format-CAInvCount $open.Count 'account') with a name that looks like a service or shared account $(if ($open.Count -eq 1) { 'is' } else { 'are' }) in the registration campaign, or may be through nested groups. When such an account signs in interactively, it is asked to register a method it may not be able to keep.$acceptedNote$deletedNote$($accepted.Note)"
             return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Service and shared accounts are excluded from the campaign, as an excluded user or a direct member of an excluded group.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $inScope
         }
-        $summary = if ($candidates.Count -eq 0) { 'No account has a name that looks like a service or shared account, so none can be stuck on the registration campaign.' }
+        # Package 5 (decision 2026-12-19): a name pattern never proves that no such account is in the campaign; a person must confirm it.
+        $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Auth-09'
+        $found = if ($candidates.Count -eq 0) { 'No account has a name that looks like a service or shared account.' }
             else { "No account with a name that looks like a service or shared account is in the registration campaign ($(Format-CAInvCount $candidates.Count 'account') checked)." }
-        Complete-CAInvTest -Passed $true -Summary "$summary$deletedNote" -Table $deletedRows
+        if ($confirmation.Valid) {
+            return Complete-CAInvTest -Passed $true -Summary "$found A person confirmed on $($confirmation.Date) that no service or shared account is in the campaign. The confirmation is valid until $($confirmation.Expires).$deletedNote" -Table $deletedRows
+        }
+        Complete-CAInvTest -Investigate -Summary "$found A name does not prove that there is no service or shared account in the campaign. Confirm it.$deletedNote$($confirmation.Note)" -Table $deletedRows -Expected 'A person confirmed that no service or shared account is in the registration campaign, recorded in CAInventory.ManualConfirmations.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "The registration campaign scope for service accounts could not be checked: $($_.Exception.Message)" -Expected 'The campaign, its targeted groups and the users can all be read.' }
 }

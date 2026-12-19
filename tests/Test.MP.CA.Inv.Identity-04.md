@@ -5,11 +5,11 @@ Cross-checks accounts whose name looks like a service or shared account against 
 To accept an account, add `MP.CA.Inv.Identity-04|user@domain=yyyy-MM-dd` to `CAInventory.AcceptedFindings` (the account's user principal name or object id, with the date of your decision). An entry is valid for 365 days.
 
 **How to read the result**
-- **Passed:** No account whose name looks like a service or shared account remains in enabled all-users scope after exclusions (users, groups and roles) and sync-account removal, or you accepted each of the accounts that remain.
-- **Investigate:** Accounts with such a name remain in scope and you did not accept them (the table shows their last sign-in over a 90-day window, and an Accepted column when you accepted some).
+- **Passed:** No account whose name looks like a service or shared account remains in enabled all-users scope after exclusions (users, groups and roles) and sync-account removal, or you accepted each of the accounts that remain, or none remains and a person confirmed in `CAInventory.ManualConfirmations` that no such account is in scope.
+- **Investigate:** Accounts with such a name remain in scope and you did not accept them (the table shows their last sign-in over a 90-day window, and an Accepted column when you accepted some). Also when none remains but nobody has confirmed that none is in scope: a name does not prove it. Add `MP.CA.Inv.Identity-04=yyyy-MM-dd` to `CAInventory.ManualConfirmations` to record the confirmation; it is valid for 365 days.
 - **Skipped:** No enabled all-users policy exists. Also when data cannot be read, for example a group or role exclusion, and no account is proven to be in scope.
 
-**Needs:** Graph `identity/conditionalAccess/policies`, `users`, directory role definitions, active and eligible role schedule instances, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+**Needs:** Graph `identity/conditionalAccess/policies`, `users`, directory role definitions, active and eligible role schedule instances, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Settings `CAInventory.AcceptedFindings` and `CAInventory.ManualConfirmations` (`MP.CA.Inv.Identity-04=yyyy-MM-dd`). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
 **Not proven:** This is not a complete service-account inventory.
 

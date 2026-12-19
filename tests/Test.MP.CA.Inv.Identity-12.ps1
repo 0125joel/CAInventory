@@ -7,16 +7,40 @@ function Test-MpCAInvIdentity12 {
         $license = Get-CAInvLicense
         if (-not $license.EntraIdP2 -and -not $license.EntraIdGovernance) { return Complete-CAInvTest -Skipped -Summary 'Access reviews need Entra ID P2 or Entra ID Governance, and your tenant has neither.' }
         $definitions = @(Read-CAInvGraph -Uri 'identityGovernance/accessReviews/definitions' -ApiVersion v1.0)
-        $reviews = @(foreach ($definition in $definitions) {
-            $queries = @(Get-CAInvProperty -InputObject $definition -Path 'scope.query' -Default '') +
-                @(@(Get-CAInvProperty -InputObject $definition -Path 'scope.resourceScopes' -Default @()) | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'query' -Default '' })
-            if (@($queries | Where-Object { $_ -match '/roleManagement/directory/' }).Count -gt 0) { $definition }
-        })
-        if ($reviews.Count -gt 0) {
-            $rows = @($reviews | Sort-Object displayName | ForEach-Object { [pscustomobject]@{ 'Access review' = $_.displayName; Status = ([regex]::Replace([string](Get-CAInvProperty -InputObject $_ -Path 'status' -Default ''), '(?<=[a-z])(?=[A-Z])', ' ')) } })
-            return Complete-CAInvTest -Passed $true -Summary "$($reviews.Count) of $(Format-CAInvCount $definitions.Count 'access review') cover$(if ($reviews.Count -eq 1) { 's' }) directory roles." -Table $rows -Evidence $reviews
+        # CIS 5.3.3 (Maester Test-MtCisPrivilegedRoleAccessReviews): these six roles.
+        $roleList = [ordered]@{
+            '62e90394-69f5-4237-9190-012177145e10' = 'Global Administrator'
+            '29232cdf-9323-42fd-ade2-1d097af3e4de' = 'Exchange Administrator'
+            'f28a1f50-f6e7-4571-818b-6a12f2af6b6c' = 'SharePoint Administrator'
+            '69091246-20e8-4a56-aa4d-066075b2a7a8' = 'Teams Administrator'
+            '194ae4cb-b126-40b2-bd5b-6091b380977d' = 'Security Administrator'
+            'e8611ab8-c189-46e8-94e1-60213ab1f814' = 'Privileged Role Administrator'
         }
-        Complete-CAInvTest -Passed $false -Summary "$(if ($definitions.Count -eq 0) { 'You have no access reviews' } else { "None of your $(Format-CAInvCount $definitions.Count 'access review') covers directory roles" }), so nobody regularly confirms who still needs an admin role." -Expected 'At least one access review covers the assignments of privileged directory roles. Create one under Identity Governance, Access reviews.' -Evidence $reviews
+        $rows = @(foreach ($roleId in $roleList.Keys) {
+            $matching = @($definitions | Where-Object {
+                $queries = @(Get-CAInvProperty -InputObject $_ -Path 'scope.query' -Default '') +
+                    @(@(Get-CAInvProperty -InputObject $_ -Path 'scope.resourceScopes' -Default @()) | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'query' -Default '' })
+                ($queries -join ' ') -match [regex]::Escape($roleId)
+            })
+            $regular = @($matching | Where-Object {
+                $pattern = [string](Get-CAInvProperty -InputObject $_ -Path 'settings.recurrence.pattern.type' -Default '')
+                $interval = [int](Get-CAInvProperty -InputObject $_ -Path 'settings.recurrence.pattern.interval' -Default 0)
+                $range = [string](Get-CAInvProperty -InputObject $_ -Path 'settings.recurrence.range.type' -Default '')
+                $range -eq 'noEnd' -and (($pattern -eq 'weekly' -and $interval -ge 1 -and $interval -le 4) -or ($pattern -in @('absoluteMonthly', 'relativeMonthly') -and $interval -eq 1))
+            })
+            [pscustomobject]@{
+                Role = $roleList[$roleId]
+                'Access review' = $(if ($regular.Count -gt 0) { @($regular | ForEach-Object { [string]$_.displayName }) -join ', ' } elseif ($matching.Count -gt 0) { @($matching | ForEach-Object { [string]$_.displayName }) -join ', ' } else { 'None' })
+                Result = $(if ($regular.Count -gt 0) { 'At least monthly, no end date' } elseif ($matching.Count -gt 0) { 'Not at least monthly, or it ends' } else { 'No access review' })
+                Covered = ($regular.Count -gt 0)
+            }
+        })
+        $missing = @($rows | Where-Object { -not $_.Covered })
+        $table = @($rows | Select-Object Role, 'Access review', Result)
+        if ($missing.Count -eq 0) {
+            return Complete-CAInvTest -Passed $true -Summary "Each of the $($roleList.Count) privileged roles has an access review that repeats at least monthly and has no end date." -Table $table -Evidence $definitions
+        }
+        return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $missing.Count 'privileged role') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no access review that repeats at least monthly without an end date: $(@($missing | ForEach-Object { $_.Role }) -join ', '). Nobody regularly confirms who still needs these roles." -Table $table -Expected 'Global, Exchange, SharePoint, Teams, Security and Privileged Role Administrator each have an access review that repeats weekly (every 1 to 4 weeks) or monthly, with no end date (CIS 5.3.3).' -Evidence $definitions
     }
     catch { Complete-CAInvTest -Investigate -Summary "Privileged access-review data unavailable: $($_.Exception.Message)" }
 }

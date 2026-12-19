@@ -8,23 +8,43 @@ function Test-MpCAInvCondition09 {
         if ($signins.Count -eq 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'No sign-in data' -Summary 'No sign-ins were returned, so legacy authentication use cannot be checked.'
         }
+        $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
+        $impactDays = [int](Get-MtSetting -Name 'CAInventory.ImpactLookbackDays' -Default 14)
+        if ($impactDays -lt 1 -or $impactDays -gt 30) { throw 'CAInventory.ImpactLookbackDays must be a whole number of days between 1 and 30.' }
+        # Microsoft Learn (Block legacy authentication with Conditional Access, step 5) also checks the non-interactive sign-ins.
+        $nonInteractive = @()
+        $nonInteractiveError = $null
+        try { $nonInteractive = @(Read-CAInvImpactNonInteractiveSignIn -Days $impactDays) }
+        catch { $nonInteractiveError = $_.Exception.Message; $nonInteractive = @() }
+        $sourceNote = Format-CAInvNonInteractiveSourceNote
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
-        if ($legacy.Count -gt 0) {
-            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object { Measure-CAInvSignIn $_.Group } -Descending | ForEach-Object {
+        $legacyNon = @(Get-CAInvSuccessfulLegacySignIn -SignIn $nonInteractive)
+        $legacyAll = @($legacy) + @($legacyNon)
+        if ($legacyAll.Count -gt 0) {
+            $rows = @(
+                @($legacy | ForEach-Object { [pscustomobject]@{ Log = 'Interactive'; Client = [string](Get-CAInvProperty $_ 'clientAppUsed' ''); Event = $_ } }) +
+                @($legacyNon | ForEach-Object { [pscustomobject]@{ Log = 'Non-interactive'; Client = [string](Get-CAInvProperty $_ 'clientAppUsed' ''); Event = $_ } })
+            ) | Group-Object Log, Client | ForEach-Object {
                 [pscustomobject]@{
-                    'Client app' = $_.Name
-                    'Sign-ins'   = Measure-CAInvSignIn $_.Group
-                    Users        = @($_.Group | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
+                    Log          = $_.Group[0].Log
+                    'Client app' = $_.Group[0].Client
+                    'Sign-ins'   = Measure-CAInvSignIn @($_.Group | ForEach-Object { $_.Event })
+                    Users        = @($_.Group | ForEach-Object { [string](Get-CAInvProperty $_.Event 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
                 }
-            })
-            $users = @($legacy | Where-Object { Get-CAInvProperty $_ 'userId' '' } | Group-Object { [string](Get-CAInvProperty $_ 'userId' '') } | ForEach-Object {
+            } | Sort-Object { $_.'Sign-ins' } -Descending
+            $users = @($legacyAll | Where-Object { Get-CAInvProperty $_ 'userId' '' } | Group-Object { [string](Get-CAInvProperty $_ 'userId' '') } | ForEach-Object {
                 [pscustomobject]@{ id = $_.Name; displayName = [string](Get-CAInvProperty $_.Group[0] 'userPrincipalName' $_.Name) }
             })
-            $userCount = @($legacy | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
-            $summary = "$(Format-CAInvCount (Measure-CAInvSignIn $legacy) 'successful sign-in') came from legacy clients, by $(Format-CAInvCount $userCount 'user'). Legacy clients cannot do MFA, so these sign-ins skip it."
-            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'No successful sign-in uses a legacy client. Move these users and apps to modern authentication, then block legacy authentication.' -AffectedObjects $users -AffectedObjectType Users -Evidence @(ConvertTo-CAInvSignInEvidence $legacy)
+            $userCount = @($legacyAll | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
+            $total = (Measure-CAInvSignIn $legacy) + (Measure-CAInvSignIn $legacyNon)
+            $summary = "$(Format-CAInvCount $total 'successful sign-in') came from legacy clients, by $(Format-CAInvCount $userCount 'user'). Legacy clients cannot do MFA, so these sign-ins skip it (interactive log: last $days days; non-interactive log: last $impactDays days)."
+            $summary += $sourceNote
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'No successful sign-in uses a legacy client. Move these users and apps to modern authentication, then block legacy authentication.' -AffectedObjects $users -AffectedObjectType Users -Evidence @(ConvertTo-CAInvSignInEvidence $legacyAll)
         }
-        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'sign-in') in the log came from a legacy client."
+        if ($nonInteractiveError) {
+            return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "No interactive sign-in in the last $days days came from a legacy client, but the non-interactive sign-ins could not be read ($nonInteractiveError), so legacy use is not fully checked.$sourceNote"
+        }
+        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'sign-in') in the last $days days and none of the $(Format-CAInvCount (Measure-CAInvSignIn $nonInteractive) 'non-interactive sign-in') in the last $impactDays days came from a legacy client.$sourceNote"
     }
     catch { Complete-CAInvTest -Investigate -Summary "Legacy authentication usage could not be assessed: $($_.Exception.Message)" }
 }

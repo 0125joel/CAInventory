@@ -20,7 +20,7 @@ function Test-MpCAInvIdentity01 {
             [pscustomobject]@{ Item = 'Cloud-only'; Count = $population.CloudOnly }
             [pscustomobject]@{ Item = 'Groups'; Count = $population.Groups }
         )
-        Complete-CAInvTest -Passed $true -Summary "Your tenant has $(Format-CAInvCount $population.Total 'user') ($(Format-CAInvCount $population.Members 'member') and $(Format-CAInvCount $population.Guests 'guest')) and $(Format-CAInvCount $population.Groups 'group')." -Table $rows -Evidence $population
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Your tenant has $(Format-CAInvCount $population.Total 'user') ($(Format-CAInvCount $population.Members 'member') and $(Format-CAInvCount $population.Guests 'guest')) and $(Format-CAInvCount $population.Groups 'group')." -Table $rows -Evidence $population
     }
     catch { Complete-CAInvTest -Investigate -Summary "Population inventory unavailable: $($_.Exception.Message)" }
 }

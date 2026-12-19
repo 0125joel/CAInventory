@@ -57,7 +57,7 @@ function Test-MpCAInvAuth01 {
         $onCount = @($countable | Where-Object { $_.Status -eq 'On' }).Count
         $passwordNote = if ($countable.Count -lt $rows.Count) { ' Password is listed too, but not counted.' } else { '' }
         $summary = "$(Format-CAInvCount $countable.Count 'authentication method') in the policy: $onCount on, $($countable.Count - $onCount) off.$passwordNote Migration from the legacy MFA and SSPR policies is $migrationText."
-        Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Evidence $evidence
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary $summary -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "The authentication methods policy could not be read: $($_.Exception.Message)" -Expected 'The authentication methods policy can be read, so each method and its targeting can be listed.' }
 }

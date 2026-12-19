@@ -12,6 +12,7 @@ function Test-MpCAInvDevice04 {
         $names = @{ windows='Windows'; windowsPhone='Windows'; iOS='iOS'; android='Android'; macOS='macOS' }
         # An item that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
+        $relevant = 0
         $gaps = @(foreach ($policy in $policies) {
             try {
                 $state = [string](Get-CAInvProperty $policy 'state' '')
@@ -24,6 +25,7 @@ function Test-MpCAInvDevice04 {
                 $strength = [bool](Get-CAInvProperty $policy 'grantControls.authenticationStrength.id' '')
                 if ($operator -eq 'OR' -and ($controls.Count + [int]$strength) -gt 1) { continue }
                 if (-not (Get-CAInvProperty $policy 'conditions.users')) { throw 'A relevant policy has no user conditions.' }
+                $relevant++
                 $include = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
                 $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
                 $target = if ($include.Count -eq 0 -or 'all' -in $include) { @($allPlatforms) } else {
@@ -56,6 +58,7 @@ function Test-MpCAInvDevice04 {
             return Complete-CAInvTest -Passed $false -Summary "$summary$(Format-CAInvUnreadNote -Reasons $unread -Singular 'policy' -Plural 'policies')" -Table $rows -Expected 'Every platform that a compliant-device policy covers has an assigned compliance policy. Assign one, or exclude the platform from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
+        if ($relevant -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a compliant device' -Summary 'No enabled policy requires a compliant device, so there is no coverage to compare.' }
         Complete-CAInvTest -Passed $true -Summary 'Every platform that an enabled compliant-device policy covers has an assigned compliance policy.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Device-compliance policy dependencies could not be assessed: $($_.Exception.Message)" }

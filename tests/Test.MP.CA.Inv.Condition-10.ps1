@@ -56,10 +56,22 @@ function Test-MpCAInvCondition10 {
             return Complete-CAInvTest -Passed $false -Summary "Legacy authentication is only partly blocked: no policy that is on blocks $missing for all users, so those clients can still sign in without MFA." -Table $policyRows -Expected 'Policies that are on block both Exchange ActiveSync clients and other legacy clients for all users. Exclude only your emergency accounts.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
         }
         $signins = @(Read-CAInvSignIn)
-        if ($signins.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No sign-ins returned' -Summary 'A policy blocks legacy authentication, but no sign-ins were returned, so it is unclear whether legacy clients still get in.' -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
+        $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
+        $impactDays = [int](Get-MtSetting -Name 'CAInventory.ImpactLookbackDays' -Default 14)
+        if ($impactDays -lt 1 -or $impactDays -gt 30) { throw 'CAInventory.ImpactLookbackDays must be a whole number of days between 1 and 30.' }
+        # Microsoft Learn (Block legacy authentication with Conditional Access, step 5) also checks the non-interactive sign-ins.
+        $nonInteractive = @()
+        $nonInteractiveError = $null
+        try { $nonInteractive = @(Read-CAInvImpactNonInteractiveSignIn -Days $impactDays) }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $nonInteractiveError = $_.Exception.Message
         }
-        $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
+        $sourceNote = Format-CAInvNonInteractiveSourceNote
+        if ($signins.Count -eq 0 -and $nonInteractive.Count -eq 0 -and -not $nonInteractiveError) {
+            return Complete-CAInvTest -Skipped -SkipReason 'No sign-ins returned' -Summary ('A policy blocks legacy authentication, but no sign-ins were returned, so it is unclear whether legacy clients still get in.' + $sourceNote)-Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
+        }
+        $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins) + @(Get-CAInvSuccessfulLegacySignIn -SignIn $nonInteractive)
         if ($legacy.Count -gt 0) {
             # A sign-in after the last change to a policy that blocks its client type may have got past the block; an older one proves nothing.
             $enforced = @($blocking | Where-Object { -not (Get-CAInvProperty $_ 'caiInvPromoted' $false) })
@@ -101,22 +113,24 @@ function Test-MpCAInvCondition10 {
             $afterTypes = Get-TypeWithState 'after'
             if ($afterTypes.Count -gt 0) {
                 $afterCount = 0; foreach ($t in $afterTypes) { $afterCount += Measure-After $states[$t].After $states[$t].Since }
-                return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $afterCount 'successful sign-in') came from legacy clients after the last change to a policy that blocks them ($(Format-BlockDate $afterTypes)). Check the policy exclusions." -Table $rows -Expected 'No successful legacy sign-in after the last change to the blocking policy.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
+                return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $afterCount 'successful sign-in') came from legacy clients after the last change to a policy that blocks them ($(Format-BlockDate $afterTypes)). Check the policy exclusions.$sourceNote" -Table $rows -Expected 'No successful legacy sign-in after the last change to the blocking policy.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
             }
+        if ($nonInteractiveError) { return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "The non-interactive sign-in log could not be read, so legacy use after the block is not established: $nonInteractiveError$sourceNote" -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking }
             if ((Get-TypeWithState 'no date').Count -gt 0) {
-                return Complete-CAInvTest -Skipped -SkipReason 'Date of the block not known' -Summary "$total, but the policy that blocks them has no date, so it is unclear whether they came after the block." -Table $rows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
+                return Complete-CAInvTest -Skipped -SkipReason 'Date of the block not known' -Summary "$total, but the policy that blocks them has no date, so it is unclear whether they came after the block.$sourceNote" -Table $rows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
             }
             $recent = Get-TypeWithState 'recent'
             if ($recent.Count -gt 0) {
                 $latest = @($recent | ForEach-Object { $states[$_].Since } | Sort-Object -Descending)[0]
-                return Complete-CAInvTest -Skipped -SkipReason 'Block is too new' -Summary "$total. The policy changed on $($latest.ToString('yyyy-MM-dd')), less than 7 days ago, and all legacy sign-ins are from before it. Run the check again after 7 days." -Table $rows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
+                return Complete-CAInvTest -Skipped -SkipReason 'Block is too new' -Summary "$total. The policy changed on $($latest.ToString('yyyy-MM-dd')), less than 7 days ago, and all legacy sign-ins are from before it. Run the check again after 7 days.$sourceNote" -Table $rows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
             }
             if ((Get-TypeWithState 'not on').Count -gt 0) {
-                return Complete-CAInvTest -Passed $true -Summary "Policies block legacy authentication for all users. $total, because the block is not fully on yet: at least one policy is still in report-only." -Table $rows -Evidence $evidence
+                return Complete-CAInvTest -Passed $true -Summary "Policies block legacy authentication for all users. $total, because the block is not fully on yet: at least one policy is still in report-only. Logs read: interactive, last $days days; non-interactive, last $impactDays days.$sourceNote" -Table $rows -Evidence $evidence
             }
-            return Complete-CAInvTest -Passed $true -Summary "Policies that are on block legacy authentication for all users. $total, all before the last change to the policy that blocks them ($(Format-BlockDate @($states.Keys | Sort-Object)))." -Table $rows -Evidence $evidence
+            return Complete-CAInvTest -Passed $true -Summary "Policies that are on block legacy authentication for all users. $total, all before the last change to the policy that blocks them ($(Format-BlockDate @($states.Keys | Sort-Object))). Logs read: interactive, last $days days; non-interactive, last $impactDays days.$sourceNote" -Table $rows -Evidence $evidence
         }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') that $(if ($blocking.Count -eq 1) { 'is' } else { 'are' }) on $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) legacy authentication for all users, and no legacy client signed in successfully." -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
+        if ($nonInteractiveError) { return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "The non-interactive sign-in log could not be read, so legacy use after the block is not established: $nonInteractiveError$sourceNote" -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking }
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') that $(if ($blocking.Count -eq 1) { 'is' } else { 'are' }) on $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) legacy authentication for all users, and no legacy client signed in successfully. Logs read: interactive, last $days days; non-interactive, last $impactDays days.$sourceNote" -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
     }
     catch { Complete-CAInvTest -Investigate -Summary "Legacy blocking could not be assessed: $($_.Exception.Message)" }
 }

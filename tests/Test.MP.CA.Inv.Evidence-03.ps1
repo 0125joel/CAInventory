@@ -20,7 +20,7 @@ function Test-MpCAInvEvidence03 {
                 }).Count -gt 0)
         })
         if ($changes.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "No Conditional Access changes were made in the last $window days."
+            return Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "No Conditional Access changes were made in the last $window days."
         }
         $rows = @($changes | Sort-Object { [string](Get-CAInvProperty $_ 'activityDateTime' '') } -Descending | ForEach-Object {
             $by = [string](Get-CAInvProperty $_ 'initiatedBy.user.userPrincipalName' '')
@@ -33,7 +33,7 @@ function Test-MpCAInvEvidence03 {
                 By     = $by
             }
         })
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $changes.Count 'Conditional Access change') in the last $window days. Check that each one went through your change process." -Table $rows -Evidence $changes
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount $changes.Count 'Conditional Access change') in the last $window days. Check that each one went through your change process." -Table $rows -Evidence $changes
     }
     catch { Complete-CAInvTest -Investigate -Summary "CA audit history could not be read: $($_.Exception.Message)" }
 }

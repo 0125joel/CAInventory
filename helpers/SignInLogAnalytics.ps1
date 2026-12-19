@@ -505,3 +505,30 @@ function ConvertFrom-CAInvImpactSignInGroup {
     }
     @($rows | Sort-Object -Property createdDateTime -Descending -Stable)
 }
+
+function Format-CAInvNonInteractiveSourceNote {
+    <#
+    .SYNOPSIS
+    One sentence that says where the non-interactive sign-ins of this run came from, or '' when they were not read.
+    .DESCRIPTION
+    Uses Get-CAInvSignInReadStats -Kind NonInteractive, the same stats the Policy impact page shows.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    $stats = try { Get-CAInvSignInReadStats -Kind NonInteractive } catch { $null }
+    # A read that failed was not served by any source; the verdict already says the sign-ins were not read.
+    if ($null -eq $stats -or (Get-CAInvProperty -InputObject $stats -Path 'Succeeded' -Default $true) -eq $false) { return '' }
+    $source = [string](Get-CAInvProperty -InputObject $stats -Path 'Source' -Default 'Graph')
+    if ($source -eq 'Log Analytics') {
+        $workspace = [string](Get-CAInvProperty -InputObject $stats -Path 'Workspace' -Default '')
+        $name = if ($workspace) { ' (workspace ' + ($workspace -split '/')[-1] + ')' } else { '' }
+        return " The non-interactive sign-ins were read from Log Analytics$name."
+    }
+    $reason = [string](Get-CAInvProperty -InputObject $stats -Path 'FallbackReason' -Default '')
+    if (-not $reason) { return ' The non-interactive sign-ins were read from Graph.' }
+    if ([string](Get-CAInvProperty -InputObject $stats -Path 'FallbackKind' -Default '') -eq 'Failed') {
+        return " The non-interactive sign-ins were read from Graph, because Log Analytics failed: $($reason.TrimEnd('.'))."
+    }
+    " The non-interactive sign-ins were read from Graph; Log Analytics was not used: $($reason.TrimEnd('.'))."
+}

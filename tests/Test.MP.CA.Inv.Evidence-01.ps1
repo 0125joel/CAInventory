@@ -21,7 +21,7 @@ function Test-MpCAInvEvidence01 {
             [pscustomobject]@{ Measure = 'Failed'; Count = (Measure-CAInvSignIn $failed) }
             [pscustomobject]@{ Measure = 'With a Conditional Access decision'; Count = (Measure-CAInvSignIn $applied) }
         )
-        Complete-CAInvTest -Passed $true -Summary "The sign-in log holds $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'interactive sign-in'). $(Measure-CAInvSignIn $failed) failed and $(Measure-CAInvSignIn $applied) had a Conditional Access decision." -Table $rows
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "The sign-in log holds $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'interactive sign-in'). $(Measure-CAInvSignIn $failed) failed and $(Measure-CAInvSignIn $applied) had a Conditional Access decision." -Table $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "Sign-in logs could not be read: $($_.Exception.Message)" }
 }
