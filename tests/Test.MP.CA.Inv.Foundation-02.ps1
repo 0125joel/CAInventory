@@ -10,7 +10,7 @@ function Test-MpCAInvFoundation02 {
         $rows = @($domains | Sort-Object { -not $_.isDefault }, name | ForEach-Object {
             [pscustomobject]@{ Domain = $_.name; Default = [bool]$_.isDefault; Initial = [bool]$_.isInitial; Type = $_.type }
         })
-        Complete-CAInvTest -Passed $true -Summary "$($organizations[0].displayName) has $(Format-CAInvCount $domains.Count 'verified domain')." -Table $rows -Evidence $organizations
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$($organizations[0].displayName) has $(Format-CAInvCount $domains.Count 'verified domain')." -Table $rows -Evidence $organizations
     }
     catch { Complete-CAInvTest -Investigate -Summary "Tenant inventory unavailable: $($_.Exception.Message)" }
 }

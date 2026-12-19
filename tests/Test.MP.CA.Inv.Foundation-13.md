@@ -1,7 +1,7 @@
 Counts the service principals and app registrations. Baseline context for the size of the app landscape that falls under, or is excluded from, Conditional Access.
 
 **How to read the result**
-- **Passed:** Both the service principals and the app registrations could be read; the test only counts them.
+- **Skipped (Inventory, not a control):** Both the service principals and the app registrations could be read; the test only counts them.
 - **Skipped:** Either list cannot be read.
 
 **Needs:** Graph `servicePrincipals` and `applications` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

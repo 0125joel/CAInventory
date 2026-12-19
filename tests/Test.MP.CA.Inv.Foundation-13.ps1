@@ -10,7 +10,7 @@ function Test-MpCAInvFoundation13 {
             [pscustomobject]@{ Type = 'Service principals (enterprise applications)'; Count = $principals.Count }
             [pscustomobject]@{ Type = 'App registrations'; Count = $applications.Count }
         )
-        Complete-CAInvTest -Passed $true -Summary "Your tenant has $(Format-CAInvCount $principals.Count 'service principal') and $(Format-CAInvCount $applications.Count 'app registration')." -Table $rows
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Your tenant has $(Format-CAInvCount $principals.Count 'service principal') and $(Format-CAInvCount $applications.Count 'app registration')." -Table $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "The application and service principal population could not both be read: $($_.Exception.Message)" }
 }

@@ -44,7 +44,7 @@ function Test-MpCAInvAuth04 {
         })
         $custom = @($strengths | Where-Object { (Get-CAInvProperty $_ 'policyType' '') -ne 'builtIn' }).Count
         $used = @($evidence | Where-Object { $_.Referenced }).Count
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $strengths.Count 'authentication strength') ($($strengths.Count - $custom) built-in, $custom custom); $used of them used by a Conditional Access policy." -Table $rows -Evidence $evidence
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount $strengths.Count 'authentication strength') ($($strengths.Count - $custom) built-in, $custom custom); $used of them used by a Conditional Access policy." -Table $rows -Evidence $evidence
     }
     catch { Complete-CAInvTest -Investigate -Summary "Authentication strengths could not be read: $($_.Exception.Message)" -Expected 'The authentication strengths and Conditional Access policies can be read.' }
 }

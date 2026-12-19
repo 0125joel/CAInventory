@@ -53,12 +53,17 @@ function Test-MpCAInvDevice07 {
             return Complete-CAInvTest -Passed $false -Summary "MFA is not required at every device registration or join. $($finding.Summary)" -Table $finding.Rows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence $narrowed
         }
         $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed
-        if ($coverage.Verdict -ne 'Passed') {
+        if ($coverage.Verdict -eq 'Failed') {
             return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'MFA is not required for every user who registers or joins a device.' -Expected $expected -AffectedObjects $qualifying
         }
 
+        # A proven device limit above 10 is a fact on its own, so it fails even when the user coverage is not measured.
         if ($null -ne $quota -and [int]$quota -gt 10) {
             return Complete-CAInvTest -Passed $false -Summary "Each user may register up to $quota devices, more than the 10 that Microsoft's Zero Trust Assessment (test 21837) recommends." -Table $rows -Expected 'The device limit per user is 10 or less (Microsoft Zero Trust Assessment, test 21837). The Microsoft default is 50.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $registration
+        }
+
+        if ($coverage.Verdict -ne 'Passed') {
+            return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'MFA is not required for every user who registers or joins a device.' -Expected $expected -AffectedObjects $qualifying
         }
 
         Complete-CAInvTest -Passed $true -Summary "MFA is required to register or join a device: an enabled Conditional Access policy requires MFA on the Register or join devices user action for every user, and the legacy setting is off.$($coverage.Note)" -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $registration

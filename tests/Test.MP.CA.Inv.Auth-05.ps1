@@ -33,7 +33,7 @@ function Test-MpCAInvAuth05 {
         $listed = @(@($matrix.Rows | Where-Object { $_.Method -eq 'password' -or $_.State -eq 'managedOutsidePolicy' }) | ForEach-Object { if ($_.Method -eq 'password') { 'password' } else { Get-CAInvMethodLabel $_.Method } })
         $listedNote = if ($listed.Count -gt 0) { "; $($listed -join ' and ') $(if ($listed.Count -eq 1) { 'is' } else { 'are' }) listed but not counted" } else { '' }
         $migrationText = switch (([string]$matrix.MigrationState).ToLowerInvariant()) { 'migrationcomplete' { 'complete' } 'migrationinprogress' { 'in progress' } 'premigration' { 'not started' } default { 'unknown' } }
-        Complete-CAInvTest -Passed $true -Summary "Matrix of $(Format-CAInvCount $countable.Count 'authentication method') ($onCount on$listedNote), with registrations, strength eligibility and sign-ins of the last $($matrix.Window.Effective) days. Migration from the legacy MFA and SSPR policies is $migrationText.$notes" -Table $rows -Evidence $matrix
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Matrix of $(Format-CAInvCount $countable.Count 'authentication method') ($onCount on$listedNote), with registrations, strength eligibility and sign-ins of the last $($matrix.Window.Effective) days. Migration from the legacy MFA and SSPR policies is $migrationText.$notes" -Table $rows -Evidence $matrix
     }
     catch { Complete-CAInvTest -Investigate -Summary "The method matrix could not be built: $($_.Exception.Message)" -Expected 'The methods policy, registration report and sign-in logs can all be read.' }
 }

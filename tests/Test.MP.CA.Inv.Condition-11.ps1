@@ -36,7 +36,7 @@ union
                 'Device OS' = [string]$_.DeviceOS; 'Sign-ins' = $_.Count; 'Last seen' = [string]$_.LastSeen
             }
         })
-        Complete-CAInvTest -Passed $true -Summary "In the last $days days $(Format-CAInvCount $userCount 'user') signed in with legacy authentication through $(Format-CAInvCount $appCount 'app'). These are the ones to migrate before you block it." -Table $table -Evidence $rows
+        Complete-CAInvTest -Skipped -SkipReason 'Breakdown only, verdict in Condition-09.' -Summary "In the last $days days $(Format-CAInvCount $userCount 'user') signed in with legacy authentication through $(Format-CAInvCount $appCount 'app'). These are the ones to migrate before you block it." -Table $table -Evidence $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "Legacy authentication drilldown could not be collected: $($_.Exception.Message)" }
 }

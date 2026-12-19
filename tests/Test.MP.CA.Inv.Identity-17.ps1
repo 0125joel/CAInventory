@@ -18,7 +18,7 @@ function Test-MpCAInvIdentity17 {
             [pscustomobject]@{ Type = 'Managed identities'; Count = $managed.Count; 'Conditional Access for workload identities' = 'Not covered; use access reviews' }
             [pscustomobject]@{ Type = 'Other'; Count = ($principals.Count - $managed.Count - $applications.Count); 'Conditional Access for workload identities' = 'Not covered' }
         )
-        Complete-CAInvTest -Passed $true -Summary "Your tenant has $(Format-CAInvCount $principals.Count 'service principal'). Only the $(Format-CAInvCount $own.Count 'app') registered in this tenant can be targeted by Conditional Access for workload identities; the $(Format-CAInvCount $managed.Count 'managed identity' 'managed identities') and other apps cannot." -Table $rows
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Your tenant has $(Format-CAInvCount $principals.Count 'service principal'). Only the $(Format-CAInvCount $own.Count 'app') registered in this tenant can be targeted by Conditional Access for workload identities; the $(Format-CAInvCount $managed.Count 'managed identity' 'managed identities') and other apps cannot." -Table $rows
     }
     catch { Complete-CAInvTest -Investigate -Summary "Workload identities could not be read: $($_.Exception.Message)" }
 }

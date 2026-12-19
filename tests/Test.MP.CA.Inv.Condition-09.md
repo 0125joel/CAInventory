@@ -3,13 +3,13 @@ Counts observed sign-ins with a legacy client (IMAP, POP, SMTP, MAPI, ActiveSync
 **Review question:** Is this legacy traffic known, and can it be turned off?
 
 **How to read the result**
-- **Passed:** No successful sign-ins used known legacy clients in the observed log entries.
-- **Failed:** At least one successful sign-in used a known legacy client (unknown client types are excluded).
-- **Skipped:** No sign-in data was returned; legacy usage cannot be assessed. Also when data cannot be read.
+- **Passed:** No successful sign-ins used known legacy clients in the observed interactive sign-ins (`CAInventory.LookbackDays`) or non-interactive sign-ins (`CAInventory.ImpactLookbackDays`).
+- **Failed:** At least one successful interactive or non-interactive sign-in used a known legacy client (unknown client types are excluded).
+- **Skipped:** No interactive sign-in data was returned; legacy usage cannot be assessed. Also when data cannot be read. Also when no legacy use was seen in the interactive sign-ins, but the non-interactive sign-ins could not be read.
 
-**Needs:** Graph `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90); `CAInventory.TenantId` (optional, checked against the connected tenant).
+**Needs:** Graph `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90) for interactive sign-ins; non-interactive sign-ins from Log Analytics, or from Graph when the workspace cannot be used, filtered by `CAInventory.ImpactLookbackDays` (default 14, 1 to 30); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
-**Not proven:** not observing legacy sign-ins is not proof of non-use or complete retention: a Passed result only covers the sign-ins that were returned. Unknown client types are not counted as legacy.
+**Not proven:** not observing legacy sign-ins is not proof of non-use or complete retention: a Passed result only covers the sign-ins that were returned. The non-interactive window is shorter than the interactive one, so older non-interactive use is not covered. Unknown client types are not counted as legacy.
 
 <!--- Results --->
 %TestResult%

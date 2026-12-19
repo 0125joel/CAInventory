@@ -29,7 +29,7 @@ function Test-MpCAInvAuth14 {
             [pscustomobject]@{ User = [string]$_.UserPrincipalName; Methods = $(if ($readable.Count -gt 0) { $readable } else { 'none' }) }
         })
         $affected = @($inventory | ForEach-Object { [pscustomobject]@{ id = $_.UserId; displayName = $_.UserPrincipalName } })
-        Complete-CAInvTest -Passed $true -Summary "Listed the method types of $(Format-CAInvCount $inventory.Count 'member user'). Phone numbers and other method details are not collected." -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $inventory
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Listed the method types of $(Format-CAInvCount $inventory.Count 'member user'). Phone numbers and other method details are not collected." -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $inventory
     }
     catch { Complete-CAInvTest -Investigate -Summary "The methods of individual users could not be listed: $($_.Exception.Message)" -Expected 'The setting is true or false, and each member user''s authentication methods can be read.' }
 }

@@ -19,7 +19,7 @@ Maester's own tests (`MT.<id>`) are a further reference. They are compared with 
 | Not a check | A report page. It has no verdict and no CheckId. |
 | Norm | A published source decides the verdict. The Source column names it. |
 | Own rule | No published source gives the verdict. The rule is ours and is stated in the check text. |
-| Inventory | The check records facts for context. It gives no verdict from a norm. |
+| Inventory | The check records facts for context. It gives no verdict: the result is Skipped with the reason "Inventory, not a control.", and the facts stay in its table. It does not count toward the pass rate. |
 | Judgement | A person decides. The check says so, and the result can be accepted with `CAInventory.AcceptedFindings` where that applies. |
 | Open | Not settled yet. The check is kept as it is until the question is answered. |
 
@@ -85,7 +85,7 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Auth-05 | Combines allowed, registered, eligible and used per method. | Inventory | none | |
 | Auth-06 | Flags a method that is on and registered but unused in the window. | Own rule | Our rule on use | |
 | Auth-07 | Flags a used method that is not in the allowed combinations of the planned strength. | Own rule | Our rule on use; without observed use the check is Skipped. | |
-| Auth-08 | Records whether the registration campaign is on, and whom it targets. | Norm | Learn, registration campaign | |
+| Auth-08 | Records whether the registration campaign is on, and whom it targets. | Norm | Learn, registration campaign | Skipped when Microsoft manages the campaign, or when Graph does not return whether registration is required after the snoozes. |
 | Auth-09 | Checks that old-school service and shared accounts fall outside the registration campaign. | Norm | Learn, registration campaign | |
 | Auth-10 | Checks that the registration campaign does not rely on nested groups. | Norm | Learn, service limits: the campaign is not among the scenarios that support nested groups | Learn does not say literally that nesting is unsupported. |
 | Auth-11 | Summarizes the MFA, passwordless and phishing-resistant registration counts. | Inventory | none | Readiness report, includes reporting latency. |
@@ -111,9 +111,9 @@ Sources were read on 2026-12-17 and the decisions after that date are included. 
 | Condition-06 | Checks that Continuous Access Evaluation is on. | Norm | Learn, CAE | |
 | Condition-07 | Checks that device code flow is blocked for every enabled user. | Norm | ZT 21808; CIS 5.2.2.12 | |
 | Condition-08 | Flags policies with the "approved client app" grant control, which is read-only from 2026-06-30. | Norm | Learn, migrate approved client app: OR with app protection | MT.1072 also fails the OR form. Learn describes that form as the migration step. |
-| Condition-09 | Counts observed sign-ins with legacy clients in the window. | Norm | Learn template; ZT 21796 (21795 is not built) | |
+| Condition-09 | Counts observed sign-ins with legacy clients in the interactive and non-interactive logs. | Norm | Learn template and "Identify legacy authentication use" (also the non-interactive log); ZT 21796 (21795 is not built) | The non-interactive window is `CAInventory.ImpactLookbackDays` (default 14), shorter than the interactive one. |
 | Condition-10 | Checks that an enabled policy blocks legacy authentication. | Norm | Learn template; ZT 21796 | |
-| Condition-11 | Gives a breakdown of legacy sign-ins by user, app and device, when Condition-09 finds use. | Norm | Learn template; ZT 21796 | A breakdown only. The verdict is Condition-09's. |
+| Condition-11 | Gives a breakdown of legacy sign-ins by user, app and device, when Condition-09 finds use. | Norm | Learn template; ZT 21796 | A breakdown only. The verdict is Condition-09's, so the result is Skipped with the reason "Breakdown only, verdict in Condition-09." |
 | Condition-12 | Checks that the compliant network condition is enabled. | Norm | ZT 25380 | |
 
 ## Device

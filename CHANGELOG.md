@@ -2,6 +2,19 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## Unreleased
+
+A check now passes only when it tested something. **Expect different results after this update.** Your tenant did not change; the verdicts did.
+
+### Changed
+
+- **Inventory checks give no verdict.** `Foundation-02`, `Foundation-13`, `Identity-01`, `Identity-15`, `Identity-17`, `Auth-01`, `Auth-04`, `Auth-05`, `Auth-11`, `Auth-14`, `Device-01`, `Evidence-01`, `Evidence-03` and `Evidence-08` record facts for context and test nothing. They gave Passed; they now give Skipped with the reason "Inventory, not a control." and keep their table. They no longer count toward the pass rate.
+- **No users in scope is not a pass.** A check that measures policy coverage per user gave Passed when no user was in scope, because nobody was left uncovered. It now gives Skipped and says that no user is in scope, together with the reason when the users could not be read (for example admin roles whose holders could not be read). This affects `Foundation-09`, `Foundation-16`, `Foundation-17`, `Auth-19`, `Condition-03`, `Condition-07`, `Device-07`, `Device-12`, `Identity-21`, `Identity-22` and `Identity-23`.
+- `Device-07`: a device limit above 10 now fails even when the user coverage cannot be measured. Before, a coverage result of Skipped hid the proven limit.
+- `Auth-08`: a campaign managed by Microsoft gave Passed; it now gives Skipped, because Microsoft sets the method and the snoozes. A campaign that is on, where Graph does not return whether registration is required after the snoozes, gave Passed; it now gives Skipped.
+- `Condition-09` also reads the non-interactive sign-ins (window `CAInventory.ImpactLookbackDays`, default 14), as Microsoft Learn asks when you look for legacy authentication. Legacy use in either log fails the check. When the non-interactive sign-ins cannot be read and the interactive log shows no legacy use, the check gives Skipped instead of Passed.
+- `Condition-11` is a breakdown of the legacy use that `Condition-09` finds. It gave Passed when it found legacy use; it now gives Skipped with the reason "Breakdown only, verdict in Condition-09." and keeps its table.
+
 ## 0.3.3
 
 The sign-in log is condensed while it is read, so it takes much less memory and time. Results are more often a fact (Passed, Failed or Skipped) and less often Investigate: where Microsoft Learn, Microsoft's Zero Trust Assessment or the CIS Microsoft 365 Foundations Benchmark decides, the check now follows it.
