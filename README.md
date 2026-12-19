@@ -11,8 +11,6 @@ Install-MtPack 0125joel/CAInventory
 
 How to connect and run is at the top of the [pack page](https://packs.maester.cloud/p/ca.inv).
 
-> **Validation:** `Test-MtPack` valid with `Low` risk, and end-to-end runs of 0.3.3 in a production tenant and a test tenant, with two independent reviews of the sign-in changes. 0.3.1 also ran in a production tenant. 0.3.0 ran in a test tenant and two production tenants (one with about 500,000 non-interactive sign-ins in 14 days). The checks of 0.2.0 ran in five tenants. Not a complete readiness or compliance assessment.
-
 ## Configuration & Settings
 
 Settings go under `GlobalSettings` in `maester-config.json`. Every name starts with `CAInventory.`
