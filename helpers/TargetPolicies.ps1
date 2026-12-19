@@ -256,7 +256,8 @@ function Resolve-CAInvTargetSetOutcome {
     # Condition-12 judges the Global Secure Access setting; it reads the policies only to list who uses it.
     # Identity-07 judges all dynamic groups, whatever the policies are; the policies only add a last-result read for the groups they use.
     $restsOnPolicies = $Use.CheckId -notin @('Condition-12', 'Identity-07')
-    if ($inScope.Count -eq 0 -and $restsOnPolicies) {
+    # An Investigate stays: it can be an error in the check itself, which an empty set must not hide.
+    if ($inScope.Count -eq 0 -and $restsOnPolicies -and $Kind -ne 'Investigate') {
         $outcome.Kind = if ($Use.CheckId -eq 'Foundation-06') { 'Verdict' } else { 'Skipped' }
         $outcome.Passed = $false
         $outcome.Summary = 'No policy matched your target set, so there is nothing to judge. Check CAInventory.TargetPolicyInclude and CAInventory.TargetPolicyExclude.'
@@ -285,13 +286,12 @@ function Resolve-CAInvTargetSetOutcome {
         return $outcome
     }
     if ($NoRealState) { return $outcome }
-    $real = $null
-    if ($anyOn -or $settingCanPass) {
-        $script:CAInvRealState = $true
-        try { $real = Invoke-CAInvCheckVerdict -CheckId $Use.CheckId -NoReuse }
-        finally { $script:CAInvRealState = $false }
-        if ($real.Status -eq 'Ready') { return $outcome }
-    }
+    # Also with nothing On: a check that passes on an absence (Condition-05, Condition-06, Device-04) passes on the
+    # real states too, and then there is nothing to switch on.
+    $script:CAInvRealState = $true
+    try { $real = Invoke-CAInvCheckVerdict -CheckId $Use.CheckId -NoReuse }
+    finally { $script:CAInvRealState = $false }
+    if ($real.Status -eq 'Ready') { return $outcome }
 
     # Name the policies this result rests on; without them, every report-only policy of the set.
     $reportOnlyIds = @($reportOnly | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '') })
@@ -303,7 +303,9 @@ function Resolve-CAInvTargetSetOutcome {
     else { 'so switch it to On to enforce it' }
     $still = "Still in report-only: $list. A report-only policy only logs what it would do, $advice."
     # A second run that ended in a verdict other than Passed proves that the policies that are On do not carry it.
-    $outcome.Summary = if ($null -eq $real -or $real.Status -in @('Gap', 'Review required')) { "By design, not enforced yet: $Summary $still" }
+    # With nothing On and no setting outside Conditional Access, nothing can carry it.
+    $notEnforced = (-not $anyOn -and -not $settingCanPass) -or $real.Status -in @('Gap', 'Review required')
+    $outcome.Summary = if ($notEnforced) { "By design, not enforced yet: $Summary $still" }
     else { "By design: $Summary Whether the policies that are On already enforce it could not be confirmed: $($real.Summary) $still" }
     $outcome
 }
