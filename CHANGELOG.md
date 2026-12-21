@@ -23,6 +23,9 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 - **Group membership is read once per run and relationship**, for direct and transitive membership separately.
 - **The sign-in activity user read asks for pages of 500.**
 - **`Evidence-09` is Skipped without Entra ID P2.** It gave Failed in a tenant that cannot use risk-based policies, which lowered the pass rate. `Foundation-01` still fails when a policy uses risk without P2.
+- **`Emergency-07` follows Microsoft's own list of phishing-resistant methods**, the built-in Phishing-resistant MFA strength. A passkey in Authenticator, a passkey on Windows, a synced passkey, Windows Hello for Business and Platform Credential for macOS now count, next to a FIDO2 security key and a multifactor certificate. A passkey without attestation counts too. The explanation still names an own security key or a certificate as the safest choice.
+- **A phishing-resistant method counts only when the account can use it**, in `Emergency-07` and `Auth-12`. The method is turned on, the account is in its target groups and not excluded, and the passkey profiles and key restrictions (AAGUID) allow the passkey. The result names what stands in the way. `Auth-12` can therefore fail where it passed before, for example for an administrator with only a single-factor certificate.
+- **`Auth-11`, `Auth-12`, the registration page and the rollout page use the same rule.** A method that cannot be established is shown as unknown, not as a gap. The passkeys of an account are read only for emergency accounts and administrators, and only when key restrictions decide.
 
 ## 0.3.4
 
