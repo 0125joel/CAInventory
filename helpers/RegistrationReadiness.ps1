@@ -53,8 +53,14 @@ function Read-CAInvRegistrationReadiness {
                 ([string]$_.principalId -notin $sync) -and -not $rowIds.Contains([string]$_.principalId)
         } | ForEach-Object { [string]$_.principalId } | Sort-Object -Unique)
     }
-    $strengthMap = Read-CAInvConfig 'method-strength-map'
-    $phish = @($strengthMap.methods.PSObject.Properties | Where-Object { [int]$_.Value.weight -eq 5 } | ForEach-Object { $_.Name })
+    # What counts as phishing-resistant is read once. A read error only leaves the users unknown (NotRead), it does not fail the list.
+    $phishRule = $null
+    $phishRuleError = $null
+    try { $phishRule = Read-CAInvPhishingResistantRule }
+    catch {
+        if (-not (Test-CAInvReadError $_)) { throw }
+        $phishRuleError = [string]$_.Exception.Message
+    }
     foreach ($detail in $details) {
         $type = [string](Get-CAInvProperty $detail 'userType' '')
         $id = [string](Get-CAInvProperty $detail 'id' '')
@@ -86,7 +92,16 @@ function Read-CAInvRegistrationReadiness {
             $detail.Contains('userPreferredMethodForSecondaryAuthentication')
         }
         else { $null -ne $detail.PSObject.Properties['userPreferredMethodForSecondaryAuthentication'] }
-        $phishCapable = @($methods | Where-Object { $_ -in $phish }).Count -gt 0
+        # A user without a registered method has no phishing-resistant method, whatever the rule says.
+        $phishing = if ($methods.Count -eq 0) {
+            [pscustomobject]@{ State = 'No'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = ''; KeyRestrictionsNotChecked = $false }
+        }
+        elseif ($null -eq $phishRule) {
+            [pscustomobject]@{ State = 'NotRead'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = $phishRuleError; KeyRestrictionsNotChecked = $false }
+        }
+        else { Get-CAInvPhishingResistance -UserId $id -Methods $methods -Rule $phishRule -ReadKeys:$isAdmin }
+        # Yes is $true, No is $false; NotRead and Investigate stay $null.
+        $phishCapable = switch ($phishing.State) { 'Yes' { $true } 'No' { $false } default { $null } }
         [pscustomobject]@{
             Id = $id
             UserPrincipalName = Get-CAInvProperty $detail 'userPrincipalName' ''
@@ -98,7 +113,8 @@ function Read-CAInvRegistrationReadiness {
             MfaRegistered = $registered
             Passwordless = $passwordless
             PhishingResistant = $phishCapable
-            NeedsReview = ($capable -and -not $registered) -or ($isAdmin -and -not $phishCapable)
+            PhishingResistance = $phishing
+            NeedsReview = ($capable -and -not $registered) -or ($isAdmin -and $false -eq $phishCapable)
             IsGuest = $isGuest
         }
     }

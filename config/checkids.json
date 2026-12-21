@@ -227,7 +227,7 @@
       "category": "Authentication methods",
       "title": "Break-glass has a phishing-resistant method",
       "reviewQuestion": "Does this emergency account have a method that works during an outage?",
-      "description": "Since MFA became mandatory for the admin portals, an emergency account is no longer an account you exempt from verification: it must be able to sign in itself with a strong method. Microsoft recommends a passkey (FIDO2) or certificate-based authentication. This check verifies per confirmed emergency account whether such a method is registered, and notes when both accounts share the same method. A passkey counts only when the Passkey (FIDO2) method is turned on. A Temporary Access Pass does not count.",
+      "description": "Since MFA became mandatory for the admin portals, an emergency account is no longer an account you exempt from verification: it must be able to sign in itself with a strong method. Microsoft recommends a passkey (FIDO2) or certificate-based authentication. This check verifies per confirmed emergency account whether a phishing-resistant method is registered that the tenant allows it to use: the built-in Phishing-resistant MFA strength, turned on in the Authentication methods policy, with its targets, passkey profiles and key restrictions. It notes when both accounts share the same method. A Temporary Access Pass does not count.",
       "reliability": "high",
       "defaultSeverity": "High",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access"
