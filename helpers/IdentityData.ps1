@@ -1,7 +1,7 @@
 function Read-CAInvIdentityUser {
     [CmdletBinding()]
     param()
-    Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity' -ApiVersion v1.0
+    Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity&$top=500' -ApiVersion v1.0
 }
 
 function Read-CAInvDirectoryUser {
@@ -107,19 +107,34 @@ function Read-CAInvIdentityMembership {
     $members = @{}
     $missing = [System.Collections.Generic.List[string]]::new()
     $relationship = if ($Direct) { 'members' } else { 'transitiveMembers' }
+    # Each group is read once per run and relationship (run store Directory), so the checks that share a group do not read it again.
+    $store = Get-CAInvRunStore -Name Directory
     foreach ($id in @($GroupIds | Where-Object { $_ } | Select-Object -Unique)) {
-        try {
-            $read = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0)
-            $members[$id] = if ($WithType) {
-                @($read | ForEach-Object { [pscustomobject]@{ id = [string]$_.id; type = [string](Get-CAInvProperty $_ '@odata.type' '') } })
-            } else { @($read | ForEach-Object { $_.id }) }
+        $key = "membersRaw|$relationship|$id"
+        if (-not $store.ContainsKey($key)) {
+            try {
+                # Only id and type are kept: the raw Graph objects would be a second copy of every member for the run.
+                $items = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0 | ForEach-Object {
+                    [pscustomobject]@{ id = [string]$_.id; type = [string](Get-CAInvProperty $_ '@odata.type' '') }
+                })
+                $store[$key] = @{ Items = $items; Gone = $false; Error = $null }
+            }
+            catch {
+                $record = $_
+                # A group that no longer exists has no members; other failures are kept for the run and still abort the caller.
+                if (Test-CAInvGraphNotFound $record) { $store[$key] = @{ Items = @(); Gone = $true; Error = $null } }
+                else { $store[$key] = @{ Items = @(); Gone = $false; Error = $record }; throw $record }
+            }
         }
-        catch {
-            # A group that no longer exists has no members; other failures still abort the caller.
-            if (-not (Test-CAInvGraphNotFound $_)) { throw }
+        $entry = $store[$key]
+        if ($entry.Error) { throw $entry.Error }
+        if ($entry.Gone) {
             $members[$id] = @()
             $missing.Add($id)
+            continue
         }
+        $read = @($entry.Items)
+        $members[$id] = if ($WithType) { $read } else { @($read | ForEach-Object { $_.id }) }
     }
     if ($PSBoundParameters.ContainsKey('MissingGroupIds')) { $MissingGroupIds.Value = $missing.ToArray() }
     return $members

@@ -1,6 +1,11 @@
 function Read-CAInvLogAnalytics {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string] $Query)
+    # A wildcard union, table(), search or find reads tables that the denial check cannot name, so a denied table could
+    # be missing without a trace. Such a query is a read error, never a partial result. Checked before any request.
+    if ($Query -match '(?i)\bunion\b[^|]*\*' -or $Query -match '(?i)\btable\s*\(' -or $Query -match '(?i)\b(search|find)\b') {
+        throw 'The query reads tables through a wildcard union, table(), search or find, so Log Analytics cannot show which tables this account may not read. The result is treated as incomplete.'
+    }
     # The CA.Inv.LogAnalytics connection wins; without it the Azure connection is used.
     $state = if (Test-CAInvLogAnalyticsConnection) { Get-MtConnectionState -Service 'CA.Inv.LogAnalytics' } else { Get-CAInvAzureLogAnalyticsState }
     if (-not $state) {

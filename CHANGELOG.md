@@ -2,6 +2,25 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## Unreleased
+
+### Added
+
+- **`CAInventory.ImpactGraphOnly` reads all non-interactive sign-ins from Graph.** Set it to `true` to skip Log Analytics on the Policy impact page, for example just before a policy goes On, so that every sign-in counts. In a busy tenant it can take more than an hour. Default `false`.
+
+### Changed
+
+- **Policy impact fills gaps in Log Analytics from Graph.** Log Analytics stays the base for the non-interactive sign-ins. A period in which the workspace misses sign-ins (for example while its daily cap stops ingestion), with the half hour before it and the three hours after it, and the last two hours are read from Graph, so each moment comes from one source. Before, one gap read the whole window from Graph, which could take more than an hour. The page names the periods read from Graph and the daily cap times the workspace reports, and it shows a read error instead of a partial count when a period cannot be read from Graph.
+- **`Condition-09` and `Condition-10` read only legacy clients from the non-interactive log.** They read every non-interactive sign-in to find the legacy ones, which could take more than an hour in a busy tenant. Graph now returns only the sign-ins with a legacy client. Both checks no longer use Log Analytics and no longer name the source, and the Passed text of `Condition-09` no longer gives the number of non-interactive sign-ins.
+- **An empty non-interactive log is not a pass.** When that log returns no sign-ins at all, `Condition-09` and `Condition-10` give Skipped with the reason "No non-interactive sign-ins returned", unless the interactive log already decides the verdict.
+- **A Log Analytics query that times out (504) is split at once** instead of repeated first.
+- **A failed read holds for the run.** A sign-in read, a Graph read (the policy list included) or a group membership read that failed gives the same read error to every later check of that run, without reading again. A temporary failure of the policy list therefore makes every check that reads it Skipped for that run. Run the pack again to read it again.
+- **A failed Log Analytics query no longer keeps the sign-in impact on Graph.** The next check asks the workspace again.
+- **Wildcard queries are read errors.** A Log Analytics query with a wildcard `union`, `table()`, `search` or `find` gives Skipped, because such a query can hide a table this account may not read.
+- **Group membership is read once per run and relationship**, for direct and transitive membership separately.
+- **The sign-in activity user read asks for pages of 500.**
+- **`Evidence-09` is Skipped without Entra ID P2.** It gave Failed in a tenant that cannot use risk-based policies, which lowered the pass rate. `Foundation-01` still fails when a policy uses risk without P2.
+
 ## 0.3.4
 
 A check now passes only when it tested something. **Expect different results after this update.** Your tenant did not change; the verdicts did.

@@ -315,6 +315,44 @@ function Format-CAInvReportNumber {
     ([long]$Value).ToString('N0', [System.Globalization.CultureInfo]::InvariantCulture)
 }
 
+function Get-CAInvPolicyImpactGapLine {
+    <#
+    .SYNOPSIS
+    The line under the Log Analytics detail that names the periods read from Graph, and the daily cap times.
+    .DESCRIPTION
+    Empty without gaps: a window the workspace holds in full needs no explanation. At most 10 periods and 10 daily cap
+    times are named; the rest are counted. A period without any sign-in in Graph is marked as such.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [object] $Window)
+    $culture = [cultureinfo]::InvariantCulture
+    $gaps = @(Get-CAInvReportValue $Window 'NonInteractiveGraphGaps' @())
+    if ($gaps.Count -eq 0) { return $null }
+    $periods = @(foreach ($gap in $gaps) {
+            $gapFrom = Get-CAInvReportDate (Get-CAInvReportValue $gap 'From')
+            $gapTo = Get-CAInvReportDate (Get-CAInvReportValue $gap 'To')
+            $text = (ConvertTo-CAInvHtmlText ($gapFrom.ToString('d MMM yyyy HH:mm', $culture))) + ' to ' + (ConvertTo-CAInvHtmlText ($gapTo.ToString('d MMM yyyy HH:mm', $culture))) + ' UTC'
+            if ([long](Get-CAInvReportValue $gap 'SignIns' 0) -eq 0) { $text += ' (no sign-ins in Graph either)' }
+            $text
+        })
+    $shown = @($periods | Select-Object -First 10) -join '; '
+    $text = '<b>Log Analytics misses part of the window, so these periods were read from Graph:</b> ' + $shown
+    if ($periods.Count -gt 10) { $text += '; and ' + ($periods.Count - 10) + ' more' }
+    $text += '.'
+    $capped = @(foreach ($value in @(Get-CAInvReportValue $Window 'NonInteractiveDailyCap' @())) {
+            $capTime = Get-CAInvReportDate $value
+            if ($capTime) { $capTime }
+        })
+    if ($capped.Count -gt 0) {
+        $times = @($capped | Select-Object -First 10 | ForEach-Object { (ConvertTo-CAInvHtmlText ($_.ToString('d MMM yyyy HH:mm', $culture))) + ' UTC' })
+        $capText = ' The daily cap of the workspace was reached on ' + ($times -join ', ')
+        if ($capped.Count -gt 10) { $capText += ', and ' + ($capped.Count - 10) + ' more' }
+        $text += $capText + '; Log Analytics then stops collecting until its reset time.'
+    }
+    '<div>' + $text + '</div>'
+}
+
 function New-CAInvPolicyImpactHtml {
     [CmdletBinding()]
     [OutputType([string])]
@@ -376,8 +414,11 @@ function New-CAInvPolicyImpactHtml {
         $nonText = (Format-CAInvReportNumber (Get-CAInvReportValue $window 'NonInteractiveRows' 0)) + ' non-interactive'
         $nonSource = [string](Get-CAInvReportValue $window 'NonInteractiveSource' '')
         $fallbackLine = $null
+        $gapLine = $null
+        $lawLine = $null
         if ($nonSource) {
-            # The source per kind: the non-interactive sign-ins can come from Log Analytics, never mixed with Graph.
+            # The source per kind: Log Analytics is the base; the periods it misses and the last two hours come from Graph,
+            # each moment from one source only.
             $rowsText = '<b>Sign-ins read:</b> ' + $interactiveText + ' (Graph <code>auditLogs/signIns</code>), ' + $nonText
             if ($nonSource -eq 'Log Analytics') {
                 $detail = 'Log Analytics'
@@ -388,7 +429,14 @@ function New-CAInvPolicyImpactHtml {
                 $latestRaw = Get-CAInvReportValue $window 'NonInteractiveLatest'
                 # The newest record is the real end of this part of the window; ingestion runs behind the read.
                 if ($latestRaw) { $detail += ', newest ' + (ConvertTo-CAInvHtmlText ((Get-CAInvReportDate $latestRaw).ToString('d MMM yyyy HH:mm', $inv))) + ' UTC' }
+                # The last two hours (and the periods in the line below) come from Graph, from this time on.
+                $tailRaw = Get-CAInvReportValue $window 'NonInteractiveGraphTailFrom'
+                if ($tailRaw) { $detail += ', from ' + (ConvertTo-CAInvHtmlText ((Get-CAInvReportDate $tailRaw).ToString('d MMM yyyy HH:mm', $inv))) + ' UTC on read from Graph' }
                 $rowsText += ' (' + $detail + ')'
+                $gapLine = Get-CAInvPolicyImpactGapLine -Window $window
+                if (-not $readError) {
+                    $lawLine = '<div>Log Analytics does not guarantee that every record arrives, so a few sign-ins can be missing. Set <code>CAInventory.ImpactGraphOnly</code> to true to read everything from Graph.</div>'
+                }
             }
             else {
                 $rowsText += ' (Graph)'
@@ -414,6 +462,8 @@ function New-CAInvPolicyImpactHtml {
         if ($null -ne $secs) { $rowsText += ' &middot; <b>Read time:</b> ' + (Format-CAInvDuration ([double]$secs)) }
         [void]$facts.Append('<div>' + $rowsText + '</div>')
         if ($fallbackLine) { [void]$facts.Append($fallbackLine) }
+        if ($gapLine) { [void]$facts.Append($gapLine) }
+        if ($lawLine) { [void]$facts.Append($lawLine) }
     }
     [void]$facts.Append('</div>')
 

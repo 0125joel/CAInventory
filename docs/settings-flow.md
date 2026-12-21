@@ -32,14 +32,22 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A(["Policy impact page"]) --> W{"Workspace selected?"}
-    W -- no --> G1["Both sign-in kinds from Graph, slow in busy tenants"]
-    W -- yes --> NI{"Non-interactive sign-ins sent to the workspace and complete?"}
-    NI -- no --> G2["Both sign-in kinds from Graph, reason shown on the page"]
-    NI -- yes --> LA["Non-interactive sign-ins from Log Analytics"]
+    A(["Policy impact page"]) --> GO{"ImpactGraphOnly true?"}
+    GO -- yes --> G1
+    GO -- no --> W{"Workspace selected?"}
+    W -- no --> G1["Whole window from Graph, slow in busy tenants"]
+    W -- yes --> NI{"Workspace receives non-interactive sign-ins?"}
+    NI -- no --> G2["Whole window from Graph, reason shown on the page"]
+    NI -- yes --> LA["Log Analytics is the base"]
+    LA --> GAP{"Period missing or last two hours?"}
+    GAP -- yes --> GR["Those periods from Graph, with a margin around each"]
+    GAP -- no --> LAOK["Rest of the window from Log Analytics"]
+    GR --> ERR{"Graph read failed?"}
+    ERR -- yes --> ERRP["Read error on the page, no partial count"]
+    ERR -- no --> WIN{"LookbackDays less than ImpactLookbackDays?"}
+    LAOK --> WIN
     G1 --> WIN
     G2 --> WIN
-    LA --> WIN{"LookbackDays less than ImpactLookbackDays?"}
     WIN -- yes --> CUT["Interactive window cut to LookbackDays"]
     WIN -- no --> FULL["Full ImpactLookbackDays window"]
     CUT --> RO{"Policy in report-only?"}
@@ -112,4 +120,5 @@ Exceptions: `Foundation-11` counts every policy in the tenant, `Evidence-02` sho
 | `TargetPolicyInclude` / `TargetPolicyExclude` | `[]` | Every policy judged | Empty entry: error in the checks that read the set |
 | `ImpactLookbackDays` | `14` | 14 | Outside 1 to 30: error on the Policy impact page |
 | `ImpactBlockThresholdPercent` | `10` | 10 | Outside 0 to 100: error on the Policy impact page |
+| `ImpactGraphOnly` | `false` | false | Not true or false: error on the Policy impact page |
 | `ReportOnlyMinimumDays` | `14` | 14 | Outside 1 to 30 falls back to 14, with a note |

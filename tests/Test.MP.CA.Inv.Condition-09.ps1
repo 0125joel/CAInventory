@@ -14,13 +14,17 @@ function Test-MpCAInvCondition09 {
         # Microsoft Learn (Block legacy authentication with Conditional Access, step 5) also checks the non-interactive sign-ins.
         $nonInteractive = @()
         $nonInteractiveError = $null
-        try { $nonInteractive = @(Read-CAInvImpactNonInteractiveSignIn -Days $impactDays) }
+        $nonInteractiveEmpty = $false
+        try {
+            $read = Read-CAInvLegacyNonInteractiveSignIn -Days $impactDays
+            $nonInteractive = @($read.Rows)
+            $nonInteractiveEmpty = -not $read.HasData
+        }
         catch {
             if (-not (Test-CAInvReadError $_)) { throw }
             $nonInteractiveError = $_.Exception.Message
             $nonInteractive = @()
         }
-        $sourceNote = Format-CAInvNonInteractiveSourceNote
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
         $legacyNon = @(Get-CAInvSuccessfulLegacySignIn -SignIn $nonInteractive)
         $legacyAll = @($legacy) + @($legacyNon)
@@ -42,13 +46,15 @@ function Test-MpCAInvCondition09 {
             $userCount = @($legacyAll | ForEach-Object { [string](Get-CAInvProperty $_ 'userPrincipalName' '') } | Where-Object { $_ } | Select-Object -Unique).Count
             $total = (Measure-CAInvSignIn $legacy) + (Measure-CAInvSignIn $legacyNon)
             $summary = "$(Format-CAInvCount $total 'successful sign-in') came from legacy clients, by $(Format-CAInvCount $userCount 'user'). Legacy clients cannot do MFA, so these sign-ins skip it (interactive log: last $days days; non-interactive log: last $impactDays days)."
-            $summary += $sourceNote
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'No successful sign-in uses a legacy client. Move these users and apps to modern authentication, then block legacy authentication.' -AffectedObjects $users -AffectedObjectType Users -Evidence @(ConvertTo-CAInvSignInEvidence $legacyAll)
         }
         if ($nonInteractiveError) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "No interactive sign-in in the last $days days came from a legacy client, but the non-interactive sign-ins could not be read ($nonInteractiveError), so legacy use is not fully checked.$sourceNote"
+            return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "No interactive sign-in in the last $days days came from a legacy client, but the non-interactive sign-ins could not be read ($nonInteractiveError), so legacy use is not fully checked."
         }
-        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'sign-in') in the last $days days and none of the $(Format-CAInvCount (Measure-CAInvSignIn $nonInteractive) 'non-interactive sign-in') in the last $impactDays days came from a legacy client.$sourceNote"
+        if ($nonInteractiveEmpty) {
+            return Complete-CAInvTest -Skipped -SkipReason 'No non-interactive sign-ins returned' -Summary "No interactive sign-in in the last $days days came from a legacy client, but the non-interactive log returned no sign-ins for the last $impactDays days, so legacy use is not fully checked."
+        }
+        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'sign-in') in the last $days days came from a legacy client, and no legacy client signed in successfully in the non-interactive log of the last $impactDays days."
     }
     catch { Complete-CAInvTest -Investigate -Summary "Legacy authentication usage could not be assessed: $($_.Exception.Message)" }
 }

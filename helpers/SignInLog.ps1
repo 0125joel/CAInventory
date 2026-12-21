@@ -40,7 +40,8 @@ function Get-CAInvSignInReadStats {
     Rows (sign-ins), GroupedRows (rows kept for them), Pages, Slices, Seconds (wall clock), Throttled (429 responses), Retries, Earliest (oldest createdDateTime
     seen, so the window the log actually holds), From and To (the window asked for, To is the read time because the
     newest slice is open-ended), Days, EventType, Mode (Parallel or Sequential), ThrottleLimit, Duplicates (rows on a
-    slice boundary that came back twice), ReadAt, Succeeded and Error. A cache hit keeps the stats of the read that
+    slice boundary that came back twice), Ranges (one per item in Index order: From, To and SignIns), ReadAt,
+    Succeeded and Error. A cache hit keeps the stats of the read that
     filled the cache.
     #>
     [CmdletBinding()]
@@ -104,11 +105,19 @@ function Get-CAInvSignInDefinition {
         Interactive    = @{ EventType = 'interactiveUser'; KeepTimes = $true }
         # Read for exactly the window it is used for, so the count is enough.
         NonInteractive = @{ EventType = 'nonInteractiveUser'; KeepTimes = $false }
+        # Only the legacy clients, so a busy tenant returns a few rows instead of every token refresh. Graph supports eq
+        # on clientAppUsed (Learn, signIn resource type). Learn and the log differ in the casing of MAPI over HTTP.
+        NonInteractiveLegacy = @{ EventType = 'nonInteractiveUser'; KeepTimes = $true; LegacyOnly = $true }
+        # One sign-in per day: shows whether the log holds sign-ins at all.
+        NonInteractiveSample = @{ EventType = 'nonInteractiveUser'; KeepTimes = $false; Top = 1 }
     }
     if (-not $kinds.ContainsKey($Kind)) { throw "Unknown kind of sign-in '$Kind'. Known: $(($kinds.Keys | Sort-Object) -join ', ')." }
     @{
         EventType    = $kinds[$Kind].EventType
         KeepTimes    = $kinds[$Kind].KeepTimes
+        # Optional: read only these clients, or only the first Top sign-ins of each slice.
+        ClientApps   = @(if ($kinds[$Kind].LegacyOnly) { Get-CAInvLegacyClientApp; 'MAPI over HTTP' })
+        Top          = [int]$kinds[$Kind].Top
         Select       = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName,signInEventTypes,deviceDetail,location,resourceDisplayName'
         Nested       = @{
             status                       = @('errorCode', 'failureReason')
@@ -118,6 +127,49 @@ function Get-CAInvSignInDefinition {
         }
         PolicyFields = @('id', 'displayName', 'result', 'enforcedGrantControls', 'enforcedSessionControls')
     }
+}
+
+function Assert-CAInvSignInTenant {
+    <#
+    .SYNOPSIS
+    Throws when the connected Graph tenant is not CAInventory.TenantId (when that setting is set).
+    #>
+    [CmdletBinding()]
+    param()
+    # The parallel runspaces cannot call pack helpers, so the tenant is checked by the caller, once, the way
+    # Read-CAInvGraph checks it for every other read.
+    $expectedTenant = [string](Get-CAInvTarget).TenantId
+    if ($expectedTenant) {
+        $context = Get-MgContext -ErrorAction Stop
+        if (-not $context -or $context.TenantId -ne $expectedTenant) {
+            throw 'The connected Graph tenant does not match CAInventory.TenantId.'
+        }
+    }
+}
+
+function Read-CAInvNonInteractiveSignInRange {
+    <#
+    .SYNOPSIS
+    Reads the non-interactive sign-ins of the given ranges from Graph, for the Policy impact page.
+    .DESCRIPTION
+    Log Analytics is the base of the impact window; Graph reads the periods the workspace misses and the last two
+    hours (Read-CAInvImpactLogAnalytics). Each range is [From, To), and a To of $null runs up to now. Not cached:
+    the caller decides the ranges and keeps the result for the run. A failed read is rethrown.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [ValidateRange(1, 30)] [int] $Days,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [AllowNull()] [object[]] $Range
+    )
+    Assert-CAInvSignInTenant
+    Write-CAInvTrace "signin NonInteractiveRange read start ranges=$(@($Range).Count)"
+    try { $read = Read-CAInvSignInSlice -Kind NonInteractive -Days $Days -Range $Range }
+    catch {
+        Write-CAInvTrace "signin NonInteractiveRange read failed error=$($_.Exception.Message)"
+        throw
+    }
+    Write-CAInvTrace "signin NonInteractiveRange read done seconds=$([Math]::Round([double]$read.Stats.Seconds, 1)) pages=$($read.Stats.Pages) rows=$($read.Stats.Rows) retries=$($read.Stats.Retries)"
+    $read
 }
 
 function Read-CAInvSignInLog {
@@ -136,30 +188,30 @@ function Read-CAInvSignInLog {
     $cache = Get-CAInvRunStore -Name SignIn
     $cached = $cache[$Kind]
     if ($cached -and $cached.Days -eq $Days) {
+        # A failed read is kept for the run as well: the next check gets the same error instead of reading again.
+        if ($cached.ContainsKey('Record')) { throw $cached.Record }
         return $cached.Rows
     }
-    # The parallel runspaces cannot call pack helpers, so the tenant is checked here, once, the way
-    # Read-CAInvGraph checks it for every other read.
-    $expectedTenant = [string](Get-CAInvTarget).TenantId
-    if ($expectedTenant) {
-        $context = Get-MgContext -ErrorAction Stop
-        if (-not $context -or $context.TenantId -ne $expectedTenant) {
-            throw 'The connected Graph tenant does not match CAInventory.TenantId.'
-        }
-    }
+    Assert-CAInvSignInTenant
     # A replaced window is let go before the new one is read, so both are never held at once.
     $cache.Remove($Kind)
     $cached = $null
     if (-not $script:CAInvSignInReadStats) { $script:CAInvSignInReadStats = @{} }
     $eventType = (Get-CAInvSignInDefinition -Kind $Kind).EventType
+    Write-CAInvTrace "signin $Kind read start days=$Days"
     try {
         $read = Read-CAInvSignInSlice -Kind $Kind -Days $Days -Sequential:$Sequential
+        Write-CAInvTrace "signin $Kind read done seconds=$([Math]::Round([double]$read.Stats.Seconds, 1)) pages=$($read.Stats.Pages) rows=$($read.Stats.Rows) retries=$($read.Stats.Retries)"
     }
     catch {
+        $record = $_
+        Write-CAInvTrace "signin $Kind read failed error=$($record.Exception.Message)"
         $script:CAInvSignInReadStats[$Kind] = [pscustomobject]@{
-            Kind = $Kind; EventType = $eventType; Days = $Days; ReadAt = [datetime]::UtcNow; Succeeded = $false; Error = $_.Exception.Message
+            Kind = $Kind; EventType = $eventType; Days = $Days; ReadAt = [datetime]::UtcNow; Succeeded = $false; Error = $record.Exception.Message
         }
-        throw
+        # Kept for the run, so a later check with the same window gets the same read error without reading again.
+        Set-CAInvRunStoreEntry -Name SignIn -Key $Kind -Value @{ Days = $Days; Record = $record }
+        throw $record
     }
     $read.Stats | Add-Member -NotePropertyName Kind -NotePropertyValue $Kind -Force
     $script:CAInvSignInReadStats[$Kind] = $read.Stats
@@ -200,7 +252,10 @@ function Read-CAInvSignInSlice {
         [ValidateRange(1, 5)] [int] $ThrottleLimit = 5,
         [switch] $Sequential,
         # The end of the window; a parameter so a test can pin it.
-        [datetimeoffset] $Now = [datetimeoffset]::UtcNow
+        [datetimeoffset] $Now = [datetimeoffset]::UtcNow,
+        # Instead of the -Days slices: each item has From and To ([datetimeoffset]; $null To = open-ended, up to now).
+        # A range is [From, To): the filter is ge From, plus le To only when To is set, as for a day slice.
+        [AllowNull()] [object[]] $Range
     )
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     # Whole seconds, so every boundary written into a filter is exactly the boundary of the next slice.
@@ -218,9 +273,20 @@ function Read-CAInvSignInSlice {
     $abort = [hashtable]::Synchronized(@{ Failed = $false })
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
     $culture = [cultureinfo]::InvariantCulture
-    $items = @(for ($index = 0; $index -lt $Days; $index++) {
-        $to = $end.AddDays(-$index)
-        $from = $end.AddDays(-($index + 1))
+    # The spans of the items, newest first: the -Days slices, or the given ranges.
+    $spans = if ($null -ne $Range) {
+        @($Range | Sort-Object -Property @{ Expression = { [datetimeoffset]$_.From }; Descending = $true } | ForEach-Object {
+            [pscustomobject]@{ From = [datetimeoffset]$_.From; To = $(if ($null -ne $_.To) { [datetimeoffset]$_.To } else { $null }) }
+        })
+    }
+    else {
+        @(for ($index = 0; $index -lt $Days; $index++) {
+            [pscustomobject]@{ From = $end.AddDays(-($index + 1)); To = $(if ($index -gt 0) { $end.AddDays(-$index) } else { $null }) }
+        })
+    }
+    $items = @(for ($index = 0; $index -lt $spans.Count; $index++) {
+        $from = $spans[$index].From
+        $to = $spans[$index].To
         # Learn documents ge and le for createdDateTime, so neighbouring slices share their boundary second and a
         # row exactly on it comes back twice; the reader leaves it to the newer slice. The newest slice has no upper bound,
         # so a sign-in logged during the read or a clock that runs behind Graph does not fall outside every slice.
@@ -228,13 +294,17 @@ function Read-CAInvSignInSlice {
         # what is read. Never filter on appliedConditionalAccessPolicies here: Graph then returns 0 rows without
         # an error (measured).
         $filter = 'createdDateTime ge ' + $from.ToString($format, $culture)
-        if ($index -gt 0) { $filter += ' and createdDateTime le ' + $to.ToString($format, $culture) }
+        if ($null -ne $to) { $filter += ' and createdDateTime le ' + $to.ToString($format, $culture) }
         $filter += " and signInEventTypes/any(t: t eq '" + $EventType + "')"
+        if ($definition.ClientApps.Count -gt 0) {
+            $filter += ' and (' + (@($definition.ClientApps | ForEach-Object { "clientAppUsed eq '" + $_.Replace("'", "''") + "'" }) -join ' or ') + ')'
+        }
         [pscustomobject]@{
             Index         = $index
             From          = $from
-            To            = $(if ($index -gt 0) { $to } else { $null })
-            Uri           = 'https://graph.microsoft.com/beta/auditLogs/signIns?$filter=' + [uri]::EscapeDataString($filter) + '&$select=' + [uri]::EscapeDataString($select)
+            To            = $to
+            Uri           = 'https://graph.microsoft.com/beta/auditLogs/signIns?$filter=' + [uri]::EscapeDataString($filter) + '&$select=' + [uri]::EscapeDataString($select) + $(if ($definition.Top -gt 0) { '&$top=' + $definition.Top })
+            FirstPageOnly = $definition.Top -gt 0
             Headers       = $headers
             MaxRetries    = 5
             # A timeout already cost 300 s, so it gets fewer tries than a quick 429 or 503.
@@ -353,7 +423,10 @@ function Read-CAInvSignInSlice {
                 $text = $null
                 while ($true) {
                     try {
+                        $requestStart = [datetime]::UtcNow
                         $text = Invoke-MgGraphRequest -Method GET -Uri $next -Headers $slice.Headers -OutputType Json -ErrorAction Stop
+                        # Diagnostics (CAINV_TRACE): one line per page, written here because parallel runspaces cannot call pack helpers.
+                        if ($env:CAINV_TRACE) { Add-Content -LiteralPath $env:CAINV_TRACE -Value ('{0:yyyy-MM-ddTHH:mm:ss.fffZ} graph slice={1} page={2} seconds={3:N1} retries={4}' -f [datetime]::UtcNow, $slice.Index, ($result.Pages + 1), ([datetime]::UtcNow - $requestStart).TotalSeconds, $result.Retries) }
                         break
                     }
                     catch {
@@ -451,6 +524,7 @@ function Read-CAInvSignInSlice {
                     }
                     $link = [System.Text.Json.JsonElement]::new()
                     $next = if ($page.TryGetProperty('@odata.nextLink', [ref]$link)) { $link.GetString() } else { $null }
+                    if ($slice.FirstPageOnly) { $next = $null }
                 }
                 finally { $document.Dispose() }
             }
@@ -551,6 +625,8 @@ function Read-CAInvSignInSlice {
         ReadAt        = [datetime]::UtcNow
         Succeeded     = $true
         Error         = $null
+        # One per item in Index order: what each range or day slice returned, so a caller can tie it to its period.
+        Ranges        = [object[]]@($results | ForEach-Object { [pscustomobject]@{ From = $_.From; To = $_.To; SignIns = $_.SignIns } })
     }
     [pscustomobject]@{ Rows = $rows.ToArray(); Stats = $stats }
 }

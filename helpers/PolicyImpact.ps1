@@ -12,6 +12,8 @@ function Get-CAInvImpactSetting {
     Reads and checks CAInventory.ImpactLookbackDays (1 to 30) and CAInventory.ImpactBlockThresholdPercent (0 to 100).
     CAInventory.ReportOnlyMinimumDays (1 to 30) falls back to 14 when it is not a whole number in range; Notes then
     says so, for the page to show.
+    CAInventory.ImpactGraphOnly (boolean, default false) makes the page read all non-interactive sign-ins from Graph
+    and not use Log Analytics. Any other value throws. GraphOnly in the result is that setting as a boolean.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -26,6 +28,8 @@ function Get-CAInvImpactSetting {
     if (-not $isNumber -or $threshold -lt 0 -or $threshold -gt 100) {
         throw 'CAInventory.ImpactBlockThresholdPercent must be a number between 0 and 100.'
     }
+    $graphOnly = Get-MtSetting -Name 'CAInventory.ImpactGraphOnly' -Default $false
+    if ($graphOnly -isnot [bool]) { throw 'CAInventory.ImpactGraphOnly must be a boolean.' }
     $notes = [System.Collections.Generic.List[string]]::new()
     $minimum = Get-MtSetting -Name 'CAInventory.ReportOnlyMinimumDays' -Default 14
     $isWholeMinimum = ($minimum -is [int] -or $minimum -is [long]) -or (($minimum -is [double] -or $minimum -is [decimal]) -and [math]::Floor($minimum) -eq $minimum)
@@ -33,7 +37,7 @@ function Get-CAInvImpactSetting {
         $notes.Add("CAInventory.ReportOnlyMinimumDays is '$minimum', not a whole number of days between 1 and 30, so the default of 14 days is used.")
         $minimum = 14
     }
-    [pscustomobject]@{ Days = [int]$days; ThresholdPercent = [double]$threshold; ReportOnlyMinimumDays = [int]$minimum; Notes = [string[]]$notes.ToArray() }
+    [pscustomobject]@{ Days = [int]$days; ThresholdPercent = [double]$threshold; ReportOnlyMinimumDays = [int]$minimum; GraphOnly = [bool]$graphOnly; Notes = [string[]]$notes.ToArray() }
 }
 
 function ConvertTo-CAInvUtcDate {
@@ -622,10 +626,12 @@ function Get-CAInvPolicyImpactReport {
     .DESCRIPTION
     Reads the policies in their real state: MP.CA.Inv.Report-01 calls this after the policy view is turned off.
     Interactive sign-ins come from the run's cache (Read-CAInvSignIn), non-interactive sign-ins are read for the
-    impact window only (Read-CAInvImpactNonInteractiveSignIn: Log Analytics when the workspace provably holds the
-    whole window, Graph otherwise). A failure of either read sets Error and drops both, so the page never shows a
-    partial count as if it were measured. Window gets the source per kind and, for Log Analytics, the workspace,
-    the grouped rows and the newest record (the real end of the window); for Graph, why Log Analytics was not used.
+    impact window only (Read-CAInvImpactNonInteractiveSignIn: Log Analytics as the base, with the periods it misses
+    and the last two hours from Graph; Graph for the whole window when Log Analytics cannot be used). A failure of
+    either read sets Error and drops both, so the page never shows a partial count as if it were measured. Window
+    gets the source per kind and, for Log Analytics, the workspace, the grouped rows, the newest record (the real end
+    of the window), the periods read from Graph (NonInteractiveGraphGaps), the start of the Graph tail and the daily
+    cap times; for Graph, why Log Analytics was not used.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -651,7 +657,8 @@ function Get-CAInvPolicyImpactReport {
     $nonAttempted = $false
     if (-not $readError) {
         $nonAttempted = $true
-        try { $nonInteractive = @(Read-CAInvImpactNonInteractiveSignIn -Days $days) }
+        $graphOnly = [bool](Get-CAInvProperty -InputObject $Setting -Path 'GraphOnly' -Default $false)
+        try { $nonInteractive = @(Read-CAInvImpactNonInteractiveSignIn -Days $days -GraphOnly:$graphOnly) }
         catch {
             $interactive = @()
             $readError = "The non-interactive sign-ins could not be read$(Get-CAInvImpactReadHint $_.Exception.Message): $($_.Exception.Message)"
@@ -675,6 +682,24 @@ function Get-CAInvPolicyImpactReport {
         $model.Window.NonInteractiveGroupedRows = Get-CAInvProperty -InputObject $nonStats -Path 'GroupedRows'
         $latest = ConvertTo-CAInvUtcDate (Get-CAInvProperty -InputObject $nonStats -Path 'Latest')
         if ($latest) { $model.Window.NonInteractiveLatest = $latest.ToString('o', [cultureinfo]::InvariantCulture) }
+    }
+    # The periods the workspace missed (read from Graph instead), the start of the last two hours (always Graph) and
+    # the daily cap times the workspace reported. Only for a read that succeeded.
+    if ($nonSource -eq 'Log Analytics' -and $nonStats.Succeeded -eq $true) {
+        $invariant = [cultureinfo]::InvariantCulture
+        $model.Window.NonInteractiveGraphGaps = [object[]]@(foreach ($gap in @(Get-CAInvProperty -InputObject $nonStats -Path 'GraphGaps' -Default @())) {
+                [pscustomobject]@{
+                    From    = (ConvertTo-CAInvUtcDate $gap.From).ToString('o', $invariant)
+                    To      = (ConvertTo-CAInvUtcDate $gap.To).ToString('o', $invariant)
+                    SignIns = $gap.SignIns
+                }
+            })
+        $tailFrom = ConvertTo-CAInvUtcDate (Get-CAInvProperty -InputObject $nonStats -Path 'GraphTailFrom')
+        if ($tailFrom) { $model.Window.NonInteractiveGraphTailFrom = $tailFrom.ToString('o', $invariant) }
+        $model.Window.NonInteractiveDailyCap = [object[]]@(foreach ($value in @(Get-CAInvProperty -InputObject $nonStats -Path 'DailyCapReached' -Default @())) {
+                $capped = ConvertTo-CAInvUtcDate $value
+                if ($capped) { $capped.ToString('o', $invariant) }
+            })
     }
     if ($readError) {
         $model.Error = $readError
