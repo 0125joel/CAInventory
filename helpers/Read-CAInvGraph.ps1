@@ -47,6 +47,8 @@ function Read-CAInvGraph {
         else { '' }
         $cacheKey = 'graph|' + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query + '|' + $(if ($Headers) { ($Headers.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';' })
         if ($cache.ContainsKey($cacheKey)) {
+            # A failed read is kept for the run too (as a record, never as data): the next check gets the same error without asking Graph again.
+            if ($cache[$cacheKey] -is [hashtable] -and $cache[$cacheKey].ContainsKey('CAInvReadRecord')) { throw $cache[$cacheKey].CAInvReadRecord }
             # Under a target policy set (TargetPolicies.ps1) the checks get a transformed list; the cached objects stay as they are.
             if ($isPolicyList) {
                 $view = Get-CAInvActivePolicyView -Policies $cache[$cacheKey]
@@ -84,7 +86,11 @@ function Read-CAInvGraph {
             }
         )
     }
-    catch { throw (ConvertTo-CAInvReadError -ErrorRecord $_ -GraphUri $relative) }
+    catch {
+        $record = ConvertTo-CAInvReadError -ErrorRecord $_ -GraphUri $relative
+        if ($cacheKey) { $cache[$cacheKey] = @{ CAInvReadRecord = $record } }
+        throw $record
+    }
     # Stored only after a successful read, so an error never leaves a half-filled cache behind.
     if ($cacheKey) { $cache[$cacheKey] = $result }
     if ($isPolicyList) {
