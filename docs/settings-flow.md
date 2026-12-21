@@ -122,3 +122,4 @@ Exceptions: `Foundation-11` counts every policy in the tenant, `Evidence-02` sho
 | `ImpactBlockThresholdPercent` | `10` | 10 | Outside 0 to 100: error on the Policy impact page |
 | `ImpactGraphOnly` | `false` | false | Not true or false: error on the Policy impact page |
 | `ReportOnlyMinimumDays` | `14` | 14 | Outside 1 to 30 falls back to 14, with a note |
+| `Trace` | `false` | No trace file | Not true or false: warning, no trace file |

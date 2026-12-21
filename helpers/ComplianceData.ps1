@@ -1,6 +1,7 @@
 function Read-CAInvComplianceByPlatform {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvComplianceByPlatform'
     $policies = @(Read-CAInvGraph 'deviceManagement/deviceCompliancePolicies?$expand=assignments')
     $coverage = @{ Windows=$false; iOS=$false; Android=$false; macOS=$false }
     foreach ($policy in $policies) {

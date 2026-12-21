@@ -1,6 +1,7 @@
 function Read-CAInvMethodUsage {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvMethodUsage'
     $window = $null
     try {
         $mapping = Read-CAInvConfig 'kql-auth-method-map'
@@ -63,6 +64,7 @@ union
 function Get-CAInvMethodRegistrationMatrix {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Get-CAInvMethodRegistrationMatrix'
     $policies = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
     if ($policies.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
     $policy = $policies[0]
@@ -213,6 +215,7 @@ function Get-CAInvMethodRegistrationMatrix {
 function Read-CAInvMethodMatrix {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvMethodMatrix'
     $registration = Get-CAInvMethodRegistrationMatrix
     $usage = Read-CAInvMethodUsage
     if (-not $usage.Measured) { if ($usage.Error) { throw $usage.Error }; throw $usage.Reason }

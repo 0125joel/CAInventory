@@ -33,6 +33,7 @@ function Read-CAInvImpactNonInteractiveSignIn {
         # CAInventory.ImpactGraphOnly: the whole window from Graph, Log Analytics is not used.
         [switch] $GraphOnly
     )
+    Write-CAInvTrace 'helper Read-CAInvImpactNonInteractiveSignIn'
     if ($Days -lt 1 -or $Days -gt 30) {
         throw 'CAInventory.ImpactLookbackDays must be between 1 and 30.'
     }
@@ -157,6 +158,7 @@ function Read-CAInvImpactLogAnalytics {
         # Read from the run's cache (Read-CAInvSignIn) when not given.
         [AllowNull()] [AllowEmptyCollection()] [object[]] $InteractiveRows
     )
+    Write-CAInvTrace 'helper Read-CAInvImpactLogAnalytics'
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
     $culture = [cultureinfo]::InvariantCulture
     $end = [datetimeoffset]::FromUnixTimeSeconds($Now.ToUnixTimeSeconds())
@@ -674,6 +676,7 @@ function Get-CAInvImpactGap {
         [AllowNull()] [hashtable] $ActiveHours,
         [ValidateRange(-100000, 0)] [int] $FirstBin = 0
     )
+    Write-CAInvTrace 'helper Get-CAInvImpactGap'
     if (-not $Bins) { $Bins = @{} }
     if (-not $ActiveHours) { $ActiveHours = @{} }
     # Runs of empty bins. Two runs with at most two bins between them are one run: a single busy bin is not a

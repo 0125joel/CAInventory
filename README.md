@@ -32,6 +32,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins for the checks. |
 | `IncludeSensitiveMethodDetails` | true/false | `false` | Lets `Auth-14` read each user's methods. The output lists users. |
 | `AttachReport` | true/false | `true` | `false` leaves the three report pages out. |
+| `Trace` | true/false | `false` | `true` writes a trace file for troubleshooting to `test-results/`: every check and read, with its duration. |
 
 Connector, permissions and run options: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.4/docs/configuration.md).
 

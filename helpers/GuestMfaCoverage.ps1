@@ -90,6 +90,7 @@ function Get-CAInvGuestMfaCoverage {
         [AllowEmptyCollection()] [object[]] $Entries,
         [Parameter(Mandatory)] [string[]] $Types
     )
+    Write-CAInvTrace 'helper Get-CAInvGuestMfaCoverage'
     $full = @{}; $partial = @{}
     foreach ($type in $Types) { $full[$type] = [System.Collections.Generic.List[string]]::new(); $partial[$type] = [System.Collections.Generic.List[string]]::new() }
     $used = [System.Collections.Generic.List[object]]::new()

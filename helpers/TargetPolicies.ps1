@@ -71,6 +71,7 @@ function Resolve-CAInvTargetPolicySet {
         [string[]] $Include,
         [string[]] $Exclude
     )
+    Write-CAInvTrace 'helper Resolve-CAInvTargetPolicySet'
     if (-not $PSBoundParameters.ContainsKey('Include') -or -not $PSBoundParameters.ContainsKey('Exclude')) {
         $setting = Get-CAInvTargetPolicySetting
         if (-not $PSBoundParameters.ContainsKey('Include')) { $Include = $setting.Include }
@@ -135,12 +136,14 @@ function Enable-CAInvPolicyView {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [object] $TargetSet)
+    Write-CAInvTrace 'helper Enable-CAInvPolicyView'
     $script:CAInvPolicyView = [pscustomobject]@{ Set = $TargetSet; Promote = $true }
 }
 
 function Disable-CAInvPolicyView {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Disable-CAInvPolicyView'
     $script:CAInvPolicyView = $null
 }
 
@@ -250,6 +253,7 @@ function Resolve-CAInvTargetSetOutcome {
         [AllowNull()] [object[]] $AffectedObjects,
         [switch] $NoRealState
     )
+    Write-CAInvTrace 'helper Resolve-CAInvTargetSetOutcome'
     $set = $Use.Set
     $outcome = [pscustomobject]@{ Kind = $Kind; Passed = $Passed; Summary = $Summary; Note = '' }
     $inScope = @($set.Policies | Where-Object { $null -ne $_ })

@@ -48,6 +48,7 @@ function Read-CAInvGraph {
         $cacheKey = 'graph|' + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query + '|' + $(if ($Headers) { ($Headers.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';' })
         if ($cache.ContainsKey($cacheKey)) {
             # A failed read is kept for the run too (as a record, never as data): the next check gets the same error without asking Graph again.
+            Write-CAInvTrace "graph cached $ApiVersion $relative"
             if ($cache[$cacheKey] -is [hashtable] -and $cache[$cacheKey].ContainsKey('CAInvReadRecord')) { throw $cache[$cacheKey].CAInvReadRecord }
             # Under a target policy set (TargetPolicies.ps1) the checks get a transformed list; the cached objects stay as they are.
             if ($isPolicyList) {
@@ -57,6 +58,8 @@ function Read-CAInvGraph {
             return $cache[$cacheKey]
         }
     }
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    Write-CAInvTrace "graph start $ApiVersion $relative$(if ($Filter) { " filter=$Filter" })"
     try {
         $result = @(
             if ($Headers) {
@@ -87,10 +90,12 @@ function Read-CAInvGraph {
         )
     }
     catch {
+        Write-CAInvTrace "graph failed $ApiVersion $relative seconds=$(Format-CAInvTraceSecond $watch) error=$($_.Exception.Message)"
         $record = ConvertTo-CAInvReadError -ErrorRecord $_ -GraphUri $relative
         if ($cacheKey) { $cache[$cacheKey] = @{ CAInvReadRecord = $record } }
         throw $record
     }
+    Write-CAInvTrace "graph read $ApiVersion $relative rows=$($result.Count) seconds=$(Format-CAInvTraceSecond $watch)"
     # Stored only after a successful read, so an error never leaves a half-filled cache behind.
     if ($cacheKey) { $cache[$cacheKey] = $result }
     if ($isPolicyList) {
@@ -159,6 +164,7 @@ function Read-CAInvConfig {
         [ValidatePattern('^[a-z0-9-]+$')]
         [string] $Name
     )
+    Write-CAInvTrace 'helper Read-CAInvConfig'
     $path = Join-Path $PSScriptRoot "../config/$Name.json"
     Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -Depth 50
 }
@@ -166,6 +172,7 @@ function Read-CAInvConfig {
 function Get-CAInvLicense {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Get-CAInvLicense'
     $skus = @(Read-CAInvGraph -Uri 'subscribedSkus')
     if ($skus.Count -eq 0) { throw 'No subscribed SKUs returned; license context is unknown.' }
     $plans = @($skus | ForEach-Object { $_.servicePlans } | ForEach-Object { $_.servicePlanName })
@@ -187,6 +194,7 @@ function Resolve-CAInvEmergencyAccount {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param()
+    Write-CAInvTrace 'helper Resolve-CAInvEmergencyAccount'
     $identifiers = @(
         @(Get-MtSetting -Name 'CAInventory.EmergencyAccountId' -Default @())
         @(Get-MtSetting -Name 'CAInventory.EmergencyAccountUpn' -Default @())
@@ -223,6 +231,7 @@ function Read-CAInvEmergencyAccount {
     #>
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvEmergencyAccount'
     $found = Resolve-CAInvEmergencyAccount
     if ($found.ReadError) { throw $found.ReadError }
     # Without this a typo would read as 'no emergency accounts are configured'.

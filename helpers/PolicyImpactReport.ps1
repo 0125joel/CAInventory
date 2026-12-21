@@ -357,6 +357,7 @@ function New-CAInvPolicyImpactHtml {
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] $Model, [Parameter(Mandatory)] $Meta)
+    Write-CAInvTrace 'helper New-CAInvPolicyImpactHtml'
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     $now = Get-CAInvReportDate (Get-CAInvReportValue $Meta 'GeneratedAt')
     $scope = Get-CAInvReportValue $Model 'Scope'

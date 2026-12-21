@@ -61,21 +61,6 @@ function Set-CAInvRunStoreEntry {
     $script:CAInvRunStores[$Name].CreatedAt = [datetime]::UtcNow
 }
 
-function Write-CAInvTrace {
-    <#
-    .SYNOPSIS
-    Appends one timestamped line to the trace file named by the CAINV_TRACE environment variable, if it is set.
-    .DESCRIPTION
-    Diagnostics only, for finding where a long read spends its time. Without CAINV_TRACE nothing is written and
-    the behaviour is the same. Parallel runspaces cannot call this function; they write to the same file directly.
-    #>
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Message)
-    $path = $env:CAINV_TRACE
-    if (-not $path) { return }
-    Add-Content -LiteralPath $path -Value ('{0:yyyy-MM-ddTHH:mm:ss.fffZ} {1}' -f [datetime]::UtcNow, $Message)
-}
-
 function Get-CAInvCurrentCheckId {
     <#
     .SYNOPSIS
