@@ -415,6 +415,7 @@ function New-CAInvPolicyImpactHtml {
         $nonSource = [string](Get-CAInvReportValue $window 'NonInteractiveSource' '')
         $fallbackLine = $null
         $gapLine = $null
+        $lawLine = $null
         if ($nonSource) {
             # The source per kind: Log Analytics is the base; the periods it misses and the last two hours come from Graph,
             # each moment from one source only.
@@ -433,6 +434,9 @@ function New-CAInvPolicyImpactHtml {
                 if ($tailRaw) { $detail += ', from ' + (ConvertTo-CAInvHtmlText ((Get-CAInvReportDate $tailRaw).ToString('d MMM yyyy HH:mm', $inv))) + ' UTC on read from Graph' }
                 $rowsText += ' (' + $detail + ')'
                 $gapLine = Get-CAInvPolicyImpactGapLine -Window $window
+                if (-not $readError) {
+                    $lawLine = '<div>Log Analytics does not guarantee that every record arrives, so a few sign-ins can be missing. Set <code>CAInventory.ImpactGraphOnly</code> to true to read everything from Graph.</div>'
+                }
             }
             else {
                 $rowsText += ' (Graph)'
@@ -459,6 +463,7 @@ function New-CAInvPolicyImpactHtml {
         [void]$facts.Append('<div>' + $rowsText + '</div>')
         if ($fallbackLine) { [void]$facts.Append($fallbackLine) }
         if ($gapLine) { [void]$facts.Append($gapLine) }
+        if ($lawLine) { [void]$facts.Append($lawLine) }
     }
     [void]$facts.Append('</div>')
 

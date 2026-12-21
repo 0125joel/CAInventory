@@ -64,11 +64,13 @@ Interactive sign-ins come from Graph. Non-interactive sign-ins (mostly token ref
 Log Analytics is then the base. Two kinds of moment come from Graph instead, which allows 5 requests per 10 seconds, so in a busy tenant that takes minutes:
 
 - the last two hours, because Log Analytics ingestion runs behind;
-- a period the workspace misses. A period is recognised when the workspace has no non-interactive sign-ins for a while, although the sign-ins around it, or Graph's successful interactive sign-ins, say there should be some. Half an hour on both sides of such a period is read from Graph too, because a period can start or end with incomplete sign-ins.
+- a period the workspace misses. A period is recognised when the workspace has no non-interactive sign-ins for a while, although the sign-ins around it, or Graph's successful interactive sign-ins, say there should be some. The half hour before such a period and the three hours after it are read from Graph too, because the workspace can be incomplete then.
 
 Each moment of the window comes from one source only, so nothing is counted twice. The page names the periods read from Graph. When the workspace reports that its [daily cap](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap) was reached, the page names those times too; Log Analytics then stops collecting until the cap resets. If reading a missing period from Graph fails, the page shows the read error instead of a partial count.
 
 The limit: a period in which the workspace holds only part of the sign-ins is not recognised, so it is counted as it is. Sign-ins read from Graph have no token protection code, so a token protection failure in such a period counts as a block.
+
+Azure Monitor does not guarantee that every log record arrives; Microsoft says small data losses can occur ([Resource logs](https://learn.microsoft.com/azure/azure-monitor/logs/resource-logs)). A user with a single blocked sign-in can therefore be missing. Set `CAInventory.ImpactGraphOnly` to `true` to read everything from Graph.
 
 The query counts identical sign-ins as one row with a count, so the numbers are exact. Log Analytics can hold the same sign-in twice; each sign-in ID counts once. A truncated or partial answer counts as a failure and the page then reads Graph. The page shows which source it used, and why Graph was used.
 

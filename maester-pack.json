@@ -85,7 +85,7 @@
     "CAInventory.LookbackDays": {
       "Type": "int",
       "Default": 90,
-      "Description": "Requested log lookback; available retention may be shorter."
+      "Description": "Requested log lookback in days (1 to 90); available retention may be shorter."
     },
     "CAInventory.IncludeSensitiveMethodDetails": {
       "Type": "bool",
@@ -105,7 +105,7 @@
     "CAInventory.ManualConfirmations": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-15, Emergency-06 and Govern-02; a confirmation is valid for 365 days, for Emergency-06 90 days."
+      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-09, Auth-15, Emergency-06, Govern-02, Identity-02 and Identity-04; a confirmation is valid for 365 days, for Emergency-06 90 days."
     },
     "CAInventory.AcceptedFindings": {
       "Type": "string[]",
@@ -136,6 +136,11 @@
       "Type": "int",
       "Default": 10,
       "Description": "Percentage of evaluated sign-ins (0 to 100) at which the Policy impact page marks a policy's block rate."
+    },
+    "CAInventory.ImpactGraphOnly": {
+      "Type": "bool",
+      "Default": false,
+      "Description": "Read all non-interactive sign-ins of the Policy impact window from Graph and do not use Log Analytics. Use it when every sign-in must count, for example just before a policy goes On; in a busy tenant it can take more than an hour."
     },
     "CAInventory.ReportOnlyMinimumDays": {
       "Type": "int",

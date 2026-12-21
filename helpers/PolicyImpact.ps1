@@ -12,6 +12,8 @@ function Get-CAInvImpactSetting {
     Reads and checks CAInventory.ImpactLookbackDays (1 to 30) and CAInventory.ImpactBlockThresholdPercent (0 to 100).
     CAInventory.ReportOnlyMinimumDays (1 to 30) falls back to 14 when it is not a whole number in range; Notes then
     says so, for the page to show.
+    CAInventory.ImpactGraphOnly (boolean, default false) makes the page read all non-interactive sign-ins from Graph
+    and not use Log Analytics. Any other value throws. GraphOnly in the result is that setting as a boolean.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -26,6 +28,8 @@ function Get-CAInvImpactSetting {
     if (-not $isNumber -or $threshold -lt 0 -or $threshold -gt 100) {
         throw 'CAInventory.ImpactBlockThresholdPercent must be a number between 0 and 100.'
     }
+    $graphOnly = Get-MtSetting -Name 'CAInventory.ImpactGraphOnly' -Default $false
+    if ($graphOnly -isnot [bool]) { throw 'CAInventory.ImpactGraphOnly must be a boolean.' }
     $notes = [System.Collections.Generic.List[string]]::new()
     $minimum = Get-MtSetting -Name 'CAInventory.ReportOnlyMinimumDays' -Default 14
     $isWholeMinimum = ($minimum -is [int] -or $minimum -is [long]) -or (($minimum -is [double] -or $minimum -is [decimal]) -and [math]::Floor($minimum) -eq $minimum)
@@ -33,7 +37,7 @@ function Get-CAInvImpactSetting {
         $notes.Add("CAInventory.ReportOnlyMinimumDays is '$minimum', not a whole number of days between 1 and 30, so the default of 14 days is used.")
         $minimum = 14
     }
-    [pscustomobject]@{ Days = [int]$days; ThresholdPercent = [double]$threshold; ReportOnlyMinimumDays = [int]$minimum; Notes = [string[]]$notes.ToArray() }
+    [pscustomobject]@{ Days = [int]$days; ThresholdPercent = [double]$threshold; ReportOnlyMinimumDays = [int]$minimum; GraphOnly = [bool]$graphOnly; Notes = [string[]]$notes.ToArray() }
 }
 
 function ConvertTo-CAInvUtcDate {
@@ -653,7 +657,8 @@ function Get-CAInvPolicyImpactReport {
     $nonAttempted = $false
     if (-not $readError) {
         $nonAttempted = $true
-        try { $nonInteractive = @(Read-CAInvImpactNonInteractiveSignIn -Days $days) }
+        $graphOnly = [bool](Get-CAInvProperty -InputObject $Setting -Path 'GraphOnly' -Default $false)
+        try { $nonInteractive = @(Read-CAInvImpactNonInteractiveSignIn -Days $days -GraphOnly:$graphOnly) }
         catch {
             $interactive = @()
             $readError = "The non-interactive sign-ins could not be read$(Get-CAInvImpactReadHint $_.Exception.Message): $($_.Exception.Message)"

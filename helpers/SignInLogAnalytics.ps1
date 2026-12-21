@@ -16,6 +16,11 @@ function Read-CAInvImpactNonInteractiveSignIn {
     (Get-CAInvSignInReadStats -Kind NonInteractive: Source, FallbackKind, FallbackReason). A failed Graph read of a
     missing period is not retried with the whole window from Graph: the error is kept for the run and thrown again.
 
+    -GraphOnly (CAInventory.ImpactGraphOnly) reads the whole window from Graph without looking at Log Analytics: the
+    workspace is not resolved, the cached decision is not read, and the stats say Source Graph with FallbackKind
+    Setting. Use it when every sign-in must count, for example just before a policy goes On; in a busy tenant it can
+    take more than an hour.
+
     The Log Analytics rows are condensed: one row per group of sign-ins that are identical in every field the
     impact model reads, with CAInvSignInCount and the newest createdDateTime (see Get-CAInvPolicyImpact). They are
     cached like the Graph read, per run, tenant and window, and are shared and read-only.
@@ -24,18 +29,27 @@ function Read-CAInvImpactNonInteractiveSignIn {
     param(
         [Parameter(Mandatory)] [int] $Days,
         # The end of the window; a parameter so a test can pin it.
-        [datetimeoffset] $Now = [datetimeoffset]::UtcNow
+        [datetimeoffset] $Now = [datetimeoffset]::UtcNow,
+        # CAInventory.ImpactGraphOnly: the whole window from Graph, Log Analytics is not used.
+        [switch] $GraphOnly
     )
     if ($Days -lt 1 -or $Days -gt 30) {
         throw 'CAInventory.ImpactLookbackDays must be between 1 and 30.'
     }
     # The workspace is part of the cache key, so choosing another workspace in the same session reads again.
-    $workspaceKey = try { [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId } catch { '' }
+    $workspaceKey = if ($GraphOnly) { '' } else { try { [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId } catch { '' } }
     $cache = Get-CAInvRunStore -Name SignIn
     if (-not $script:CAInvSignInReadStats) { $script:CAInvSignInReadStats = @{} }
-    $cached = $cache['NonInteractiveSource']
+    $cached = if ($GraphOnly) { $null } else { $cache['NonInteractiveSource'] }
     $decision = $null
-    if ($cached -and $cached.Days -eq $Days -and $cached.WorkspaceKey -eq $workspaceKey) {
+    if ($GraphOnly) {
+        Write-CAInvTrace 'law decision skipped by setting'
+        $decision = @{
+            Days = $Days; WorkspaceKey = $workspaceKey; Source = 'Graph'; FallbackKind = 'Setting'
+            FallbackReason = 'CAInventory.ImpactGraphOnly is true'; Workspace = $null; LogAnalyticsSeconds = 0
+        }
+    }
+    elseif ($cached -and $cached.Days -eq $Days -and $cached.WorkspaceKey -eq $workspaceKey) {
         # A failed Graph read of a missing period: the same error again, without reading again.
         if ($cached.ContainsKey('Record')) { throw $cached.Record }
         if ($cached.Source -eq 'Log Analytics') {
@@ -123,7 +137,7 @@ function Read-CAInvImpactLogAnalytics {
     the window.
 
     The workspace is the base. Its coverage is counted per five-minute bin (Get-CAInvImpactGap finds the periods
-    it misses), and those periods, each with half an hour of margin, and the last two hours are read from Graph
+    it misses), and those periods, each with a margin (half an hour before, three hours after), and the last two hours are read from Graph
     (Read-CAInvNonInteractiveSignInRange). The workspace is queried for every other moment, in slices of hours so
     that each slice holds fewer than -RowBudget sign-ins (counted by the coverage query). The gaps are left out of
     each query (-Exclude), so no sign-in is counted from both sources. A slice returns at most as many groups as
@@ -203,9 +217,9 @@ AADNonInteractiveUserSignInLogs
         }
         if ($null -ne $row.MaxSkewSeconds -and [double]$row.MaxSkewSeconds -gt $skew) { $skew = [double]$row.MaxSkewSeconds }
         if ($null -eq $earliestAll -or $first -lt $earliestAll) { $earliestAll = $first }
-        if ($bin -lt $start.UtcDateTime) { continue }
         $index = [int][Math]::Floor(($bin - $start.UtcDateTime).TotalMinutes / 5)
         $bins[$index] = $count + [long]$bins[$index]
+        if ($index -lt 0) { continue }
         if ($null -eq $earliest -or $first -lt $earliest) { $earliest = $first }
         if ($null -eq $latest -or $last -gt $latest) { $latest = $last }
     }
@@ -249,10 +263,11 @@ AADNonInteractiveUserSignInLogs
     }
 
     # 4a. The gaps: periods the workspace should hold sign-ins for and does not (Get-CAInvImpactGap). Each gap has
-    # half an hour of margin on both sides, which Graph reads too. The last two hours are never judged; they are
+    # a margin on both sides, which Graph reads too. The two days before the window are judged as well, because the
+    # recovery after a gap that ended just before the window runs into it. The last two hours are never judged; they are
     # read from Graph (tail), because ingestion is behind.
     $tailBin = $Days * 288 - 24
-    $gaps = @(Get-CAInvImpactGap -Bins $bins -BinCount $tailBin -ActiveHours $graphHours)
+    $gaps = @(Get-CAInvImpactGap -Bins $bins -BinCount $tailBin -ActiveHours $graphHours -FirstBin -576)
     if ($gaps.Count -gt 100) {
         return New-CAInvImpactFallback NotEligible "workspace $workspaceName misses non-interactive sign-ins in $($gaps.Count) separate periods" $workspaceName
     }
@@ -639,29 +654,32 @@ function Get-CAInvImpactGap {
     .SYNOPSIS
     The periods in which the workspace misses non-interactive sign-ins, as five-minute bin ranges.
     .DESCRIPTION
-    -Bins counts the sign-ins per five-minute bin (bin index to count; a missing bin is 0). Only bins 0 to
-    -BinCount - 1 are judged. -ActiveHours counts the successful interactive sign-ins from Graph per hour (hour index
+    -Bins counts the sign-ins per five-minute bin (bin index to count; a missing bin is 0). Bins -FirstBin to
+    -BinCount - 1 are judged; the window starts at bin 0, a negative -FirstBin adds time before it, and only the part
+    of a gap inside the window is returned. -ActiveHours counts the successful interactive sign-ins from Graph per hour (hour index
     to count): every such sign-in is followed by token requests, so an hour with one and no workspace rows is a gap.
 
     Returns objects From and To (bin indexes, To exclusive) and Expected (the sign-ins the gap should hold), by From.
     A run of empty bins is a gap when it is expected to hold 50 or more sign-ins, when it is 24 hours or longer, or
     when an hour lies completely in it and Graph had sign-ins then. A quiet stretch below that is ignored. Each gap
-    is widened by 30 minutes on both sides: when the daily cap stops ingestion, sign-ins created just before it are
-    still under way, so the edges of a gap can be incomplete too.
+    is widened, because its edges are incomplete too: by 30 minutes before it (sign-ins created just before the daily
+    cap stops ingestion are still under way) and by three hours after it (measured: sign-ins kept missing for up to
+    an hour and a half after the workspace received rows again; every sign-in after that was there).
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory)] [AllowNull()] [hashtable] $Bins,
         [Parameter(Mandatory)] [int] $BinCount,
-        [AllowNull()] [hashtable] $ActiveHours
+        [AllowNull()] [hashtable] $ActiveHours,
+        [ValidateRange(-100000, 0)] [int] $FirstBin = 0
     )
     if (-not $Bins) { $Bins = @{} }
     if (-not $ActiveHours) { $ActiveHours = @{} }
     # Runs of empty bins. Two runs with at most two bins between them are one run: a single busy bin is not a
     # sign that the export works again.
     $zeroRuns = [System.Collections.Generic.List[object]]::new()
-    $bin = 0
+    $bin = $FirstBin
     while ($bin -lt $BinCount) {
         if ([long]$Bins[$bin] -ne 0) { $bin++; continue }
         $runStart = $bin
@@ -681,7 +699,7 @@ function Get-CAInvImpactGap {
         $to = [int]$run.To
         # The sign-ins of the busy bins just before and just after the run (one hour each), inside the bins judged.
         $sum = 0L; $count = 0
-        for ($n = [Math]::Max(0, $from - 12); $n -lt $from; $n++) { if ([long]$Bins[$n] -gt 0) { $sum += [long]$Bins[$n]; $count++ } }
+        for ($n = [Math]::Max($FirstBin, $from - 12); $n -lt $from; $n++) { if ([long]$Bins[$n] -gt 0) { $sum += [long]$Bins[$n]; $count++ } }
         for ($n = $to; $n -lt [Math]::Min($BinCount, $to + 12); $n++) { if ([long]$Bins[$n] -gt 0) { $sum += [long]$Bins[$n]; $count++ } }
         $average = if ($count -gt 0) { $sum / $count } else { 0 }
         $expected = [double]($average * ($to - $from))
@@ -691,7 +709,12 @@ function Get-CAInvImpactGap {
                 if ([int]$ActiveHours[$h] -gt 0) { $isGap = $true; break }
             }
         }
-        if ($isGap) { $found.Add([pscustomobject]@{ From = [Math]::Max(0, $from - 6); To = [Math]::Min($BinCount, $to + 6); Expected = $expected }) }
+        if (-not $isGap) { continue }
+        # Only the part inside the window: a gap before it can still reach into it with its margin.
+        $gapFrom = [Math]::Max(0, $from - 6)
+        $gapTo = [Math]::Min($BinCount, $to + 36)
+        if ($gapTo -le $gapFrom) { continue }
+        $found.Add([pscustomobject]@{ From = $gapFrom; To = $gapTo; Expected = [double]($average * [Math]::Max(0, $to - [Math]::Max(0, $from))) })
     }
 
     # Widened gaps that overlap or touch become one. The sign-ins the workspace holds in the final range are added

@@ -8,16 +8,25 @@ The settings table is in the [README](https://github.com/0125joel/CAInventory/bl
 
 ## Full example
 
+Every setting with an example or its default. Copy only the ones you need.
+
 ```json
 {
   "GlobalSettings": {
     "CAInventory.EmergencyAccountUpn": [ "breakglass1@contoso.onmicrosoft.com", "breakglass2@contoso.onmicrosoft.com" ],
+    "CAInventory.EmergencyAccountId": [ "33333333-4444-5555-6666-777777777777" ],
     "CAInventory.ManualConfirmations": [ "MP.CA.Inv.Auth-15=2026-12-06" ],
     "CAInventory.AcceptedFindings": [ "MP.CA.Inv.Device-08|iOS=2026-12-06" ],
     "CAInventory.TargetPolicyInclude": [ "NEW-*" ],
     "CAInventory.TargetPolicyExclude": [ "OLD-*" ],
+    "CAInventory.TenantId": "00000000-0000-0000-0000-000000000000",
     "CAInventory.WorkspaceId": "11111111-1111-1111-1111-111111111111",
+    "CAInventory.LookbackDays": 90,
+    "CAInventory.IncludeSensitiveMethodDetails": false,
+    "CAInventory.AttachReport": true,
     "CAInventory.ImpactLookbackDays": 14,
+    "CAInventory.ImpactBlockThresholdPercent": 10,
+    "CAInventory.ImpactGraphOnly": false,
     "CAInventory.ReportOnlyMinimumDays": 14
   }
 }
@@ -39,6 +48,10 @@ The settings table is in the [README](https://github.com/0125joel/CAInventory/bl
 ## Report-only minimum
 
 `CAInventory.ReportOnlyMinimumDays` (whole days, default `14`, range 1 to 30) sets how long a policy must be in report-only before the Policy impact page can show it as **No impact seen**. A report-only policy without blocks, prompts or unknown results that has been in report-only for fewer days shows as `Report-only for 5 of 14 days: too short to judge`; one whose start could not be determined shows as `Report-only start could not be determined: too short to judge`. Statuses for blocks, prompts, user actions, app protection and workload identities stay as they are, and On and Off policies are not affected. A value that is not a whole number from 1 to 30 falls back to `14`, and the page says so.
+
+## Policy impact from Graph only
+
+`CAInventory.ImpactGraphOnly` (`true` or `false`, default `false`) reads all non-interactive sign-ins of the Policy impact window from Graph and does not use Log Analytics. Use it when every sign-in must count, for example just before a policy goes On; in a busy tenant it can take more than an hour. A value that is not `true` or `false` makes the Policy impact page show an error.
 
 ## Log Analytics
 
