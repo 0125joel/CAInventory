@@ -113,7 +113,11 @@ function Read-CAInvIdentityMembership {
         $key = "membersRaw|$relationship|$id"
         if (-not $store.ContainsKey($key)) {
             try {
-                $store[$key] = @{ Items = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0); Gone = $false; Error = $null }
+                # Only id and type are kept: the raw Graph objects would be a second copy of every member for the run.
+                $items = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0 | ForEach-Object {
+                    [pscustomobject]@{ id = [string]$_.id; type = [string](Get-CAInvProperty $_ '@odata.type' '') }
+                })
+                $store[$key] = @{ Items = $items; Gone = $false; Error = $null }
             }
             catch {
                 $record = $_
@@ -130,9 +134,7 @@ function Read-CAInvIdentityMembership {
             continue
         }
         $read = @($entry.Items)
-        $members[$id] = if ($WithType) {
-            @($read | ForEach-Object { [pscustomobject]@{ id = [string]$_.id; type = [string](Get-CAInvProperty $_ '@odata.type' '') } })
-        } else { @($read | ForEach-Object { $_.id }) }
+        $members[$id] = if ($WithType) { $read } else { @($read | ForEach-Object { $_.id }) }
     }
     if ($PSBoundParameters.ContainsKey('MissingGroupIds')) { $MissingGroupIds.Value = $missing.ToArray() }
     return $members
