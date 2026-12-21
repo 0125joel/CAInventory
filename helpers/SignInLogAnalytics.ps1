@@ -67,7 +67,11 @@ function Read-CAInvImpactNonInteractiveSignIn {
             FallbackKind = $fallback.FallbackKind; FallbackReason = $fallback.FallbackReason; Workspace = $fallback.Workspace
             LogAnalyticsSeconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
         }
-        Set-CAInvRunStoreEntry -Name SignIn -Key NonInteractiveSource -Value $decision
+        # A failed query is not kept, so the next check asks the workspace again. A NotEligible answer describes the
+        # workspace itself and is kept for the run.
+        if ($fallback.FallbackKind -ne 'Failed') {
+            Set-CAInvRunStoreEntry -Name SignIn -Key NonInteractiveSource -Value $decision
+        }
     }
 
     try { $rows = Read-CAInvNonInteractiveSignIn -Days $Days }

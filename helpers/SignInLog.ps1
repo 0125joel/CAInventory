@@ -136,6 +136,8 @@ function Read-CAInvSignInLog {
     $cache = Get-CAInvRunStore -Name SignIn
     $cached = $cache[$Kind]
     if ($cached -and $cached.Days -eq $Days) {
+        # A failed read is kept for the run as well: the next check gets the same error instead of reading again.
+        if ($cached.ContainsKey('Record')) { throw $cached.Record }
         return $cached.Rows
     }
     # The parallel runspaces cannot call pack helpers, so the tenant is checked here, once, the way
@@ -156,10 +158,13 @@ function Read-CAInvSignInLog {
         $read = Read-CAInvSignInSlice -Kind $Kind -Days $Days -Sequential:$Sequential
     }
     catch {
+        $record = $_
         $script:CAInvSignInReadStats[$Kind] = [pscustomobject]@{
-            Kind = $Kind; EventType = $eventType; Days = $Days; ReadAt = [datetime]::UtcNow; Succeeded = $false; Error = $_.Exception.Message
+            Kind = $Kind; EventType = $eventType; Days = $Days; ReadAt = [datetime]::UtcNow; Succeeded = $false; Error = $record.Exception.Message
         }
-        throw
+        # Kept for the run, so a later check with the same window gets the same read error without reading again.
+        Set-CAInvRunStoreEntry -Name SignIn -Key $Kind -Value @{ Days = $Days; Record = $record }
+        throw $record
     }
     $read.Stats | Add-Member -NotePropertyName Kind -NotePropertyValue $Kind -Force
     $script:CAInvSignInReadStats[$Kind] = $read.Stats

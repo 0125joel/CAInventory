@@ -42,6 +42,11 @@ function Read-CAInvLogAnalytics {
     if ($used.Count -gt 0) {
         throw "Log Analytics does not let this account read the table(s) $($used -join ', '), so the query result is incomplete. Give the account read access to these tables (for example Log Analytics Reader on the workspace)."
     }
+    # A wildcard union or table() reads tables that the denial check above cannot name, so a denied table could be
+    # missing without a trace. Such a query is a read error, never a partial result.
+    if ($Query -match '(?i)\bunion\s+\*' -or $Query -match '(?i)\btable\s*\(') {
+        throw 'The query reads tables through a wildcard union or table(), so Log Analytics cannot show which tables this account may not read. The result is treated as incomplete.'
+    }
     $result = @(foreach ($table in $response.tables) {
         foreach ($row in $table.rows) {
             if ($row.Count -ne $table.columns.Count) { throw 'Log Analytics row does not match its column schema.' }

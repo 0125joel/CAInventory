@@ -1,7 +1,7 @@
 function Read-CAInvIdentityUser {
     [CmdletBinding()]
     param()
-    Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity' -ApiVersion v1.0
+    Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity&$top=500' -ApiVersion v1.0
 }
 
 function Read-CAInvDirectoryUser {
