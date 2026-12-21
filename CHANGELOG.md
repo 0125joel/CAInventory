@@ -6,6 +6,9 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ### Changed
 
+- **`Condition-09` and `Condition-10` read only legacy clients from the non-interactive log.** They read every non-interactive sign-in to find the legacy ones, which could take more than an hour in a busy tenant. Graph now returns only the sign-ins with a legacy client. Both checks no longer use Log Analytics and no longer name the source, and the Passed text of `Condition-09` no longer gives the number of non-interactive sign-ins.
+- **An empty non-interactive log is not a pass.** When that log returns no sign-ins at all, `Condition-09` and `Condition-10` give Skipped with the reason "No non-interactive sign-ins returned", unless the interactive log already decides the verdict.
+- **A Log Analytics query that times out (504) is split at once** instead of repeated first.
 - **A failed read holds for the run.** A sign-in read, a Graph read (the policy list included) or a group membership read that failed gives the same read error to every later check of that run, without reading again. A temporary failure of the policy list therefore makes every check that reads it Skipped for that run. Run the pack again to read it again.
 - **A failed Log Analytics query no longer keeps the sign-in impact on Graph.** The next check asks the workspace again.
 - **Wildcard queries are read errors.** A Log Analytics query with a wildcard `union`, `table()`, `search` or `find` gives Skipped, because such a query can hide a table this account may not read.

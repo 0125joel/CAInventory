@@ -53,6 +53,8 @@ function Read-CAInvImpactNonInteractiveSignIn {
             # A bug or an unexpected answer is a reason to use Graph, never a reason to lose the page.
             $fallback = [pscustomobject]@{ FallbackKind = 'Failed'; FallbackReason = $_.Exception.Message; Workspace = $null }
         }
+        if ($fallback) { Write-CAInvTrace "law decision fallback=$($fallback.FallbackKind) reason=$($fallback.FallbackReason) seconds=$([Math]::Round($watch.Elapsed.TotalSeconds, 1))" }
+        else { Write-CAInvTrace "law decision used rows=$($read.Stats.Rows) slices=$($read.Stats.Slices) queries=$($read.Stats.Queries) splits=$($read.Stats.Splits) seconds=$([Math]::Round($watch.Elapsed.TotalSeconds, 1))" }
         if (-not $fallback) {
             $read.Stats | Add-Member -NotePropertyName Seconds -NotePropertyValue ([Math]::Round($watch.Elapsed.TotalSeconds, 1)) -Force
             $script:CAInvSignInReadStats['NonInteractive'] = $read.Stats
@@ -265,8 +267,9 @@ AADNonInteractiveUserSignInLogs
         catch {
             $message = $_.Exception.Message
             # Only the limits of a single query are worth a smaller slice; any other error would fail again.
-            $limit = $message -match 'E_QUERY_RESULT_SET_TOO_LARGE|PartialError|exceeded|too large|time ?out|timed out|E_RUNAWAY_QUERY|LowMemory|memory'
+            $limit = $message -match 'E_QUERY_RESULT_SET_TOO_LARGE|PartialError|exceeded|too large|time ?out|timed out|E_RUNAWAY_QUERY|LowMemory|memory|\b504\b|Gateway ?Timeout'
             if ($limit -and $slice[1] -gt $slice[0]) {
+                Write-CAInvTrace "law split hours=$($slice[0])-$($slice[1]) reason=$($message.Substring(0, [Math]::Min(160, $message.Length)))"
                 $middle = $slice[0] + [int][Math]::Floor(($slice[1] - $slice[0]) / 2)
                 $pending.Push(@(($middle + 1), $slice[1]))
                 $pending.Push(@($slice[0], $middle))
@@ -369,13 +372,17 @@ function Invoke-CAInvImpactQuery {
     # splits the slice for those.
     $retries = if ($Budget.ContainsKey('Retries')) { [int]$Budget.Retries } else { 3 }
     for ($attempt = 0; ; $attempt++) {
-        try { return , @(Read-CAInvLogAnalytics -Query $Query) }
+        $queryStart = [datetime]::UtcNow
+        try { $rowsOut = @(Read-CAInvLogAnalytics -Query $Query); Write-CAInvTrace "law query ok rows=$($rowsOut.Count) attempt=$attempt seconds=$([Math]::Round(([datetime]::UtcNow - $queryStart).TotalSeconds, 1))"; return , $rowsOut }
         catch {
             $message = [string]$_.Exception.Message
             $status = 0
             $response = $_.Exception.Response
             if ($null -ne $response) { try { $status = [int]$response.StatusCode } catch { $status = 0 } }
-            $transient = $status -in @(429, 500, 502, 503, 504) -or ($status -eq 0 -and $message -match '\b(429|502|503|504)\b|TooManyRequests|ServiceUnavailable|BadGateway|GatewayTimeout')
+            # A 504 is the query running past its 3-minute server timeout (Learn, Log Analytics timeouts). Asking again
+            # waits the same 3 minutes, so it is not transient: the caller splits the slice instead.
+            $transient = $status -in @(429, 500, 502, 503) -or ($status -eq 0 -and $message -match '\b(429|502|503)\b|TooManyRequests|ServiceUnavailable|BadGateway')
+            Write-CAInvTrace "law query error status=$status attempt=$attempt transient=$transient seconds=$([Math]::Round(([datetime]::UtcNow - $queryStart).TotalSeconds, 1))"
             if (-not $transient -or $attempt -ge $retries) { throw }
             $delay = 5 * [Math]::Pow(2, $attempt)
             if ($null -ne $response) {
@@ -508,31 +515,4 @@ function ConvertFrom-CAInvImpactSignInGroup {
         }
     }
     @($rows | Sort-Object -Property createdDateTime -Descending -Stable)
-}
-
-function Format-CAInvNonInteractiveSourceNote {
-    <#
-    .SYNOPSIS
-    One sentence that says where the non-interactive sign-ins of this run came from, or '' when they were not read.
-    .DESCRIPTION
-    Uses Get-CAInvSignInReadStats -Kind NonInteractive, the same stats the Policy impact page shows.
-    #>
-    [CmdletBinding()]
-    [OutputType([string])]
-    param()
-    $stats = try { Get-CAInvSignInReadStats -Kind NonInteractive } catch { $null }
-    # A read that failed was not served by any source; the verdict already says the sign-ins were not read.
-    if ($null -eq $stats -or (Get-CAInvProperty -InputObject $stats -Path 'Succeeded' -Default $true) -eq $false) { return '' }
-    $source = [string](Get-CAInvProperty -InputObject $stats -Path 'Source' -Default 'Graph')
-    if ($source -eq 'Log Analytics') {
-        $workspace = [string](Get-CAInvProperty -InputObject $stats -Path 'Workspace' -Default '')
-        $name = if ($workspace) { ' (workspace ' + ($workspace -split '/')[-1] + ')' } else { '' }
-        return " The non-interactive sign-ins were read from Log Analytics$name."
-    }
-    $reason = [string](Get-CAInvProperty -InputObject $stats -Path 'FallbackReason' -Default '')
-    if (-not $reason) { return ' The non-interactive sign-ins were read from Graph.' }
-    if ([string](Get-CAInvProperty -InputObject $stats -Path 'FallbackKind' -Default '') -eq 'Failed') {
-        return " The non-interactive sign-ins were read from Graph, because Log Analytics failed: $($reason.TrimEnd('.'))."
-    }
-    " The non-interactive sign-ins were read from Graph; Log Analytics was not used: $($reason.TrimEnd('.'))."
 }
