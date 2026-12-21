@@ -38,7 +38,7 @@ function Get-CAInvMethodReport {
     $report = [ordered]@{
         Rows = @(); UnknownMethods = @($usage.Unknown); UnmatchedUsage = @()
         UsersWithoutPreferredMethodField = $null; MigrationState = $null; Error = $null
-        Usage = @{ Measured = [bool]$usage.Measured; Reason = [string]$usage.Reason; WindowDays = $(if ($null -ne $window) { [int]$window } else { $null }) }
+        Usage = @{ Measured = [bool]$usage.Measured; Reason = [string]$usage.Reason; WindowDays = $(if ($null -ne $window) { [int]$window } else { $null }); GapNote = (Format-CAInvMethodGapNote -Coverage $usage).Trim() }
     }
     try { $registration = Get-CAInvMethodRegistrationMatrix }
     catch {

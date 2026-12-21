@@ -1,4 +1,24 @@
 function Read-CAInvLogWindow {
+    <#
+    .SYNOPSIS
+    The sign-in log window of the run (Read-CAInvLogWindowCore), read once per run and tenant.
+    .DESCRIPTION
+    Most Log Analytics checks and the report ask for the window, and each read is several ARM calls. The returned
+    object is shared between the callers and must be treated as read-only.
+    #>
+    [CmdletBinding()]
+    param()
+    $lookback = [string](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
+    $key = "LogWindow|$lookback"
+    $kept = Get-CAInvSharedEntry -Key $key
+    if ($null -ne $kept) { return $kept.Value }
+    try { $value = Read-CAInvLogWindowCore }
+    catch { Set-CAInvSharedEntry -Key $key -Record $_; throw }
+    Set-CAInvSharedEntry -Key $key -Value $value
+    $value
+}
+
+function Read-CAInvLogWindowCore {
     [CmdletBinding()]
     param()
     $desired = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)

@@ -37,8 +37,11 @@ function Read-CAInvGraph {
     # between checks and must be treated as read-only; each call still gets a new array.
     # Any other read is only cached while MP.CA.Inv.Report-01 or a check under a target set runs; the pack module lives for the whole session.
     $isPolicyList = $relative -in @('identity/conditionalAccess/policies')
+    # The method policy is read once per run as well (Get-CAInvMethodRegistrationMatrix, Auth-05..07 and the report).
+    # Only the cache choice follows this; the policy view transformation stays with the policy list.
+    $isRunRead = $isPolicyList -or $relative -match '^policies/authenticationMethodsPolicy(\?|$)'
     Clear-CAInvOwnedReadCache
-    $cache = if ($isPolicyList) { Get-CAInvRunStore -Name Graph } else { $script:CAInvReadCache }
+    $cache = if ($isRunRead) { Get-CAInvRunStore -Name Graph } else { $script:CAInvReadCache }
     $cacheKey = $null
     if ($null -ne $cache) {
         $query = if ($QueryParameters) {
