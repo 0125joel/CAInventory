@@ -14,6 +14,7 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 - **Wildcard queries are read errors.** A Log Analytics query with a wildcard `union`, `table()`, `search` or `find` gives Skipped, because such a query can hide a table this account may not read.
 - **Group membership is read once per run and relationship**, for direct and transitive membership separately.
 - **The sign-in activity user read asks for pages of 500.**
+- **`Evidence-09` is Skipped without Entra ID P2.** It gave Failed in a tenant that cannot use risk-based policies, which lowered the pass rate. `Foundation-01` still fails when a policy uses risk without P2.
 
 ## 0.3.4
 

@@ -65,5 +65,6 @@ Values set in both the connector and `GlobalSettings` must match. The connector 
 
 - Graph: the read-only scopes in `maester-pack.json`. `Connect-Maester` requests them.
 - Sign-in logs: Microsoft Entra ID P1 and `AuditLog.Read.All`. Without `Policy.Read.All`, Graph leaves the Conditional Access results out of the sign-ins.
+- Risk-based policies (`Evidence-09`): Microsoft Entra ID P2. Without it the check ends as `Skipped`.
 - Risky users and service principals: Microsoft Entra ID P2. Without it those checks end as `Skipped` (Forbidden).
 - Azure: `Az.Accounts` 2.2.0 or later.

@@ -160,7 +160,7 @@ Sources were read on 2026-12-17 and again on 2026-12-19 for the checks decided t
 | Evidence-06 | Checks whether the effective window equals the desired one and whether diagnostic settings exist. | Own rule | Our rule on evidence | |
 | Evidence-07 | Counts users with active risk. | Open | ZT 21861 (no high-risk user still at risk). Open, not changed. | Do not change until the question is settled. |
 | Evidence-08 | Counts risk detections in the window. | Inventory | none | |
-| Evidence-09 | Checks the risk policies that Microsoft recommends. | Norm | Learn, risk policies: include all users, exclude emergency access; ZT 21797 and 21799 | Coverage is measured: the users of all enabled risk policies together are compared with all enabled users. External users are left out (Learn, Authentication and Conditional Access for External ID: exclude them from risk policies). A group that cannot be read is Skipped (decision of 2026-12-19). |
+| Evidence-09 | Checks the risk policies that Microsoft recommends. | Norm | Learn, risk policies: include all users, exclude emergency access; ZT 21797 and 21799 | Coverage is measured: the users of all enabled risk policies together are compared with all enabled users. External users are left out (Learn, Authentication and Conditional Access for External ID: exclude them from risk policies). A group that cannot be read is Skipped (decision of 2026-12-19). Skipped without Entra ID P2 (decision of 2026-12-21). |
 
 ## Govern
 
