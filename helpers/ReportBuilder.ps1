@@ -204,6 +204,7 @@ function New-CAInvReportPage {
         [Parameter(Mandatory)][string] $DataJson,
         [Parameter(Mandatory)][string] $Script
     )
+    Write-CAInvTrace 'helper New-CAInvReportPage'
     $style = Get-CAInvReportStyle
     $safeTitle = ConvertTo-CAInvHtmlText $Title
     @"
@@ -478,6 +479,7 @@ function New-CAInvRolloutHtml {
         # Which policies the waves counted (Get-CAInvTargetSetDescription): Text, and Unmatched entries.
         [AllowNull()] $TargetSet
     )
+    Write-CAInvTrace 'helper New-CAInvRolloutHtml'
     $gateLabel = @{ Open = 'Wave may open'; OpenPendingManual = 'May open after manual confirmation'; Closed = 'Wave may not open yet' }
     $gateClass = @{ Open = 's-pass'; OpenPendingManual = 's-skip out'; Closed = 's-fail' }
     $drill = @{}
@@ -741,6 +743,7 @@ function New-CAInvRegistrationHtml {
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] $Report, [Parameter(Mandatory)] $Meta)
+    Write-CAInvTrace 'helper New-CAInvRegistrationHtml'
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     $usersError = [string](Get-CAInvReportValue $Report 'UsersError' '')
     $signIn = Get-CAInvReportValue $Report 'SignIn'

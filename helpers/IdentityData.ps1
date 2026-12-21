@@ -1,6 +1,7 @@
 function Read-CAInvIdentityUser {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvIdentityUser'
     Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity&$top=500' -ApiVersion v1.0
 }
 
@@ -15,6 +16,7 @@ function Read-CAInvDirectoryUser {
     #>
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvDirectoryUser'
     $store = Get-CAInvRunStore -Name Directory
     if (-not $store.ContainsKey('users')) {
         try {
@@ -64,6 +66,7 @@ function Get-CAInvGroupMemberSet {
 function Read-CAInvIdentityRole {
     [CmdletBinding()]
     param([switch] $IncludeEligible)
+    Write-CAInvTrace 'helper Read-CAInvIdentityRole'
     $definitions = @{}
     foreach ($definition in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleDefinitions?$select=id,displayName,templateId' -ApiVersion v1.0)) {
         $definitions[[string]$definition.id] = $definition
@@ -104,6 +107,7 @@ function Read-CAInvIdentityMembership {
     param([string[]] $GroupIds, [switch] $Direct, [ref] $MissingGroupIds,
         # Return each member as id and @odata.type (empty when Graph does not return it) instead of the id alone.
         [switch] $WithType)
+    Write-CAInvTrace 'helper Read-CAInvIdentityMembership'
     $members = @{}
     $missing = [System.Collections.Generic.List[string]]::new()
     $relationship = if ($Direct) { 'members' } else { 'transitiveMembers' }
@@ -143,6 +147,7 @@ function Read-CAInvIdentityMembership {
 function Get-CAInvIdentityActivity {
     [CmdletBinding()]
     param([AllowEmptyCollection()][object[]] $Users)
+    Write-CAInvTrace 'helper Get-CAInvIdentityActivity'
     $anyActivity = $false
     $rows = @(foreach ($user in $Users) {
         $last = $null
@@ -171,6 +176,7 @@ function Get-CAInvPermanentGlobalAdminId {
         [AllowEmptyCollection()] [object[]] $Roles,
         [switch] $UsersOnly
     )
+    Write-CAInvTrace 'helper Get-CAInvPermanentGlobalAdminId'
     $source = if ($PSBoundParameters.ContainsKey('Roles')) { @($Roles) } else { @(Read-CAInvIdentityRole) }
     $ids = [System.Collections.Generic.List[string]]::new()
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -195,6 +201,7 @@ function Get-CAInvEmergencyCandidateId {
     [CmdletBinding()]
     [OutputType([string[]])]
     param()
+    Write-CAInvTrace 'helper Get-CAInvEmergencyCandidateId'
     $store = Get-CAInvRunStore -Name Directory
     if (-not $store.ContainsKey('emergencyCandidates')) { $store['emergencyCandidates'] = @(Get-CAInvPermanentGlobalAdminId -UsersOnly) }
     @($store['emergencyCandidates'])

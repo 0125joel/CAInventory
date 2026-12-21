@@ -6,6 +6,7 @@ function Read-CAInvRegistrationReadiness {
         # Package 5: receives the ids of role-holding users that have no row in the registration report.
         [ref] $MissingAdmin
     )
+    Write-CAInvTrace 'helper Read-CAInvRegistrationReadiness'
     $details = @(Read-CAInvGraph 'reports/authenticationMethods/userRegistrationDetails')
     if ($details.Count -eq 0) { throw 'Registration details returned no users.' }
     $roles = @(Read-CAInvIdentityRole -IncludeEligible)

@@ -36,7 +36,8 @@
       { "Name": "CAInventory.ImpactLookbackDays", "Default": "14", "Text": "Days of sign-ins the Policy impact page reads, 1 to 30." },
       { "Name": "CAInventory.ImpactBlockThresholdPercent", "Default": "10", "Text": "Block rate (percent of evaluated sign-ins, 0 to 100) at which a policy is marked on the Policy impact page." },
       { "Name": "CAInventory.ImpactGraphOnly", "Default": "false", "Text": "Read all non-interactive sign-ins of the Policy impact window from Graph and do not use Log Analytics. Use it when every sign-in must count, for example just before a policy goes On; in a busy tenant it can take more than an hour." },
-      { "Name": "CAInventory.ReportOnlyMinimumDays", "Default": "14", "Text": "Days in report-only, 1 to 30, before the Policy impact page shows a policy as having no impact. Shorter or unknown shows as too short to judge." }
+      { "Name": "CAInventory.ReportOnlyMinimumDays", "Default": "14", "Text": "Days in report-only, 1 to 30, before the Policy impact page shows a policy as having no impact. Shorter or unknown shows as too short to judge." },
+      { "Name": "CAInventory.Trace", "Default": "false", "Text": "Write a trace file for troubleshooting to test-results in the current folder: every check and read, with its duration. Read the file before you share it." }
     ],
     "Notes": [
       "Configuration examples per scenario are in the README below.",

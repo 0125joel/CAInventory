@@ -33,6 +33,7 @@ function Measure-CAInvUserMethodMinimum {
 function Get-CAInvMethodReport {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Get-CAInvMethodReport'
     $usage = Read-CAInvMethodUsage
     $window = Get-CAInvProperty $usage.Window 'Effective'
     $report = [ordered]@{
@@ -69,6 +70,7 @@ function Get-CAInvMethodReport {
 function Get-CAInvRegistrationReport {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Get-CAInvRegistrationReport'
     $readiness = $null
     $usersError = $null
     try { $readiness = @(Read-CAInvRegistrationReadiness) }

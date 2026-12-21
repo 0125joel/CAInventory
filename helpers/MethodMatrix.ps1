@@ -20,6 +20,7 @@ function Read-CAInvMethodUsage {
 function Read-CAInvMethodUsageCore {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvMethodUsage'
     $window = $null
     # What Log Analytics misses and what Graph filled in (see Read-CAInvMethodGap). Set in both branches below.
     $coverage = @{ Filled = @(); Missing = @(); GapError = ''; FillError = ''; CompleteDays = 0; NeededDays = 0 }
@@ -163,6 +164,7 @@ function Get-CAInvMethodRegistrationMatrix {
 function Get-CAInvMethodRegistrationMatrixCore {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Get-CAInvMethodRegistrationMatrix'
     $policies = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
     if ($policies.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
     $policy = $policies[0]
@@ -313,6 +315,7 @@ function Get-CAInvMethodRegistrationMatrixCore {
 function Read-CAInvMethodMatrix {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvMethodMatrix'
     $registration = Get-CAInvMethodRegistrationMatrix
     $usage = Read-CAInvMethodUsage
     if (-not $usage.Measured) { if ($usage.Error) { throw $usage.Error }; throw $usage.Reason }

@@ -9,6 +9,7 @@ function Read-CAInvSignIn {
     #>
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvSignIn'
     $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
     if ($days -lt 1 -or $days -gt 90) {
         throw 'CAInventory.LookbackDays must be between 1 and 90.'
@@ -26,6 +27,7 @@ function Read-CAInvNonInteractiveSignIn {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [int] $Days)
+    Write-CAInvTrace 'helper Read-CAInvNonInteractiveSignIn'
     if ($Days -lt 1 -or $Days -gt 30) {
         throw 'CAInventory.ImpactLookbackDays must be between 1 and 30.'
     }
@@ -197,6 +199,7 @@ function Read-CAInvSignInLog {
     $cached = $cache[$Kind]
     if ($cached -and $cached.Days -eq $Days) {
         # A failed read is kept for the run as well: the next check gets the same error instead of reading again.
+        Write-CAInvTrace "signin $Kind cached days=$Days"
         if ($cached.ContainsKey('Record')) { throw $cached.Record }
         return $cached.Rows
     }
@@ -265,6 +268,7 @@ function Read-CAInvSignInSlice {
         # A range is [From, To): the filter is ge From, plus le To only when To is set, as for a day slice.
         [AllowNull()] [object[]] $Range
     )
+    Write-CAInvTrace 'helper Read-CAInvSignInSlice'
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     # Whole seconds, so every boundary written into a filter is exactly the boundary of the next slice.
     $end = [datetimeoffset]::FromUnixTimeSeconds($Now.ToUnixTimeSeconds())
@@ -292,6 +296,9 @@ function Read-CAInvSignInSlice {
             [pscustomobject]@{ From = $end.AddDays(-($index + 1)); To = $(if ($index -gt 0) { $end.AddDays(-$index) } else { $null }) }
         })
     }
+    $tracePath = Get-CAInvTracePath
+    $traceCheck = if ($tracePath) { [string](Get-CAInvCurrentCheckId) }
+    if (-not $traceCheck) { $traceCheck = '-' }
     $items = @(for ($index = 0; $index -lt $spans.Count; $index++) {
         $from = $spans[$index].From
         $to = $spans[$index].To
@@ -330,6 +337,8 @@ function Read-CAInvSignInSlice {
             PolicyFields  = [string[]]$definition.PolicyFields
             Shared        = $shared
             Serials       = $serials
+            TracePath     = $tracePath
+            TraceCheck    = $traceCheck
         }
     })
 
@@ -435,8 +444,22 @@ function Read-CAInvSignInSlice {
                     try {
                         $requestStart = [datetime]::UtcNow
                         $text = Invoke-MgGraphRequest -Method GET -Uri $next -Headers $slice.Headers -OutputType Json -ErrorAction Stop
-                        # Diagnostics (CAINV_TRACE): one line per page, written here because parallel runspaces cannot call pack helpers.
-                        if ($env:CAINV_TRACE) { Add-Content -LiteralPath $env:CAINV_TRACE -Value ('{0:yyyy-MM-ddTHH:mm:ss.fffZ} graph slice={1} page={2} seconds={3:N1} retries={4}' -f [datetime]::UtcNow, $slice.Index, ($result.Pages + 1), ([datetime]::UtcNow - $requestStart).TotalSeconds, $result.Retries) }
+                        # One trace line per page, written here because parallel runspaces cannot call pack helpers. A line
+                        # that cannot be written is left out: it must never look like a failed request.
+                        if ($slice.TracePath) {
+                            $line = [string]::Format([cultureinfo]::InvariantCulture, '{0:yyyy-MM-ddTHH:mm:ss.fffZ} [{1}] graph slice={2} page={3} seconds={4:0.000} retries={5}{6}',
+                                [datetime]::UtcNow, $slice.TraceCheck, $slice.Index, ($result.Pages + 1), ([datetime]::UtcNow - $requestStart).TotalSeconds, $result.Retries, [Environment]::NewLine)
+                            $bytes = [System.Text.Encoding]::UTF8.GetBytes($line)
+                            for ($try = 0; $try -lt 40; $try++) {
+                                # The same exclusive write as Add-CAInvTraceLine: the slices share one file.
+                                $stream = $null
+                                try { $stream = [System.IO.FileStream]::new($slice.TracePath, 'Append', 'Write', $(if ($IsWindows) { 'Read' } else { 'None' })); $stream.Write($bytes, 0, $bytes.Length); break }
+                                catch { [System.Threading.Thread]::Sleep(5) }
+                                finally { if ($stream) { $stream.Dispose() } }
+                            }
+                            # Not written: this slice stops tracing, so it does not wait again for each page.
+                            if ($try -ge 40) { $slice.TracePath = $null }
+                        }
                         break
                     }
                     catch {

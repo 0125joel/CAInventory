@@ -23,6 +23,7 @@ function Read-CAInvLegacyNonInteractiveSignIn {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param([Parameter(Mandatory)] [ValidateRange(1, 30)] [int] $Days)
+    Write-CAInvTrace 'helper Read-CAInvLegacyNonInteractiveSignIn'
     $rows = @(Read-CAInvSignInLog -Kind NonInteractiveLegacy -Days $Days)
     $hasData = $rows.Count -gt 0 -or @(Read-CAInvSignInLog -Kind NonInteractiveSample -Days $Days).Count -gt 0
     [pscustomobject]@{ Rows = $rows; HasData = $hasData }
@@ -31,6 +32,7 @@ function Read-CAInvLegacyNonInteractiveSignIn {
 function Get-CAInvSuccessfulLegacySignIn {
     [CmdletBinding()]
     param([AllowEmptyCollection()] [object[]] $SignIn)
+    Write-CAInvTrace 'helper Get-CAInvSuccessfulLegacySignIn'
     $allowlist = @(Get-CAInvLegacyClientApp)
     foreach ($event in $SignIn) {
         $client = [string](Get-CAInvProperty $event 'clientAppUsed' '')

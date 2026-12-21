@@ -32,6 +32,7 @@ function Get-CAInvCoverageUser {
     #>
     [CmdletBinding()]
     param([string[]] $Id, [string[]] $GuestType = @())
+    Write-CAInvTrace 'helper Get-CAInvCoverageUser'
     $users = @(Read-CAInvDirectoryUser | Where-Object { $_ -and $_.accountEnabled -eq $true -and $_.id })
     if ($PSBoundParameters.ContainsKey('Id')) {
         $wanted = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Id | Where-Object { $_ }), [System.StringComparer]::OrdinalIgnoreCase)
@@ -54,6 +55,7 @@ function Get-CAInvRoleHolderUser {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [System.Collections.IDictionary] $RoleMap)
+    Write-CAInvTrace 'helper Get-CAInvRoleHolderUser'
     $held = @{}
     $unread = [System.Collections.Generic.List[string]]::new()
     foreach ($roleId in @($RoleMap.Keys)) {
@@ -273,6 +275,7 @@ function Get-CAInvUserCoverage {
         [hashtable] $Roles = @{},
         [switch] $GuestTypeColumn
     )
+    Write-CAInvTrace 'helper Get-CAInvUserCoverage'
     $Policies = @($Policies | Where-Object { $_ })
     $Users = @($Users | Where-Object { $_ })
     $Narrowed = @($Narrowed | Where-Object { $_ })
@@ -486,6 +489,7 @@ function Complete-CAInvUserCoverage {
         [Parameter(Mandatory)] [string] $Expected,
         [AllowNull()] [object[]] $AffectedObjects
     )
+    Write-CAInvTrace 'helper Complete-CAInvUserCoverage'
     $summary = "$Lead $($Coverage.Summary)"
     $policies = @($AffectedObjects | Where-Object { $_ })
     if ($Coverage.Total -eq 0) {

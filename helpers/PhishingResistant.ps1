@@ -7,6 +7,7 @@ function Read-CAInvPhishingResistantRule {
     #>
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvPhishingResistantRule'
     $map = Read-CAInvConfig -Name 'method-strength-map'
     $methods = Get-CAInvProperty -InputObject $map -Path 'methods' -Default $null
     if (-not $methods) { throw 'Method-strength map unavailable.' }

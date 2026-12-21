@@ -147,6 +147,7 @@ function Resolve-CAInvRolloutPlan {
         [AllowNull()] [object[]] $Users,
         [string] $UsersError
     )
+    Write-CAInvTrace 'helper Resolve-CAInvRolloutPlan'
 
     $waves = foreach ($wave in @($Config.waves | Sort-Object { [int]$_.order })) {
         $conditions = @(foreach ($condition in @($wave.conditions)) {

@@ -27,7 +27,8 @@ Every setting with an example or its default. Copy only the ones you need.
     "CAInventory.ImpactLookbackDays": 14,
     "CAInventory.ImpactBlockThresholdPercent": 10,
     "CAInventory.ImpactGraphOnly": false,
-    "CAInventory.ReportOnlyMinimumDays": 14
+    "CAInventory.ReportOnlyMinimumDays": 14,
+    "CAInventory.Trace": false
   }
 }
 ```
@@ -52,6 +53,10 @@ Every setting with an example or its default. Copy only the ones you need.
 ## Policy impact from Graph only
 
 `CAInventory.ImpactGraphOnly` (`true` or `false`, default `false`) reads all non-interactive sign-ins of the Policy impact window from Graph and does not use Log Analytics. Use it when every sign-in must count, for example just before a policy goes On; in a busy tenant it can take more than an hour. A value that is not `true` or `false` makes the Policy impact page show an error.
+
+## Trace
+
+`CAInventory.Trace` (`true` or `false`, default `false`) writes a trace file for troubleshooting. See [Troubleshooting](troubleshooting.md#trace-a-run).
 
 ## Log Analytics
 

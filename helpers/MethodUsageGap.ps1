@@ -21,6 +21,7 @@ function Read-CAInvMethodGap {
         # The end of the window; a parameter so a test can pin it.
         [datetimeoffset] $Now = [datetimeoffset]::UtcNow
     )
+    Write-CAInvTrace 'helper Read-CAInvMethodGap'
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
     $culture = [cultureinfo]::InvariantCulture
     # Whole seconds, as in Read-CAInvImpactLogAnalytics, so the bins and the gap edges line up with that read.
@@ -127,6 +128,7 @@ function Read-CAInvMethodUsageFromGraph {
         [ValidateRange(1, 90)] [int] $Days = 30,
         [datetimeoffset] $Now = [datetimeoffset]::UtcNow
     )
+    Write-CAInvTrace 'helper Read-CAInvMethodUsageFromGraph'
     $end = [datetimeoffset]::FromUnixTimeSeconds($Now.ToUnixTimeSeconds())
     $pieces = [System.Collections.Generic.List[object]]::new()
     foreach ($item in @($Range)) {

@@ -7,6 +7,7 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 ### Added
 
 - **`CAInventory.ImpactGraphOnly` reads all non-interactive sign-ins from Graph.** Set it to `true` to skip Log Analytics on the Policy impact page, for example just before a policy goes On, so that every sign-in counts. In a busy tenant it can take more than an hour. Default `false`.
+- **`CAInventory.Trace` writes a trace file for troubleshooting.** Set it to `true` to get `test-results/CAInventory-trace-<UTC time>.log`, with every check, the Graph, Azure and Log Analytics reads and the main steps, each with its duration or start time. User principal names are left out. Default `false`. See [Troubleshooting](docs/troubleshooting.md#trace-a-run).
 
 ### Changed
 

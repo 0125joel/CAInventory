@@ -18,6 +18,7 @@ function Get-CAInvImpactSetting {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param()
+    Write-CAInvTrace 'helper Get-CAInvImpactSetting'
     $days = Get-MtSetting -Name 'CAInventory.ImpactLookbackDays' -Default 14
     $isWhole = ($days -is [int] -or $days -is [long]) -or (($days -is [double] -or $days -is [decimal]) -and [math]::Floor($days) -eq $days)
     if (-not $isWhole -or $days -lt 1 -or $days -gt 30) {
@@ -347,6 +348,7 @@ function Get-CAInvPolicyImpact {
         [AllowNull()] [object] $TargetSet,
         [datetime] $Now = [datetime]::UtcNow
     )
+    Write-CAInvTrace 'helper Get-CAInvPolicyImpact'
     $Now = [datetime]::SpecifyKind($Now, [System.DateTimeKind]::Utc)
     $from = $Now.AddDays(-$WindowDays)
     $policyList = @($Policies | Where-Object { $null -ne $_ })
@@ -636,6 +638,7 @@ function Get-CAInvPolicyImpactReport {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param([Parameter(Mandatory)] [object] $Setting)
+    Write-CAInvTrace 'helper Get-CAInvPolicyImpactReport'
     $days = $Setting.Days
     $now = [datetime]::UtcNow
     $readError = $null

@@ -74,6 +74,7 @@ function Get-CAInvSharedEntry {
     param([Parameter(Mandatory)] [string] $Key)
     $store = Get-CAInvRunStore -Name Shared -RequireToken
     if ($null -eq $store -or -not $store.ContainsKey($Key)) { return $null }
+    Write-CAInvTrace "shared cached $Key"
     if ($store[$Key].ContainsKey('Record')) { throw $store[$Key].Record }
     $store[$Key]
 }
@@ -92,21 +93,6 @@ function Set-CAInvSharedEntry {
     $store = Get-CAInvRunStore -Name Shared -RequireToken
     if ($null -eq $store) { return }
     $store[$Key] = if ($PSCmdlet.ParameterSetName -eq 'Record') { @{ Record = $Record } } else { @{ Value = $Value } }
-}
-
-function Write-CAInvTrace {
-    <#
-    .SYNOPSIS
-    Appends one timestamped line to the trace file named by the CAINV_TRACE environment variable, if it is set.
-    .DESCRIPTION
-    Diagnostics only, for finding where a long read spends its time. Without CAINV_TRACE nothing is written and
-    the behaviour is the same. Parallel runspaces cannot call this function; they write to the same file directly.
-    #>
-    [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Message)
-    $path = $env:CAINV_TRACE
-    if (-not $path) { return }
-    Add-Content -LiteralPath $path -Value ('{0:yyyy-MM-ddTHH:mm:ss.fffZ} {1}' -f [datetime]::UtcNow, $Message)
 }
 
 function Get-CAInvCurrentCheckId {

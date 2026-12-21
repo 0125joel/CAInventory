@@ -15,3 +15,29 @@
 | `'CA.Inv.LogAnalytics' is not a service Maester knows` | Install the pack before `Connect-Maester -Service CA.Inv.LogAnalytics`. The connector is optional. |
 | `Maester 2.x is also installed` | `Uninstall-Module Maester -MaximumVersion 2.99.99 -AllVersions`, then restart PowerShell. |
 | Upgrading from a build with code `CAI` | `Uninstall-MtPack -Id 0125joel.cainventory`, then rename `CAI.LogAnalytics` to `CA.Inv.LogAnalytics` under `Connections`. |
+
+## Trace a run
+
+Set `CAInventory.Trace` to `true` under `GlobalSettings` in `maester-config.json` to see what a slow or failing run does. Set it back to `false` when you are done.
+
+Each run writes one file, `test-results/CAInventory-trace-<UTC time>.log`, in the folder you run `Invoke-Maester` from, also when you use `-OutputFolder`. A line holds the UTC time, the check and what happened:
+
+```text
+2026-01-15T09:00:01.120Z [Device-03] check start
+2026-01-15T09:00:01.121Z [Device-03] helper Get-CAInvLicense
+2026-01-15T09:00:01.124Z [Device-03] graph start v1.0 subscribedSkus
+2026-01-15T09:00:01.480Z [Device-03] graph read v1.0 subscribedSkus rows=4 seconds=0.356
+2026-01-15T09:00:02.010Z [Device-03] check result Passed
+2026-01-15T09:00:02.011Z [Device-03] check done seconds=0.891
+```
+
+| Line | Meaning |
+| --- | --- |
+| `check start`, `check result`, `check done` | One check, with its outcome, the reason of a skip and its duration. The time starts at the first step the trace sees. |
+| `check error` | A fault in the check itself, with the file and line. |
+| `check ended without a result` | The check stopped before it gave an outcome, for example on a time-out. The line comes when the next check starts; when the last check in the file has no `check done`, it means the same. |
+| `rollout check` | A check whose outcome another check needs, such as `Report-01` for the Rollout waves page: evaluated again or reused. |
+| `helper` | A step in the shared code starts. Small functions that run for each policy, user or table row are left out. |
+| `graph`, `arm`, `law`, `workspace`, `signin` | A read from Microsoft Graph, Azure Resource Manager or Log Analytics: rows, seconds, retries or the error. `cached`, also in `shared cached`, means the answer came from an earlier read in this run. |
+
+The file holds no tokens, and user principal names are replaced by `<upn>`. It can still hold object ids, subscription ids, the names of resource groups and workspaces, the text of filters and queries, and anything an error message or skip reason names, such as a display name. Read it before you share it. When the file cannot be written, the trace stops with a warning and the run goes on.

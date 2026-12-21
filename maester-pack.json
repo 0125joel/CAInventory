@@ -146,6 +146,11 @@
       "Type": "int",
       "Default": 14,
       "Description": "Days a policy must be in report-only (1 to 30) before the Policy impact page can show it as having no impact. A shorter or unknown time shows as too short to judge."
+    },
+    "CAInventory.Trace": {
+      "Type": "bool",
+      "Default": false,
+      "Description": "Write a trace file for troubleshooting to test-results in the current folder: every check, the Graph, Azure and Log Analytics reads and the main steps, with their duration. The file can hold object and subscription ids, resource group and workspace names, filter and query text, and error messages."
     }
   },
   "Report": {
