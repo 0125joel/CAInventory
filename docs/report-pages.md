@@ -9,7 +9,7 @@ The pages list users. Treat the report as confidential. `CAInventory.AttachRepor
 Per wave (emergency accounts, admins, end users): the conditions, their status (`Ready`, `Gap`, `Review required`, `Not assessed`) and whether the wave may open. Each condition links to its test.
 
 - `Emergency-06` needs a manual confirmation and does not hold a wave back on its own.
-- For phishing-resistant admins and MFA registration, the user list decides. One unregistered end user does not hold back the admin wave.
+- For phishing-resistant admins and MFA registration, the user list decides. One unregistered end user does not hold back the admin wave. Key restrictions of passkeys are checked for administrators only; a phishing-resistant value that cannot be established is shown as unknown, not as a gap.
 - `Report-01` reuses the results of the checks that already ran. Run it on its own and it evaluates all 22 conditions again, which takes longer.
 
 ### Target policy set
@@ -32,7 +32,7 @@ The results and pages say which set they used and name entries that matched no p
 
 Every member user: admin status, MFA registration, phishing-resistant method, strongest and preferred method, last sign-in and registered methods. With filters, sorting and CSV export.
 
-The method matrix shows observed use from Log Analytics. Without Log Analytics it shows `Not measured`, never `0`. Last sign-in needs Entra ID P1; without it the column shows `Unknown`.
+The method matrix shows observed use from Log Analytics. Without Log Analytics it shows `Not measured`, never `0`. When Log Analytics misses sign-ins for some periods, the page names the periods read from Graph and the periods that could not be read. Last sign-in needs Entra ID P1; without it the column shows `Unknown`.
 
 ## Policy impact
 

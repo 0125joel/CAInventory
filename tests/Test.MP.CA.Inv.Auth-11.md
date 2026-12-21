@@ -6,7 +6,7 @@ Summarizes the userRegistrationDetails report: how many users are MFA-registered
 
 **Needs:** Graph `reports/authenticationMethods/userRegistrationDetails`, `roleManagement/directory` role definitions and assignment and eligibility schedule instances, `groups/{id}/transitiveMembers`; optional setting `CAInventory.TenantId`.
 
-**Not proven:** The report has latency, and a phishing-resistant method is recognized from the registered method names in config/method-strength-map.json. Certificate-based capability can require review.
+**Not proven:** The report has latency. A phishing-resistant method is recognized by the same rule as Auth-12: the built-in strength, the methods policy and, for administrators only, the key restrictions of their passkeys. A user whose method cannot be established is counted apart.
 
 <!--- Results --->
 %TestResult%

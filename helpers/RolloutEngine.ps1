@@ -47,8 +47,16 @@ function Get-CAInvRolloutDrilldown {
     if ($null -eq $Users) {
         return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = $UsersError }
     }
+    if ($Key -eq 'adminsWithoutPhishingResistant') {
+        $proven = @($Users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant })
+        $notEstablished = @($Users | Where-Object { $_.IsAdmin -and $null -eq $_.PhishingResistant })
+        # Without a proven gap, an administrator whose method is not established leaves the verdict to Auth-12 (as an unread user list does).
+        if ($proven.Count -eq 0 -and $notEstablished.Count -gt 0) {
+            return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = "The phishing-resistant method of $(Format-CAInvCount $notEstablished.Count 'administrator') could not be established." }
+        }
+    }
     $matched = switch ($Key) {
-        'adminsWithoutPhishingResistant' { @($Users | Where-Object { $_.IsAdmin -and -not $_.PhishingResistant }) }
+        'adminsWithoutPhishingResistant' { @($Users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant }) }
         'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered }) }
     }
     $upns = [string[]]@($matched | ForEach-Object { $_.UserPrincipalName } | Where-Object { $_ } | Sort-Object -Unique)

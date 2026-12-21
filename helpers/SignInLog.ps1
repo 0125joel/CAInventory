@@ -112,15 +112,23 @@ function Get-CAInvSignInDefinition {
         NonInteractiveLegacy = @{ EventType = 'nonInteractiveUser'; KeepTimes = $true; LegacyOnly = $true }
         # One sign-in per day: shows whether the log holds sign-ins at all.
         NonInteractiveSample = @{ EventType = 'nonInteractiveUser'; KeepTimes = $false; Top = 1 }
+        # The methods of each interactive sign-in (Read-CAInvMethodUsageFromGraph). The whole sign-in is read: beta
+        # answers 400 Unsupported Query to authenticationDetails in $select, while without $select every sign-in holds
+        # it, the same as the Log Analytics table.
+        InteractiveMethod = @{ EventType = 'interactiveUser'; KeepTimes = $false; WholeSignIn = $true }
     }
     if (-not $kinds.ContainsKey($Kind)) { throw "Unknown kind of sign-in '$Kind'. Known: $(($kinds.Keys | Sort-Object) -join ', ')." }
+    # Only the fields kept for a whole-sign-in kind; that kind is read without $select (see WholeSignIn below).
+    $wholeSignIn = [bool]$kinds[$Kind].WholeSignIn
     @{
         EventType    = $kinds[$Kind].EventType
         KeepTimes    = $kinds[$Kind].KeepTimes
         # Optional: read only these clients, or only the first Top sign-ins of each slice.
         ClientApps   = @(if ($kinds[$Kind].LegacyOnly) { Get-CAInvLegacyClientApp; 'MAPI over HTTP' })
         Top          = [int]$kinds[$Kind].Top
-        Select       = 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName,signInEventTypes,deviceDetail,location,resourceDisplayName'
+        # WholeSignIn: no $select in the request, so the reader keeps only Select (and not tokenProtectionStatusDetails).
+        WholeSignIn  = $wholeSignIn
+        Select       = $(if ($wholeSignIn) { 'createdDateTime,userType,correlationId,authenticationDetails' } else { 'id,createdDateTime,appId,appDisplayName,clientAppUsed,conditionalAccessStatus,appliedConditionalAccessPolicies,status,userId,userPrincipalName,signInEventTypes,deviceDetail,location,resourceDisplayName' })
         Nested       = @{
             status                       = @('errorCode', 'failureReason')
             deviceDetail                 = @('operatingSystem', 'isCompliant', 'trustType')
@@ -310,7 +318,8 @@ function Read-CAInvSignInSlice {
             Index         = $index
             From          = $from
             To            = $to
-            Uri           = 'https://graph.microsoft.com/beta/auditLogs/signIns?$filter=' + [uri]::EscapeDataString($filter) + '&$select=' + [uri]::EscapeDataString($select) + $(if ($definition.Top -gt 0) { '&$top=' + $definition.Top })
+            # A WholeSignIn kind has no $select: beta answers 400 Unsupported Query to authenticationDetails in it.
+            Uri           = 'https://graph.microsoft.com/beta/auditLogs/signIns?$filter=' + [uri]::EscapeDataString($filter) + $(if (-not $definition.WholeSignIn) { '&$select=' + [uri]::EscapeDataString($select) }) + $(if ($definition.Top -gt 0) { '&$top=' + $definition.Top })
             FirstPageOnly = $definition.Top -gt 0
             Headers       = $headers
             MaxRetries    = 5
@@ -322,7 +331,8 @@ function Read-CAInvSignInSlice {
             ImportGraph   = $false
             GraphVersion  = $null
             Abort         = $abort
-            Fields        = [string[]]($definition.Select -split ',') + @('tokenProtectionStatusDetails')
+            # tokenProtectionStatusDetails is not in the Select of a WholeSignIn kind, so it is not kept for it either.
+            Fields        = [string[]]($definition.Select -split ',') + @(if (-not $definition.WholeSignIn) { 'tokenProtectionStatusDetails' })
             Nested        = $definition.Nested
             PolicyFields  = [string[]]$definition.PolicyFields
             Shared        = $shared
