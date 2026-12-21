@@ -2,6 +2,16 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## Unreleased
+
+### Changed
+
+- **A failed read holds for the run.** A sign-in read, a Graph read (the policy list included) or a group membership read that failed gives the same read error to every later check of that run, without reading again. A temporary failure of the policy list therefore makes every check that reads it Skipped for that run. Run the pack again to read it again.
+- **A failed Log Analytics query no longer keeps the sign-in impact on Graph.** The next check asks the workspace again.
+- **Wildcard queries are read errors.** A Log Analytics query with a wildcard `union`, `table()`, `search` or `find` gives Skipped, because such a query can hide a table this account may not read.
+- **Group membership is read once per run and relationship**, for direct and transitive membership separately.
+- **The sign-in activity user read asks for pages of 500.**
+
 ## 0.3.4
 
 A check now passes only when it tested something. **Expect different results after this update.** Your tenant did not change; the verdicts did.
