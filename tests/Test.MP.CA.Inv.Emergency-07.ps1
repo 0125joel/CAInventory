@@ -25,7 +25,11 @@ function Test-MpCAInvEmergency07 {
             try {
                 $details = @(Read-CAInvGraph -Uri "reports/authenticationMethods/userRegistrationDetails/$($account.id)" -ApiVersion v1.0)
                 if ($details.Count -ne 1) { throw "Registration report unavailable for $($account.id)." }
-                $methods = @(Get-CAInvProperty -InputObject $details[0] -Path 'methodsRegistered' -Default @())
+                # An empty list is an account without methods; a field that Graph does not return is not measured.
+                $row = $details[0]
+                $listed = if ($row -is [System.Collections.IDictionary]) { $null -ne $row['methodsRegistered'] } else { $row.PSObject.Properties['methodsRegistered'] -and $null -ne $row.PSObject.Properties['methodsRegistered'].Value }
+                if (-not $listed) { throw "Registration methods are missing for $($account.id)." }
+                $methods = @(Get-CAInvProperty -InputObject $row -Path 'methodsRegistered' -Default @())
                 $result = Get-CAInvPhishingResistance -UserId ([string]$account.id) -Methods $methods -Rule $rule -ReadKeys
                 [pscustomobject]@{ User = $account.userPrincipalName; Methods = $methods; Result = $result }
             }

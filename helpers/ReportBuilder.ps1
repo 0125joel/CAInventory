@@ -782,6 +782,7 @@ function New-CAInvRegistrationHtml {
             mfa     = @($users | Where-Object { $_.mfa }).Count
             pr      = @($users | Where-Object { $_.pr -eq $true }).Count
             adminNoPr = @($users | Where-Object { $_.admin -and $_.pr -eq $false }).Count
+            adminPrUnknown = @($users | Where-Object { $_.admin -and $null -eq $_.pr }).Count
             below   = @($users | Where-Object { $_.meets -eq $false }).Count
             unknown = @($users | Where-Object { $null -eq $_.meets }).Count
         }
@@ -790,6 +791,7 @@ function New-CAInvRegistrationHtml {
             @($n.pr, 'phishing-resistant', $false), @($n.adminNoPr, 'admins without phishing-resistant', $true),
             @($n.below, 'below minimum', $true), @($n.unknown, 'minimum unknown', $false)
         )
+        if ($n.adminPrUnknown -gt 0) { $tiles += , @($n.adminPrUnknown, 'admins phishing-resistant unknown', $false) }
         $sbc = [System.Text.StringBuilder]::new()
         [void]$sbc.Append('<div class="counts" aria-label="Counts">')
         foreach ($t in $tiles) {

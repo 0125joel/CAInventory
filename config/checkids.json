@@ -442,7 +442,7 @@
       "category": "Authentication methods activity",
       "title": "Users needing review",
       "reviewQuestion": "Which of these users do we help before the wave opens?",
-      "description": "Lists users who are MFA-capable but not registered, and fails on an admin without a phishing-resistant method. An MFA-capable but unregistered user gets stuck once CA enforcement kicks in; an admin without a strong method is elevated risk.",
+      "description": "Lists users who are MFA-capable but not registered, and fails on an admin without a phishing-resistant method they can use. An MFA-capable but unregistered user gets stuck once CA enforcement kicks in; an admin without a strong method is elevated risk.",
       "reliability": "medium",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-methods-activity"

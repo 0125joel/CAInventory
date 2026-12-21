@@ -68,7 +68,7 @@ function Read-CAInvPhishingResistantRule {
 function Test-CAInvMethodTargetsShared {
     <#
     .SYNOPSIS
-    True when the targets of a method give the same answer for every user: no exclusion, all users included, and no other target that names passkey profiles.
+    True when the targets of a method give the same answer for every user: no exclusion and all users included. With passkey profiles any other include target can add or leave open a profile, so then all users must be the only one.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -78,7 +78,7 @@ function Test-CAInvMethodTargetsShared {
     $includes = @(Get-CAInvProperty -InputObject $Config -Path 'includeTargets' -Default @())
     $others = @($includes | Where-Object { [string](Get-CAInvProperty $_ 'id' '') -ne 'all_users' })
     if ($others.Count -eq $includes.Count) { return $false }
-    @($others | Where-Object { @(Get-CAInvProperty $_ 'allowedPasskeyProfiles' @()).Count -gt 0 }).Count -eq 0
+    $others.Count -eq 0 -or @(Get-CAInvProperty -InputObject $Config -Path 'passkeyProfiles' -Default @()).Count -eq 0
 }
 
 function Get-CAInvMethodTargetDecision {
@@ -186,6 +186,9 @@ function Get-CAInvMethodOutcome {
     if (-not $state) {
         return New-CAInvMethodOutcome -Kind NotRead -Method $Name -Label $label -Reason "The $setting setting has no state."
     }
+    if ($state -notin @('enabled', 'disabled')) {
+        return New-CAInvMethodOutcome -Kind NotRead -Method $Name -Label $label -Reason "The $setting setting has the unknown state '$state'."
+    }
     if ($state -ne 'enabled') {
         return New-CAInvMethodOutcome -Kind Off -Method $Name -Label $label -Reason 'the method is turned off in the Authentication methods policy'
     }
@@ -196,7 +199,28 @@ function Get-CAInvMethodOutcome {
     if ($decision.Verdict -eq 'Off') { return New-CAInvMethodOutcome -Kind Off -Method $Name -Label $label -Reason $decision.Reason }
     if ($decision.Verdict -eq 'NotRead') { return New-CAInvMethodOutcome -Kind NotRead -Method $Name -Label $label -Reason $decision.Reason }
 
-    if ($isCertificate) {
+    # The rest depends only on the targets that cover the user, so users with the same targets share the outcome.
+    $cacheKey = "$Name|$(@($decision.Covering | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') } | Sort-Object) -join ',')|$($decision.Partial)"
+    if (-not $Rule.Cache.ContainsKey($cacheKey)) {
+        $Rule.Cache[$cacheKey] = Get-CAInvCoveredMethodOutcome -Name $Name -Label $label -Config $config -Decision $decision -Certificate:$isCertificate
+    }
+    $Rule.Cache[$cacheKey]
+}
+
+function Get-CAInvCoveredMethodOutcome {
+    <#
+    .SYNOPSIS
+    The outcome of a method that is on and covers the user: the certificate mode, or the passkey profiles and their key restrictions.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $Name,
+        [string] $Label,
+        [Parameter(Mandatory)] $Config,
+        [Parameter(Mandatory)] $Decision,
+        [switch] $Certificate
+    )
+    if ($Certificate) {
         if ($Name -ne 'certificateBasedAuthentication') { return New-CAInvMethodOutcome -Kind Strong -Method $Name -Label $label }
         $rules = @(Get-CAInvProperty $config 'authenticationModeConfiguration.rules' @() | Where-Object { $_ })
         if ($rules.Count -gt 0) { return New-CAInvMethodOutcome -Kind Rules -Method $Name -Label $label }
@@ -213,8 +237,11 @@ function Get-CAInvMethodOutcome {
     $candidates = @()
     # Why a profile of the account is unknown. It never hides a passkey that another profile allows, and never proves a gap.
     $open = ''
+    $profiles = @(Get-CAInvProperty $Config 'passkeyProfiles' @())
     if ($profiles.Count -eq 0) {
-        $candidates = @([pscustomobject]@{ Restriction = (Get-CAInvProperty $config 'keyRestrictions' $null) })
+        # Microsoft retires this property in favour of the profiles, so a missing one means no restriction here.
+        $restriction = Get-CAInvProperty $Config 'keyRestrictions' $null
+        $candidates = @([pscustomobject]@{ Restriction = $restriction; Enforced = $(if ($null -eq $restriction) { $false } else { Test-CAInvKeyRestrictionEnforced $restriction }) })
     }
     else {
         if ($decision.Partial) { $open = $decision.Partial }
@@ -229,22 +256,26 @@ function Get-CAInvMethodOutcome {
                 Named = [string](Get-CAInvProperty $passkeyProfile 'id' '') -in $named
                 Allows = $type -in $types
                 Known = $types.Count -gt 0 -and @($types | Where-Object { $_ -notin @('deviceBound', 'synced') }).Count -eq 0
-                Free = -not (Test-CAInvKeyRestrictionEnforced $restriction)
+                Enforced = Test-CAInvKeyRestrictionEnforced $restriction
                 Restriction = $restriction
             }
         })
         $own = @($judged | Where-Object { $_.Named })
         if ($unnamed) {
             # The target does not say which profile applies. That is no problem while every profile gives the same answer.
-            if ($judged.Count -eq 1 -or @($judged | Where-Object { -not ($_.Allows -and $_.Free) }).Count -eq 0) { $own = $judged }
+            if ($judged.Count -eq 1 -or @($judged | Where-Object { -not ($_.Allows -and $false -eq $_.Enforced) }).Count -eq 0) { $own = $judged }
             elseif (@($judged | Where-Object { $_.Allows -or -not $_.Known }).Count -gt 0) { $open = 'a target of the method does not name the passkey profile that applies to the account' }
         }
         if (@($own | Where-Object { -not $_.Allows -and -not $_.Known }).Count -gt 0) { $open = 'a passkey profile of the account has a passkey type this pack does not know' }
         $candidates = @($own | Where-Object { $_.Allows })
     }
     # A profile that enforces no key restriction lets every passkey of this type count, without a read.
-    if (@($candidates | Where-Object { -not (Test-CAInvKeyRestrictionEnforced $_.Restriction) }).Count -gt 0) {
+    if (@($candidates | Where-Object { $false -eq $_.Enforced }).Count -gt 0) {
         return New-CAInvMethodOutcome -Kind Strong -Method $Name -Label $label
+    }
+    if (@($candidates | Where-Object { $null -eq $_.Enforced }).Count -gt 0) {
+        $open = 'the Authentication methods policy did not return whether the key restrictions of the passkeys are enforced'
+        $candidates = @($candidates | Where-Object { $_.Enforced })
     }
     if ($candidates.Count -gt 0) { return New-CAInvMethodOutcome -Kind Keys -Method $Name -Label $label -Type $type -Profiles $candidates -Open $open }
     if ($open) { return New-CAInvMethodOutcome -Kind NotRead -Method $Name -Label $label -Reason $open }
@@ -253,11 +284,15 @@ function Get-CAInvMethodOutcome {
 }
 
 function Test-CAInvKeyRestrictionEnforced {
+    <#
+    .SYNOPSIS
+    True or false as Graph returns it, or $null when it is not returned.
+    #>
     [CmdletBinding()]
-    [OutputType([bool])]
     param([AllowNull()] $Restriction)
-    if ($null -eq $Restriction) { return $false }
-    (Get-CAInvProperty -InputObject $Restriction -Path 'isEnforced' -Default $false) -eq $true
+    if ($null -eq $Restriction) { return $null }
+    $enforced = Get-CAInvProperty -InputObject $Restriction -Path 'isEnforced' -Default $null
+    if ($enforced -is [bool]) { $enforced } else { $null }
 }
 
 function Get-CAInvUserFido2Key {
@@ -307,7 +342,6 @@ function Get-CAInvKeyVerdict {
         $unjudged = $null
         foreach ($passkeyProfile in $Outcome.Profiles) {
             $restriction = $passkeyProfile.Restriction
-            if (-not (Test-CAInvKeyRestrictionEnforced $restriction)) { $usable = $true; break }
             $mode = [string](Get-CAInvProperty $restriction 'enforcementType' '')
             if ($mode -notin @('allow', 'block')) { $unjudged = "the key restriction has the enforcement type '$mode'"; continue }
             $listed = @(Get-CAInvProperty $restriction 'aaGuids' @() | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() }) -contains $aaGuid
@@ -346,6 +380,11 @@ function Get-CAInvPhishingResistance {
     $unknown = [System.Collections.Generic.List[string]]::new()
     $notRead = [System.Collections.Generic.List[string]]::new()
     $keyChecks = [System.Collections.Generic.List[object]]::new()
+    # Without -ReadKeys only the state matters (every user of the tenant), so one method that always counts ends the work.
+    if (-not $ReadKeys) {
+        $always = @($names | Where-Object { $Rule.Labels.ContainsKey($_) -and $Rule.OnList[$_] -and -not $Rule.Governs[$_] })
+        if ($always.Count -gt 0) { $names = $always }
+    }
     foreach ($name in $names) {
         if (-not $Rule.Labels.ContainsKey($name)) { $unknown.Add($name); continue }
         if (-not $Rule.OnList[$name]) { continue }

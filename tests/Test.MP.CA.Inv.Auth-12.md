@@ -10,7 +10,7 @@ Counts administrators who have no phishing-resistant method that they can use, a
 
 **Needs:** Graph `reports/authenticationMethods/userRegistrationDetails`, `roleManagement/directory` role definitions and assignment and eligibility schedule instances, `groups/{id}/transitiveMembers`, `identity/conditionalAccess/authenticationStrength/policies` (the built-in Phishing-resistant MFA strength), `policies/authenticationMethodsPolicy` (the Passkey (FIDO2) and certificate settings with their targets, passkey profiles and key restrictions), and `users/{id}/authentication/fido2Methods` (v1.0, `UserAuthMethod-Passkey.Read.All`), read only for administrators whose passkey is subject to key restrictions. Delegated use needs a role such as Global Reader; optional setting `CAInventory.TenantId`.
 
-**Not proven:** Report latency applies. Without attestation an AAGUID is not guaranteed (Learn), so the check trusts the AAGUID that Graph returns. A guest administrator's methods in its home tenant are not read.
+**Not proven:** Report latency applies. Without attestation an AAGUID is not guaranteed (Learn), so the check trusts the AAGUID that Graph returns. Learn does not describe nested groups for method targets; the pack counts nested members. A guest administrator's methods in its home tenant are not read.
 
 <!--- Results --->
 %TestResult%
