@@ -1,6 +1,6 @@
 # Settings flow
 
-This page shows what a run does with each CAInventory setting: what happens when a setting is set, left empty, or set to a value the pack rejects. It describes v0.3.4. The settings themselves are in [configuration](configuration.md) and the [README](../README.md#configuration--settings). Where this page and the code differ, the code wins.
+This page shows what a run does with each CAInventory setting: what happens when a setting is set, left empty, or set to a value the pack rejects. It describes v0.3.5. The settings themselves are in [configuration](configuration.md) and the [README](../README.md#configuration--settings). Where this page and the code differ, the code wins.
 
 Diamonds are settings or conditions. Boxes are outcomes. Defaults are in the table at the end.
 
