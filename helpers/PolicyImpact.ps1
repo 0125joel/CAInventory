@@ -622,10 +622,12 @@ function Get-CAInvPolicyImpactReport {
     .DESCRIPTION
     Reads the policies in their real state: MP.CA.Inv.Report-01 calls this after the policy view is turned off.
     Interactive sign-ins come from the run's cache (Read-CAInvSignIn), non-interactive sign-ins are read for the
-    impact window only (Read-CAInvImpactNonInteractiveSignIn: Log Analytics when the workspace provably holds the
-    whole window, Graph otherwise). A failure of either read sets Error and drops both, so the page never shows a
-    partial count as if it were measured. Window gets the source per kind and, for Log Analytics, the workspace,
-    the grouped rows and the newest record (the real end of the window); for Graph, why Log Analytics was not used.
+    impact window only (Read-CAInvImpactNonInteractiveSignIn: Log Analytics as the base, with the periods it misses
+    and the last two hours from Graph; Graph for the whole window when Log Analytics cannot be used). A failure of
+    either read sets Error and drops both, so the page never shows a partial count as if it were measured. Window
+    gets the source per kind and, for Log Analytics, the workspace, the grouped rows, the newest record (the real end
+    of the window), the periods read from Graph (NonInteractiveGraphGaps), the start of the Graph tail and the daily
+    cap times; for Graph, why Log Analytics was not used.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -675,6 +677,24 @@ function Get-CAInvPolicyImpactReport {
         $model.Window.NonInteractiveGroupedRows = Get-CAInvProperty -InputObject $nonStats -Path 'GroupedRows'
         $latest = ConvertTo-CAInvUtcDate (Get-CAInvProperty -InputObject $nonStats -Path 'Latest')
         if ($latest) { $model.Window.NonInteractiveLatest = $latest.ToString('o', [cultureinfo]::InvariantCulture) }
+    }
+    # The periods the workspace missed (read from Graph instead), the start of the last two hours (always Graph) and
+    # the daily cap times the workspace reported. Only for a read that succeeded.
+    if ($nonSource -eq 'Log Analytics' -and $nonStats.Succeeded -eq $true) {
+        $invariant = [cultureinfo]::InvariantCulture
+        $model.Window.NonInteractiveGraphGaps = [object[]]@(foreach ($gap in @(Get-CAInvProperty -InputObject $nonStats -Path 'GraphGaps' -Default @())) {
+                [pscustomobject]@{
+                    From    = (ConvertTo-CAInvUtcDate $gap.From).ToString('o', $invariant)
+                    To      = (ConvertTo-CAInvUtcDate $gap.To).ToString('o', $invariant)
+                    SignIns = $gap.SignIns
+                }
+            })
+        $tailFrom = ConvertTo-CAInvUtcDate (Get-CAInvProperty -InputObject $nonStats -Path 'GraphTailFrom')
+        if ($tailFrom) { $model.Window.NonInteractiveGraphTailFrom = $tailFrom.ToString('o', $invariant) }
+        $model.Window.NonInteractiveDailyCap = [object[]]@(foreach ($value in @(Get-CAInvProperty -InputObject $nonStats -Path 'DailyCapReached' -Default @())) {
+                $capped = ConvertTo-CAInvUtcDate $value
+                if ($capped) { $capped.ToString('o', $invariant) }
+            })
     }
     if ($readError) {
         $model.Error = $readError

@@ -6,6 +6,7 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ### Changed
 
+- **Policy impact fills gaps in Log Analytics from Graph.** Log Analytics stays the base for the non-interactive sign-ins. A period in which the workspace misses sign-ins (for example while its daily cap stops ingestion), with half an hour on both sides, and the last two hours are read from Graph, so each moment comes from one source. Before, one gap read the whole window from Graph, which could take more than an hour. The page names the periods read from Graph and the daily cap times the workspace reports, and it shows a read error instead of a partial count when a period cannot be read from Graph.
 - **`Condition-09` and `Condition-10` read only legacy clients from the non-interactive log.** They read every non-interactive sign-in to find the legacy ones, which could take more than an hour in a busy tenant. Graph now returns only the sign-ins with a legacy client. Both checks no longer use Log Analytics and no longer name the source, and the Passed text of `Condition-09` no longer gives the number of non-interactive sign-ins.
 - **An empty non-interactive log is not a pass.** When that log returns no sign-ins at all, `Condition-09` and `Condition-10` give Skipped with the reason "No non-interactive sign-ins returned", unless the interactive log already decides the verdict.
 - **A Log Analytics query that times out (504) is split at once** instead of repeated first.
