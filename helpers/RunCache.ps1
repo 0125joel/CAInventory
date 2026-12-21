@@ -28,7 +28,7 @@ function Get-CAInvRunStore {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)] [ValidateSet('Graph', 'Verdict', 'RoleHolders', 'Directory', 'SignIn')] [string] $Name,
+        [Parameter(Mandatory)] [ValidateSet('Graph', 'Verdict', 'RoleHolders', 'Directory', 'SignIn', 'Shared')] [string] $Name,
         [switch] $RequireToken
     )
     $token = Get-CAInvRunToken
@@ -59,6 +59,39 @@ function Set-CAInvRunStoreEntry {
     $entries = Get-CAInvRunStore -Name $Name
     $entries[$Key] = $Value
     $script:CAInvRunStores[$Name].CreatedAt = [datetime]::UtcNow
+}
+
+function Get-CAInvSharedEntry {
+    <#
+    .SYNOPSIS
+    The kept result of a read that several checks and the report share (Set-CAInvSharedEntry), or $null when this run has none.
+    .DESCRIPTION
+    Returns a hashtable with Value. A failed read is kept as its error record and thrown again, as the sign-in cache
+    does. Without a run token (no Maester run) nothing is kept. Value is shared between the callers and must be
+    treated as read-only.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $Key)
+    $store = Get-CAInvRunStore -Name Shared -RequireToken
+    if ($null -eq $store -or -not $store.ContainsKey($Key)) { return $null }
+    if ($store[$Key].ContainsKey('Record')) { throw $store[$Key].Record }
+    $store[$Key]
+}
+
+function Set-CAInvSharedEntry {
+    <#
+    .SYNOPSIS
+    Keeps the result (-Value) or the error (-Record) of a shared read for the current run and tenant.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $Key,
+        [Parameter(Mandatory, ParameterSetName = 'Value')] [object] $Value,
+        [Parameter(Mandatory, ParameterSetName = 'Record')] [System.Management.Automation.ErrorRecord] $Record
+    )
+    $store = Get-CAInvRunStore -Name Shared -RequireToken
+    if ($null -eq $store) { return }
+    $store[$Key] = if ($PSCmdlet.ParameterSetName -eq 'Record') { @{ Record = $Record } } else { @{ Value = $Value } }
 }
 
 function Write-CAInvTrace {

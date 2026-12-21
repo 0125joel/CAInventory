@@ -841,6 +841,8 @@ function New-CAInvRegistrationHtml {
         $days = Get-CAInvReportValue $usage 'WindowDays'
         $windowText = if ($measured -and $days) { "$days days from Log Analytics." } else { 'not measured.' }
         [void]$facts.Append('<div><b>Window:</b> ' + (ConvertTo-CAInvHtmlText $windowText) + '</div>')
+        $gapNote = [string](Get-CAInvReportValue $usage 'GapNote' '')
+        if ($gapNote) { [void]$facts.Append('<div><b>Log Analytics gaps:</b> ' + (ConvertTo-CAInvHtmlText $gapNote.Trim()) + '</div>') }
         $unknown = @(Get-CAInvReportValue $matrix 'UnknownMethods' @() | Where-Object { $_ })
         [void]$facts.Append('<div><b>Unknown method names in the logs:</b> ' + $(if ($unknown.Count) { ConvertTo-CAInvHtmlText ($unknown -join ', ') } else { 'none' }) + '.</div>')
         $unmatched = @(Get-CAInvReportValue $matrix 'UnmatchedUsage' @() | Where-Object { $_ })

@@ -32,7 +32,7 @@ The results and pages say which set they used and name entries that matched no p
 
 Every member user: admin status, MFA registration, phishing-resistant method, strongest and preferred method, last sign-in and registered methods. With filters, sorting and CSV export.
 
-The method matrix shows observed use from Log Analytics. Without Log Analytics it shows `Not measured`, never `0`. Last sign-in needs Entra ID P1; without it the column shows `Unknown`.
+The method matrix shows observed use from Log Analytics. Without Log Analytics it shows `Not measured`, never `0`. When Log Analytics misses sign-ins for some periods, the page names the periods read from Graph and the periods that could not be read. Last sign-in needs Entra ID P1; without it the column shows `Unknown`.
 
 ## Policy impact
 

@@ -5,6 +5,7 @@ function Test-MpCAInvAuth05 {
     param()
     try {
         $matrix = Read-CAInvMethodMatrix
+        $gapNote = Format-CAInvMethodGapNote -Coverage (Get-CAInvProperty $matrix 'Coverage' $null)
         $rows = @(foreach ($row in $matrix.Rows) {
             [pscustomobject]@{
                 Method             = (Get-CAInvMethodLabel $row.Method)
@@ -17,7 +18,7 @@ function Test-MpCAInvAuth05 {
         $unknownModes = @($matrix.Rows | Where-Object { $null -eq $_.StrengthEligible })
         if ($matrix.UnknownMethods.Count -gt 0 -or $unknownModes.Count -gt 0) {
             $names = @(@($matrix.UnknownMethods) + @($unknownModes | ForEach-Object { $_.Method }) | Select-Object -Unique)
-            return Complete-CAInvTest -Skipped -SkipReason 'Matrix incomplete' -Summary "The matrix is incomplete, because this pack does not know $(Format-CAInvCount $names.Count 'method or sign-in value' 'methods or sign-in values'): $($names -join ', ')." -Table $rows -Evidence $matrix
+            return Complete-CAInvTest -Skipped -SkipReason 'Matrix incomplete' -Summary "The matrix is incomplete, because this pack does not know $(Format-CAInvCount $names.Count 'method or sign-in value' 'methods or sign-in values'): $($names -join ', ').$gapNote" -Table $rows -Evidence $matrix
         }
         # Facts about the matrix, not gaps in it: they are named, and the sign-ins get a row.
         $rows += @(foreach ($usage in $matrix.UnmatchedUsage) {
@@ -33,7 +34,7 @@ function Test-MpCAInvAuth05 {
         $listed = @(@($matrix.Rows | Where-Object { $_.Method -eq 'password' -or $_.State -eq 'managedOutsidePolicy' }) | ForEach-Object { if ($_.Method -eq 'password') { 'password' } else { Get-CAInvMethodLabel $_.Method } })
         $listedNote = if ($listed.Count -gt 0) { "; $($listed -join ' and ') $(if ($listed.Count -eq 1) { 'is' } else { 'are' }) listed but not counted" } else { '' }
         $migrationText = switch (([string]$matrix.MigrationState).ToLowerInvariant()) { 'migrationcomplete' { 'complete' } 'migrationinprogress' { 'in progress' } 'premigration' { 'not started' } default { 'unknown' } }
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Matrix of $(Format-CAInvCount $countable.Count 'authentication method') ($onCount on$listedNote), with registrations, strength eligibility and sign-ins of the last $($matrix.Window.Effective) days. Migration from the legacy MFA and SSPR policies is $migrationText.$notes" -Table $rows -Evidence $matrix
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Matrix of $(Format-CAInvCount $countable.Count 'authentication method') ($onCount on$listedNote), with registrations, strength eligibility and sign-ins of the last $($matrix.Window.Effective) days. Migration from the legacy MFA and SSPR policies is $migrationText.$notes$gapNote" -Table $rows -Evidence $matrix
     }
     catch { Complete-CAInvTest -Investigate -Summary "The method matrix could not be built: $($_.Exception.Message)" -Expected 'The methods policy, registration report and sign-in logs can all be read.' }
 }
