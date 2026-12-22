@@ -14,9 +14,9 @@ function Test-MpCAInvDevice13 {
         }
 
         $administrators = Get-CAInvAdministrator
-        $isExternal = { (Get-CAInvUserGuestType -User $_) -in 'b2bCollaborationGuest', 'b2bCollaborationMember' }
-        $external = @($administrators.Users | Where-Object $isExternal)
-        $users = @($administrators.Users | Where-Object { -not (& $isExternal) })
+        $externalTypes = 'b2bCollaborationGuest', 'b2bCollaborationMember'
+        $external = @($administrators.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -in $externalTypes })
+        $users = @($administrators.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -notin $externalTypes })
         $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Users $users -Roles $administrators.Roles -IgnoreRoleId $administrators.CustomRoleId -EveryResource
         $coverage = $result.Coverage
 
@@ -26,7 +26,7 @@ function Test-MpCAInvDevice13 {
         # Holders of other roles are shown and never decide.
         $otherRows = @()
         $otherText = ''
-        $others = @($administrators.Other.Users | Where-Object { -not (& $isExternal) })
+        $others = @($administrators.Other.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -notin $externalTypes })
         if ($others.Count -gt 0) {
             $other = (Get-CAInvManagedDeviceCoverage -Policies $policies -Users $others -Roles $administrators.Other.Roles -IgnoreRoleId $administrators.CustomRoleId -EveryResource).Coverage
             $otherRows = @($other.Rows | Where-Object Result -eq 'Not covered')

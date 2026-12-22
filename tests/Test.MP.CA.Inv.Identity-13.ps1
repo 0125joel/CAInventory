@@ -34,15 +34,14 @@ function Test-MpCAInvIdentity13 {
             }
         }
         foreach ($id in $used) { if (-not $contextName.ContainsKey($id)) { $contextName[$id] = $id } }
-        $newRow = {
-            param($Action, $Result, $Policies, $Asks)
+        function Get-ActionRow($Action, $Result, $Policies, $Asks) {
             $context = [string]$Action.authenticationContextId
             [pscustomobject]@{ Action = $Action.id; 'Authentication context' = $(if ($context) { $contextName[$context] } else { 'None' }); Policies = $Policies; Asks = $Asks; Result = $Result }
         }
-        $locationRows = @($locations | ForEach-Object { & $newRow $_ 'Not judged' '' '' })
+        $locationRows = @($locations | ForEach-Object { Get-ActionRow $_ 'Not judged' '' '' })
 
         if ($unprotected.Count -gt 0) {
-            $rows = @($deciding | ForEach-Object { & $newRow $_ $(if ($_ -in $unprotected) { 'Failed' } else { 'Not judged' }) '' '' }) + $locationRows
+            $rows = @($deciding | ForEach-Object { Get-ActionRow $_ $(if ($_ -in $unprotected) { 'Failed' } else { 'Not judged' }) '' '' }) + $locationRows
             $first = if (@($unprotected | Where-Object { $_.id -in $contextIds }).Count -gt 0) { ' Whoever can change the context of a protected action can take the protection away first.' } else { '' }
             return Complete-CAInvTest -Passed $false -Summary "$($unprotected.Count) of $(Format-CAInvCount $deciding.Count 'Conditional Access management action') $(if ($unprotected.Count -eq 1) { 'has' } else { 'have' }) no authentication context, so changes to Conditional Access need no extra verification.$first$locationText" -Table $rows -Expected $expected -Evidence $deciding
         }
@@ -125,7 +124,7 @@ function Test-MpCAInvIdentity13 {
             }
             foreach ($action in $here) {
                 $group = if ($action.id -in $contextIds) { 'context' } else { 'policy' }
-                $rows.Add((& $newRow $action $result[$group] $policyText $asksText))
+                $rows.Add((Get-ActionRow $action $result[$group] $policyText $asksText))
             }
         }
         $table = @($rows) + $locationRows
