@@ -2,7 +2,7 @@
 
 See what needs attention before you roll out or replace Conditional Access. CAInventory checks Microsoft Entra ID and Intune, optionally with Log Analytics, and puts the results in your Maester report. It only reads.
 
-- **106 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
+- **107 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
 - **Three report pages**, added by `MP.CA.Inv.Report-01`: Rollout waves, Registration & methods, and Policy impact.
 
 ```powershell

@@ -10,6 +10,7 @@ Emergency accounts and administrators are now judged by Microsoft's own list of 
 
 - **`CAInventory.ImpactGraphOnly` reads all non-interactive sign-ins from Graph.** Set it to `true` to skip Log Analytics on the Policy impact page, for example just before a policy goes On, so that every sign-in counts. In a busy tenant it can take more than an hour. Default `false`.
 - **`CAInventory.Trace` writes a trace file for troubleshooting.** Set it to `true` to get `test-results/CAInventory-trace-<UTC time>.log`, with every check, the Graph, Azure and Log Analytics reads and the main steps, each with its duration or start time. User principal names are left out. Default `false`. See [Troubleshooting](docs/troubleshooting.md#trace-a-run).
+- `Identity-25` Guests with a privileged role: fails when a user of type Guest holds a role that Microsoft labels as privileged, active or eligible, directly or through a group. The home organization of a guest decides how that account is protected (Zero Trust Assessment test 22128). The pack now has 107 checks.
 
 ### Changed
 
@@ -18,6 +19,7 @@ Emergency accounts and administrators are now judged by Microsoft's own list of 
 - **`Emergency-07` follows Microsoft's own list of phishing-resistant methods**, the built-in Phishing-resistant MFA strength. A passkey in Authenticator, a passkey on Windows, a synced passkey, Windows Hello for Business and Platform Credential for macOS now count, next to a FIDO2 security key and a multifactor certificate. A passkey without attestation counts too. The explanation still names an own security key or a certificate as the safest choice.
 - **A phishing-resistant method counts only when the account can use it**, in `Emergency-07` and `Auth-12`. The method is turned on, the account is in its target groups and not excluded, and the passkey profiles and key restrictions (AAGUID) allow the passkey. The result names what stands in the way. `Auth-12` can therefore fail where it passed before, for example for an administrator with only a single-factor certificate.
 - **`Auth-11`, `Auth-12`, the registration page and the rollout page use the same rule.** A method that cannot be established is shown as unknown, not as a gap. The passkeys of an account are read only for emergency accounts and administrators, and only when key restrictions decide.
+- **`Auth-12` tells an administrator from another organization apart.** Such an administrator (B2B guest or member) cannot register a passkey in your tenant, so the result no longer asks for that. It advises to remove the role or to give the person an account in your tenant, and shows whether you trust the MFA of the home tenant. The check still fails, also with that trust, because the methods in the home tenant cannot be read. A method left on such an account no longer counts, also in `Auth-11` and on the registration and rollout pages.
 
 #### Rollout waves
 
@@ -41,6 +43,7 @@ Emergency accounts and administrators are now judged by Microsoft's own list of 
 
 #### Per check
 
+- **`Evidence-04` names the diagnostic setting** that sends logs to a destination that no longer exists, so you can see which one to repair or remove. The verdict does not change.
 - **`Evidence-09` is Skipped without Entra ID P2.** It gave Failed in a tenant that cannot use risk-based policies, which lowered the pass rate. `Foundation-01` still fails when a policy uses risk without P2.
 
 #### Reading and speed

@@ -5,11 +5,14 @@ function Read-CAInvGraph {
         [ValidateSet('v1.0', 'beta')] [string] $ApiVersion = 'v1.0',
         [string] $Filter,
         [hashtable] $QueryParameters,
-        [hashtable] $Headers
+        [hashtable] $Headers,
+        # Only the first page, for a read that needs a few rows of a large list. Needs -Filter and -QueryParameters, not -Headers.
+        [switch] $FirstPage
     )
     if ($Uri -match '^([a-z]+:|//)' -or $Uri -match '(^|/)\.\.(/|$)') {
         throw 'Only relative Microsoft Graph endpoints are accepted.'
     }
+    if ($FirstPage -and (-not $Filter -or -not $QueryParameters -or $Headers)) { throw '-FirstPage needs -Filter and -QueryParameters, and no -Headers.' }
     $expectedTenant = [string](Get-CAInvTarget).TenantId
     if ($expectedTenant) {
         $context = Get-MgContext -ErrorAction Stop
@@ -48,7 +51,7 @@ function Read-CAInvGraph {
             ($QueryParameters.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '&'
         }
         else { '' }
-        $cacheKey = 'graph|' + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query + '|' + $(if ($Headers) { ($Headers.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';' })
+        $cacheKey = $(if ($FirstPage) { 'graphFirstPage|' } else { 'graph|' }) + $ApiVersion + '|' + $relative + '|' + $Filter + '|' + $query + '|' + $(if ($Headers) { ($Headers.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';' })
         if ($cache.ContainsKey($cacheKey)) {
             # A failed read is kept for the run too (as a record, never as data): the next check gets the same error without asking Graph again.
             Write-CAInvTrace "graph cached $ApiVersion $relative"
@@ -77,6 +80,11 @@ function Read-CAInvGraph {
                     if ($null -ne $page.PSObject.Properties['value']) { $page.value } else { $page }
                     $next = if ($null -ne $page.PSObject.Properties['@odata.nextLink']) { [string]$page.'@odata.nextLink' } else { $null }
                 }
+            }
+            elseif ($FirstPage) {
+                # Without paging Maester returns the response itself instead of its rows.
+                $page = Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -QueryParameters $QueryParameters -Method GET -DisableBatching -DisablePaging -ErrorAction Stop
+                if ($null -ne $page -and $null -ne $page.PSObject.Properties['value']) { $page.value } else { $page }
             }
             elseif ($Filter -and $QueryParameters) {
                 Invoke-MtGraphRequest -RelativeUri $relative -ApiVersion $ApiVersion -Filter $Filter -QueryParameters $QueryParameters -Method GET -DisableBatching -ErrorAction Stop

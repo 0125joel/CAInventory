@@ -1208,6 +1208,18 @@
       "learnUrl": "https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access"
     },
     {
+      "checkId": "Identity-25",
+      "layer": 1,
+      "domain": "6.13",
+      "category": "Roles and administrators",
+      "title": "Guests with a privileged role",
+      "reviewQuestion": "Does this guest still need the role, or does the person need an administrator account in this tenant?",
+      "description": "Checks whether a user of type Guest holds a Microsoft Entra role that Microsoft labels as privileged: active or eligible, directly or through a group, custom roles included. The home organization of a guest decides how that account is protected, so a compromised guest account gives access to your tenant. Zero Trust Assessment test 22128 asks for the same. External members are listed and do not fail the check.",
+      "reliability": "high",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/fundamentals/zero-trust-protect-tenants"
+    },
+    {
       "checkId": "Device-12",
       "layer": 4,
       "domain": "6.27",

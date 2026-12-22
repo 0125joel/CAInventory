@@ -1,9 +1,10 @@
 function Read-CAInvRegistrationReadiness {
     [CmdletBinding()]
     param(
-        # Package 5: also return guest rows whose id is an administrator (IsGuest = $true).
+        # Package 5: also return guest rows whose id is an administrator (IsGuest = $true). Also returns an enabled administrator
+        # from another organization that has no registration row (NoRegistrationRow = $true): the account type proves the gap.
         [switch] $IncludeGuestAdmin,
-        # Package 5: receives the ids of role-holding users that have no row in the registration report.
+        # Package 5: receives the ids of role-holding users that have no row in the registration report and no proven gap.
         [ref] $MissingAdmin
     )
     Write-CAInvTrace 'helper Read-CAInvRegistrationReadiness'
@@ -46,14 +47,6 @@ function Read-CAInvRegistrationReadiness {
             $_.roleName -eq 'Directory Synchronization Accounts'
     } | ForEach-Object { $_.principalId })
     $admins = @($roles | ForEach-Object { $_.principalId } | Where-Object { $_ } | Sort-Object -Unique)
-    if ($null -ne $MissingAdmin) {
-        $rowIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        foreach ($detail in $details) { [void]$rowIds.Add([string](Get-CAInvProperty $detail 'id' '')) }
-        $MissingAdmin.Value = @($roles | Where-Object {
-            $_.principalType -eq '#microsoft.graph.user' -and $_.principalId -and
-                ([string]$_.principalId -notin $sync) -and -not $rowIds.Contains([string]$_.principalId)
-        } | ForEach-Object { [string]$_.principalId } | Sort-Object -Unique)
-    }
     # What counts as phishing-resistant is read once. A read error only leaves the users unknown (NotRead), it does not fail the list.
     $phishRule = $null
     $phishRuleError = $null
@@ -61,6 +54,54 @@ function Read-CAInvRegistrationReadiness {
     catch {
         if (-not (Test-CAInvReadError $_)) { throw }
         $phishRuleError = [string]$_.Exception.Message
+    }
+    # Which administrators sign in with an account of another organization. Learn: such a user cannot register a passkey
+    # here, and a phishing-resistant method counts only when it is used in the home tenant.
+    $directory = @{}
+    $directoryError = $null
+    if ($admins.Count -gt 0) {
+        $adminIds = [System.Collections.Generic.HashSet[string]]::new([string[]]$admins, [System.StringComparer]::OrdinalIgnoreCase)
+        try { foreach ($user in @(Read-CAInvDirectoryUser)) { if ($adminIds.Contains([string]$user.id)) { $directory[[string]$user.id] = $user } } }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $directoryError = [string]$_.Exception.Message
+        }
+    }
+    # An account is external for sure when its user principal name holds #EXT#. Other marks of an invitation can be left from before a
+    # conversion to an internal user, which gives the account a user principal name of this tenant (Learn).
+    $isExternalUser = @{}
+    foreach ($id in $directory.Keys) {
+        $isExternalUser[$id] = (Get-CAInvUserGuestType -User $directory[$id]) -like 'b2b*' -and [string]$directory[$id].userPrincipalName -like '*#EXT#*'
+    }
+    $rowIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($detail in $details) { [void]$rowIds.Add([string](Get-CAInvProperty $detail 'id' '')) }
+    $withoutRow = @($roles | Where-Object {
+        $_.principalType -eq '#microsoft.graph.user' -and $_.principalId -and
+            ([string]$_.principalId -notin $sync) -and -not $rowIds.Contains([string]$_.principalId)
+    } | ForEach-Object { [string]$_.principalId } | Sort-Object -Unique)
+    # A disabled account cannot sign in, so without a row it stays missing instead of a gap.
+    $externalWithoutRow = @(if ($IncludeGuestAdmin) { $withoutRow | Where-Object { $isExternalUser[$_] -and $true -eq $directory[$_].accountEnabled } })
+    if ($null -ne $MissingAdmin) { $MissingAdmin.Value = @($withoutRow | Where-Object { $_ -notin $externalWithoutRow }) }
+    foreach ($id in $externalWithoutRow) {
+        $user = $directory[$id]
+        [pscustomobject]@{
+            Id = $id
+            UserPrincipalName = [string]$user.userPrincipalName
+            Methods = @()
+            DefaultMethod = $null
+            DefaultMethodKnown = $false
+            IsAdmin = $true
+            MfaCapable = $null
+            MfaRegistered = $null
+            Passwordless = $null
+            PhishingResistant = $false
+            PhishingResistance = [pscustomobject]@{ State = 'No'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = ''; KeyRestrictionsNotChecked = $false }
+            NeedsReview = $true
+            IsGuest = [string]$user.userType -eq 'Guest'
+            GuestType = Get-CAInvUserGuestType -User $user
+            IsExternal = $true
+            NoRegistrationRow = $true
+        }
     }
     foreach ($detail in $details) {
         $type = [string](Get-CAInvProperty $detail 'userType' '')
@@ -101,6 +142,25 @@ function Read-CAInvRegistrationReadiness {
             [pscustomobject]@{ State = 'NotRead'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = $phishRuleError; KeyRestrictionsNotChecked = $false }
         }
         else { Get-CAInvPhishingResistance -UserId $id -Methods $methods -Rule $phishRule -ReadKeys:$isAdmin }
+        $guestType = ''
+        $isExternal = $false
+        if ($isAdmin) {
+            # Without the directory only #EXT# in the user principal name of the row tells an external account apart.
+            $rowUpn = [string](Get-CAInvProperty $detail 'userPrincipalName' '')
+            if ($directory[$id]) { $guestType = Get-CAInvUserGuestType -User $directory[$id]; $isExternal = $isExternalUser[$id] }
+            elseif ($rowUpn -like '*#EXT#*') { $guestType = if ($type -eq 'Guest') { 'b2bCollaborationGuest' } else { 'b2bCollaborationMember' }; $isExternal = $true }
+            # A method on the account in this tenant does not count for an external administrator, whatever the rule says.
+            if ($isExternal) {
+                $phishing = [pscustomobject]@{ State = 'No'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = ''; KeyRestrictionsNotChecked = $false }
+            }
+            elseif ($guestType -like 'b2b*' -and $phishing.State -eq 'Yes') {
+                $phishing = [pscustomobject]@{ State = 'NotRead'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); KeyRestrictionsNotChecked = $false
+                    Reason = 'The account was invited from another organization, but its user principal name belongs to this tenant. It may have been converted to an internal user, so it is not known whether its method counts here.' }
+            }
+            elseif ($directoryError -and $phishing.State -eq 'Yes') {
+                $phishing = [pscustomobject]@{ State = 'NotRead'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = $directoryError; KeyRestrictionsNotChecked = $false }
+            }
+        }
         # Yes is $true, No is $false; NotRead and Investigate stay $null.
         $phishCapable = switch ($phishing.State) { 'Yes' { $true } 'No' { $false } default { $null } }
         [pscustomobject]@{
@@ -117,6 +177,10 @@ function Read-CAInvRegistrationReadiness {
             PhishingResistance = $phishing
             NeedsReview = ($capable -and -not $registered) -or ($isAdmin -and $false -eq $phishCapable)
             IsGuest = $isGuest
+            # Administrators only: '' for a member or when the users were not read, otherwise the type Get-CAInvUserGuestType gives.
+            GuestType = $guestType
+            IsExternal = [bool]$isExternal
+            NoRegistrationRow = $false
         }
     }
 }

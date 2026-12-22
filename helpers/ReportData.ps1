@@ -97,8 +97,8 @@ function Get-CAInvRegistrationReport {
     try { $map = Read-CAInvConfig 'method-strength-map' } catch { $map = $null }
 
     $users = @(foreach ($user in $(if ($null -ne $readiness) { $readiness } else { @() })) {
-        # This page lists members only.
-        if ($user.IsGuest) { continue }
+        # This page lists members with a registration row only.
+        if ($user.IsGuest -or $user.NoRegistrationRow) { continue }
         $id = [string]$user.Id
         $displayName = $null
         $lastSignIn = $null
