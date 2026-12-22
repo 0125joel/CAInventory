@@ -46,6 +46,8 @@ function Read-CAInvRegistrationReadiness {
         $roles = @(@($roles | Where-Object { $_.principalType -ne '#microsoft.graph.group' }) + @($expanded))
     }
     $agentRoles = @($roles | Where-Object { $_.principalType -eq '#microsoft.graph.agentUser' })
+    # An agent without a role cannot register a method either, so no account of an agent is judged here.
+    $agentUsers = Get-CAInvAgentUserId
     $agentIds = @($agentRoles | ForEach-Object { [string]$_.principalId } | Sort-Object -Unique)
     $roles = @($roles | Where-Object { $_.principalType -ne '#microsoft.graph.agentUser' })
     if ($null -ne $AgentUser) {
@@ -124,7 +126,7 @@ function Read-CAInvRegistrationReadiness {
             $isGuest = $true
         }
         if (-not $id) { throw 'A registration report row has no user ID.' }
-        if ($id -in $sync -or $id -in $agentIds) { continue }
+        if ($id -in $sync -or $id -in $agentIds -or $agentUsers.Contains($id)) { continue }
         $methodsKnown = if ($detail -is [System.Collections.IDictionary]) {
             $detail.Contains('methodsRegistered') -and $null -ne $detail['methodsRegistered']
         }

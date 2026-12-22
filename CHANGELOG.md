@@ -6,14 +6,14 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ### Fixed
 
-- Checks and report pages that need to know who holds a directory role read the plain role assignments in a tenant without Entra ID P2 or Governance. They asked the PIM schedules, which need one of those licenses. Roles given to groups of a partner tenant (GDAP) are left out, as they are with PIM: those groups do not exist in your tenant. When the licenses cannot be read, the PIM schedules are still used. No new permissions.
+- Checks and report pages that need to know who holds a directory role read the plain role assignments in a tenant without Entra ID P2 or Governance. They asked the PIM schedules, which need one of those licenses. Roles given to groups of a partner tenant (GDAP) are left out, as they are with PIM: those groups do not exist in your tenant. When the licenses cannot be read, or Graph returns none, the PIM schedules are still used. No new permissions.
 - An agent identity that holds a directory role no longer stops the checks that count the active holders of that role. It is left out, like any other application. `Identity-05` does the same for an agent identity with the Directory Synchronization Accounts role.
 
 ### Changed
 
-- The checks that measure which users a policy covers leave out the user accounts of agents. A policy for all users or for a group does not apply to such an account, so it could show as a gap.
+- The checks that measure which users a policy covers, and `Identity-03` and `Identity-04`, leave out the user accounts of agents. A policy for all users or for a group does not apply to such an account, so it could show as a gap.
 - A license whose subscription is suspended, deleted or locked out no longer counts as present. An expired subscription in its grace period still counts. This can change `Foundation-01` and the checks that need Entra ID P1, P2 or Intune.
-- `Auth-12` gives Investigate when the user account of an agent holds a directory role and no other administrator has a proven gap. The result names the account and the role. `Auth-11`, `Auth-13` and the Registration & methods page leave such an account out, because it cannot register a method. Before, one such account stopped all of them.
+- `Auth-12` gives Investigate when the user account of an agent holds a directory role. The result names the account and the role. Another administrator with a proven gap still gives Failed, and one that could not be checked Skipped. `Auth-11`, `Auth-13` and the Registration & methods page leave every user account of an agent out, because it cannot register a method. Before, one with a role stopped all of them.
 
 ## 0.3.5
 

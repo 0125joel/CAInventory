@@ -54,6 +54,7 @@ function Get-CAInvAgentUserId {
         }
         catch {
             if (-not (Test-CAInvReadError $_)) { throw }
+            Write-CAInvTrace "user accounts of agents not read: $($_.Exception.Message)"
             Write-Verbose "The user accounts of agents could not be read: $($_.Exception.Message)"
         }
         $store['agentUsers'] = $ids
@@ -115,11 +116,11 @@ function Test-CAInvPimAvailable {
 function Read-CAInvPlainRoleAssignment {
     <#
     .SYNOPSIS
-    The role assignments of a tenant without PIM, without those of principals from another tenant.
+    The role assignments of a tenant without PIM, without those of groups from another tenant.
     .DESCRIPTION
     roleAssignments also returns roles given to groups of a partner tenant, which the PIM schedules leave out. Those
     groups do not exist in this tenant, so their members cannot be read here. principalOrganizationId is the home
-    tenant of the principal; an assignment without it is kept.
+    tenant of the principal. Only a group is left out: a guest is a user object in this tenant and must stay visible.
     #>
     [CmdletBinding()]
     param()
@@ -128,7 +129,8 @@ function Read-CAInvPlainRoleAssignment {
     foreach ($assignment in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignments?$expand=principal' -ApiVersion v1.0)) {
         if (-not $assignment) { continue }
         $homeTenant = [string](Get-CAInvProperty -InputObject $assignment -Path 'principalOrganizationId' -Default '')
-        if ($tenantId -and $homeTenant -and $homeTenant -ne $tenantId) { continue }
+        $type = [string](Get-CAInvProperty -InputObject $assignment -Path 'principal.@odata.type' -Default '')
+        if ($type -eq '#microsoft.graph.group' -and $tenantId -and $homeTenant -and $homeTenant -ne $tenantId) { continue }
         $assignment
     }
 }

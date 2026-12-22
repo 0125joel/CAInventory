@@ -35,7 +35,8 @@ function Get-CAInvCoverageUser {
     param([string[]] $Id, [string[]] $GuestType = @())
     Write-CAInvTrace 'helper Get-CAInvCoverageUser'
     $agentUsers = Get-CAInvAgentUserId
-    $users = @(Read-CAInvDirectoryUser | Where-Object { $_ -and $_.accountEnabled -eq $true -and $_.id -and -not $agentUsers.Contains([string]$_.id) })
+    $users = @(Read-CAInvDirectoryUser | Where-Object { $_ -and $_.accountEnabled -eq $true -and $_.id -and
+        -not $agentUsers.Contains([string]$_.id) -and [string](Get-CAInvProperty -InputObject $_ -Path '@odata.type' -Default '') -ne '#microsoft.graph.agentUser' })
     if ($PSBoundParameters.ContainsKey('Id')) {
         $wanted = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Id | Where-Object { $_ }), [System.StringComparer]::OrdinalIgnoreCase)
         $users = @($users | Where-Object { $wanted.Contains([string]$_.id) })
