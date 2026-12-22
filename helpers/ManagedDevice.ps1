@@ -104,6 +104,7 @@ function Get-CAInvManagedDeviceCoverage {
         $first = Get-Set $proven
         $coverage = Get-Coverage $first
         $provenCovered = "$($coverage.Covered) of $($coverage.Total)"
+        $sure = $coverage.FirstCover
         $verdict = $coverage.Verdict
         $missingSlices = $first.Missing
         $used = @($first.Policies) + @($first.Slices | ForEach-Object Policies)
@@ -115,13 +116,6 @@ function Get-CAInvManagedDeviceCoverage {
             else { $verdict = $again.Verdict; $coverage = $again }
         }
     }
-    # The policies to judge that cover someone: only those does a Failed result depend on.
-    $judgeNames = @(if ($verdict -eq 'Failed' -and $coverage -and $judge.Count -gt 0) {
-            $judged = @($judge | ForEach-Object Policy)
-            $reached = @($Users | Where-Object { $_ -and $coverage.FirstCover.ContainsKey([string]$_.id) })
-            $deciding = (Get-CAInvUserOverlap -First $judged -Second $judged -Users $reached -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId).FirstPolicies
-            $judged | Where-Object { $_ -in $deciding } | ForEach-Object { "'$($_.displayName)'" }
-        })
     # A policy takes part when it counts on its own or is in a slice, with the policies to judge included.
     $whole = Get-Set $countable
     $used += @($whole.Policies) + @($whole.Slices | ForEach-Object Policies)
@@ -140,6 +134,13 @@ function Get-CAInvManagedDeviceCoverage {
             if ($reason) { [pscustomobject]@{ Policy = $item.Policy; Reason = $reason } }
         })
     $leftOut = @($notCounted | ForEach-Object Policy) + $silent
+    # The policies to judge that cover someone no proven policy covers: only on those does a Failed result depend.
+    $judgeNames = @(if ($verdict -eq 'Failed' -and $coverage -and $judge.Count -gt 0) {
+            $judged = @($judge | ForEach-Object Policy | Where-Object { $_ -notin $leftOut })
+            $reached = @($Users | Where-Object { $_ -and $coverage.FirstCover.ContainsKey([string]$_.id) -and -not $sure.ContainsKey([string]$_.id) })
+            $deciding = (Get-CAInvUserOverlap -First $judged -Second $judged -Users $reached -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId).FirstPolicies
+            $judged | Where-Object { $_ -in $deciding } | ForEach-Object { "'$($_.displayName)'" }
+        })
     [pscustomobject]@{
         Verdict       = $verdict
         Coverage      = $coverage

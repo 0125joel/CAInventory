@@ -125,14 +125,16 @@ function Test-MpCAInvEvidence09 {
                 }
                 if ($part.Coverage.Verdict -eq 'Failed') { $problems += "$($part.Label) policies leave users uncovered: $($part.Coverage.Summary)" }
             }
-            if ($partBlocks.Count -gt 0 -and $userPart.Counted.Count -gt 0) {
+            # Only remediation for all resources is sure to meet such a block on a resource.
+            $broad = @($userPart.Counted | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' })
+            if ($partBlocks.Count -gt 0 -and $broad.Count -gt 0) {
                 try {
-                    $named = Get-CAInvPolicyRole -Policies @($partBlocks + $userPart.Counted)
-                    $partOverlap = Get-CAInvUserOverlap -First $partBlocks -Second $userPart.Counted -Users $users -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
+                    $named = Get-CAInvPolicyRole -Policies @($partBlocks + $broad)
+                    $partOverlap = Get-CAInvUserOverlap -First $partBlocks -Second $broad -Users $users -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
                     $count = $partOverlap.Users.Count
                     if ($count -gt 0) {
                         $names = @($partOverlap.FirstPolicies | ForEach-Object { "'$($_.displayName)'" }) -join ', '
-                        $partText = " $(Format-CAInvCount $count 'user') who $(if ($count -eq 1) { 'has' } else { 'have' }) to remediate $(if ($count -eq 1) { 'is' } else { 'are' }) also blocked at high user risk by $names, except on the apps it leaves out. A block overrides remediation, and Microsoft advises to assign a user to only one of these policies. This does not decide the result."
+                        $partText = " $(Format-CAInvCount $count 'user') who $(if ($count -eq 1) { 'has' } else { 'have' }) to remediate $(if ($count -eq 1) { 'is' } else { 'are' }) also blocked at high user risk by $names, which $(if ($partOverlap.FirstPolicies.Count -eq 1) { 'leaves' } else { 'leave' }) apps out. A block overrides remediation, and Microsoft advises to assign a user to only one of these policies. This does not decide the result."
                     }
                 }
                 catch {

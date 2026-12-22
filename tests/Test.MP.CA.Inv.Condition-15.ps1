@@ -108,7 +108,7 @@ function Test-MpCAInvCondition15 {
                 }
                 # Counted with the policies a person must judge: say that this coverage is not proven.
                 $judgeText = if ($control.Verdict -eq 'Failed' -and $control.Coverage -ne $first -and $first.Covered -lt $control.Coverage.Covered) {
-                    $reached = @($users | Where-Object { $control.Coverage.FirstCover.ContainsKey([string]$_.id) })
+                    $reached = @($users | Where-Object { $control.Coverage.FirstCover.ContainsKey([string]$_.id) -and -not $first.FirstCover.ContainsKey([string]$_.id) })
                     $deciding = (Get-CAInvUserOverlap -First $control.Judge -Second $control.Judge -Users $reached).FirstPolicies
                     " The coverage depends on the device filter of $(Get-Names @($control.Judge | Where-Object { $_ -in $deciding })), which a person must judge; without it $($control.ProvenCovered) users are proven covered."
                 } else { '' }
