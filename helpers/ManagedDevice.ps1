@@ -158,6 +158,11 @@ function Get-CAInvManagedDeviceText {
     param([Parameter(Mandatory)] [object] $Result)
     Write-CAInvTrace 'helper Get-CAInvManagedDeviceText'
     $text = ''
+    # A Failed result can still count policies a person must judge: say that this coverage is not proven.
+    $coverage = $Result.Coverage
+    if ($Result.Verdict -eq 'Failed' -and $coverage -and $Result.Judge.Count -gt 0 -and $Result.ProvenCovered -ne "$($coverage.Covered) of $($coverage.Total)") {
+        $text += " The coverage depends on the device filter of $(@($Result.Judge | ForEach-Object { "'$($_.displayName)'" }) -join ', '), which a person must judge; without it $($Result.ProvenCovered) users are proven covered."
+    }
     if ($Result.NotCounted.Count -gt 0) {
         $text += " Not counted: $(@($Result.NotCounted | Group-Object Reason | Sort-Object Count -Descending | ForEach-Object { "$(Format-CAInvCount $_.Count 'policy' 'policies') ($($_.Name))" }) -join ', ')."
     }

@@ -106,8 +106,10 @@ function Test-MpCAInvCondition15 {
                     $control.Verdict = if ($second.Verdict -eq 'Passed') { 'Investigate' } else { $second.Verdict }
                     $control.Coverage = if ($second.Verdict -eq 'Passed') { $first } else { $second }
                 }
+                # Counted with the policies a person must judge: say that this coverage is not proven.
+                $judgeText = if ($control.Verdict -eq 'Failed' -and $control.Coverage -ne $first -and $first.Covered -lt $control.Coverage.Covered) { " The coverage depends on the device filter of $(Get-Names $control.Judge), which a person must judge; without it $($control.ProvenCovered) users are proven covered." } else { '' }
                 $control.Text = switch ($control.Verdict) {
-                    'Failed' { "$($control.Name): not every user has $($control.Need) on unmanaged devices. $($control.Coverage.Summary)$(Get-NotCountedText @($notCounted | Where-Object Reason -NotLike 'No, narrowed by *'))" }
+                    'Failed' { "$($control.Name): not every user has $($control.Need) on unmanaged devices. $($control.Coverage.Summary)$judgeText$(Get-NotCountedText @($notCounted | Where-Object Reason -NotLike 'No, narrowed by *'))" }
                     'Skipped' { "$($control.Name): coverage could not be fully measured. $($control.Coverage.Summary)" }
                     'Investigate' { "$($control.Name): $($control.ProvenCovered) users are proven covered. The others depend on the device filter of $(Get-Names $control.Judge), which a person must judge." }
                     default { '' }
