@@ -15,8 +15,8 @@ Nine new checks: on sessions, devices and authentication flows, on managed devic
 - `Condition-17` Downloads on unmanaged devices restricted: fails when no policy restricts them or covers no user (Zero Trust Assessment test 41080, Microsoft Learn). Investigate when the restriction is only partly proven; `CAInventory.ManualConfirmations` can confirm it.
 - `Evidence-10` No gaps in the sign-in logs: fails when the workspace reported that its daily cap or ingestion rate limit cost it data, or when it is silent in a period in which Graph does hold sign-ins (our own rule; Microsoft Learn describes the events). Skipped without a workspace.
 - `Device-13` Managed device required for administrators: fails when someone who holds an administrator role or a privileged role can get in without a compliant or hybrid joined device, on any resource (Microsoft Learn template for administrators, CIS 5.2.2.9). Investigate when that depends on a device filter a person must judge.
-- `Device-14` Managed device required for all users: fails when an enabled internal user can get in without a compliant or hybrid joined device; app protection alone does not count (Microsoft Learn template, Zero Trust Assessment test 21892, CIS 5.2.2.9). Investigate when that depends on a device filter a person must judge.
-- `Identity-26` Guest sessions limited to 24 hours: fails when a guest does not have to sign in again within 24 hours (Zero Trust Assessment test 21824). Skipped without guests.
+- `Device-14` Managed device required for all users: fails when an enabled internal user can get in without a compliant or hybrid joined device, on any resource; app protection alone does not count (Microsoft Learn template, Zero Trust Assessment test 21892, CIS 5.2.2.9). Investigate when that depends on a device filter a person must judge.
+- `Identity-26` Guest sessions limited to 24 hours: fails when a guest does not have to sign in again within 24 hours on every resource (Zero Trust Assessment test 21824). Skipped without guests.
 
 `Condition-15`, `Condition-16` and `Condition-17` count policies per device platform together when they leave no platform out, for example a managed device on Windows and iOS and a block on every other platform.
 
@@ -24,8 +24,8 @@ Nine new checks: on sessions, devices and authentication flows, on managed devic
 
 - `Condition-07` no longer says that an open authentication transfer is fine. `Condition-13` checks it.
 - The note about policies that exclude applications, in the summary of the coverage checks, now also counts an application filter in exclude mode. No verdict changes by it.
-- `Identity-13` judges more than whether the three policy actions have an authentication context. **Expect different results**: it is Failed when the context has no working policy, one that is on and asks for more than MFA, or when that policy does not cover everyone who can perform the action. The three actions that change the authentication context of a protected action are judged too (Zero Trust Assessment test 21964, Microsoft Learn).
-- `Evidence-09` measures coverage for high user risk and for medium and high sign-in risk, on all resources. **Expect different results**: it is Failed when medium sign-in risk, a resource or a location is left open (Microsoft Learn, CIS 5.2.2.6 and 5.2.2.7).
+- `Identity-13` judges more than whether the three policy actions have an authentication context. **Expect different results**: it is Failed when the context has no working policy, one that is on and asks for extra verification (a passwordless or phishing-resistant strength, a sign-in frequency shorter than 90 days, a managed device or a block), or when that policy does not cover everyone who can perform the action. The three actions that change the authentication context of a protected action are judged too (Zero Trust Assessment test 21964, Microsoft Learn).
+- `Evidence-09` measures coverage for high user risk and for medium and high sign-in risk, on all resources. **Expect different results**: it is Failed when medium sign-in risk, a resource, a platform or a location is left open (Microsoft Learn, CIS 5.2.2.6 and 5.2.2.7).
 
 ## 0.3.6
 

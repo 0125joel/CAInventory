@@ -18,15 +18,25 @@ function Test-MpCAInvEvidence09 {
         function Test-Remediation($Policy) {
             $controls = @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ })
             $operator = [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default 'AND')
-            # With OR and more than one control, another control satisfies the policy without remediation.
-            (@($controls | Where-Object { $_ -in @('riskRemediation', 'passwordChange') }).Count -gt 0) -and ($operator -ne 'OR' -or $controls.Count -le 1)
+            # With OR, another control, a strength, terms of use or a custom factor satisfies the policy without remediation.
+            $others = @('grantControls.termsOfUse', 'grantControls.customAuthenticationFactors', 'grantControls.authenticationStrength.id' |
+                    ForEach-Object { Get-CAInvProperty -InputObject $Policy -Path $_ -Default @() } | Where-Object { $_ }).Count
+            (@($controls | Where-Object { $_ -in @('riskRemediation', 'passwordChange') }).Count -gt 0) -and ($operator -ne 'OR' -or $controls.Count + $others -le 1)
         }
         function New-Part($Label, $Risk, $Level, $Candidates, $Allow, $Need) {
             # A policy that anything but its own risk narrows leaves risky sign-ins open, so it does not count.
-            $narrowed = @($Candidates | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow $Allow).Count -gt 0 })
+            $narrowed = @($Candidates | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow $Allow, 'Platforms').Count -gt 0 })
+            $counted = @($Candidates | Where-Object { $_ -notin $narrowed })
+            # Policies per device platform count together when no platform is left out.
+            $limited = @($counted | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow $Allow).Count -gt 0 })
+            if ($limited.Count -gt 0 -and @(Get-CAInvPolicySlice -Policies $counted -Platform).Count -eq 0) {
+                $narrowed += $limited
+                $counted = @($counted | Where-Object { $_ -notin $limited })
+                $limited = @()
+            }
             [pscustomobject]@{
                 Label = $Label; Risk = $Risk; Level = $Level; Allow = $Allow; Need = $Need
-                Counted = @($Candidates | Where-Object { $_ -notin $narrowed }); Narrowed = $narrowed
+                Counted = $counted; Narrowed = $narrowed; Limited = $limited
                 Slices = @(); Missing = @(); Coverage = $null
             }
         }
@@ -58,7 +68,7 @@ function Test-MpCAInvEvidence09 {
             if ($part.Counted.Count -eq 0) { $problems += "no policy that is on $($part.Need)"; continue }
             # A resource that a policy excludes has to be covered by another policy of the same part.
             $missing = @()
-            $part.Slices = @(Get-CAInvPolicySlice -Policies $part.Counted -Application -Missing ([ref]$missing))
+            $part.Slices = @(Get-CAInvPolicySlice -Policies $part.Counted -Platform:($part.Limited.Count -gt 0) -Application -Missing ([ref]$missing))
             $part.Missing = @($missing)
             if ($part.Missing.Count -gt 0) { $problems += "the policies for $($part.Label) together leave resources out: $($part.Missing -join ', ')" }
         }
@@ -70,22 +80,37 @@ function Test-MpCAInvEvidence09 {
         # users, and Microsoft advises excluding them from the user risk and sign-in risk policies. They are left out.
         $users = @()
         $unread = ''
+        $unreadError = $null
         try {
             $users = @(Get-CAInvCoverageUser | Where-Object { (Get-CAInvUserGuestType -User $_) -notin @('b2bCollaborationGuest', 'b2bCollaborationMember') })
             foreach ($part in @($parts | Where-Object { $_.Counted.Count -gt 0 -and $_.Missing.Count -eq 0 })) {
                 $everywhere = @($part.Counted | Where-Object {
+                        $_ -notin $part.Limited -and
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ }).Count -eq 0 -and
                         -not (Test-CAInvPolicyFiltersAppsOut $_)
                     })
-                $part.Coverage = Get-CAInvUserCoverage -Policies $everywhere -Users $users -Slices $part.Slices -Narrowed $part.Narrowed -Allow $part.Allow
+                try {
+                    $custom = @(Get-CAInvCustomRoleId -Policies @(@($part.Counted) + @($part.Narrowed)))
+                    $part.Coverage = Get-CAInvUserCoverage -Policies $everywhere -Users $users -Slices $part.Slices -Narrowed $part.Narrowed -Allow $part.Allow -IgnoreRoleId $custom
+                }
+                catch {
+                    # The other parts are still measured: they can prove a gap.
+                    if (-not (Test-CAInvReadError $_)) { throw }
+                    $unreadError = $_
+                    continue
+                }
                 if ($part.Coverage.Verdict -eq 'Failed') { $problems += "$($part.Label) policies leave users uncovered: $($part.Coverage.Summary)" }
             }
         }
         catch {
-            # A gap that is already proven stays Failed.
-            if (-not (Test-CAInvReadError $_) -or $problems.Count -eq 0) { throw }
-            $unread = " The coverage per user could not be measured: $($_.Exception.Message)"
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $unreadError = $_
+        }
+        # A gap that is already proven stays Failed.
+        if ($unreadError) {
+            if ($problems.Count -eq 0) { throw $unreadError }
+            $unread = " The coverage per user could not be measured: $($unreadError.Exception.Message)"
         }
 
         $narrowedNames = [ordered]@{}
@@ -140,7 +165,9 @@ function Test-MpCAInvEvidence09 {
         $table = @($rows) + @($coverageRows)
 
         if ($problems.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary ('Risk-based Conditional Access is incomplete, so risky users and sign-ins are not stopped automatically: ' + ($problems -join '; ') + ".$unread$notes$(Get-CAInvSessionControlFact)") -Table $table -MaxRows 60 -Expected 'A policy that is on requires risk remediation or a password change at high user risk, and a separate policy that is on requires MFA or blocks at medium and high sign-in risk. Neither policy combines both risks or is limited to part of the sign-ins. Together they cover all resources and include every enabled user; only emergency accounts and external users are left out.' -AffectedObjects $shown -AffectedObjectType ConditionalAccess -Evidence $shown
+            $blocking = @($userRiskPolicies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.userRiskLevels' -Default @()) -contains 'high' -and (Test-CAInvPolicyBlocks -Policy $_) })
+            $blockText = if ($blocking.Count -gt 0) { " $(Format-CAInvCount $blocking.Count 'policy' 'policies') $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) at high user risk: that stops the user, but Microsoft recommends risk remediation." } else { '' }
+            return Complete-CAInvTest -Passed $false -Summary ('Risk-based Conditional Access is incomplete, so not every risky user and sign-in is stopped and remediated automatically: ' + ($problems -join '; ') + ".$blockText$unread$notes$(Get-CAInvSessionControlFact)") -Table $table -MaxRows 60 -Expected 'A policy that is on requires risk remediation or a password change at high user risk, and a separate policy that is on requires MFA or blocks at medium and high sign-in risk. Neither policy combines both risks or is limited to part of the sign-ins. Together they cover all resources and include every enabled user; only emergency accounts and external users are left out.' -AffectedObjects $shown -AffectedObjectType ConditionalAccess -Evidence $shown
         }
         if ($users.Count -eq 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'No users in scope' -Summary 'No enabled internal user was read (external users are left out), so the coverage of the risk policies is not measured.'

@@ -77,6 +77,32 @@ function Get-CAInvRoleCatalog {
     $store['__catalog']
 }
 
+function Get-CAInvCustomRoleId {
+    <#
+    .SYNOPSIS
+    The custom roles that -Policies include or exclude. Learn: Conditional Access policies are not enforced for them.
+    .DESCRIPTION
+    The ids in includeRoles and excludeRoles that Get-CAInvRoleCatalog knows as not built in, for -IgnoreRoleId of
+    Get-CAInvUserCoverage. The catalog is read only when a policy names a role. When it cannot be read, this throws a
+    read error if a named role is not one of the built-in roles of config/admin-roles.json.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
+    Write-CAInvTrace 'helper Get-CAInvCustomRoleId'
+    $named = @(foreach ($policy in @($Policies | Where-Object { $_ })) {
+            foreach ($path in 'conditions.users.includeRoles', 'conditions.users.excludeRoles') { Get-CAInvProperty -InputObject $policy -Path $path -Default @() }
+        }) | Where-Object { $_ } | Sort-Object -Unique
+    if (@($named).Count -eq 0) { return }
+    $catalog = Get-CAInvRoleCatalog
+    if ($catalog.Error) {
+        $builtIn = @((Read-CAInvConfig -Name 'admin-roles').phishingResistantRoleTemplateIds.ids.PSObject.Properties.Value)
+        if (@($named | Where-Object { $_ -notin $builtIn }).Count -gt 0) { throw "The role definitions could not be read ($($catalog.Error)), so it is not known whether a role that a policy names is a custom role." }
+        return
+    }
+    foreach ($id in $named) { if ($catalog.Roles.ContainsKey([string]$id) -and -not $catalog.Roles[[string]$id].IsBuiltIn) { [string]$id } }
+}
+
 function Get-CAInvScopedRoleHolder {
     <#
     .SYNOPSIS

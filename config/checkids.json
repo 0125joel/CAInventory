@@ -983,7 +983,7 @@
       "category": "Protected actions",
       "title": "Protected actions on CA management",
       "reviewQuestion": "Do you want to require extra verification before someone changes CA policy?",
-      "description": "A protected action ties an authentication context to a permission, so someone must first satisfy a Conditional Access policy before they can perform the action. Whoever can change Conditional Access can turn off every other control. The check looks at the three actions that create, update and delete policies and the three that change the authentication context of a protected action. Each needs a context with an enabled policy that asks for more than MFA (a passwordless or phishing-resistant strength, a sign-in frequency, a managed device or a block), and that policy must cover everyone who can perform the action.",
+      "description": "A protected action ties an authentication context to a permission, so someone must first satisfy a Conditional Access policy before they can perform the action. Whoever can change Conditional Access can turn off every other control. The check looks at the three actions that create, update and delete policies and the three that change the authentication context of a protected action. Each needs a context with an enabled policy that asks for extra verification (a passwordless or phishing-resistant strength, a sign-in frequency shorter than 90 days, a managed device or a block), and that policy must cover everyone who can perform the action.",
       "reliability": "high",
       "defaultSeverity": "Medium",
       "licenseRequirement": [
@@ -1179,7 +1179,7 @@
       "domain": "6.22",
       "category": "Conditional Access",
       "title": "Risk-based CA policy present",
-      "description": "Checks the Conditional Access side of Microsoft's recommended risk policies for every enabled internal user and all resources: an enabled policy that requires risk remediation or a password change at high user risk, and enabled policies that require MFA, an authentication strength or a block at medium and at high sign-in risk, kept separate from the user risk policy. Fails when a user, a resource or a risk level is left open, when a policy is narrowed by a location, platform or another condition, or when one policy combines both risks. The risk conditions only fire with Microsoft Entra ID P2.",
+      "description": "Checks the Conditional Access side of Microsoft's recommended risk policies for every enabled internal user and all resources: an enabled policy that requires risk remediation or a password change at high user risk, and enabled policies that require MFA, an authentication strength or a block at medium and at high sign-in risk, kept separate from the user risk policy. Fails when a user, a resource or a risk level is left open, when a policy is narrowed by a location or another condition or a device platform is left open, or when one policy combines both risks. The risk conditions only fire with Microsoft Entra ID P2.",
       "reliability": "high",
       "defaultSeverity": "High",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-policies"

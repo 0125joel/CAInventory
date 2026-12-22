@@ -17,7 +17,7 @@ function Test-MpCAInvIdentity13 {
         $deciding = @($settable) + @($contextActions)
         $unprotected = @($deciding | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.authenticationContextId) })
         $locationText = if (@($locations | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.authenticationContextId) }).Count -gt 0) { ' Changes to named locations need no extra verification either; that is shown but not judged.' } else { '' }
-        $expected = 'Every action that creates, updates or deletes a Conditional Access policy, or changes the authentication context of a protected action, has an authentication context. An enabled Conditional Access policy for that context asks for passwordless or phishing-resistant MFA, a sign-in frequency, a managed device or a block, and covers everyone who can perform the action, apart from emergency accounts. Set the context under Protected actions in Entra.'
+        $expected = 'Every action that creates, updates or deletes a Conditional Access policy, or changes the authentication context of a protected action, has an authentication context. An enabled Conditional Access policy for that context asks for passwordless or phishing-resistant MFA, a sign-in frequency of every time or shorter than 90 days, a managed device or a block, and covers everyone who can perform the action, apart from emergency accounts. Set the context under Protected actions in Entra.'
 
         $used = @(@($deciding) + @($locations) | ForEach-Object { [string]$_.authenticationContextId } | Where-Object { $_ } | Sort-Object -Unique)
         $contextName = @{}
@@ -54,6 +54,8 @@ function Test-MpCAInvIdentity13 {
         $skipped = [System.Collections.Generic.List[string]]::new()
         $judge = [System.Collections.Generic.List[string]]::new()
         if ($contextActions.Count -lt $contextIds.Count) { $skipped.Add('Microsoft Graph did not return every action that changes the authentication context of a protected action, so these could not all be checked.') }
+        $policyIds = @('basic-update-patch', 'create-post', 'delete-delete' | ForEach-Object { "microsoft.directory-conditionalAccessPolicies-$_" })
+        if (@($policyIds | Where-Object { $_ -notin @($settable.id) }).Count -gt 0) { $skipped.Add('Microsoft Graph did not return every action that creates, updates or deletes a Conditional Access policy as one that can have an authentication context, so these could not all be checked.') }
         $catalog = $null
         $holders = @{}
         $gapRows = [System.Collections.Generic.List[object]]::new()
@@ -78,7 +80,7 @@ function Test-MpCAInvIdentity13 {
                         $narrowing = if ($_ -in $found.Narrowed) { " (narrowed by $(@(Get-CAInvPolicyNarrowing -Policy $_ | ForEach-Object Label) -join ', '))" } else { '' }
                         "'$($_.displayName)' asks $(Get-CAInvPolicyRequiresText -Policy $_)$narrowing"
                     }) -join '; '
-                $failed.Add("No enabled policy for authentication context $label asks for more than MFA at every sign-in: $asks.")
+                $failed.Add("No enabled policy for authentication context $label asks for extra verification at every sign-in: $asks.")
                 $result = @{ policy = 'Failed'; context = 'Failed' }
             }
             else {
@@ -106,7 +108,7 @@ function Test-MpCAInvIdentity13 {
                     $unread = @(@($people.Unread) + @($catalog.Unlisted) | Where-Object { $_ } | Sort-Object -Unique)
                     if ($unread.Count -gt 0) { $skipped.Add("It could not be read who holds, or what is in, these roles: $($unread -join ', ').") }
                     $result[$group] = switch ($measured.Verdict) {
-                        'Failed' { $failed.Add("Not everyone who can $what has to meet a policy for authentication context $label that asks for more than MFA. $($measured.Coverage.Summary)"); 'Failed' }
+                        'Failed' { $failed.Add("Not everyone who can $what has to meet a policy for authentication context $label that asks for extra verification. $($measured.Coverage.Summary)"); 'Failed' }
                         'Skipped' {
                             if ($found.Unread.Count -gt 0 -and $strength.Error) { $skipped.Add("The authentication strengths could not be read ($($strength.Error)), so it is not known whether the custom strength for authentication context $label is passwordless or phishing-resistant.") }
                             else { $skipped.Add("Coverage for authentication context $label could not be fully measured. $($measured.Coverage.Summary)") }
@@ -140,7 +142,7 @@ function Test-MpCAInvIdentity13 {
         if ($judge.Count -gt 0) {
             return Complete-CAInvTest -Investigate -Summary "$(@($judge | Select-Object -Unique) -join ' ')$locationText" -Table $table -MaxRows 60 -Expected $expected -AffectedObjects $counted.ToArray() -AffectedObjectType ConditionalAccess -Evidence $deciding
         }
-        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $deciding.Count 'Conditional Access management action') $(if ($deciding.Count -eq 1) { 'is' } else { 'are' }) protected with an authentication context. Everyone who can perform them has to meet a policy that asks for more than MFA.$locationText" -Table $table -MaxRows 60 -AffectedObjects $counted.ToArray() -AffectedObjectType ConditionalAccess -Evidence $deciding
+        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $deciding.Count 'Conditional Access management action') $(if ($deciding.Count -eq 1) { 'is' } else { 'are' }) protected with an authentication context. Everyone who can perform them has to meet a policy that asks for extra verification.$locationText" -Table $table -MaxRows 60 -AffectedObjects $counted.ToArray() -AffectedObjectType ConditionalAccess -Evidence $deciding
     }
     catch { Complete-CAInvTest -Investigate -Summary "Protected-action data unavailable: $($_.Exception.Message)" }
 }

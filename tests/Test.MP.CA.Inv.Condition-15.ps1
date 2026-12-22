@@ -149,8 +149,9 @@ function Test-MpCAInvCondition15 {
 
         # Extra fact, after the verdict is known; it never changes it.
         $factText = ''
-        $fact = Get-CAInvSignInFact -Query 'SigninLogs | where TimeGenerated > ago({days}d) and ResultType == "0" | where tostring(DeviceDetail.isManaged) != "true" | summarize SignIns = count(), Users = dcount(UserId)'
-        if ($fact.Read -and $fact.Rows.Count -gt 0) {
+        $fact = Get-CAInvSignInFact -Query 'SigninLogs | where TimeGenerated > ago({days}d) and ResultType == "0" | summarize Total = count(), SignIns = countif(tostring(DeviceDetail.isManaged) != "true"), Users = dcountif(UserId, tostring(DeviceDetail.isManaged) != "true")'
+        # Without any successful sign-in in scope the log says nothing.
+        if ($fact.Read -and $fact.Rows.Count -gt 0 -and [long](Get-CAInvProperty $fact.Rows[0] 'Total' 0) -gt 0) {
             $signIns = [long]$fact.Rows[0].SignIns
             $factText = if ($signIns -gt 0) { " In the last $($fact.Days) days there were $signIns successful interactive sign-ins by $([long]$fact.Rows[0].Users) users from a device that is not managed." }
             else { " The logs of the last $($fact.Days) days show no successful interactive sign-in from a device that is not managed." }

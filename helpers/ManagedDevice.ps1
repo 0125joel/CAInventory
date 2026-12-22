@@ -5,16 +5,13 @@ function Get-CAInvManagedDevicePolicy {
     .DESCRIPTION
     A candidate keeps unmanaged devices out (Test-CAInvPolicyKeepsUnmanagedOut). A candidate that blocks is only looked at
     when nothing but a device filter or platforms narrows it: other blocks, such as by country, are not about devices.
-    -EveryResource keeps a policy for single applications as a candidate, for the slices per resource.
+    A policy for single applications is a candidate too, for the slices per resource.
     .OUTPUTS
     Candidates (Policy, Reason it cannot count or '', Proven, AllResources, ByPlatform, Plain) and Alternative (enabled
     policies where a managed device is only one of the ways in).
     #>
     [CmdletBinding()]
-    param(
-        [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
-        [switch] $EveryResource
-    )
+    param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
     Write-CAInvTrace 'helper Get-CAInvManagedDevicePolicy'
     $subscriptionActivation = '45a330b1-b1ec-4cc1-9161-9f03992aa49f'
     $candidates = [System.Collections.Generic.List[object]]::new()
@@ -28,20 +25,19 @@ function Get-CAInvManagedDevicePolicy {
         $narrowing = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow DeviceFilter, Platforms)
         if ((Test-CAInvPolicyBlocks $policy) -and $narrowing.Count -gt 0) { continue }
         $include = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
-        $all = if ($EveryResource) { $include -contains 'All' } else { Test-CAInvPolicyIncludesApplication -Policy $policy -Application 'All' }
+        $all = $include -contains 'All'
         $reach = (Get-CAInvUnmanagedDeviceReach -Policy $policy).Reach
         $reason = if (-not (Test-CAInvPolicyEnabled $policy)) { 'report-only or off' }
             elseif (-not (Test-CAInvPolicyModernClients -Policy $policy -IgnoreAuthenticationFlows)) { 'not for modern clients' }
-            elseif (-not $all -and -not $EveryResource) { 'not all resources' }
             elseif ($reach -eq 'None') { 'the device filter leaves unregistered devices out' }
             elseif ($narrowing.Count -gt 0) { "narrowed by $(@($narrowing | ForEach-Object Label) -join ', ')" }
             else { '' }
         $byPlatform = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow DeviceFilter | Where-Object Condition -eq 'Platforms').Count -gt 0
         $excluded = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ -and $_ -ne $subscriptionActivation })
         $candidates.Add([pscustomobject]@{
-                Policy = $policy; Reason = $reason; Proven = $reach -eq 'All'; AllResources = [bool]$all; ByPlatform = $byPlatform
+                Policy = $policy; Reason = $reason; Proven = $reach -eq 'All'; AllResources = $all; ByPlatform = $byPlatform
                 # Plain policies count on their own; the others only as part of a set of slices.
-                Plain = [bool]$all -and -not $byPlatform -and (-not $EveryResource -or ($excluded.Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $policy)))
+                Plain = $all -and -not $byPlatform -and $excluded.Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $policy)
             })
     }
     [pscustomobject]@{ Candidates = @($candidates); Alternative = @($alternative) }
@@ -54,22 +50,22 @@ function Get-CAInvManagedDeviceCoverage {
     .DESCRIPTION
     Shared by MP.CA.Inv.Device-13 and Device-14. Coverage is measured first with the policies that apply to every
     unmanaged device (Proven), and, when that does not pass, again with those whose device filter a person must judge.
-    Policies limited to device platforms count together when no platform is left out. With -EveryResource an application
-    that a policy excludes must be covered by another counted policy, and a policy for single applications can do that.
+    Policies limited to device platforms count together when no platform is left out. An application that a policy
+    excludes must be covered by another counted policy, and a policy for single applications can do that.
     .OUTPUTS
     Verdict (Passed, Failed, Skipped or Investigate), Coverage (Get-CAInvUserCoverage, $null without a policy for all
-    resources), ProvenCovered ('3 of 5'), Counted, Judge, NotCounted (Policy, Reason), MissingSlices, Alternative.
+    resources), ProvenCovered ('3 of 5'), Counted, Judge, NotCounted (Policy, Reason), MissingSlices, Alternative and
+    HasCounted (a policy counts for at least one resource).
     #>
     [CmdletBinding()]
     param(
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
         [hashtable] $Roles = @{},
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
-        [switch] $EveryResource
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @()
     )
     Write-CAInvTrace 'helper Get-CAInvManagedDeviceCoverage'
-    $sorted = Get-CAInvManagedDevicePolicy -Policies $Policies -EveryResource:$EveryResource
+    $sorted = Get-CAInvManagedDevicePolicy -Policies $Policies
     $countable = @($sorted.Candidates | Where-Object { -not $_.Reason })
     $proven = @($countable | Where-Object Proven)
     $judge = @($countable | Where-Object { -not $_.Proven })
@@ -77,7 +73,7 @@ function Get-CAInvManagedDeviceCoverage {
     function Get-Set($Items) {
         $limited = @($Items | Where-Object ByPlatform).Count -gt 0
         $missing = @()
-        $slices = @(Get-CAInvPolicySlice -Policies @($Items | ForEach-Object Policy) -Platform:$limited -Application:$EveryResource -IgnoreApplication '45a330b1-b1ec-4cc1-9161-9f03992aa49f' -Missing ([ref]$missing))
+        $slices = @(Get-CAInvPolicySlice -Policies @($Items | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication '45a330b1-b1ec-4cc1-9161-9f03992aa49f' -Missing ([ref]$missing))
         [pscustomobject]@{
             Policies = @($Items | Where-Object Plain | ForEach-Object Policy)
             Slices   = $slices
@@ -113,7 +109,13 @@ function Get-CAInvManagedDeviceCoverage {
     # A policy takes part when it counts on its own or is in a slice, with the policies to judge included.
     $whole = Get-Set $countable
     $used += @($whole.Policies) + @($whole.Slices | ForEach-Object Policies)
-    $notCounted = @(foreach ($item in $sorted.Candidates) {
+    if (-not $coverage) { $missingSlices = $whole.Missing }
+    # A block for single applications that adds nothing is not about devices, so it is not named.
+    $silent = @($sorted.Candidates | Where-Object {
+            $_.Policy -notin $used -and -not $_.AllResources -and (Test-CAInvPolicyBlocks $_.Policy) -and
+            -not (Get-CAInvProperty -InputObject $_.Policy -Path 'conditions.devices.deviceFilter.rule' -Default '')
+        } | ForEach-Object Policy)
+    $notCounted = @(foreach ($item in @($sorted.Candidates | Where-Object { $_.Policy -notin $silent })) {
             $reason = $item.Reason
             if (-not $reason -and $item.Policy -notin $used) {
                 $reason = if ($item.Plain) { '' } elseif ($item.ByPlatform -and $item.AllResources) { 'narrowed by device platforms' } else { 'not all resources' }
@@ -121,7 +123,7 @@ function Get-CAInvManagedDeviceCoverage {
             }
             if ($reason) { [pscustomobject]@{ Policy = $item.Policy; Reason = $reason } }
         })
-    $leftOut = @($notCounted | ForEach-Object Policy)
+    $leftOut = @($notCounted | ForEach-Object Policy) + $silent
     [pscustomobject]@{
         Verdict       = $verdict
         Coverage      = $coverage
@@ -131,6 +133,7 @@ function Get-CAInvManagedDeviceCoverage {
         NotCounted    = $notCounted
         MissingSlices = @($missingSlices)
         Alternative   = @($sorted.Alternative)
+        HasCounted    = $countable.Count -gt 0
     }
 }
 

@@ -226,6 +226,9 @@ function Get-CAInvPolicySlice {
     includes All), each resource that one of the policies excludes, except -IgnoreApplication, and, when a policy has an
     application filter that excludes apps, 'apps matched by an application filter' (a policy applies when it includes All
     and has no such filter). Without a switch that dimension is not looked at. Slices with the same policies come once.
+    A policy that excludes Office365 does not prove an application that another policy excludes, unless it names it:
+    Microsoft Learn lists the suite by name only and says that the list changes. Microsoft admin portals, Azure
+    management and -IgnoreApplication are not part of it.
     -Missing receives the labels of the slices without a policy.
     .OUTPUTS
     Platform (a label such as 'windows, all other resources') and Policies per slice, for Get-CAInvUserCoverage -Slices.
@@ -243,6 +246,8 @@ function Get-CAInvPolicySlice {
     $Policies = @($Policies | Where-Object { $_ })
     $platforms = if ($Platform) { ConvertTo-CAInvPlatformMap -Policies $Policies } else { [ordered]@{ '' = $Policies } }
     $resources = [ordered]@{}
+    $maybeOffice = @{}
+    $notOffice = @('Office365', 'MicrosoftAdminPortals', '797f4846-ba00-4fd7-ba43-dac1f8f63013') + @($IgnoreApplication)
     if ($Application) {
         $all = @($Policies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' })
         $resources['all other resources'] = $all
@@ -250,7 +255,16 @@ function Get-CAInvPolicySlice {
                 Where-Object { $_ -and $_ -notin $IgnoreApplication } | Sort-Object -Unique)
         foreach ($app in $excluded) {
             # A filter that excludes apps can leave this one out too, which the policy does not show.
-            $resources[[string]$app] = @($Policies | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app) -and -not (Test-CAInvPolicyFiltersAppsOut $_) })
+            $proving = @($Policies | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app) -and -not (Test-CAInvPolicyFiltersAppsOut $_) })
+            if ($app -notin $notOffice) {
+                $unsure = @($proving | Where-Object {
+                        @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()) -contains 'Office365' -and
+                        @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -notcontains $app
+                    })
+                $maybeOffice[[string]$app] = $unsure
+                $proving = @($proving | Where-Object { $_ -notin $unsure })
+            }
+            $resources[[string]$app] = $proving
         }
         if (@($Policies | Where-Object { Test-CAInvPolicyFiltersAppsOut $_ }).Count -gt 0) {
             $resources['apps matched by an application filter'] = @($all | Where-Object { -not (Test-CAInvPolicyFiltersAppsOut $_) })
@@ -267,7 +281,10 @@ function Get-CAInvPolicySlice {
             if (-not $label) { $label = 'all sign-ins' }
             $inResource = @($resources[$resource])
             $hits = @($platforms[$os] | Where-Object { $inResource -contains $_ })
-            if ($hits.Count -eq 0) { $open.Add($label); continue }
+            if ($hits.Count -eq 0) {
+                if (@($platforms[$os] | Where-Object { @($maybeOffice[$resource]) -contains $_ }).Count -gt 0) { $label += ' (may be part of Office 365, which another policy excludes)' }
+                $open.Add($label); continue
+            }
             if ($seen.Add(@($hits | ForEach-Object { [string]$_.id }) -join ',')) { $slices.Add([pscustomobject]@{ Platform = $label; Policies = $hits }) }
         }
     }
