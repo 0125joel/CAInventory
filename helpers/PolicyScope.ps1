@@ -122,6 +122,8 @@ function Get-CAInvRoleHolderIds {
                     # The PIM schedules return an agent identity with its own type; roleAssignments returns it as a service principal.
                     '#microsoft.graph.agentIdentity' { }
                     '#microsoft.graph.agentIdentityBlueprintPrincipal' { }
+                    # Learn: policies for users do not apply to the user account of an agent.
+                    '#microsoft.graph.agentUser' { }
                     default { throw "The principal type of an assignment of role $RoleId could not be read." }
                 }
             }

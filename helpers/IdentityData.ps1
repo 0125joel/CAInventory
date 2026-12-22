@@ -32,6 +32,35 @@ function Read-CAInvDirectoryUser {
     $store['users'].Users
 }
 
+function Get-CAInvAgentUserId {
+    <#
+    .SYNOPSIS
+    Ids of the user accounts of agents (agentUser), read once per run (run store Directory).
+    .DESCRIPTION
+    Such an account is a user object, but Conditional Access policies for all users or for groups do not apply to it,
+    and it cannot have a password or passkey (Learn). When the list cannot be read it is empty; an account that Graph
+    returns with its own type is then still recognized by the caller.
+    #>
+    [CmdletBinding()]
+    param()
+    Write-CAInvTrace 'helper Get-CAInvAgentUserId'
+    $store = Get-CAInvRunStore -Name Directory
+    if (-not $store.ContainsKey('agentUsers')) {
+        $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        try {
+            foreach ($agent in @(Read-CAInvGraph -Uri 'users/microsoft.graph.agentUser' -QueryParameters @{ '$select' = 'id' } -ApiVersion v1.0)) {
+                if ($agent -and $agent.id) { [void]$ids.Add([string]$agent.id) }
+            }
+        }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            Write-Verbose "The user accounts of agents could not be read: $($_.Exception.Message)"
+        }
+        $store['agentUsers'] = $ids
+    }
+    , $store['agentUsers']
+}
+
 function Get-CAInvGroupMemberSet {
     <#
     .SYNOPSIS
@@ -149,13 +178,17 @@ function Read-CAInvIdentityRole {
         }
     }
     if ($null -ne $ReadErrors) { $ReadErrors.Value = @($failed) }
+    $agentUsers = Get-CAInvAgentUserId
     foreach ($instance in $instances) {
         $definition = $definitions[[string]$instance.roleDefinitionId]
         if (-not $definition) { throw "Role definition $($instance.roleDefinitionId) could not be resolved." }
         $principal = Get-CAInvProperty -InputObject $instance -Path 'principal' -Default $null
+        $principalId = Get-CAInvProperty -InputObject $principal -Path 'id' -Default $instance.principalId
+        $principalType = Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default ''
+        if ($principalType -eq '#microsoft.graph.user' -and $agentUsers.Contains([string]$principalId)) { $principalType = '#microsoft.graph.agentUser' }
         [pscustomobject]@{
-            principalId = Get-CAInvProperty -InputObject $principal -Path 'id' -Default $instance.principalId
-            principalType = Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default ''
+            principalId = $principalId
+            principalType = $principalType
             principalName = Get-CAInvProperty -InputObject $principal -Path 'displayName' -Default ''
             roleName = $definition.displayName
             roleTemplate = $definition.templateId

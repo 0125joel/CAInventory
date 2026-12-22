@@ -11,6 +11,8 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ### Changed
 
+- The checks that measure which users a policy covers leave out the user accounts of agents. A policy for all users or for a group does not apply to such an account, so it could show as a gap.
+- A license whose subscription is suspended, deleted or locked out no longer counts as present. An expired subscription in its grace period still counts. This can change `Foundation-01` and the checks that need Entra ID P1, P2 or Intune.
 - `Auth-12` gives Investigate when the user account of an agent holds a directory role and no other administrator has a proven gap. The result names the account and the role. `Auth-11`, `Auth-13` and the Registration & methods page leave such an account out, because it cannot register a method. Before, one such account stopped all of them.
 
 ## 0.3.5

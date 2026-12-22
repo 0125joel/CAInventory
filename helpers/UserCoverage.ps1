@@ -28,12 +28,14 @@ function Get-CAInvCoverageUser {
     .DESCRIPTION
     A disabled account cannot sign in, so it is left out. -Id limits the users to these ids (for example the
     holders of a role); an id that is no user object (a device or service principal in a group) drops out.
-    -GuestType limits them to users of these guest types (Get-CAInvUserGuestType).
+    -GuestType limits them to users of these guest types (Get-CAInvUserGuestType). The user account of an agent is left
+    out: a policy for all users does not include it and a group does not bring it into scope (Learn, policy-agent-user).
     #>
     [CmdletBinding()]
     param([string[]] $Id, [string[]] $GuestType = @())
     Write-CAInvTrace 'helper Get-CAInvCoverageUser'
-    $users = @(Read-CAInvDirectoryUser | Where-Object { $_ -and $_.accountEnabled -eq $true -and $_.id })
+    $agentUsers = Get-CAInvAgentUserId
+    $users = @(Read-CAInvDirectoryUser | Where-Object { $_ -and $_.accountEnabled -eq $true -and $_.id -and -not $agentUsers.Contains([string]$_.id) })
     if ($PSBoundParameters.ContainsKey('Id')) {
         $wanted = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Id | Where-Object { $_ }), [System.StringComparer]::OrdinalIgnoreCase)
         $users = @($users | Where-Object { $wanted.Contains([string]$_.id) })
