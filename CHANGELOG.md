@@ -25,6 +25,7 @@ Nine new checks: on sessions, devices and authentication flows, on managed devic
 
 - `Condition-07` no longer says that an open authentication transfer is fine. `Condition-13` checks it.
 - The note about policies that exclude applications, in the summary of the coverage checks, now also counts an application filter in exclude mode. No verdict changes by it.
+- `Identity-08` says that a public group in a restricted management administrative unit fails because it is public. The verdict is the same.
 - `Identity-13` judges more than whether the three policy actions have an authentication context. **Expect different results**: it is Failed when the context has no working policy, one that is on and asks for extra verification (a passwordless or phishing-resistant strength, a sign-in frequency shorter than 90 days, a managed device or a block), or when that policy does not cover everyone who can perform the action. The three actions that change the authentication context of a protected action are judged too (Zero Trust Assessment test 21964, Microsoft Learn).
 - `Evidence-09` measures coverage for high user risk and for medium and high sign-in risk, on all resources. **Expect different results**: it is Failed when medium sign-in risk, a resource, a platform or a location is left open, or when a user who has to remediate is also blocked at high user risk (Microsoft Learn, CIS 5.2.2.6 and 5.2.2.7).
 

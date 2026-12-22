@@ -42,11 +42,17 @@ function Test-MpCAInvIdentity08 {
         # In a restricted management administrative unit an owner cannot manage the group, but users can still join a public one.
         $open = @($evidence | Where-Object { $_.isAssignableToRole -ne $true -and -not ((Get-CAInvProperty $_ 'isManagementRestricted') -eq $true -and (Get-CAInvProperty $_ 'visibility' '') -ne 'Public') })
         if ($open.Count -gt 0) {
+            $public = @($open | Where-Object { (Get-CAInvProperty $_ 'isManagementRestricted') -eq $true })
+            $bare = @($open | Where-Object { $_ -notin $public })
             $rows = @(@($open | Sort-Object displayName | ForEach-Object {
-                [pscustomobject]@{ Group = $_.displayName; Protection = 'None'; 'Dynamic rule' = [bool]$_.membershipRule; 'Synced from on-premises' = ($_.onPremisesSyncEnabled -eq $true) }
+                [pscustomobject]@{ Group = $_.displayName; Protection = $(if ($_ -in $public) { 'Restricted unit, but public' } else { 'None' }); 'Dynamic rule' = [bool]$_.membershipRule; 'Synced from on-premises' = ($_.onPremisesSyncEnabled -eq $true) }
             }) + $deletedRows)
-            $summary = "$($open.Count) of $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($open.Count -eq 1) { 'is' } else { 'are' }) not role-assignable and not in a restricted management administrative unit, so people without a privileged role can change who the policy applies to or excludes.$deletedNote$(Format-CAInvUnreadNote -Reasons $unread -Singular 'group')"
-            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every group that decides who a policy applies to is role-assignable or in a restricted management administrative unit.' -AffectedObjects $open -AffectedObjectType Groups -Evidence $evidence
+            $reasons = @(
+                if ($bare.Count -gt 0) { "$($bare.Count) of $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($bare.Count -eq 1) { 'is' } else { 'are' }) not role-assignable and not in a restricted management administrative unit, so people without a privileged role can change who the policy applies to or excludes." }
+                if ($public.Count -gt 0) { "$($public.Count) of $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($public.Count -eq 1) { 'is' } else { 'are' }) in a restricted management administrative unit but public, so users can still join $(if ($public.Count -eq 1) { 'it' } else { 'them' }) themselves." }
+            )
+            $summary = "$($reasons -join ' ')$deletedNote$(Format-CAInvUnreadNote -Reasons $unread -Singular 'group')"
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every group that decides who a policy applies to is role-assignable, or in a restricted management administrative unit and not public.' -AffectedObjects $open -AffectedObjectType Groups -Evidence $evidence
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
         Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($evidence.Count -eq 1) { 'is' } else { 'are' }) role-assignable or in a restricted management administrative unit.$deletedNote" -Table $deletedRows -Evidence $evidence
