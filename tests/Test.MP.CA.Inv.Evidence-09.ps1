@@ -88,11 +88,13 @@ function Test-MpCAInvEvidence09 {
         # users, and Microsoft advises excluding them from the user risk and sign-in risk policies. They are left out.
         $users = @()
         $overlap = $null
-        # A block for all resources that nothing but high user risk narrows. The remediation of a user it reaches never starts.
+        # A block for all resources, without an exclusion, that nothing but high user risk narrows. The remediation of a user it reaches never starts.
         $blocking = @($userRiskPolicies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.userRiskLevels' -Default @()) -contains 'high' -and (Test-CAInvPolicyBlocks -Policy $_) })
         $fullBlocks = @($blocking | Where-Object {
                 @(Get-CAInvPolicyNarrowing -Policy $_ -Allow 'UserRisk').Count -eq 0 -and
-                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All'
+                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
+                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ }).Count -eq 0 -and
+                -not (Test-CAInvPolicyFiltersAppsOut $_)
             })
         $unread = ''
         $unreadError = $null
@@ -106,8 +108,8 @@ function Test-MpCAInvEvidence09 {
                         -not (Test-CAInvPolicyFiltersAppsOut $_)
                     })
                 try {
-                    $custom = @(Get-CAInvCustomRoleId -Policies @(@($part.Counted) + @($part.Narrowed)))
-                    $part.Coverage = Get-CAInvUserCoverage -Policies $everywhere -Users $users -Slices $part.Slices -Narrowed $part.Narrowed -Allow $part.Allow -IgnoreRoleId $custom
+                    $named = Get-CAInvPolicyRole -Policies @(@($part.Counted) + @($part.Narrowed))
+                    $part.Coverage = Get-CAInvUserCoverage -Policies $everywhere -Users $users -Slices $part.Slices -Narrowed $part.Narrowed -Allow $part.Allow -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
                 }
                 catch {
                     # The other parts are still measured: they can prove a gap.
@@ -120,8 +122,8 @@ function Test-MpCAInvEvidence09 {
             # Learn (risk-based access policies): a block overrides remediation, so assign a user to only one of them.
             if ($fullBlocks.Count -gt 0 -and $userPart.Counted.Count -gt 0) {
                 try {
-                    $custom = @(Get-CAInvCustomRoleId -Policies @($fullBlocks + $userPart.Counted))
-                    $overlap = Get-CAInvUserOverlap -First $fullBlocks -Second $userPart.Counted -Users $users -IgnoreRoleId $custom
+                    $named = Get-CAInvPolicyRole -Policies @($fullBlocks + $userPart.Counted)
+                    $overlap = Get-CAInvUserOverlap -First $fullBlocks -Second $userPart.Counted -Users $users -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
                     $count = $overlap.Users.Count
                     if ($count -gt 0) {
                         $names = @($overlap.FirstPolicies | ForEach-Object { "'$($_.displayName)'" }) -join ', '
@@ -144,6 +146,9 @@ function Test-MpCAInvEvidence09 {
             $unread = " The coverage per user could not be measured: $($unreadError.Exception.Message)"
         }
 
+        $partly = @($parts | Where-Object { $_.Coverage -and $_.Coverage.Verdict -eq 'Skipped' } | ForEach-Object Label)
+        if ($problems.Count -gt 0 -and $partly.Count -gt 0) { $unread += " The coverage of the policies for $($partly -join ' and ') could not be fully measured." }
+
         $narrowedNames = [ordered]@{}
         foreach ($part in $parts) {
             foreach ($policy in $part.Narrowed) {
@@ -151,6 +156,8 @@ function Test-MpCAInvEvidence09 {
             }
         }
         $notes = if ($narrowedNames.Count -gt 0) { " Not counted because it applies to only part of the sign-ins: $(@($narrowedNames.Values) -join ', ')." } else { '' }
+        $leftOut = @($signInCounted | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } | Where-Object { $_ -in @(Get-CAInvLearnAppExclusion) } | Sort-Object -Unique)
+        if ($leftOut.Count -gt 0) { $notes += " A sign-in risk policy leaves out $($leftOut -join ', '), which Microsoft Learn recommends to exclude." }
         # Recommendations, not part of the verdict.
         $notEveryTime = @($signInCounted | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) -and (Get-CAInvSignInFrequencyHour -Policy $_) -ne 0 })
         if ($notEveryTime.Count -gt 0) { $notes += " $(Format-CAInvCount $notEveryTime.Count 'counted sign-in risk policy' 'counted sign-in risk policies') $(if ($notEveryTime.Count -eq 1) { 'does' } else { 'do' }) not require a sign-in frequency of every time, which Microsoft Learn recommends." }

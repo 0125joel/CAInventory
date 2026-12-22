@@ -246,13 +246,32 @@ function Format-CAInvUserName {
     [string]$User.id
 }
 
+function New-CAInvRoleSet {
+    <#
+    .SYNOPSIS
+    The -Roles table of ConvertTo-CAInvUserScope, with the roles that include nobody and those that are not known.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $UnreadRoleId = @()
+    )
+    Write-CAInvTrace 'helper New-CAInvRoleSet'
+    $roles = @{}
+    foreach ($id in @($IgnoreRoleId | Where-Object { $_ })) { $roles[$id] = @{ Set = [System.Collections.Generic.HashSet[string]]::new(); Error = '' } }
+    foreach ($id in @($UnreadRoleId | Where-Object { $_ })) { $roles[$id] = @{ Set = $null; Error = 'The role definition could not be read.' } }
+    $roles
+}
+
 function Get-CAInvUserOverlap {
     <#
     .SYNOPSIS
     Which of -Users a policy in -First and a policy in -Second both apply to.
     .DESCRIPTION
     Only the user conditions are compared (Test-CAInvUserInScope); the caller chooses policies whose other conditions
-    overlap. -IgnoreRoleId holds the custom roles, which Conditional Access does not enforce.
+    overlap. -IgnoreRoleId holds the custom roles, which Conditional Access does not enforce, and -UnreadRoleId the
+    roles of which that is not known (Get-CAInvPolicyRole).
     .OUTPUTS
     Users (proven in both), FirstPolicies (the policies in -First that reach one of them) and Unread (the number of users for
     whom a group, role or tenant that cannot be read decides).
@@ -262,12 +281,12 @@ function Get-CAInvUserOverlap {
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $First,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Second,
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @()
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $UnreadRoleId = @()
     )
     Write-CAInvTrace 'helper Get-CAInvUserOverlap'
     $groups = @{}
-    $roles = @{}
-    foreach ($id in @($IgnoreRoleId | Where-Object { $_ })) { $roles[$id] = @{ Set = [System.Collections.Generic.HashSet[string]]::new(); Error = '' } }
+    $roles = New-CAInvRoleSet -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId
     $firstScopes = @(foreach ($policy in $First) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roles })
     $secondScopes = @(foreach ($policy in $Second) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roles })
     $both = [System.Collections.Generic.List[object]]::new()
@@ -309,7 +328,8 @@ function Get-CAInvUserCoverage {
     every slice has a policy that covers the user. In a slice with Doubt (Get-CAInvPolicySlice) a user without a policy
     is Unknown instead of uncovered.
     -IgnoreRoleId are roles that include and exclude nobody in these policies. Learn: Conditional Access policies are not
-    enforced for administrative-unit scoped or custom roles.
+    enforced for administrative-unit scoped or custom roles. -UnreadRoleId are roles of which it is not known whether they
+    are custom (Get-CAInvPolicyRole): a user for whom one decides is Unknown.
     .OUTPUTS
     Verdict (Passed, Failed or Skipped), Total, Covered, Rows (uncovered, unknown, allowed users and deleted groups),
     Evidence, Summary (for Failed and Skipped), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
@@ -324,15 +344,15 @@ function Get-CAInvUserCoverage {
         [hashtable] $Roles = @{},
         [switch] $GuestTypeColumn,
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Slices,
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @()
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $UnreadRoleId = @()
     )
     Write-CAInvTrace 'helper Get-CAInvUserCoverage'
     $Policies = @($Policies | Where-Object { $_ })
     $Users = @($Users | Where-Object { $_ })
     $Narrowed = @($Narrowed | Where-Object { $_ })
     $groups = @{}
-    $roleSets = @{}
-    foreach ($roleId in @($IgnoreRoleId | Where-Object { $_ })) { $roleSets[$roleId] = @{ Set = [System.Collections.Generic.HashSet[string]]::new(); Error = '' } }
+    $roleSets = New-CAInvRoleSet -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId
     $scopes = @(foreach ($policy in $Policies) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roleSets })
     # One scope per policy, also when it is in more than one slice.
     $sliceScopes = [System.Collections.Generic.Dictionary[string, object]]::new()

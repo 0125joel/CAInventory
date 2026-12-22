@@ -96,7 +96,8 @@ function Test-MpCAInvIdentity13 {
                         }
                         if (-not $holders.ContainsKey($group)) { $holders[$group] = Get-CAInvProtectedActionHolder -Group $group -Catalog $catalog }
                         $people = $holders[$group]
-                        $measured = Get-CAInvContextCoverage -Policy $found -Holders $people -IgnoreRoleId @($catalog.Roles.Values | Where-Object { -not $_.IsBuiltIn } | ForEach-Object Id)
+                        $named = Get-CAInvPolicyRole -Policies @($usable + @($found.Narrowed))
+                        $measured = Get-CAInvContextCoverage -Policy $found -Holders $people -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
                     }
                     catch {
                         if (-not (Test-CAInvReadError $_)) { throw }

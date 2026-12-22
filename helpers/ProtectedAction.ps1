@@ -127,14 +127,15 @@ function Get-CAInvContextCoverage {
     param(
         [Parameter(Mandatory)] [object] $Policy,
         [Parameter(Mandatory)] [object] $Holders,
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @()
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $UnreadRoleId = @()
     )
     Write-CAInvTrace 'helper Get-CAInvContextCoverage'
     function Get-Coverage($Set) {
         $limited = @($Set | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter | Where-Object Condition -eq 'Platforms').Count -gt 0 })
         $slices = @(if ($limited.Count -gt 0) { Get-CAInvPolicySlice -Policies $Set -Platform })
         $narrowed = @($Policy.Narrowed) + @(if ($slices.Count -eq 0) { $limited })
-        Get-CAInvUserCoverage -Policies @($Set | Where-Object { $_ -notin $limited }) -Slices $slices -Narrowed $narrowed -Users $Holders.Users -Roles $Holders.Roles -IgnoreRoleId $IgnoreRoleId
+        Get-CAInvUserCoverage -Policies @($Set | Where-Object { $_ -notin $limited }) -Slices $slices -Narrowed $narrowed -Users $Holders.Users -Roles $Holders.Roles -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId
     }
     $any = @($Policy.Proven) + @($Policy.Judge) + @($Policy.Unread)
     $coverage = Get-Coverage $any

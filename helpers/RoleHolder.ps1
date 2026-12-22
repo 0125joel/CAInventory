@@ -77,33 +77,35 @@ function Get-CAInvRoleCatalog {
     $store['__catalog']
 }
 
-function Get-CAInvCustomRoleId {
+function Get-CAInvPolicyRole {
     <#
     .SYNOPSIS
-    The custom roles that -Policies include or exclude. Learn: Conditional Access policies are not enforced for them.
+    Which roles that -Policies include or exclude are custom, and of which that is not known.
     .DESCRIPTION
-    The ids in includeRoles and excludeRoles that Get-CAInvRoleCatalog knows as not built in, for -IgnoreRoleId of
-    Get-CAInvUserCoverage. The catalog is read only when a policy names a role. When it cannot be read, this throws a
-    read error if a named role is not one of the built-in roles of config/admin-roles.json or Directory Synchronization
-    Accounts. The same when only the definition of a named role cannot be read.
+    Learn: Conditional Access policies are not enforced for custom roles, so Custom is for -IgnoreRoleId of
+    Get-CAInvUserCoverage. The definitions (Get-CAInvRoleCatalog) are read only when a policy names a role. When they, or
+    the definition of a named role, cannot be read, that role is Unread, for -UnreadRoleId: only the users it decides for
+    become unknown. The roles of config/admin-roles.json and Directory Synchronization Accounts are known to be built in.
+    .OUTPUTS
+    Custom and Unread (role ids).
     #>
     [CmdletBinding()]
-    [OutputType([string[]])]
     param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
-    Write-CAInvTrace 'helper Get-CAInvCustomRoleId'
+    Write-CAInvTrace 'helper Get-CAInvPolicyRole'
     $named = @(foreach ($policy in @($Policies | Where-Object { $_ })) {
             foreach ($path in 'conditions.users.includeRoles', 'conditions.users.excludeRoles') { Get-CAInvProperty -InputObject $policy -Path $path -Default @() }
         }) | Where-Object { $_ } | Sort-Object -Unique
-    if (@($named).Count -eq 0) { return }
-    $catalog = Get-CAInvRoleCatalog
-    if ($catalog.Error) {
-        $builtIn = @((Read-CAInvConfig -Name 'admin-roles').phishingResistantRoleTemplateIds.ids.PSObject.Properties.Value) + 'd29b2b05-8046-44ba-8758-1e26182fcf32'
-        if (@($named | Where-Object { $_ -notin $builtIn }).Count -gt 0) { throw "The role definitions could not be read ($($catalog.Error)), so it is not known whether a role that a policy names is a custom role." }
-        return
+    if (@($named).Count -eq 0) { return [pscustomobject]@{ Custom = @(); Unread = @() } }
+    $catalog = try { Get-CAInvRoleCatalog }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            [pscustomobject]@{ Roles = @{}; Error = [string]$_.Exception.Message; Unlisted = @() }
+        }
+    $builtIn = @((Read-CAInvConfig -Name 'admin-roles').phishingResistantRoleTemplateIds.ids.PSObject.Properties.Value) + 'd29b2b05-8046-44ba-8758-1e26182fcf32'
+    [pscustomobject]@{
+        Custom = @($named | Where-Object { $catalog.Roles.ContainsKey([string]$_) -and -not $catalog.Roles[[string]$_].IsBuiltIn })
+        Unread = @($named | Where-Object { $_ -notin $builtIn -and -not $catalog.Roles.ContainsKey([string]$_) -and ($catalog.Error -or $_ -in $catalog.Unlisted) })
     }
-    $unread = @($named | Where-Object { $_ -in $catalog.Unlisted })
-    if ($unread.Count -gt 0) { throw "The definition of role $($unread -join ', ') could not be read, so it is not known whether a role that a policy names is a custom role." }
-    foreach ($id in $named) { if ($catalog.Roles.ContainsKey([string]$id) -and -not $catalog.Roles[[string]$id].IsBuiltIn) { [string]$id } }
 }
 
 function Get-CAInvScopedRoleHolder {
@@ -158,8 +160,7 @@ function Get-CAInvAdministrator {
     that Microsoft Graph labels as privileged, custom roles included. Holders come from Get-CAInvScopedRoleHolder.
     .OUTPUTS
     Users, Roles and Unread as Get-CAInvScopedRoleHolder; Other (the same shape, for holders of all other roles who are not
-    in Users); CustomRoleId (ids of the roles that are not built in). Unread also holds 'the privileged label of the
-    roles' when the role definitions could not be read, and the held roles whose label is unknown.
+    in Users). Unread also holds 'the privileged label of the roles' when the role definitions could not be read, and the held roles whose label is unknown.
     #>
     [CmdletBinding()]
     param()
@@ -200,6 +201,5 @@ function Get-CAInvAdministrator {
         Roles        = $main.Roles
         Unread       = @($unread)
         Other        = [pscustomobject]@{ Users = $otherUsers; Roles = $otherRoles; Unread = $other.Unread }
-        CustomRoleId = @($catalog.Roles.Values | Where-Object { -not $_.IsBuiltIn } | ForEach-Object Id | Sort-Object)
     }
 }

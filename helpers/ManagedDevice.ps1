@@ -58,7 +58,8 @@ function Get-CAInvManagedDeviceCoverage {
     the applications that Microsoft Learn recommends to exclude and those in -Accepted (Get-CAInvAcceptedFinding).
     .OUTPUTS
     Verdict (Passed, Failed, Skipped or Investigate), Coverage (Get-CAInvUserCoverage, $null without a policy for all
-    resources), ProvenCovered ('3 of 5'), Counted, Judge, NotCounted (Policy, Reason), MissingSlices, Alternative,
+    resources), ProvenCovered ('3 of 5'), Counted, Judge, NotCounted (Policy, Reason), MissingSlices,
+    OpenSlices (what every policy that may count leaves open, for every user), Alternative,
     HasCounted (a policy counts for at least one resource) and AcceptedText (Get-CAInvAcceptedAppText).
     #>
     [CmdletBinding()]
@@ -67,6 +68,7 @@ function Get-CAInvManagedDeviceCoverage {
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
         [hashtable] $Roles = @{},
         [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $UnreadRoleId = @(),
         [object] $Accepted
     )
     Write-CAInvTrace 'helper Get-CAInvManagedDeviceCoverage'
@@ -89,7 +91,7 @@ function Get-CAInvManagedDeviceCoverage {
         }
     }
     function Get-Coverage($Set) {
-        Get-CAInvUserCoverage -Policies $Set.Policies -Slices $Set.Slices -Narrowed $Set.Narrowed -Allow DeviceFilter -Users $Users -Roles $Roles -IgnoreRoleId $IgnoreRoleId
+        Get-CAInvUserCoverage -Policies $Set.Policies -Slices $Set.Slices -Narrowed $Set.Narrowed -Allow DeviceFilter -Users $Users -Roles $Roles -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId
     }
 
     $verdict = 'Failed'
@@ -139,9 +141,10 @@ function Get-CAInvManagedDeviceCoverage {
         Judge         = @($judge | Where-Object { $_.Policy -notin $leftOut } | ForEach-Object Policy)
         NotCounted    = $notCounted
         MissingSlices = @($missingSlices)
+        OpenSlices    = @($whole.Missing)
         Alternative   = @($sorted.Alternative)
         HasCounted    = $countable.Count -gt 0
-        AcceptedText  = if ($Accepted) { Get-CAInvAcceptedAppText -Policies @($countable | ForEach-Object Policy) -Accepted $Accepted -Recommended @(Get-CAInvLearnAppExclusion) } else { '' }
+        AcceptedText  = if ($Accepted) { Get-CAInvAcceptedAppText -Policies @($countable | Where-Object { $_.Policy -notin $leftOut } | ForEach-Object Policy) -Accepted $Accepted -Recommended @(Get-CAInvLearnAppExclusion) } else { '' }
     }
 }
 

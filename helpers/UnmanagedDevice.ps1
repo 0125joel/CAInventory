@@ -289,6 +289,8 @@ function Get-CAInvPolicySlice {
     )
     Write-CAInvTrace 'helper Get-CAInvPolicySlice'
     $Policies = @($Policies | Where-Object { $_ })
+    # Leaving the suite out leaves its members out.
+    if ($IgnoreApplication -contains 'Office365') { $IgnoreApplication = @($IgnoreApplication) + @(Get-CAInvOfficeSuiteApp) }
     $platforms = if ($Platform) { ConvertTo-CAInvPlatformMap -Policies $Policies } else { [ordered]@{ '' = $Policies } }
     $resources = [ordered]@{}
     $asOffice = [ordered]@{}

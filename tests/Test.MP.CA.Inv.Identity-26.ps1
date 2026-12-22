@@ -59,16 +59,9 @@ function Test-MpCAInvIdentity26 {
 
         # Policies on custom roles are not enforced (Microsoft Learn).
         $narrowed = @($other | Where-Object { $_.Reason -like 'No, narrowed by *' } | ForEach-Object Policy)
-        $custom = @(
-            try { Get-CAInvCustomRoleId -Policies @(@($countable | ForEach-Object Policy) + $narrowed) }
-            catch {
-                # Without a counted policy the result is Failed, whatever the roles are.
-                if ($proof.Count -gt 0 -or -not (Test-CAInvReadError $_)) { throw }
-            }
-        )
+        $named = Get-CAInvPolicyRole -Policies @(@($countable | ForEach-Object Policy) + @($other | ForEach-Object Policy))
         $groups = @{}
-        $roles = @{}
-        foreach ($id in $custom) { $roles[$id] = @{ Set = [System.Collections.Generic.HashSet[string]]::new(); Error = '' } }
+        $roles = New-CAInvRoleSet -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
         function Test-ReachesGuest($Policy, [string[]] $State) {
             $scope = ConvertTo-CAInvUserScope -Policy $Policy -Groups $groups -Roles $roles
             foreach ($guest in $guests) {
@@ -85,12 +78,12 @@ function Test-MpCAInvIdentity26 {
         if ($proof.Count -eq 0) {
             # Name only the policies that reach a guest, or that may because a group or role cannot be read.
             $reaching = @($other | Where-Object { Test-ReachesGuest $_.Policy 'Covered', 'Unknown' })
-            $named = if ($reaching.Count -gt 0) { " Not counted: $(@($reaching | ForEach-Object { "'$($_.Policy.displayName)' ($($_.Reason -replace '^No, '))" }) -join ', ')." } else { '' }
+            $reachText = if ($reaching.Count -gt 0) { " Not counted: $(@($reaching | ForEach-Object { "'$($_.Policy.displayName)' ($($_.Reason -replace '^No, '))" }) -join ', ')." } else { '' }
             $lead = if ($countable.Count -eq 0) { 'No policy that is on makes guests sign in again within 24 hours on all resources.' }
                 else { "Not every guest has to sign in again within 24 hours. No counted policy covers: $($missing -join '; ')." }
-            return Complete-CAInvTest -Passed $false -Summary "$lead$named$acceptedText" -Table @($reaching | ForEach-Object { Get-LimitRow $_.Policy $_.Reason }) -Expected $expected -AffectedObjects @($reaching | ForEach-Object Policy) -AffectedObjectType ConditionalAccess
+            return Complete-CAInvTest -Passed $false -Summary "$lead$reachText$acceptedText" -Table @($reaching | ForEach-Object { Get-LimitRow $_.Policy $_.Reason }) -Expected $expected -AffectedObjects @($reaching | ForEach-Object Policy) -AffectedObjectType ConditionalAccess
         }
-        $coverage = Get-CAInvUserCoverage -Policies $plain -Users $guests -Slices $slices -Narrowed $narrowed -GuestTypeColumn -IgnoreRoleId $custom
+        $coverage = Get-CAInvUserCoverage -Policies $plain -Users $guests -Slices $slices -Narrowed $narrowed -GuestTypeColumn -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
         if ($coverage.Verdict -ne 'Passed') {
             $coverage.Summary = "$($coverage.Summary)$acceptedText"
             return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every guest has to sign in again within 24 hours.' -Expected $expected -AffectedObjects $proof

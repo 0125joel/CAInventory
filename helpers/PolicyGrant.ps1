@@ -170,6 +170,18 @@ function Get-CAInvNarrowedFinding {
     }
 }
 
+function Get-CAInvOfficeSuiteApp {
+    <#
+    .SYNOPSIS
+    The app ids that are known to be part of the Office 365 suite: Exchange Online, SharePoint Online and Teams.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+    Write-CAInvTrace 'helper Get-CAInvOfficeSuiteApp'
+    '00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe'
+}
+
 function Test-CAInvPolicyIncludesApplication {
     <#
     .SYNOPSIS
@@ -188,8 +200,7 @@ function Test-CAInvPolicyIncludesApplication {
     )
     $include = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.includeApplications' -Default @())
     $exclude = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.excludeApplications' -Default @())
-    $suiteMembers = @('00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe')
-    $inSuite = $Application -in $suiteMembers
+    $inSuite = $Application -in @(Get-CAInvOfficeSuiteApp)
     if ($exclude -contains 'Office365' -and ($inSuite -or $Application -in @('All', 'Office365'))) { return $false }
     $included = $include -contains 'All' -or $include -contains $Application -or ($inSuite -and $include -contains 'Office365')
     return $included -and $exclude -notcontains $Application
