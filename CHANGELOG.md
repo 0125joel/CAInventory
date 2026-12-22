@@ -4,17 +4,19 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ## Unreleased
 
+The checks on directory roles now also work in a tenant without Entra ID P2 or Governance. **Expect different results after this update** in such a tenant: role checks that were Skipped now give a result. No new permissions.
+
 ### Fixed
 
-- Checks and report pages that need to know who holds a directory role read the plain role assignments in a tenant without Entra ID P2 or Governance. They asked the PIM schedules, which need one of those licenses. Roles given to groups of a partner tenant (GDAP) are left out, as they are with PIM: those groups do not exist in your tenant. When the licenses cannot be read, or Graph returns none, the PIM schedules are still used. No new permissions.
-- A deprecated role that Graph leaves out of the list of roles, such as AdHoc License Administrator, no longer stops every check that reads role assignments when something still holds it. The pack now reads such a role on its own, and a role that still cannot be read no longer hides what the other roles prove. `Identity-25` counts it when Microsoft labels it as privileged.
-- An agent identity that holds a directory role no longer stops the checks that count the active holders of that role. It is left out, like any other application. `Identity-05` does the same for an agent identity with the Directory Synchronization Accounts role.
+- **Tenants without Entra ID P2 or Governance:** checks and report pages that need role holders now read the plain role assignments. They asked PIM, which needs one of those licenses. Groups of a partner tenant (GDAP) are left out, as they are with PIM. When the licenses cannot be read, or Graph returns none, PIM is still used.
+- **Deprecated roles:** a role that Graph leaves out of its list, such as AdHoc License Administrator, no longer stops every role check when something still holds it. `Identity-25` counts it when Microsoft labels it as privileged.
+- **Agent identities:** one with a directory role no longer stops the checks that count role holders. It is left out, like any other application.
 
 ### Changed
 
-- The checks that measure which users a policy covers, and `Device-11`, `Identity-03`, `Identity-04` and `Identity-05`, leave out the user accounts of agents. A policy for all users or for a group does not apply to such an account, so it could show as a gap.
-- A license whose subscription is suspended, deleted or locked out no longer counts as present. An expired subscription in its grace period still counts. This can change `Foundation-01` and the checks that need Entra ID P1, P2 or Intune.
-- `Auth-12` gives Investigate when the user account of an agent holds a directory role. The result names the account and the role. Another administrator with a proven gap still gives Failed, and one that could not be checked Skipped. `Auth-11`, `Auth-13` and the Registration & methods page leave every user account of an agent out, because it cannot register a method. Before, one with a role stopped all of them.
+- **Ended licenses:** a suspended, deleted or locked out subscription no longer counts as a license. The grace period still counts. This can change `Foundation-01` and the checks that need Entra ID P1, P2 or Intune.
+- **User accounts of agents:** the checks that measure which users a policy covers leave them out, because policies for all users or for groups do not apply to them. The same goes for `Device-11`, `Identity-03`, `Identity-04`, `Identity-05`, `Auth-11`, `Auth-13` and the Registration & methods page.
+- **`Auth-12`** gives Investigate when the user account of an agent holds a directory role, and names the account and the role. An administrator with a proven gap still gives Failed, and one that could not be checked Skipped.
 
 ## 0.3.5
 

@@ -219,20 +219,23 @@ function Read-CAInvIdentityRole {
         $principalId = Get-CAInvProperty -InputObject $principal -Path 'id' -Default $instance.principalId
         $principalType = Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default ''
         if ($principalType -eq '#microsoft.graph.user' -and $agentUsers.Contains([string]$principalId)) { $principalType = '#microsoft.graph.agentUser' }
-        [pscustomobject]@{
+        $row = [ordered]@{
             principalId = $principalId
             principalType = $principalType
             principalName = Get-CAInvProperty -InputObject $principal -Path 'displayName' -Default ''
             roleName = $definition.displayName
             roleTemplate = $definition.templateId
             roleDefinitionId = $roleId
-            # Only set for a role that the list leaves out; MP.CA.Inv.Identity-25 reads the label of the listed roles itself.
-            isPrivileged = Get-CAInvProperty -InputObject $definition -Path 'isPrivileged' -Default $null
-            # The reason when the role itself could not be read, so it is unknown what it allows.
-            roleError = Get-CAInvProperty -InputObject $definition -Path 'roleError' -Default ''
             assignmentType = $instance.assignmentType
             endDateTime = $instance.endDateTime
         }
+        # Only a role that the list leaves out gets these fields: whether it is privileged, or why it could not be read.
+        # MP.CA.Inv.Identity-25 reads the label of the listed roles itself.
+        foreach ($name in 'isPrivileged', 'roleError') {
+            $value = Get-CAInvProperty -InputObject $definition -Path $name -Default $null
+            if ($null -ne $value) { $row[$name] = $value }
+        }
+        [pscustomobject]$row
     }
 }
 

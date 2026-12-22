@@ -23,8 +23,8 @@ function Test-MpCAInvIdentity25 {
         foreach ($readError in @($readErrors | Where-Object { $_ })) { $partErrors.Add($readError) }
         if ($assignments.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No role assignments read' -Summary 'No role assignment was read. A tenant always has a Global Administrator, so the read is incomplete.' }
         # A role that could not be read can be privileged. It only matters when a user or a group holds it.
-        foreach ($roleError in @($assignments | Where-Object { $_.roleError -and $_.principalType -notin '#microsoft.graph.servicePrincipal', '#microsoft.graph.agentIdentity', '#microsoft.graph.agentIdentityBlueprintPrincipal', '#microsoft.graph.agentUser' } | ForEach-Object roleError | Select-Object -Unique)) { $partErrors.Add($roleError) }
-        $assignments = @($assignments | Where-Object { $_.roleDefinitionId -in $privilegedIds -or $_.roleTemplate -in $privilegedIds -or $_.isPrivileged -eq $true })
+        foreach ($roleError in @($assignments | Where-Object { (Get-CAInvProperty -InputObject $_ -Path 'roleError' -Default '') -and $_.principalType -notin '#microsoft.graph.servicePrincipal', '#microsoft.graph.agentIdentity', '#microsoft.graph.agentIdentityBlueprintPrincipal', '#microsoft.graph.agentUser' } | ForEach-Object roleError | Select-Object -Unique)) { $partErrors.Add($roleError) }
+        $assignments = @($assignments | Where-Object { $_.roleDefinitionId -in $privilegedIds -or $_.roleTemplate -in $privilegedIds -or (Get-CAInvProperty -InputObject $_ -Path 'isPrivileged' -Default $false) -eq $true })
 
         $users = @{}
         foreach ($user in @(Read-CAInvDirectoryUser)) { if ($user.id) { $users[[string]$user.id] = $user } }
