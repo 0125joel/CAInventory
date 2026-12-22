@@ -9,7 +9,7 @@ Checks whether a guest holds a Microsoft Entra role that Microsoft labels as pri
 
 **Needs:** Graph `roleManagement/directory/roleDefinitions` (beta, for `isPrivileged`, and v1.0), `roleManagement/directory/roleAssignmentScheduleInstances` and `roleEligibilityScheduleInstances` (with Entra ID P2 or Governance) or `roleManagement/directory/roleAssignments` (without), `groups/{id}/transitiveMembers`, `users` with `userType`, `userPrincipalName`, `externalUserState` and `creationType`, and `subscribedSkus`. Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** The privileged label is in preview and Microsoft decides which roles have it. Azure roles and roles inside other services, such as Exchange, are not read. Someone who is only eligible for membership of a group with a role (PIM for Groups) is not seen. Partner access through GDAP has no user in your directory and is not judged.
+**Not proven:** The privileged label is in preview and Microsoft decides which roles have it. Azure roles and roles inside other services, such as Exchange, are not read. Someone who is only eligible for membership of a group with a role (PIM for Groups) is not seen. Partner access through GDAP has no user in your directory and is not judged. Roles that a partner tenant holds through groups of its own (GDAP) are not listed, because those groups do not exist in this tenant.
 
 <!--- Results --->
 %TestResult%

@@ -93,8 +93,9 @@ function Get-CAInvRoleHolderIds {
     if (-not $store.ContainsKey('__instances')) {
         try {
             $byRole = @{}
-            $source = if (Test-CAInvPimAvailable) { 'roleManagement/directory/roleAssignmentScheduleInstances' } else { 'roleManagement/directory/roleAssignments' }
-            foreach ($instance in @(Read-CAInvGraph -Uri $source -QueryParameters @{ '$expand' = 'principal' } -ApiVersion v1.0)) {
+            $instances = @(if (Test-CAInvPimAvailable) { Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances' -QueryParameters @{ '$expand' = 'principal' } -ApiVersion v1.0 }
+                else { Read-CAInvPlainRoleAssignment })
+            foreach ($instance in $instances) {
                 if (-not $instance) { continue }
                 $role = [string](Get-CAInvProperty -InputObject $instance -Path 'roleDefinitionId' -Default '')
                 if (-not $byRole.ContainsKey($role)) { $byRole[$role] = [System.Collections.Generic.List[object]]::new() }
@@ -118,6 +119,9 @@ function Get-CAInvRoleHolderIds {
                     '#microsoft.graph.user' { $ids.Add($principalId) }
                     '#microsoft.graph.group' { foreach ($member in @((Get-CAInvGroupMemberSet -GroupId $principalId).Ids)) { $ids.Add([string]$member) } }
                     '#microsoft.graph.servicePrincipal' { }
+                    # The PIM schedules return an agent identity with its own type; roleAssignments returns it as a service principal.
+                    '#microsoft.graph.agentIdentity' { }
+                    '#microsoft.graph.agentIdentityBlueprintPrincipal' { }
                     default { throw "The principal type of an assignment of role $RoleId could not be read." }
                 }
             }

@@ -9,7 +9,7 @@ Counts the people who hold the Global Administrator role: permanent, active time
 
 **Needs:** Graph directory role definitions, active and eligible role schedule instances, and `groups/{id}/transitiveMembers` for role-assignable groups (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it). In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
 
-**Not proven:** Eligible group membership through PIM for Groups is not expanded; only current members of an assigned group are counted. Whether a user is a person or a shared account is not checked, and service principals are not counted.
+**Not proven:** Eligible group membership through PIM for Groups is not expanded; only current members of an assigned group are counted. Whether a user is a person or a shared account is not checked, and service principals are not counted. Agents are not looked for: Microsoft does not allow the Global Administrator role for them (Learn, Authorization in Microsoft Entra Agent ID).
 
 <!--- Results --->
 %TestResult%

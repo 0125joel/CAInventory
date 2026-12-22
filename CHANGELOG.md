@@ -6,7 +6,12 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ### Fixed
 
-- Checks and report pages that need to know who holds a directory role read the plain role assignments in a tenant without Entra ID P2 or Governance. They asked the PIM schedules, which need one of those licenses. When the licenses cannot be read, the PIM schedules are still used. No new permissions.
+- Checks and report pages that need to know who holds a directory role read the plain role assignments in a tenant without Entra ID P2 or Governance. They asked the PIM schedules, which need one of those licenses. Roles given to groups of a partner tenant (GDAP) are left out, as they are with PIM: those groups do not exist in your tenant. When the licenses cannot be read, the PIM schedules are still used. No new permissions.
+- An agent identity that holds a directory role no longer stops the checks that count the active holders of that role. It is left out, like any other application. `Identity-05` does the same for an agent identity with the Directory Synchronization Accounts role.
+
+### Changed
+
+- `Auth-12` gives Investigate when the user account of an agent holds a directory role and no other administrator has a proven gap. The result names the account and the role. `Auth-11`, `Auth-13` and the Registration & methods page leave such an account out, because it cannot register a method. Before, one such account stopped all of them.
 
 ## 0.3.5
 

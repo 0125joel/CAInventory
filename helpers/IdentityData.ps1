@@ -83,6 +83,27 @@ function Test-CAInvPimAvailable {
     [bool]($license.EntraIdP2 -or $license.EntraIdGovernance)
 }
 
+function Read-CAInvPlainRoleAssignment {
+    <#
+    .SYNOPSIS
+    The role assignments of a tenant without PIM, without those of principals from another tenant.
+    .DESCRIPTION
+    roleAssignments also returns roles given to groups of a partner tenant, which the PIM schedules leave out. Those
+    groups do not exist in this tenant, so their members cannot be read here. principalOrganizationId is the home
+    tenant of the principal; an assignment without it is kept.
+    #>
+    [CmdletBinding()]
+    param()
+    Write-CAInvTrace 'helper Read-CAInvPlainRoleAssignment'
+    $tenantId = [string](Get-CAInvProperty -InputObject (Get-MgContext) -Path 'TenantId' -Default '')
+    foreach ($assignment in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignments?$expand=principal' -ApiVersion v1.0)) {
+        if (-not $assignment) { continue }
+        $homeTenant = [string](Get-CAInvProperty -InputObject $assignment -Path 'principalOrganizationId' -Default '')
+        if ($tenantId -and $homeTenant -and $homeTenant -ne $tenantId) { continue }
+        $assignment
+    }
+}
+
 function Read-CAInvIdentityRole {
     [CmdletBinding()]
     param(
@@ -111,7 +132,7 @@ function Read-CAInvIdentityRole {
     $failed = [System.Collections.Generic.List[string]]::new()
     foreach ($source in $sources) {
         try {
-            foreach ($instance in @(Read-CAInvGraph -Uri $source.Uri -ApiVersion v1.0)) {
+            foreach ($instance in @(if ($plain) { Read-CAInvPlainRoleAssignment } else { Read-CAInvGraph -Uri $source.Uri -ApiVersion v1.0 })) {
                 $instances.Add([pscustomobject]@{
                     principal = $instance.principal
                     principalId = $instance.principalId

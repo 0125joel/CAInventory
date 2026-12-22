@@ -5,7 +5,10 @@ function Read-CAInvRegistrationReadiness {
         # from another organization that has no registration row (NoRegistrationRow = $true): the account type proves the gap.
         [switch] $IncludeGuestAdmin,
         # Package 5: receives the ids of role-holding users that have no row in the registration report and no proven gap.
-        [ref] $MissingAdmin
+        [ref] $MissingAdmin,
+        # Receives the user accounts of agents that hold a role (Id, Name, Role). They are left out of the list: Learn says such
+        # an account cannot have a password or passkey, so registration says nothing about it.
+        [ref] $AgentUser
     )
     Write-CAInvTrace 'helper Read-CAInvRegistrationReadiness'
     $details = @(Read-CAInvGraph 'reports/authenticationMethods/userRegistrationDetails')
@@ -15,7 +18,7 @@ function Read-CAInvRegistrationReadiness {
     $nonUserTypes = @('#microsoft.graph.servicePrincipal', '#microsoft.graph.agentIdentity',
         '#microsoft.graph.agentIdentityBlueprintPrincipal')
     if (@($roles | Where-Object {
-        -not $_.principalId -or $_.principalType -notin (@('#microsoft.graph.user', '#microsoft.graph.group') + $nonUserTypes)
+        -not $_.principalId -or $_.principalType -notin (@('#microsoft.graph.user', '#microsoft.graph.group', '#microsoft.graph.agentUser') + $nonUserTypes)
     }).Count -gt 0) {
         throw 'Role assignments contain unresolved or unrecognized principal types; administrator classification is incomplete.'
     }
@@ -41,6 +44,15 @@ function Read-CAInvRegistrationReadiness {
             }
         }
         $roles = @(@($roles | Where-Object { $_.principalType -ne '#microsoft.graph.group' }) + @($expanded))
+    }
+    $agentRoles = @($roles | Where-Object { $_.principalType -eq '#microsoft.graph.agentUser' })
+    $agentIds = @($agentRoles | ForEach-Object { [string]$_.principalId } | Sort-Object -Unique)
+    $roles = @($roles | Where-Object { $_.principalType -ne '#microsoft.graph.agentUser' })
+    if ($null -ne $AgentUser) {
+        $AgentUser.Value = @($agentRoles | Group-Object principalId | ForEach-Object {
+            [pscustomobject]@{ Id = [string]$_.Name; Name = $(if ($_.Group[0].principalName) { [string]$_.Group[0].principalName } else { [string]$_.Name })
+                Role = @($_.Group.roleName | Sort-Object -Unique) -join ', ' }
+        })
     }
     $sync = @($roles | Where-Object {
         $_.roleTemplate -eq 'd29b2b05-8046-44ba-8758-1e26182fcf32' -or
@@ -112,7 +124,7 @@ function Read-CAInvRegistrationReadiness {
             $isGuest = $true
         }
         if (-not $id) { throw 'A registration report row has no user ID.' }
-        if ($id -in $sync) { continue }
+        if ($id -in $sync -or $id -in $agentIds) { continue }
         $methodsKnown = if ($detail -is [System.Collections.IDictionary]) {
             $detail.Contains('methodsRegistered') -and $null -ne $detail['methodsRegistered']
         }

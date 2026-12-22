@@ -5,7 +5,7 @@ Checks per user the strongest registered method against a floor (config/method-s
 - **Failed:** One or more users are below the configured method minimum. The result lists each user with their registered methods.
 - **Skipped:** No report rows remain after guest and synchronization-account filtering. Also when data could not be read (or the strength map has no methods). Also when users have only methods that the strength map does not recognize, and nobody is proven to be below the minimum.
 
-**Needs:** Graph `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups, `users`; the `method-strength-map` config file; optional setting `CAInventory.TenantId`. In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
+**Needs:** Graph `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups, `users`; the `method-strength-map` config file; optional setting `CAInventory.TenantId`. In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules. The user account of an agent (`agentUser`) that holds a directory role is left out, because it cannot register a method; `Auth-12` names it.
 
 **Not proven:** Report latency applies, and the method minimum is the one in config/method-strength-map.json.
 
