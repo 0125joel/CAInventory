@@ -71,24 +71,19 @@ function Get-CAInvPolicyExcludedId {
     [pscustomobject]@{ Ids = $ids; Unread = $unread }
 }
 
-function Get-CAInvRoleHolderIds {
+function Read-CAInvRoleInstance {
     <#
     .SYNOPSIS
-    Ids of the users that actively hold a directory role at tenant scope, with group principals expanded to their
-    transitive members.
+    All active role assignments of the tenant, on every scope, grouped by role, read once per run.
     .DESCRIPTION
-    Conditional Access targets users actively assigned a role (Microsoft Learn), so eligible assignments that are
-    not activated, administrative-unit scoped assignments and service principals are left out. Reads
-    roleManagement/directory/roleAssignmentScheduleInstances, or roleAssignments in a tenant without PIM (no Entra ID P2
-    or Governance), once per run (all active assignments, grouped by role,
-    run store RoleHolders key __instances) instead of once per role; a failed read is kept for the run as well and
-    throws on every call. Group members come from Get-CAInvGroupMemberSet, so a group is read once per run whatever
-    reads it.
+    Reads roleManagement/directory/roleAssignmentScheduleInstances, or roleAssignments in a tenant without PIM, and keeps
+    them in the run store RoleHolders, key __instances. A failed read is kept for the run as well.
+    .OUTPUTS
+    A hashtable with ByRole (role definition id -> list of assignments with their principal) and Error (text or '').
     #>
     [CmdletBinding()]
-    [OutputType([string[]])]
-    param([Parameter(Mandatory)] [string] $RoleId)
-    Write-CAInvTrace 'helper Get-CAInvRoleHolderIds'
+    param()
+    Write-CAInvTrace 'helper Read-CAInvRoleInstance'
     $store = Get-CAInvRunStore -Name RoleHolders
     if (-not $store.ContainsKey('__instances')) {
         try {
@@ -108,24 +103,61 @@ function Get-CAInvRoleHolderIds {
             $store['__instances'] = @{ ByRole = @{}; Error = [string]$_.Exception.Message }
         }
     }
+    $store['__instances']
+}
+
+function Get-CAInvRoleInstanceMember {
+    <#
+    .SYNOPSIS
+    The user ids behind one role assignment: the user, or the transitive members of the group.
+    .DESCRIPTION
+    Service principals and agent principals give nothing. Throws when the group cannot be read or the type of the
+    principal is unknown. -RoleId is only named in that error.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)] [object] $Instance, [Parameter(Mandatory)] [string] $RoleId)
+    $principalId = [string](Get-CAInvProperty -InputObject $Instance -Path 'principalId' -Default '')
+    switch ([string](Get-CAInvProperty -InputObject $Instance -Path 'principal.@odata.type' -Default '')) {
+        '#microsoft.graph.user' { $principalId }
+        '#microsoft.graph.group' { foreach ($member in @((Get-CAInvGroupMemberSet -GroupId $principalId).Ids)) { [string]$member } }
+        '#microsoft.graph.servicePrincipal' { }
+        # The PIM schedules return an agent identity with its own type; roleAssignments returns it as a service principal.
+        '#microsoft.graph.agentIdentity' { }
+        '#microsoft.graph.agentIdentityBlueprintPrincipal' { }
+        # Learn: policies for users do not apply to the user account of an agent.
+        '#microsoft.graph.agentUser' { }
+        default { throw "The principal type of an assignment of role $RoleId could not be read." }
+    }
+}
+
+function Get-CAInvRoleHolderIds {
+    <#
+    .SYNOPSIS
+    Ids of the users that actively hold a directory role at tenant scope, with group principals expanded to their
+    transitive members.
+    .DESCRIPTION
+    Conditional Access targets users actively assigned a role (Microsoft Learn), so eligible assignments that are
+    not activated, administrative-unit scoped assignments and service principals are left out. Reads
+    roleManagement/directory/roleAssignmentScheduleInstances, or roleAssignments in a tenant without PIM (no Entra ID P2
+    or Governance), once per run (all active assignments, grouped by role,
+    run store RoleHolders key __instances) instead of once per role; a failed read is kept for the run as well and
+    throws on every call. Group members come from Get-CAInvGroupMemberSet, so a group is read once per run whatever
+    reads it.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)] [string] $RoleId)
+    Write-CAInvTrace 'helper Get-CAInvRoleHolderIds'
+    $store = Get-CAInvRunStore -Name RoleHolders
+    $all = Read-CAInvRoleInstance
     if (-not $store.ContainsKey($RoleId)) {
         try {
-            if ($store['__instances'].Error) { throw $store['__instances'].Error }
+            if ($all.Error) { throw $all.Error }
             $ids = [System.Collections.Generic.List[string]]::new()
-            foreach ($instance in @($store['__instances'].ByRole[$RoleId])) {
+            foreach ($instance in @($all.ByRole[$RoleId])) {
                 if (-not $instance -or [string](Get-CAInvProperty -InputObject $instance -Path 'directoryScopeId' -Default '') -ne '/') { continue }
-                $principalId = [string](Get-CAInvProperty -InputObject $instance -Path 'principalId' -Default '')
-                switch ([string](Get-CAInvProperty -InputObject $instance -Path 'principal.@odata.type' -Default '')) {
-                    '#microsoft.graph.user' { $ids.Add($principalId) }
-                    '#microsoft.graph.group' { foreach ($member in @((Get-CAInvGroupMemberSet -GroupId $principalId).Ids)) { $ids.Add([string]$member) } }
-                    '#microsoft.graph.servicePrincipal' { }
-                    # The PIM schedules return an agent identity with its own type; roleAssignments returns it as a service principal.
-                    '#microsoft.graph.agentIdentity' { }
-                    '#microsoft.graph.agentIdentityBlueprintPrincipal' { }
-                    # Learn: policies for users do not apply to the user account of an agent.
-                    '#microsoft.graph.agentUser' { }
-                    default { throw "The principal type of an assignment of role $RoleId could not be read." }
-                }
+                foreach ($id in @(Get-CAInvRoleInstanceMember -Instance $instance -RoleId $RoleId)) { $ids.Add([string]$id) }
             }
             $store[$RoleId] = @{ Ids = @($ids | Where-Object { $_ } | Select-Object -Unique); Error = '' }
         }

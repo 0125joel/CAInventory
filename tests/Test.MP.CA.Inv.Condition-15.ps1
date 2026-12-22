@@ -6,17 +6,6 @@ function Test-MpCAInvCondition15 {
     try {
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
 
-        # Sign-in frequency in hours; 0 for every time, $null when there is none or it cannot be read.
-        function Get-FrequencyHour($Policy) {
-            if (-not (Get-CAInvProperty $Policy 'sessionControls.signInFrequency.isEnabled' $false)) { return $null }
-            if ([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.frequencyInterval' '') -eq 'everyTime') { return 0 }
-            $number = 0.0
-            if (-not [double]::TryParse([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.value' ''), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) { return $null }
-            switch ([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.type' '')) {
-                'hours' { $number }
-                'days' { $number * 24 }
-            }
-        }
         function Test-BrowserClient($Policy) {
             $types = @(Get-CAInvProperty $Policy 'conditions.clientAppTypes' @() | Where-Object { $_ })
             $types.Count -eq 0 -or $types -contains 'all' -or $types -contains 'browser'
@@ -42,7 +31,7 @@ function Test-MpCAInvCondition15 {
                 $reach = (Get-CAInvUnmanagedDeviceReach -Policy $policy).Reach
                 $reason = if (Test-CAInvPolicyBlocks $policy) { 'No, the policy blocks' }
                 elseif (-not (Test-CAInvPolicyIncludesApplication -Policy $policy -Application 'All')) { 'No, not all resources' }
-                elseif ($definition.Path -eq 'signInFrequency' -and ($null -eq (Get-FrequencyHour $policy) -or (Get-FrequencyHour $policy) -gt 168)) { 'No, not 7 days or less' }
+                elseif ($definition.Path -eq 'signInFrequency' -and ($null -eq (Get-CAInvSignInFrequencyHour -Policy $policy) -or (Get-CAInvSignInFrequencyHour -Policy $policy) -gt 168)) { 'No, not 7 days or less' }
                 elseif ($definition.Path -eq 'persistentBrowser' -and [string](Get-CAInvProperty $policy 'sessionControls.persistentBrowser.mode' '') -ne 'never') { 'No, not never persistent' }
                 elseif ($definition.Path -eq 'persistentBrowser' -and -not (Test-BrowserClient $policy)) { 'No, not for the browser' }
                 elseif ($reach -eq 'None') { 'No, the device filter does not apply to unregistered devices' }
@@ -153,7 +142,7 @@ function Test-MpCAInvCondition15 {
 
         $longText = ''
         if ($verdict -in 'Passed', 'Failed') {
-            $long = @(@($controls[0].Own.Proven) + @($controls[0].Own.Unclear) + @($controls[0].Together) | Where-Object { (Get-FrequencyHour $_) -gt 1 })
+            $long = @(@($controls[0].Own.Proven) + @($controls[0].Own.Unclear) + @($controls[0].Together) | Where-Object { (Get-CAInvSignInFrequencyHour -Policy $_) -gt 1 })
             if ($long.Count -gt 0) { $longText = " The Microsoft template uses a sign-in frequency of 1 hour; $(Format-CAInvCount $long.Count 'counted policy' 'counted policies') $(if ($long.Count -eq 1) { 'allows' } else { 'allow' }) longer." }
         }
         $offText = if ($keptOutOff.Count -gt 0 -and $verdict -ne 'Passed') { " $(Format-CAInvCount $keptOutOff.Count 'policy' 'policies') would keep unmanaged devices out but $(if ($keptOutOff.Count -eq 1) { 'is' } else { 'are' }) report-only or off, so not counted." } else { '' }

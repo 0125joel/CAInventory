@@ -266,6 +266,8 @@ function Get-CAInvUserCoverage {
     adds a Roles column. -GuestTypeColumn adds a first column with the guest type of each user.
     -Slices (Get-CAInvPlatformSlice) are policies that each apply to some device platforms: a user is also covered when
     every slice has a policy that covers the user.
+    -IgnoreRoleId are roles that include and exclude nobody in these policies. Learn: Conditional Access policies are not
+    enforced for administrative-unit scoped or custom roles.
     .OUTPUTS
     Verdict (Passed, Failed or Skipped), Total, Covered, Rows (uncovered, unknown, allowed users and deleted groups),
     Evidence, Summary (for Failed and Skipped), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
@@ -279,7 +281,8 @@ function Get-CAInvUserCoverage {
         [string[]] $Allow = @(),
         [hashtable] $Roles = @{},
         [switch] $GuestTypeColumn,
-        [AllowEmptyCollection()] [AllowNull()] [object[]] $Slices
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Slices,
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @()
     )
     Write-CAInvTrace 'helper Get-CAInvUserCoverage'
     $Policies = @($Policies | Where-Object { $_ })
@@ -287,6 +290,7 @@ function Get-CAInvUserCoverage {
     $Narrowed = @($Narrowed | Where-Object { $_ })
     $groups = @{}
     $roleSets = @{}
+    foreach ($roleId in @($IgnoreRoleId | Where-Object { $_ })) { $roleSets[$roleId] = @{ Set = [System.Collections.Generic.HashSet[string]]::new(); Error = '' } }
     $scopes = @(foreach ($policy in $Policies) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roleSets })
     # One scope per policy, also when it is in more than one slice.
     $sliceScopes = [System.Collections.Generic.Dictionary[string, object]]::new()

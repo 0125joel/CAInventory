@@ -51,6 +51,24 @@ function Test-CAInvPolicyBlocks {
     return @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @()) -contains 'block'
 }
 
+function Get-CAInvSignInFrequencyHour {
+    <#
+    .SYNOPSIS
+    The sign-in frequency of a policy in hours: 0 for every time, $null when there is none, it is off or it cannot be read.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()] [object] $Policy)
+    if (-not (Get-CAInvProperty $Policy 'sessionControls.signInFrequency.isEnabled' $false)) { return $null }
+    if ([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.frequencyInterval' '') -eq 'everyTime') { return 0 }
+    $number = 0.0
+    if (-not [double]::TryParse([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.value' ''), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) { return $null }
+    switch ([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.type' '')) {
+        'hours' { return $number }
+        'days' { return $number * 24 }
+    }
+    $null
+}
+
 function Test-CAInvPolicyModernClients {
     <#
     .SYNOPSIS

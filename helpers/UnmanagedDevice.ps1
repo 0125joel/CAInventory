@@ -174,6 +174,25 @@ function Test-CAInvPolicyFiltersAppsOut {
     [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.applicationFilter.mode' -Default '') -eq 'exclude'
 }
 
+function ConvertTo-CAInvPlatformMap {
+    # Platform -> the policies that apply to it (may be empty), for every platform Graph knows, each other value a policy
+    # names and a platform Microsoft Entra does not recognize.
+    [CmdletBinding()]
+    param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
+    $sets = @(foreach ($policy in @($Policies | Where-Object { $_ })) {
+            $include = @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.includePlatforms' -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
+            $exclude = @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.excludePlatforms' -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
+            [pscustomobject]@{ Policy = $policy; All = $include.Count -eq 0 -or $include -contains 'all'; Include = $include; Exclude = $exclude }
+        })
+    $platforms = @(@('android', 'iOS', 'windows', 'windowsPhone', 'macOS', 'linux', 'not recognized') + @($sets.Include) + @($sets.Exclude) |
+            Where-Object { $_ -and $_ -notin 'all', 'none' } | Sort-Object -Unique)
+    $map = [ordered]@{}
+    foreach ($platform in $platforms) {
+        $map[$platform] = @($sets | Where-Object { ($_.All -or $_.Include -contains $platform) -and $_.Exclude -notcontains $platform -and $_.Exclude -notcontains 'all' } | ForEach-Object Policy)
+    }
+    $map
+}
+
 function Get-CAInvPlatformSlice {
     <#
     .SYNOPSIS
@@ -189,20 +208,71 @@ function Get-CAInvPlatformSlice {
     [CmdletBinding()]
     param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
     Write-CAInvTrace 'helper Get-CAInvPlatformSlice'
-    $sets = @(foreach ($policy in @($Policies | Where-Object { $_ })) {
-            $include = @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.includePlatforms' -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
-            $exclude = @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.excludePlatforms' -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
-            [pscustomobject]@{ Policy = $policy; All = $include.Count -eq 0 -or $include -contains 'all'; Include = $include; Exclude = $exclude }
-        })
-    if ($sets.Count -eq 0) { return }
-    $platforms = @(@('android', 'iOS', 'windows', 'windowsPhone', 'macOS', 'linux', 'not recognized') + @($sets.Include) + @($sets.Exclude) |
-            Where-Object { $_ -and $_ -notin 'all', 'none' } | Sort-Object -Unique)
-    $slices = @(foreach ($platform in $platforms) {
-            $hits = @($sets | Where-Object { ($_.All -or $_.Include -contains $platform) -and $_.Exclude -notcontains $platform -and $_.Exclude -notcontains 'all' } | ForEach-Object Policy)
-            if ($hits.Count -eq 0) { return }
-            [pscustomobject]@{ Platform = $platform; Policies = $hits }
+    $map = ConvertTo-CAInvPlatformMap -Policies $Policies
+    $slices = @(foreach ($platform in $map.Keys) {
+            if ($map[$platform].Count -eq 0) { return }
+            [pscustomobject]@{ Platform = $platform; Policies = $map[$platform] }
         })
     $slices
+}
+
+function Get-CAInvPolicySlice {
+    <#
+    .SYNOPSIS
+    Per combination of platform and resource the policies that apply to it, when together they leave none out.
+    .DESCRIPTION
+    The general form of Get-CAInvPlatformSlice. The caller passes only policies that nothing but these dimensions limits.
+    -Platform: the platforms of Get-CAInvPlatformSlice. -Application: 'all other resources' (a policy applies when it
+    includes All), each resource that one of the policies excludes, except -IgnoreApplication, and, when a policy has an
+    application filter that excludes apps, 'apps matched by an application filter' (a policy applies when it includes All
+    and has no such filter). Without a switch that dimension is not looked at. Slices with the same policies come once.
+    -Missing receives the labels of the slices without a policy.
+    .OUTPUTS
+    Platform (a label such as 'windows, all other resources') and Policies per slice, for Get-CAInvUserCoverage -Slices.
+    Nothing when a slice has no policy.
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
+        [switch] $Platform,
+        [switch] $Application,
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreApplication = @(),
+        [ref] $Missing
+    )
+    Write-CAInvTrace 'helper Get-CAInvPolicySlice'
+    $Policies = @($Policies | Where-Object { $_ })
+    $platforms = if ($Platform) { ConvertTo-CAInvPlatformMap -Policies $Policies } else { [ordered]@{ '' = $Policies } }
+    $resources = [ordered]@{}
+    if ($Application) {
+        $all = @($Policies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' })
+        $resources['all other resources'] = $all
+        $excluded = @($Policies | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } |
+                Where-Object { $_ -and $_ -notin $IgnoreApplication } | Sort-Object -Unique)
+        foreach ($app in $excluded) {
+            # A filter that excludes apps can leave this one out too, which the policy does not show.
+            $resources[[string]$app] = @($Policies | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app) -and -not (Test-CAInvPolicyFiltersAppsOut $_) })
+        }
+        if (@($Policies | Where-Object { Test-CAInvPolicyFiltersAppsOut $_ }).Count -gt 0) {
+            $resources['apps matched by an application filter'] = @($all | Where-Object { -not (Test-CAInvPolicyFiltersAppsOut $_) })
+        }
+    }
+    else { $resources[''] = $Policies }
+
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    $open = [System.Collections.Generic.List[string]]::new()
+    $slices = [System.Collections.Generic.List[object]]::new()
+    foreach ($os in $platforms.Keys) {
+        foreach ($resource in $resources.Keys) {
+            $label = @($os, $resource | Where-Object { $_ }) -join ', '
+            if (-not $label) { $label = 'all sign-ins' }
+            $inResource = @($resources[$resource])
+            $hits = @($platforms[$os] | Where-Object { $inResource -contains $_ })
+            if ($hits.Count -eq 0) { $open.Add($label); continue }
+            if ($seen.Add(@($hits | ForEach-Object { [string]$_.id }) -join ',')) { $slices.Add([pscustomobject]@{ Platform = $label; Policies = $hits }) }
+        }
+    }
+    if ($Missing) { $Missing.Value = @($open) }
+    if ($open.Count -eq 0) { $slices }
 }
 
 function Get-CAInvUnmanagedAccessPolicy {
@@ -268,4 +338,22 @@ function Get-CAInvSignInFact {
         Write-CAInvTrace "sign-in fact not read error=$($_.Exception.Message)"
         [pscustomobject]@{ Read = $false; Rows = @(); Days = $days; Reason = [string]$_.Exception.Message }
     }
+}
+
+function Get-CAInvSessionControlFact {
+    <#
+    .SYNOPSIS
+    One sentence on how often Defender for Cloud Apps session controls acted, or '' when nothing was read or acted.
+    .DESCRIPTION
+    An extra fact from CloudAppEvents through Get-CAInvSignInFact. It never decides a verdict.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    Write-CAInvTrace 'helper Get-CAInvSessionControlFact'
+    $fact = Get-CAInvSignInFact -Query 'CloudAppEvents | where TimeGenerated > ago({days}d) | where AuditSource has "session control" | summarize Events = count(), Apps = dcount(Application)'
+    if (-not $fact.Read -or $fact.Rows.Count -eq 0) { return '' }
+    $events = [int](Get-CAInvProperty $fact.Rows[0] 'Events' 0)
+    if ($events -le 0) { return '' }
+    " Session controls acted on $(Format-CAInvCount $events 'event') in $(Format-CAInvCount ([int](Get-CAInvProperty $fact.Rows[0] 'Apps' 0)) 'app') in the last $($fact.Days) days, which does not prove coverage."
 }
