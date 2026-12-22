@@ -17,12 +17,18 @@ function Test-MpCAInvEvidence10 {
         # Two proofs, each read on its own: a gap that one of them proves stays Failed when the other cannot be read.
         $unread = [System.Collections.Generic.List[string]]::new()
         $loss = $null
-        try { $loss = Read-CAInvIngestionLoss -Start $start -Now $now }
+        try {
+            $loss = Read-CAInvIngestionLoss -Start $start -Now $now
+            $kept = (Read-CAInvTableRetention -WorkspaceResourceId $window.Workspace -Table 'Operation').Retention
+            if ($kept -lt $days) { $unread.Add("The workspace keeps its own messages (table Operation) for $kept days, so a stop before that is not known.") }
+        }
         catch {
             if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw }
             $unread.Add("The messages of the workspace could not be read: $($_.Exception.Message)")
         }
+        $stops = @(if ($loss) { $loss.Stops })
         $silence = $null
+        if ('SignInLogs' -notin @($window.Categories)) { $unread.Add('The workspace does not receive the SignInLogs category (see MP.CA.Inv.Evidence-06).') }
         if ('NonInteractiveUserSignInLogs' -notin @($window.Categories)) {
             $unread.Add('The workspace does not receive the NonInteractiveUserSignInLogs category, the only sign-in log that is busy enough to show a silent period.')
         }
@@ -31,7 +37,7 @@ function Test-MpCAInvEvidence10 {
                 $retention = (Read-CAInvTableRetention -WorkspaceResourceId $window.Workspace -Table 'AADNonInteractiveUserSignInLogs').Retention
                 # Graph keeps 30 days with Entra ID P1 and 7 without. Unknown counts as 7.
                 $graphDays = try { if ((Get-CAInvLicense).EntraIdP1) { 30 } else { 7 } } catch { 7 }
-                $silence = Read-CAInvLogSilence -Days $days -Start $start -Now $now -Retention $retention -GraphDays $graphDays
+                $silence = Read-CAInvLogSilence -Days $days -Start $start -Now $now -Retention $retention -GraphDays $graphDays -Explained $stops
                 if ($null -eq $silence.JudgedFrom) { $unread.Add('The workspace holds no non-interactive sign-ins in this window, so a silent period cannot be recognized.') }
                 # The last two hours are never judged, so a log that is complete only since then shows nothing yet.
                 elseif ($silence.JudgedFrom -ge $now.UtcDateTime.AddHours(-2)) { $unread.Add('The log in the workspace has only just started, so a silent period cannot be recognized yet.') }
@@ -42,21 +48,18 @@ function Test-MpCAInvEvidence10 {
             }
         }
 
-        $stops = @(if ($loss) { $loss.Stops })
-        # A silent period that a reported stop explains is the same gap. The stop names the cause, so it is listed once.
-        $unexplained = { param($Period) @($stops | Where-Object { $_.From -lt $Period.To -and $_.To -gt $Period.From }).Count -eq 0 }
-        $silent = @(if ($silence) { $silence.Proven | Where-Object { & $unexplained $_ } })
-        $open = @(if ($silence) { $silence.Unknown | Where-Object { & $unexplained $_ } })
+        $silent = @(if ($silence) { $silence.Proven })
+        $open = @(if ($silence) { $silence.Unknown })
 
         $culture = [cultureinfo]::InvariantCulture
-        $time = { param($Value) ([datetime]$Value).ToString('yyyy-MM-dd HH:mm', $culture) }
+        function Format-Time($Value) { ([datetime]$Value).ToString('yyyy-MM-dd HH:mm', $culture) }
         $rows = @(
             foreach ($stop in $stops) {
-                $until = if ($stop.From -eq $stop.To) { '' } elseif ($stop.Resumed) { & $time $stop.To } else { "$(& $time $stop.To) at the latest" }
-                [pscustomobject]@{ 'From (UTC)' = & $time $stop.From; 'To (UTC)' = $until; Result = 'Gap'; Cause = $stop.Cause; Source = 'Reported by the workspace' }
+                $until = if ($stop.From -eq $stop.To) { '' } elseif ($stop.Resumed) { Format-Time $stop.To } else { "$(Format-Time $stop.To) at the latest" }
+                [pscustomobject]@{ 'From (UTC)' = Format-Time $stop.From; 'To (UTC)' = $until; Result = 'Gap'; Cause = $stop.Cause; Source = 'Reported by the workspace' }
             }
-            foreach ($period in $silent) { [pscustomobject]@{ 'From (UTC)' = & $time $period.From; 'To (UTC)' = & $time $period.To; Result = 'Gap'; Cause = 'Not reported'; Source = 'Graph has sign-ins, the workspace has none' } }
-            foreach ($period in $open) { [pscustomobject]@{ 'From (UTC)' = & $time $period.From; 'To (UTC)' = & $time $period.To; Result = 'Not known'; Cause = ''; Source = 'The workspace has no sign-ins, Graph could not confirm it' } }
+            foreach ($period in $silent) { [pscustomobject]@{ 'From (UTC)' = Format-Time $period.From; 'To (UTC)' = Format-Time $period.To; Result = 'Gap'; Cause = 'Not reported'; Source = 'Graph has sign-ins, the workspace has none' } }
+            foreach ($period in $open) { [pscustomobject]@{ 'From (UTC)' = Format-Time $period.From; 'To (UTC)' = Format-Time $period.To; Result = 'Not known'; Cause = ''; Source = 'The workspace has no sign-ins, Graph could not confirm it' } }
         ) | Sort-Object -Property 'From (UTC)'
 
         # Context only: the cap that is set now, and whether Microsoft Sentinel uses this workspace. It never decides.
@@ -83,8 +86,8 @@ function Test-MpCAInvEvidence10 {
             ) -join '; '
             $sentinel = ''
             try {
-                $null = Read-CAInvArm -Path "$($window.Workspace)/providers/Microsoft.SecurityInsights/onboardingStates" -ApiVersion '2024-03-01'
-                $sentinel = ' Microsoft Sentinel uses this workspace, so its rules missed the same data.'
+                $states = Read-CAInvArm -Path "$($window.Workspace)/providers/Microsoft.SecurityInsights/onboardingStates" -ApiVersion '2024-03-01'
+                if (@(Get-CAInvProperty $states 'value' @()).Count -gt 0) { $sentinel = ' Microsoft Sentinel uses this workspace, so its rules missed the same data.' }
             }
             catch { Write-CAInvTrace "sentinel not read error=$($_.Exception.Message)" }
             $rest = if ($unread.Count -gt 0) { " Not everything could be checked. $($unread -join ' ')" } else { '' }
@@ -96,8 +99,10 @@ function Test-MpCAInvEvidence10 {
         if ($open.Count -gt 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'A silent period could not be checked' -Summary "Workspace $name reported no stop, but it has $(Format-CAInvCount $open.Count 'silent period') that Graph could not confirm or rule out, for example because Graph no longer keeps those days.$context" -Table $rows -Evidence $open
         }
-        $judged = if ($silence.JudgedFrom -gt $start.UtcDateTime.AddHours(1)) { " Silent periods were checked from $(& $time $silence.JudgedFrom) UTC, when the workspace log was complete." } else { '' }
-        Complete-CAInvTest -Passed $true -Summary "Workspace $name shows no gap in the sign-in logs of the last $days days: it reported no stop, and there is no silent period in which Graph does hold sign-ins.$judged$context"
+        # The claim starts where the log is complete: before that nothing was judged.
+        $since = if ($silence.JudgedFrom -gt $start.UtcDateTime.AddHours(1)) { "since $(Format-Time $silence.JudgedFrom) UTC, the first moment its log is complete" } else { "in the last $days days" }
+        $assumed = if ($silence.Assumed -gt 0) { " Graph was asked about the 40 most notable quiet periods; $($silence.Assumed) smaller ones were taken as quiet too." } else { '' }
+        Complete-CAInvTest -Passed $true -Summary "Workspace $name shows no gap in the sign-in logs $($since): it reported no stop, and no silent period was found in which Graph does hold sign-ins.$assumed$context"
     }
     catch { Complete-CAInvTest -Investigate -Summary "Gaps in the sign-in logs could not be checked: $($_.Exception.Message)" }
 }

@@ -31,19 +31,21 @@ Operation
     $stops = [System.Collections.Generic.List[object]]::new()
     $warnings = [System.Collections.Generic.List[object]]::new()
     $open = $null
+    $last = $null
     foreach ($row in @(Read-CAInvLogAnalytics -Query $query)) {
         $when = ConvertTo-CAInvUtcDate (Get-CAInvProperty $row 'TimeGenerated')
         if ($null -eq $when) { throw 'Log Analytics returned an Operation row without a valid time.' }
         $detail = [string](Get-CAInvProperty $row 'Detail' '')
         $status = [string](Get-CAInvProperty $row 'OperationStatus' '')
         $isStatus = [string](Get-CAInvProperty $row 'OperationCategory' '') -eq 'Data Collection Status'
-        # A stop that lasts longer than a day was not ended by the daily reset that belongs to it: close it first.
-        if ($open -and $when -gt $open.From.AddHours(24)) { $open.To = $open.From.AddHours(24); $open = $null }
+        # The cap resets every day, so a stop ends at most 24 hours after its last message.
+        if ($open -and $when -gt $last.AddHours(24)) { $open.To = $last.AddHours(24); $open = $null }
         if ($detail -match 'OverQuota' -or ($isStatus -and $status -eq 'Warning')) {
             if (-not $open) {
                 $open = [pscustomobject]@{ From = $when; To = $null; Resumed = $false; Cause = 'Daily cap reached' }
                 $stops.Add($open)
             }
+            $last = $when
         }
         elseif ($isStatus -and $status -eq 'Succeeded') {
             if ($open) { $open.To = $when; $open.Resumed = $true; $open = $null }
@@ -55,7 +57,7 @@ Operation
             else { $warnings.Add([pscustomobject]@{ At = $when; Detail = $detail }) }
         }
     }
-    if ($open) { $open.To = $open.From.AddHours(24) }
+    if ($open) { $open.To = $last.AddHours(24) }
     foreach ($stop in $stops) { if ($stop.To -gt $Now.UtcDateTime) { $stop.To = $Now.UtcDateTime } }
     [pscustomobject]@{
         # Before the window only a stop that is known to run into it counts.
@@ -70,8 +72,14 @@ function Read-CAInvLogSilence {
     The silent periods of the non-interactive sign-in log in the workspace, each held against Graph.
     .DESCRIPTION
     Returns JudgedFrom (UTC, or $null when the workspace holds no non-interactive sign-in), Proven (silent periods in
-    which Graph does hold a sign-in) and Unknown (silent periods Graph could not confirm or deny). Both hold From and
-    To in UTC, without a margin. A silent period in which Graph is silent too is a quiet period and is left out.
+    which Graph does hold a sign-in), Unknown (silent periods Graph could not confirm or deny) and Assumed. Proven and
+    Unknown hold From and To in UTC, without a margin. A silent period in which Graph is silent too is a quiet period
+    and is left out. Graph is asked about at most 40 periods; Assumed counts the smaller ones that were taken as quiet
+    because Graph confirmed a longer one with more expected sign-ins (Get-CAInvQuietRun). That is only done for days
+    Graph still keeps: an older silent period is always Unknown.
+
+    -Explained holds the reported stops (From, To): that time, with half an hour before and three hours after it, is
+    not judged again.
 
     The rule for a silent period is the one of the Policy impact page (Get-CAInvGapFromRun). The time before the export
     started and its first day are not judged, and neither are the last two hours, because ingestion runs behind.
@@ -84,7 +92,8 @@ function Read-CAInvLogSilence {
         [Parameter(Mandatory)] [datetimeoffset] $Now,
         # Days the non-interactive table keeps, and days Graph keeps.
         [int] $Retention = 0,
-        [ValidateRange(1, 30)] [int] $GraphDays = 7
+        [ValidateRange(1, 30)] [int] $GraphDays = 7,
+        [AllowNull()] [AllowEmptyCollection()] [object[]] $Explained
     )
     Write-CAInvTrace 'helper Read-CAInvLogSilence'
     $from = $Start.UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)
@@ -106,7 +115,7 @@ AADNonInteractiveUserSignInLogs
         $index = [int][Math]::Floor(($bin - $Start.UtcDateTime).TotalMinutes / 5)
         $bins[$index] = $count + [long]$bins[$index]
     }
-    if ($null -eq $first) { return [pscustomobject]@{ JudgedFrom = $null; Proven = @(); Unknown = @() } }
+    if ($null -eq $first) { return [pscustomobject]@{ JudgedFrom = $null; Proven = @(); Unknown = @(); Assumed = 0 } }
 
     $tail = $Days * 288 - 24
     $complete = Get-CAInvExportStart -FirstRecord $first -WindowStart $Start.UtcDateTime -Days $Days -Retention $Retention
@@ -114,35 +123,60 @@ AADNonInteractiveUserSignInLogs
     $origin = [Math]::Max(0, [int][Math]::Ceiling(($judged - $Start.UtcDateTime).TotalMinutes / 5))
     $proven = [System.Collections.Generic.List[object]]::new()
     $unknown = [System.Collections.Generic.List[object]]::new()
+    $assumed = 0
     if ($origin -lt $tail) {
+        # Bins that a reported stop explains, with the margins of Get-CAInvImpactGap. A message without a duration
+        # explains nothing.
+        $skip = [System.Collections.Generic.HashSet[int]]::new()
+        foreach ($stop in @($Explained | Where-Object { $_ -and $_.To -gt $_.From })) {
+            $stopFrom = [Math]::Max($origin, [int][Math]::Floor(($stop.From - $Start.UtcDateTime).TotalMinutes / 5) - 6)
+            $stopTo = [Math]::Min($tail, [int][Math]::Ceiling(($stop.To - $Start.UtcDateTime).TotalMinutes / 5) + 36)
+            for ($bin = $stopFrom; $bin -lt $stopTo; $bin++) { [void]$skip.Add($bin) }
+        }
+        # The first bin Graph can still answer for (Get-CAInvQuietRun keeps the same day of margin). A run is cut there,
+        # so an export that stopped long ago is still held against the days Graph does keep.
+        $edge = [int][Math]::Ceiling(($Now.AddDays(1 - $GraphDays) - $Start).TotalMinutes / 5)
         $runs = [System.Collections.Generic.List[object]]::new()
+        $run = $null
         for ($bin = $origin; $bin -lt $tail; $bin++) {
-            if ([long]$bins[$bin] -ne 0) { continue }
-            $runStart = $bin
-            while ($bin -lt $tail -and [long]$bins[$bin] -eq 0) { $bin++ }
-            $runs.Add([pscustomobject]@{ From = $runStart; To = $bin })
+            if ([long]$bins[$bin] -ne 0 -or $skip.Contains($bin)) { $run = $null; continue }
+            if ($run -and $bin -ne $edge) { $run.To = $bin + 1; continue }
+            $run = [pscustomobject]@{ From = $bin; To = $bin + 1 }
+            $runs.Add($run)
         }
         $rule = @{ Bins = $bins; BinCount = $tail; ActiveHours = @{}; FirstBin = $origin }
-        $found = @(Get-CAInvGapFromRun -Run $runs.ToArray() @rule)
+        $asked = @(foreach ($gap in @(Get-CAInvGapFromRun -Run $runs.ToArray() @rule)) {
+                foreach ($part in $gap.Parts) { [pscustomobject]@{ From = $part.From; To = $part.To; Expected = $gap.Average * ($part.To - $part.From) } }
+            })
+        $recent = @($asked | Where-Object From -GE $edge)
         $confirmed = [System.Collections.Generic.List[int]]::new()
-        if ($found.Count -gt 0) {
-            $asked = @(foreach ($gap in $found) { foreach ($part in $gap.Parts) { [pscustomobject]@{ From = $part.From; To = $part.To; Expected = $gap.Average * ($part.To - $part.From) } } })
-            $quiet = @(Get-CAInvQuietRun -Run $asked -Start $Start -Now $Now -GraphDays $GraphDays -Confirmed $confirmed)
-            if ($quiet.Count -gt 0) { $found = @(Get-CAInvGapFromRun -Run @($runs | Where-Object { $_.From -notin $quiet }) @rule) }
+        $quiet = @(if ($recent.Count -gt 0) { Get-CAInvQuietRun -Run $recent -Start $Start -Now $Now -GraphDays $GraphDays -Confirmed $confirmed })
+        $assumed = [Math]::Max(0, $quiet.Count - 40)
+
+        # A period with a sign-in in Graph is a gap, whatever its size. Periods with at most two busy bins between them are one.
+        $period = $null
+        foreach ($part in @($asked | Where-Object { $_.From -in $confirmed } | Sort-Object -Property From)) {
+            $partFrom = $Start.UtcDateTime.AddMinutes(5 * $part.From)
+            $partTo = $Start.UtcDateTime.AddMinutes(5 * $part.To)
+            if ($period -and $partFrom -le $period.To.AddMinutes(10)) { $period.To = $partTo; continue }
+            $period = [pscustomobject]@{ From = $partFrom; To = $partTo }
+            $proven.Add($period)
         }
-        foreach ($gap in $found) {
-            $seen = @($gap.Parts | Where-Object { $_.From -in $confirmed })
-            $parts = if ($seen.Count -gt 0) { $seen } else { @($gap.Parts) }
-            $period = [pscustomobject]@{
-                From = $Start.UtcDateTime.AddMinutes(5 * ($parts | Measure-Object -Property From -Minimum).Minimum)
-                To   = $Start.UtcDateTime.AddMinutes(5 * ($parts | Measure-Object -Property To -Maximum).Maximum)
+        # What nobody could answer has to meet the rule on its own: a few quiet minutes are no finding.
+        $left = @($asked | Where-Object { $_.From -notin $confirmed -and $_.From -notin $quiet })
+        if ($left.Count -gt 0) {
+            foreach ($gap in @(Get-CAInvGapFromRun -Run $left @rule)) {
+                $unknown.Add([pscustomobject]@{
+                        From = $Start.UtcDateTime.AddMinutes(5 * ($gap.Parts | Measure-Object -Property From -Minimum).Minimum)
+                        To   = $Start.UtcDateTime.AddMinutes(5 * ($gap.Parts | Measure-Object -Property To -Maximum).Maximum)
+                    })
             }
-            if ($seen.Count -gt 0) { $proven.Add($period) } else { $unknown.Add($period) }
         }
     }
     [pscustomobject]@{
         JudgedFrom = $Start.UtcDateTime.AddMinutes(5 * $origin)
         Proven     = [object[]]@($proven)
         Unknown    = [object[]]@($unknown)
+        Assumed    = $assumed
     }
 }
