@@ -586,7 +586,7 @@
       "domain": "6.27",
       "category": "Conditional Access",
       "title": "Authentication flows",
-      "description": "Checks whether an enabled CA policy blocks device code flow for all users on all resources. Device code flow is used in phishing attacks, and Microsoft recommends blocking it wherever possible. Authentication transfer is reported as information only.",
+      "description": "Checks whether an enabled CA policy blocks device code flow for all users on all resources. Device code flow is used in phishing attacks, and Microsoft recommends blocking it wherever possible. Authentication transfer is checked by Condition-13.",
       "reliability": "high",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-authentication-flows"
@@ -688,6 +688,61 @@
       "reliability": "medium",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/global-secure-access/how-to-compliant-network"
+    },
+    {
+      "checkId": "Condition-13",
+      "layer": 3,
+      "domain": "6.27",
+      "category": "Conditional Access",
+      "title": "Authentication transfer blocked",
+      "description": "Checks whether enabled CA policies block authentication transfer on all resources for every enabled user. Authentication transfer moves a signed-in session from a PC to a mobile device; Microsoft Learn advises blocking it unless there is a documented business need (Zero Trust Assessment test 21828, CIS 5.2.2.17).",
+      "reliability": "high",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-authentication-transfer"
+    },
+    {
+      "checkId": "Condition-14",
+      "layer": 4,
+      "domain": "6.19",
+      "category": "Conditional Access",
+      "title": "MFA every time for Intune enrollment",
+      "description": "Checks whether every enabled user must complete MFA each time when enrolling a device in Intune, or is blocked from it: a policy on Microsoft Intune Enrollment or all resources with MFA and sign-in frequency every time (CIS 5.2.2.11). Skipped without an Intune license.",
+      "reliability": "high",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/intune/device-enrollment/configure-multifactor-authentication"
+    },
+    {
+      "checkId": "Condition-15",
+      "layer": 5,
+      "domain": "6.26",
+      "category": "Conditional Access",
+      "title": "Sessions on unmanaged devices",
+      "description": "Checks whether every enabled user gets a sign-in frequency of 7 days or less and a browser session that is never persistent on unmanaged devices, or can only get in from a managed device (CIS 5.2.2.13).",
+      "reliability": "high",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-persistent-browser"
+    },
+    {
+      "checkId": "Condition-16",
+      "layer": 5,
+      "domain": "6.26",
+      "category": "Microsoft 365 admin center",
+      "title": "Idle session timeout for Microsoft 365 web apps",
+      "description": "Checks whether the organization default idle session timeout for the Microsoft 365 web apps is 3 hours or less (CIS 1.3.2). A longer or absent timeout passes only when every user needs a managed device for all resources.",
+      "reliability": "high",
+      "defaultSeverity": "Low",
+      "learnUrl": "https://learn.microsoft.com/en-us/microsoft-365/admin/manage/idle-session-timeout-web-apps"
+    },
+    {
+      "checkId": "Condition-17",
+      "layer": 5,
+      "domain": "6.26",
+      "category": "Conditional Access",
+      "title": "Downloads on unmanaged devices restricted",
+      "description": "Checks whether downloads from SharePoint and OneDrive in the browser are restricted on unmanaged devices for every enabled user, or unmanaged devices are kept away. Restrictions that are set in Defender for Cloud Apps, SharePoint, Exchange or through a device filter ask for confirmation by a person (Zero Trust Assessment test 41080).",
+      "reliability": "medium",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/defender-cloud-apps/session-policy-aad"
     },
     {
       "checkId": "Evidence-06",

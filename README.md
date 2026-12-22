@@ -2,7 +2,7 @@
 
 See what needs attention before you roll out or replace Conditional Access. CAInventory checks Microsoft Entra ID and Intune, optionally with Log Analytics, and puts the results in your Maester report. It only reads.
 
-- **107 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
+- **112 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
 - **Three report pages**, added by `MP.CA.Inv.Report-01`: Rollout waves, Registration & methods, and Policy impact.
 
 ```powershell
@@ -19,11 +19,11 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | --- | --- | --- | --- |
 | `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered permanent Global Administrator gives Skipped, because it may be one. |
 | `EmergencyAccountId` | list | `[]` | Object IDs of the emergency accounts, instead of UPNs. |
-| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-09`, `Auth-15`, `Emergency-06`, `Govern-02`, `Identity-02` and `Identity-04`. The test passes for 365 days, `Emergency-06` for 90 days. |
+| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-09`, `Auth-15`, `Condition-17`, `Emergency-06`, `Govern-02`, `Identity-02` and `Identity-04`. The test passes for 365 days, `Emergency-06` for 90 days. |
 | `AcceptedFindings` | list | `[]` | `TestId\|object=yyyy-MM-dd` for `Auth-09`, `Identity-02` and `Identity-04` (user id or user principal name), `Auth-18` (federated domain), `Device-08` (platform), `Foundation-12` (app id or name), `Govern-01` (id or name of an excluded user, group or role) and `Identity-14` (partner tenant id). Valid for 365 days. The result keeps naming what you accepted. One example per type: [configuration](https://github.com/0125joel/CAInventory/blob/main/docs/configuration.md#accepted-findings). |
 | `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Only these policies are judged, by the checks and the report pages, and report-only ones count as On. |
 | `TargetPolicyExclude` | list | `[]` | All policies except these are judged, and report-only ones count as On. Left out also when On. Wins over Include. |
-| `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page, and of non-interactive sign-ins in `Condition-09..11`. |
+| `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page, of non-interactive sign-ins in `Condition-09..11`, and of the optional log facts in `Condition-13`, `Condition-15` and `Condition-17`. |
 | `ImpactBlockThresholdPercent` | number | `10` | 0 to 100. Block rate at which the Policy impact page marks a policy. |
 | `ImpactGraphOnly` | true/false | `false` | `true` reads all non-interactive sign-ins from Graph and does not use Log Analytics. Slower in a busy tenant. |
 | `ReportOnlyMinimumDays` | number | `14` | 1 to 30. Days in report-only before the Policy impact page shows no impact instead of too short to judge. |
@@ -38,7 +38,7 @@ Connector, permissions and run options: [configuration](https://github.com/0125j
 
 ### Emergency accounts
 
-The `Emergency` checks need to know which accounts are your emergency accounts. The twelve coverage checks (`Auth-19`, `Condition-03`, `Condition-07`, `Device-07`, `Device-12`, `Evidence-09`, `Foundation-09`, `Foundation-16`, `Foundation-17`, `Identity-21`, `Identity-22` and `Identity-23`) use them too: an emergency account that no policy covers is allowed, and without this setting the result is Skipped when only permanent Global Administrators are uncovered, because one of those may be an emergency account. Use UPNs, object IDs, or both; an account listed in both counts once.
+The `Emergency` checks need to know which accounts are your emergency accounts. The sixteen coverage checks (`Auth-19`, `Condition-03`, `Condition-07`, `Condition-13`, `Condition-14`, `Condition-15`, `Condition-17`, `Device-07`, `Device-12`, `Evidence-09`, `Foundation-09`, `Foundation-16`, `Foundation-17`, `Identity-21`, `Identity-22` and `Identity-23`) use them too, and `Condition-16` when a long or absent timeout is judged by coverage: an emergency account that no policy covers is allowed, and without this setting the result is Skipped when only permanent Global Administrators are uncovered, because one of those may be an emergency account. Use UPNs, object IDs, or both; an account listed in both counts once.
 
 ```json
 {
@@ -127,7 +127,7 @@ The pages list users. Treat the report as confidential. Details: [report pages](
 | Identity | `01..25` | 25 | Privileged roles, guests with a privileged role, PIM, synced, guest and workload accounts, service principals, guest MFA (Require MFA and SMS-free authentication strength), security info registration, device and app requirements for external users | Graph |
 | Auth | `01..20` | 20 | Methods, strengths, registration campaign and readiness, method use, phishing-resistant admins, administrator SSPR | Graph; Log Analytics for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-14` |
 | Device | `01..12` | 12 | Enrollment, compliance, grace and validity periods, app protection, unknown platforms | Graph, Intune |
-| Condition | `01..12` | 12 | Named locations, legacy authentication, device code flow, client apps, risk and session controls | Graph |
+| Condition | `01..17` | 17 | Named locations, legacy authentication, device code flow and authentication transfer, client apps, risk and session controls, Intune enrollment, sessions and downloads on unmanaged devices, idle session timeout | Graph, Intune for `Condition-14` |
 | Emergency | `01..09` | 9 | Emergency accounts: count, exclusions, authentication, sign-in activity | Graph and `EmergencyAccountUpn` or `EmergencyAccountId` |
 | Evidence | `01..09` | 9 | Coverage in the sign-in logs, retention, diagnostic settings, risk evidence | Graph; Log Analytics for `Evidence-04..06` |
 | Govern | `01, 02, 04, 05` | 4 | Change governance, Microsoft lifecycle dates, test metadata | Graph |

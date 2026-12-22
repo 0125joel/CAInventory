@@ -2,6 +2,22 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## 0.4.0 (unreleased)
+
+Five new checks on sessions, devices and authentication flows. **Expect different results after this update**: the pack now has 112 checks, and `Condition-07` no longer speaks about authentication transfer. No new permissions.
+
+### Added
+
+- `Condition-13` Authentication transfer blocked: fails when a user is not covered by an enabled policy that blocks authentication transfer on all resources (Microsoft Learn, Zero Trust Assessment test 21828, CIS 5.2.2.17).
+- `Condition-14` MFA every time for Intune enrollment: fails when a user can enroll a device without MFA every time, and no policy blocks it (CIS 5.2.2.11, Microsoft Learn). Skipped without an Intune license.
+- `Condition-15` Sessions on unmanaged devices: fails when a user has no sign-in frequency of 7 days or less, or no browser session that is never persistent, on unmanaged devices (Microsoft Learn template, CIS 5.2.2.13). Investigate when that depends on a device filter a person must judge.
+- `Condition-16` Idle session timeout for Microsoft 365 web apps: fails when the timeout is longer than 3 hours or absent and not every user needs a managed device (CIS 1.3.2, Microsoft Learn).
+- `Condition-17` Downloads on unmanaged devices restricted: fails when no policy restricts them or covers no user (Zero Trust Assessment test 41080, Microsoft Learn). Investigate when the restriction is only partly proven; `CAInventory.ManualConfirmations` can confirm it.
+
+### Changed
+
+- `Condition-07` no longer says that an open authentication transfer is fine. `Condition-13` checks it.
+
 ## 0.3.6
 
 The checks on directory roles now also work in a tenant without Entra ID P2 or Governance. **Expect different results after this update** in such a tenant: role checks that were Skipped now give a result. No new permissions.

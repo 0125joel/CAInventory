@@ -1,0 +1,74 @@
+function Test-MpCAInvCondition16 {
+    [MaesterTest(Id='MP.CA.Inv.Condition-16',Title='Idle session timeout for Microsoft 365 web apps',Product='microsoft-365',RelatedProduct='entra',Feature='organization-settings',Area='authentication',ResourceType='Tenant',Severity='Low',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Control=('cis-m365:1.3.2','nist-800-53-r5:AC-12'),Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/microsoft-365/admin/manage/idle-session-timeout-web-apps',Author='0125joel')]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    try {
+        $timeouts = @(Read-CAInvGraph 'policies/activityBasedTimeoutPolicies')
+        $default = @($timeouts | Where-Object { (Get-CAInvProperty $_ 'isOrganizationDefault' $false) -eq $true }) | Select-Object -First 1
+        $applications = @()
+        $readable = $true
+        if ($default) {
+            $definitions = @(Get-CAInvProperty $default 'definition' @() | Where-Object { $_ })
+            if ($definitions.Count -eq 0) { $readable = $false }
+            foreach ($definition in $definitions) {
+                try { $parsed = ConvertFrom-Json -InputObject ([string]$definition) -ErrorAction Stop }
+                catch { $readable = $false; continue }
+                $body = Get-CAInvProperty $parsed 'ActivityBasedTimeoutPolicy' $null
+                if ($null -eq $body) { $readable = $false; continue }
+                $applications += @(Get-CAInvProperty $body 'ApplicationPolicies' @() | Where-Object { $_ })
+            }
+        }
+        $entry = @($applications | Where-Object { [string](Get-CAInvProperty $_ 'ApplicationId' '') -eq 'default' }) | Select-Object -First 1
+        $timeout = [timespan]::Zero
+        if ($entry -and (-not [timespan]::TryParse([string](Get-CAInvProperty $entry 'WebSessionIdleTimeout' ''), [cultureinfo]::InvariantCulture, [ref]$timeout) -or $timeout -le [timespan]::Zero)) { $readable = $false }
+        if (-not $readable) {
+            return Complete-CAInvTest -Skipped -SkipReason 'Timeout not readable' -Summary 'The idle session timeout of the organization default policy could not be read, or it is not above zero.' -Evidence $timeouts
+        }
+        $rows = @($applications | ForEach-Object {
+            $appId = [string](Get-CAInvProperty $_ 'ApplicationId' '')
+            [pscustomobject]@{
+                Application = switch ($appId) { 'default' { 'Microsoft 365 web apps' } 'c44b4083-3bb0-49c1-b47d-974e53cbdf3c' { 'Azure portal (shown, not judged)' } default { $appId } }
+                'Idle session timeout' = [string](Get-CAInvProperty $_ 'WebSessionIdleTimeout' '')
+            }
+        })
+        $limit = [timespan]::FromHours(3)
+        $duration = if (-not $entry) { '' } elseif ($timeout.Ticks % [timespan]::TicksPerHour -eq 0) { Format-CAInvCount ([int]$timeout.TotalHours) 'hour' } else { $timeout.ToString('c') }
+        $expected = 'The organization default sets an idle session timeout of 3 hours or less for the Microsoft 365 web apps, or every user needs a managed device for all resources.'
+        if ($entry -and $timeout -le $limit) {
+            return Complete-CAInvTest -Passed $true -Summary "Inactive users are signed out of the Microsoft 365 web apps after $duration." -Table $rows -Evidence $timeouts
+        }
+        $finding = if ($entry) { "The idle session timeout of the Microsoft 365 web apps is $duration, which is longer than 3 hours." }
+            else { 'No idle session timeout is set for the Microsoft 365 web apps.' }
+
+        # A user who needs a managed device has no session on an unmanaged device, so only now are policies and users read.
+        $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
+        $access = Get-CAInvUnmanagedAccessPolicy -Policies $policies
+        $restrictions = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Get-CAInvProperty $_ 'sessionControls.applicationEnforcedRestrictions.isEnabled' $false) })
+        $restrictionText = if ($restrictions.Count -eq 0) { ' No policy that is on uses app-enforced restrictions, so a timeout applies to every device.' }
+            else { " $(Format-CAInvCount $restrictions.Count 'policy that is on uses' 'policies that are on use') app-enforced restrictions." }
+        $inactive = @($policies | Where-Object {
+            -not (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) -and (Test-CAInvPolicyKeepsUnmanagedOut $_) -and
+            (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All') -and (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -ne 'None' -and
+            @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter).Count -eq 0
+        })
+        $inactiveText = if ($inactive.Count -gt 0) { " Not counted because $(if ($inactive.Count -eq 1) { 'it is' } else { 'they are' }) off or report-only: $(@($inactive | ForEach-Object { "'$($_.displayName)'" }) -join ', ')." } else { '' }
+        if ($access.Proven.Count -eq 0) {
+            $summary = "$finding No policy that is on keeps every user away from all resources on unmanaged devices."
+            $table = $rows
+            if ($access.Narrowed.Count -gt 0) {
+                $narrowed = Get-CAInvNarrowedFinding -Policies $access.Narrowed -Allow DeviceFilter -Singular 'blocks access or requires a managed device' -Plural 'block access or require a managed device'
+                $summary = "$summary $($narrowed.Summary)"
+                $table = $narrowed.Rows
+            }
+            return Complete-CAInvTest -Passed $false -Summary "$summary$inactiveText$restrictionText" -Table $table -Expected $expected -Evidence $timeouts
+        }
+        $coverage = Get-CAInvUserCoverage -Policies $access.Proven -Users @(Get-CAInvCoverageUser) -Narrowed $access.Narrowed -Allow DeviceFilter
+        if ($coverage.Verdict -ne 'Passed') {
+            $coverage.Summary = "$($coverage.Summary)$inactiveText$restrictionText"
+            return Complete-CAInvUserCoverage -Coverage $coverage -Lead "$finding Not every user needs a managed device." -Expected $expected -AffectedObjects $access.Proven
+        }
+        Complete-CAInvTest -Passed $true -Summary "$finding Every user needs a managed device for all resources, so nobody has a session on an unmanaged device.$($coverage.Note)$restrictionText" -Table $(if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { $rows }) -AffectedObjects $access.Proven -AffectedObjectType ConditionalAccess -Evidence $timeouts
+    }
+    catch { Complete-CAInvTest -Investigate -Summary "The idle session timeout could not be checked: $($_.Exception.Message)" }
+}

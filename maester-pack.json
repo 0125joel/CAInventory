@@ -105,7 +105,7 @@
     "CAInventory.ManualConfirmations": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-09, Auth-15, Emergency-06, Govern-02, Identity-02 and Identity-04; a confirmation is valid for 365 days, for Emergency-06 90 days."
+      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-09, Auth-15, Condition-17, Emergency-06, Govern-02, Identity-02 and Identity-04; a confirmation is valid for 365 days, for Emergency-06 90 days."
     },
     "CAInventory.AcceptedFindings": {
       "Type": "string[]",

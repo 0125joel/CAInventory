@@ -24,7 +24,7 @@
     "Options": [
       { "Name": "CAInventory.EmergencyAccountUpn", "Text": "Confirmed emergency-access account UPNs. Set these or EmergencyAccountId to assess the accounts." },
       { "Name": "CAInventory.EmergencyAccountId", "Text": "Confirmed emergency-access user object IDs, as an alternative to UPNs." },
-      { "Name": "CAInventory.ManualConfirmations", "Text": "Completed manual reviews as TestId=yyyy-MM-dd, for Auth-09, Auth-15, Emergency-06, Govern-02, Identity-02 and Identity-04. Confirmations are valid for 365 days, for Emergency-06 90 days." },
+      { "Name": "CAInventory.ManualConfirmations", "Text": "Completed manual reviews as TestId=yyyy-MM-dd, for Auth-09, Auth-15, Condition-17, Emergency-06, Govern-02, Identity-02 and Identity-04. Confirmations are valid for 365 days, for Emergency-06 90 days." },
       { "Name": "CAInventory.AcceptedFindings", "Text": "Objects you accept for one check as TestId|object=yyyy-MM-dd, for example MP.CA.Inv.Device-08|iOS=2026-12-06. For Auth-09, Auth-18, Device-08, Foundation-12, Govern-01, Identity-02, Identity-04 and Identity-14. Valid for 365 days. The object to name per check is in the README below." },
       { "Name": "CAInventory.TenantId", "Text": "Optional expected tenant GUID. When unset, Azure reads use the Graph connection's tenant." },
       { "Name": "CAInventory.WorkspaceId", "Text": "Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected Azure subscription does not decide." },

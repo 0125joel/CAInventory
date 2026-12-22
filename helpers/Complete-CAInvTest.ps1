@@ -250,6 +250,11 @@ function Invoke-CAInvRolloutCheck {
         'Condition-08' { Test-MpCAInvCondition08 }
         'Condition-10' { Test-MpCAInvCondition10 }
         'Condition-12' { Test-MpCAInvCondition12 }
+        'Condition-13' { Test-MpCAInvCondition13 }
+        'Condition-14' { Test-MpCAInvCondition14 }
+        'Condition-15' { Test-MpCAInvCondition15 }
+        'Condition-16' { Test-MpCAInvCondition16 }
+        'Condition-17' { Test-MpCAInvCondition17 }
         'Device-02' { Test-MpCAInvDevice02 }
         'Device-03' { Test-MpCAInvDevice03 }
         'Device-04' { Test-MpCAInvDevice04 }
