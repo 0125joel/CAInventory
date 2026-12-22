@@ -135,6 +135,28 @@ function Read-CAInvPlainRoleAssignment {
     }
 }
 
+function Read-CAInvUnlistedRoleDefinition {
+    <#
+    .SYNOPSIS
+    A role definition that the list of role definitions leaves out, read by its id.
+    .DESCRIPTION
+    Graph leaves deprecated roles, such as AdHoc License Administrator, out of the list, but an assignment can still
+    point to one. Read from beta, because only beta says whether the role is privileged. Without that label the role
+    cannot be judged, so this throws.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $Id)
+    Write-CAInvTrace 'helper Read-CAInvUnlistedRoleDefinition'
+    try { $definition = @(Read-CAInvGraph -Uri "roleManagement/directory/roleDefinitions/$Id" -ApiVersion beta)[0] }
+    catch {
+        if (-not (Test-CAInvReadError $_)) { throw }
+        throw "Role definition $Id could not be resolved: $($_.Exception.Message)"
+    }
+    $label = Get-CAInvProperty -InputObject $definition -Path 'isPrivileged' -Default $null
+    if (-not $definition -or $label -isnot [bool]) { throw "Role definition $Id could not be resolved." }
+    $definition
+}
+
 function Read-CAInvIdentityRole {
     [CmdletBinding()]
     param(
@@ -182,8 +204,9 @@ function Read-CAInvIdentityRole {
     if ($null -ne $ReadErrors) { $ReadErrors.Value = @($failed) }
     $agentUsers = Get-CAInvAgentUserId
     foreach ($instance in $instances) {
-        $definition = $definitions[[string]$instance.roleDefinitionId]
-        if (-not $definition) { throw "Role definition $($instance.roleDefinitionId) could not be resolved." }
+        $roleId = [string]$instance.roleDefinitionId
+        if (-not $definitions.ContainsKey($roleId)) { $definitions[$roleId] = Read-CAInvUnlistedRoleDefinition -Id $roleId }
+        $definition = $definitions[$roleId]
         $principal = Get-CAInvProperty -InputObject $instance -Path 'principal' -Default $null
         $principalId = Get-CAInvProperty -InputObject $principal -Path 'id' -Default $instance.principalId
         $principalType = Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default ''
@@ -194,7 +217,9 @@ function Read-CAInvIdentityRole {
             principalName = Get-CAInvProperty -InputObject $principal -Path 'displayName' -Default ''
             roleName = $definition.displayName
             roleTemplate = $definition.templateId
-            roleDefinitionId = [string]$instance.roleDefinitionId
+            roleDefinitionId = $roleId
+            # Only set for a role that the list leaves out; MP.CA.Inv.Identity-25 reads the label of the listed roles itself.
+            isPrivileged = Get-CAInvProperty -InputObject $definition -Path 'isPrivileged' -Default $null
             assignmentType = $instance.assignmentType
             endDateTime = $instance.endDateTime
         }

@@ -7,6 +7,7 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 ### Fixed
 
 - Checks and report pages that need to know who holds a directory role read the plain role assignments in a tenant without Entra ID P2 or Governance. They asked the PIM schedules, which need one of those licenses. Roles given to groups of a partner tenant (GDAP) are left out, as they are with PIM: those groups do not exist in your tenant. When the licenses cannot be read, or Graph returns none, the PIM schedules are still used. No new permissions.
+- A deprecated role that Graph leaves out of the list of roles, such as AdHoc License Administrator, no longer stops every check that reads role assignments when something still holds it. The pack now reads such a role on its own. `Identity-25` counts it when Microsoft labels it as privileged.
 - An agent identity that holds a directory role no longer stops the checks that count the active holders of that role. It is left out, like any other application. `Identity-05` does the same for an agent identity with the Directory Synchronization Accounts role.
 
 ### Changed

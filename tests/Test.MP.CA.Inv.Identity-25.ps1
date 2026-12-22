@@ -22,7 +22,7 @@ function Test-MpCAInvIdentity25 {
         $assignments = @(if ($pim) { Read-CAInvIdentityRole -IncludeEligible -ReadErrors ([ref]$readErrors) } else { Read-CAInvIdentityRole -WithoutPim })
         foreach ($readError in @($readErrors | Where-Object { $_ })) { $partErrors.Add($readError) }
         if ($assignments.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No role assignments read' -Summary 'No role assignment was read. A tenant always has a Global Administrator, so the read is incomplete.' }
-        $assignments = @($assignments | Where-Object { $_.roleDefinitionId -in $privilegedIds -or $_.roleTemplate -in $privilegedIds })
+        $assignments = @($assignments | Where-Object { $_.roleDefinitionId -in $privilegedIds -or $_.roleTemplate -in $privilegedIds -or $_.isPrivileged -eq $true })
 
         $users = @{}
         foreach ($user in @(Read-CAInvDirectoryUser)) { if ($user.id) { $users[[string]$user.id] = $user } }
