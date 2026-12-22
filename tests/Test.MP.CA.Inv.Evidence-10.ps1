@@ -60,7 +60,7 @@ function Test-MpCAInvEvidence10 {
             }
             foreach ($period in $silent) { [pscustomobject]@{ 'From (UTC)' = Format-Time $period.From; 'To (UTC)' = Format-Time $period.To; Result = 'Gap'; Cause = 'Not reported'; Source = 'Graph has sign-ins, the workspace has none' } }
             foreach ($period in $open) { [pscustomobject]@{ 'From (UTC)' = Format-Time $period.From; 'To (UTC)' = Format-Time $period.To; Result = 'Not known'; Cause = ''; Source = 'The workspace has no sign-ins, Graph could not confirm it' } }
-        ) | Sort-Object -Property 'From (UTC)'
+        ) | Sort-Object -Property 'From (UTC)' -Descending
 
         # Context only: the cap that is set now, and whether Microsoft Sentinel uses this workspace. It never decides.
         $context = ''
@@ -85,7 +85,12 @@ function Test-MpCAInvEvidence10 {
             $causes = @(
                 $capped = @($stops | Where-Object Cause -EQ 'Daily cap reached').Count
                 $dropped = $stops.Count - $capped
-                if ($capped -gt 0) { "the daily cap stopped collection $(Format-CAInvCount $capped 'time')" }
+                if ($capped -gt 0) {
+                    $capStops = @($stops | Where-Object Cause -EQ 'Daily cap reached')
+                    $hours = [Math]::Round(($capStops | ForEach-Object { ($_.To - $_.From).TotalHours } | Measure-Object -Sum).Sum, 1)
+                    $latest = ($capStops | Sort-Object -Property From | Select-Object -Last 1).From
+                    "the daily cap stopped collection $(Format-CAInvCount $capped 'time'), $($hours.ToString($culture)) hours in total, most recently on $(Format-Time $latest) UTC"
+                }
                 if ($dropped -gt 0) { "the ingestion rate limit dropped data $(Format-CAInvCount $dropped 'time')" }
                 if ($silent.Count -gt 0) { "$(Format-CAInvCount $silent.Count 'silent period') while Graph does hold sign-ins" }
             ) -join '; '
