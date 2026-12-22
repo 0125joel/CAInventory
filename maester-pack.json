@@ -130,7 +130,7 @@
     "CAInventory.ImpactLookbackDays": {
       "Type": "int",
       "Default": 14,
-      "Description": "Days of interactive and non-interactive sign-ins the Policy impact page reads (1 to 30). A longer window reads more non-interactive sign-ins and takes longer."
+      "Description": "Days of interactive and non-interactive sign-ins the Policy impact page reads (1 to 30). Condition-09, Condition-10 and Condition-11 use it for the non-interactive sign-ins. A longer window reads more non-interactive sign-ins and takes longer."
     },
     "CAInventory.ImpactBlockThresholdPercent": {
       "Type": "int",

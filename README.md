@@ -23,13 +23,13 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | `AcceptedFindings` | list | `[]` | `TestId\|object=yyyy-MM-dd` for `Auth-09`, `Identity-02` and `Identity-04` (user id or user principal name), `Auth-18` (federated domain), `Device-08` (platform), `Foundation-12` (app id or name), `Govern-01` (id or name of an excluded user, group or role) and `Identity-14` (partner tenant id). Valid for 365 days. The result keeps naming what you accepted. One example per type: [configuration](https://github.com/0125joel/CAInventory/blob/v0.3.5/docs/configuration.md#accepted-findings). |
 | `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Only these policies are judged, by the checks and the report pages, and report-only ones count as On. |
 | `TargetPolicyExclude` | list | `[]` | All policies except these are judged, and report-only ones count as On. Left out also when On. Wins over Include. |
-| `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page. |
+| `ImpactLookbackDays` | number | `14` | 1 to 30. Days of sign-ins on the Policy impact page, and of non-interactive sign-ins in `Condition-09..11`. |
 | `ImpactBlockThresholdPercent` | number | `10` | 0 to 100. Block rate at which the Policy impact page marks a policy. |
 | `ImpactGraphOnly` | true/false | `false` | `true` reads all non-interactive sign-ins from Graph and does not use Log Analytics. Slower in a busy tenant. |
 | `ReportOnlyMinimumDays` | number | `14` | 1 to 30. Days in report-only before the Policy impact page shows no impact instead of too short to judge. |
 | `WorkspaceId` | text | `""` | Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected subscription does not decide. Not the resource ID. |
 | `TenantId` | text | `""` | Expected tenant. Graph and Azure must both connect to it. |
-| `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins for the checks. |
+| `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins for the checks. `Condition-09..11` use `ImpactLookbackDays` for the non-interactive ones. |
 | `IncludeSensitiveMethodDetails` | true/false | `false` | Lets `Auth-14` read each user's methods. The output lists users. |
 | `AttachReport` | true/false | `true` | `false` leaves the three report pages out. |
 | `Trace` | true/false | `false` | `true` writes a trace file for troubleshooting to `test-results/`: every check and read, with its duration. |
@@ -124,7 +124,7 @@ The pages list users. Treat the report as confidential. Details: [report pages](
 | Family | Numbers | Count | Covers | Needs |
 | --- | --- | ---: | --- | --- |
 | Foundation | `01..17` (no 08) | 16 | Licensing, Security Defaults, policy inventory, exclusions, report-only baseline, MFA for Azure management and admin portals | Graph |
-| Identity | `01..24` | 24 | Privileged roles, PIM, synced, guest and workload accounts, service principals, guest MFA (Require MFA and SMS-free authentication strength), security info registration, device and app requirements for external users | Graph |
+| Identity | `01..25` | 25 | Privileged roles, guests with a privileged role, PIM, synced, guest and workload accounts, service principals, guest MFA (Require MFA and SMS-free authentication strength), security info registration, device and app requirements for external users | Graph |
 | Auth | `01..20` | 20 | Methods, strengths, registration campaign and readiness, method use, phishing-resistant admins, administrator SSPR | Graph; Log Analytics for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-14` |
 | Device | `01..12` | 12 | Enrollment, compliance, grace and validity periods, app protection, unknown platforms | Graph, Intune |
 | Condition | `01..12` | 12 | Named locations, legacy authentication, device code flow, client apps, risk and session controls | Graph |

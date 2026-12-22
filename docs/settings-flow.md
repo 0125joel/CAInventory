@@ -18,14 +18,15 @@ flowchart TD
     WS -- yes --> LA["Log Analytics workspace used"]
     WS -- no --> WC{"Connector has a WorkspaceId?"}
     WC -- yes --> LA
-    WC -- no --> AZ{"Azure connected to the tenant, one workspace receives sign-in logs?"}
-    AZ -- yes --> LA
+    WC -- no --> AZ{"Azure connected to the tenant?"}
     AZ -- no --> NOLA["Log Analytics checks Skipped, method matrix Not measured"]
+    AZ -- yes --> NW{"Workspaces that receive the sign-in logs?"}
+    NW -- one, or the selected subscription decides --> LA
+    NW -- several --> NOLA
+    NW -- none --> GR["Evidence-05 and Evidence-06 judge what Entra keeps: 30 days with Entra ID P1, else 7. Auth-05..07 Skipped, method matrix Not measured"]
     LA --> LB{"LookbackDays between 1 and 90?"}
     LB -- no --> LBERR["Error in the checks that read sign-ins"]
-    LB -- yes --> DS{"Diagnostic settings found?"}
-    DS -- yes --> EFF["Effective lookback = lower of LookbackDays and workspace retention"]
-    DS -- no --> GR["Graph source, retention 30 days with Entra ID P1, else 7"]
+    LB -- yes --> EFF["Effective lookback = lower of LookbackDays and workspace retention"]
 ```
 
 ## 2. Policy impact: where the sign-ins come from
@@ -116,9 +117,9 @@ Exceptions: `Foundation-11` counts every policy in the tenant, `Evidence-02` sho
 | `EmergencyAccountUpn` / `EmergencyAccountId` | `[]` | Emergency-01 Skipped or Failed (see section 3) | Entry not found: Failed |
 | `ManualConfirmations` | `[]` | Hint shown, check not passed | Invalid date: entry ignored |
 | `AcceptedFindings` | `[]` | Nothing accepted | Invalid or expired: entry ignored, named in the result |
-| `AttachReport` | `true` | Report pages attached | `false` leaves them out |
+| `AttachReport` | `true` | Report pages attached; `false` leaves them out | Not true or false: Report-01 Investigate, no pages |
 | `TargetPolicyInclude` / `TargetPolicyExclude` | `[]` | Every policy judged | Empty entry: error in the checks that read the set |
-| `ImpactLookbackDays` | `14` | 14 | Outside 1 to 30: error on the Policy impact page |
+| `ImpactLookbackDays` | `14` | 14 | Outside 1 to 30: error on the Policy impact page and in `Condition-09..11` |
 | `ImpactBlockThresholdPercent` | `10` | 10 | Outside 0 to 100: error on the Policy impact page |
 | `ImpactGraphOnly` | `false` | false | Not true or false: error on the Policy impact page |
 | `ReportOnlyMinimumDays` | `14` | 14 | Outside 1 to 30 falls back to 14, with a note |
