@@ -214,6 +214,8 @@ function Test-CAInvUserInScope {
     if (-not $included) {
         foreach ($roleId in $Scope.IncludeRoles) {
             $info = $Roles[$roleId]
+            # A role that is also excluded reaches nobody, whatever could not be read about it.
+            if ($roleId -in $Scope.ExcludeRoles -and ($null -eq $info -or $info.Error -or $info['Doubt'])) { continue }
             if ($null -eq $info -or $info.Error) { if (-not $maybe) { $maybe = [pscustomobject]@{ State = 'Unknown'; Via = 'role'; Id = $roleId } }; continue }
             if (-not $info.Set.Contains($UserId)) { continue }
             if ($info['Doubt']) { if (-not $maybe) { $maybe = [pscustomobject]@{ State = 'Unknown'; Via = 'role definition'; Id = $roleId } }; continue }

@@ -150,6 +150,9 @@ function Test-CAInvAppProtectionAudience {
     $users = @(Get-CAInvProperty $Policy 'conditions.users.includeUsers' @())
     $rolesIn = @(Get-CAInvProperty $Policy 'conditions.users.includeRoles' @())
     $rolesOut = @(Get-CAInvProperty $Policy 'conditions.users.excludeRoles' @())
+    # A role that is included and excluded reaches nobody.
+    $includesRoles = $rolesIn.Count -gt 0
+    $rolesIn = @($rolesIn | Where-Object { $_ -notin $rolesOut })
     $guestTypes = @(([string](Get-CAInvProperty $Policy 'conditions.users.excludeGuestsOrExternalUsers.guestOrExternalUserTypes' '')) -split ',' |
         ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' })
     $guestKnown = @('internalGuest', 'b2bCollaborationGuest', 'b2bCollaborationMember', 'b2bDirectConnectUser', 'otherExternalUser', 'serviceProvider')
@@ -176,16 +179,16 @@ function Test-CAInvAppProtectionAudience {
         ExcludeGroups = @(Get-CAInvProperty $Policy 'conditions.users.excludeGroups' @())
         MissingGroups = $missingGroups; KnownUserIds = $knownUsers
     }
-    if ($rolesIn.Count -gt 0) { $userSet.IncludeRoleUsers = @(@($roleUsersIn) + @($doubtIn) | Where-Object { $_ }) }
+    if ($includesRoles) { $userSet.IncludeRoleUsers = @(@($roleUsersIn) + @($doubtIn) | Where-Object { $_ }) }
     $target = Get-CAInvUserIdSet @userSet
     # The users the policy certainly applies to, whatever the unread role definitions say.
     $certain = $null
     if ($doubtRoles.Count -gt 0) {
-        if ($rolesIn.Count -gt 0) { $userSet.IncludeRoleUsers = @($roleUsersIn | Where-Object { $_ }) }
+        if ($includesRoles) { $userSet.IncludeRoleUsers = @($roleUsersIn | Where-Object { $_ }) }
         $doubtOut = @($rolesOut | Where-Object { $_ -in $doubtRoles } | ForEach-Object { (Get-CAInvPolicyRoleHolder -RoleId $_).Set })
         $userSet.ExcludeRoleUsers = @(@($roleUsersOut) + $doubtOut | Where-Object { $_ })
         $userSet.MissingGroups = [System.Collections.Generic.List[string]]::new()
-        $certain = @(Get-CAInvUserIdSet @userSet)
+        $certain = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-CAInvUserIdSet @userSet), [System.StringComparer]::OrdinalIgnoreCase)
     }
     # A disabled account cannot sign in, so it is never blocked. Dropping it here also covers disabled members of a group and users that the policy names directly.
     # The set comes back from the function as a plain array, so it is filtered and not edited.
@@ -253,11 +256,13 @@ function Test-CAInvAppProtectionAudience {
         $guestAmbiguous = @($undecided)
         $uncovered = @($uncovered | Where-Object { $_ -notin $excluded -and $_ -notin $undecided })
     }
-    if ($null -ne $certain -and $uncovered.Count -gt 0) {
+    if ($null -ne $certain) {
         # A gap that is proven without the unread definitions stays; without one they decide.
-        $uncovered = @($uncovered | Where-Object { $_ -in $certain })
-        if ($uncovered.Count -eq 0) { throw "The definition of role $($doubtRoles[0]) could not be read, so it is not known whether the policy applies to its holders." }
-        $target = @($target | Where-Object { $_ -in $certain })
+        $inDoubt = @(@($uncovered) + @($guestAmbiguous) | Where-Object { $_ -and -not $certain.Contains([string]$_) }).Count -gt 0
+        $uncovered = @($uncovered | Where-Object { $certain.Contains([string]$_) })
+        $guestAmbiguous = @($guestAmbiguous | Where-Object { $certain.Contains([string]$_) })
+        if ($uncovered.Count -eq 0 -and $inDoubt) { throw "The definition of role $($doubtRoles[0]) could not be read, so it is not known whether the policy applies to its holders." }
+        $target = @($target | Where-Object { $certain.Contains([string]$_) })
     }
     [pscustomobject]@{
         Uncovered=$uncovered; TargetCount=$target.Count

@@ -21,6 +21,10 @@ function Test-MpCAInvIdentity05 {
             foreach ($policy in $policies) {
                 if ($policy.state -ne 'enabled') { continue }
                 try {
+                    $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
+                    $stepUps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @()) +
+                        @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeUserActions' -Default @())
+                    if ($apps.Count -eq 0 -and $stepUps.Count -gt 0) { continue }
                     # An excluded sync role excludes every holder, also an eligible one that is not active now.
                     if ($syncTemplate -in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @())) { continue }
                     $excludedIds = $excludedBy[[string]$policy.id]
@@ -51,10 +55,6 @@ function Test-MpCAInvIdentity05 {
                     }
                     if (-not $included -and $groupUnread) { throw $groupUnread }
                     if (-not $included) { continue }
-                    $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
-                    $stepUps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @()) +
-                        @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeUserActions' -Default @())
-                    if ($apps.Count -eq 0 -and $stepUps.Count -gt 0) { continue }
                     $doubt = Get-CAInvExclusionDoubt -Excluded $excludedIds -UserId ([string]$holder.principalId)
                     if ($doubt) { throw $doubt }
                     [pscustomobject]@{
