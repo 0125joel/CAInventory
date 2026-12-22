@@ -55,7 +55,12 @@ function Test-MpCAInvCondition16 {
             @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter).Count -eq 0
         })
         $inactiveText = if ($inactive.Count -gt 0) { " Not counted because $(if ($inactive.Count -eq 1) { 'it is' } else { 'they are' }) off or report-only: $(@($inactive | ForEach-Object { "'$($_.displayName)'" }) -join ', ')." } else { '' }
-        if ($access.Proven.Count -eq 0 -and $access.Unclear.Count -eq 0) {
+        # Policies per device platform count together when no platform is left out.
+        $slices = @(Get-CAInvPlatformSlice -Policies $access.ProvenPlatform)
+        $allSlices = @(Get-CAInvPlatformSlice -Policies @(@($access.ProvenPlatform) + @($access.UnclearPlatform)))
+        $slicePolicies = @($slices | ForEach-Object { $_.Policies } | Sort-Object id -Unique)
+        $toJudge = @(@($access.Unclear) + @(if ($allSlices.Count -gt 0) { $access.UnclearPlatform }))
+        if ($access.Proven.Count -eq 0 -and $access.Unclear.Count -eq 0 -and $allSlices.Count -eq 0) {
             $summary = "$finding No policy that is on keeps every user away from all resources on unmanaged devices."
             $table = $rows
             if ($access.Narrowed.Count -gt 0) {
@@ -66,13 +71,13 @@ function Test-MpCAInvCondition16 {
             return Complete-CAInvTest -Passed $false -Summary "$summary$inactiveText$restrictionText" -Table $table -Expected $expected -Evidence $timeouts
         }
         $users = @(Get-CAInvCoverageUser)
-        $counted = @($access.Proven)
-        $coverage = if ($counted.Count -gt 0) { Get-CAInvUserCoverage -Policies $counted -Users $users -Narrowed $access.Narrowed -Allow DeviceFilter }
-        if ($access.Unclear.Count -gt 0 -and (-not $coverage -or $coverage.Verdict -ne 'Passed')) {
-            $counted = @($access.Proven) + @($access.Unclear)
-            $coverage = Get-CAInvUserCoverage -Policies $counted -Users $users -Narrowed $access.Narrowed -Allow DeviceFilter
+        $counted = @(@($access.Proven) + $slicePolicies)
+        $coverage = if ($counted.Count -gt 0) { Get-CAInvUserCoverage -Policies $access.Proven -Users $users -Narrowed $access.Narrowed -Allow DeviceFilter -Slices $slices }
+        if ($toJudge.Count -gt 0 -and (-not $coverage -or $coverage.Verdict -ne 'Passed')) {
+            $counted = @(@($access.Proven) + $slicePolicies + $toJudge)
+            $coverage = Get-CAInvUserCoverage -Policies @(@($access.Proven) + @($access.Unclear)) -Users $users -Narrowed $access.Narrowed -Allow DeviceFilter -Slices $allSlices
             if ($coverage.Verdict -eq 'Passed') {
-                $judge = @($access.Unclear | ForEach-Object {
+                $judge = @($toJudge | ForEach-Object {
                     $row = Get-CAInvPolicyRow -Policy $_
                     $reach = Get-CAInvUnmanagedDeviceReach -Policy $_
                     [pscustomobject]@{
@@ -83,7 +88,7 @@ function Test-MpCAInvCondition16 {
                         ) -join '; '
                     }
                 })
-                return Complete-CAInvTest -Investigate -Summary "$finding Whether every user needs a managed device depends on a filter that a person must judge.$inactiveText$restrictionText" -Table $judge -Expected $expected -AffectedObjects $access.Unclear -AffectedObjectType ConditionalAccess -Evidence $timeouts
+                return Complete-CAInvTest -Investigate -Summary "$finding Whether every user needs a managed device depends on a filter that a person must judge.$inactiveText$restrictionText" -Table $judge -Expected $expected -AffectedObjects $toJudge -AffectedObjectType ConditionalAccess -Evidence $timeouts
             }
         }
         if ($coverage.Verdict -ne 'Passed') {

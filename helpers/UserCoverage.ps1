@@ -264,6 +264,8 @@ function Get-CAInvUserCoverage {
     -Narrowed are the policies that would meet the check but apply to only part of the sign-ins: for an uncovered
     user they are named, using only groups already read for -Policies. -Roles maps user ids to their admin roles and
     adds a Roles column. -GuestTypeColumn adds a first column with the guest type of each user.
+    -Slices (Get-CAInvPlatformSlice) are policies that each apply to some device platforms: a user is also covered when
+    every slice has a policy that covers the user.
     .OUTPUTS
     Verdict (Passed, Failed or Skipped), Total, Covered, Rows (uncovered, unknown, allowed users and deleted groups),
     Evidence, Summary (for Failed and Skipped), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
@@ -276,7 +278,8 @@ function Get-CAInvUserCoverage {
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Narrowed,
         [string[]] $Allow = @(),
         [hashtable] $Roles = @{},
-        [switch] $GuestTypeColumn
+        [switch] $GuestTypeColumn,
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Slices
     )
     Write-CAInvTrace 'helper Get-CAInvUserCoverage'
     $Policies = @($Policies | Where-Object { $_ })
@@ -285,7 +288,12 @@ function Get-CAInvUserCoverage {
     $groups = @{}
     $roleSets = @{}
     $scopes = @(foreach ($policy in $Policies) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roleSets })
-    $needsType = $GuestTypeColumn -or @($scopes | Where-Object { $_.IncludeAllGuests -or $_.ExcludeAllGuests -or $_.IncludeTypes.Count -gt 0 -or $_.ExcludeTypes.Count -gt 0 }).Count -gt 0
+    # One scope per policy, also when it is in more than one slice.
+    $sliceScopes = [System.Collections.Generic.Dictionary[string, object]]::new()
+    foreach ($policy in @($Slices | Where-Object { $_ } | ForEach-Object { $_.Policies })) {
+        if (-not $sliceScopes.ContainsKey([string]$policy.id)) { $sliceScopes[[string]$policy.id] = ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roleSets }
+    }
+    $needsType = $GuestTypeColumn -or @(@($scopes) + @($sliceScopes.Values) | Where-Object { $_.IncludeAllGuests -or $_.ExcludeAllGuests -or $_.IncludeTypes.Count -gt 0 -or $_.ExcludeTypes.Count -gt 0 }).Count -gt 0
 
     $covered = 0
     $firstCover = @{}
@@ -301,6 +309,21 @@ function Get-CAInvUserCoverage {
             if ($result.State -eq 'Covered') { $hit = $scope; break }
             if ($result.State -eq 'Excluded') { $exclusions.Add([pscustomobject]@{ Policy = $scope.Name; Via = $result.Via; Id = $result.Id }) }
             elseif ($result.State -eq 'Unknown' -and -not $unknown) { $unknown = $result }
+        }
+        if (-not $hit -and $sliceScopes.Count -gt 0) {
+            $states = @{}
+            foreach ($key in $sliceScopes.Keys) { $states[$key] = Test-CAInvUserInScope -Scope $sliceScopes[$key] -UserId $id -GuestType $type -Groups $groups -Roles $roleSets }
+            $doubt = $null
+            $complete = $true
+            foreach ($slice in @($Slices | Where-Object { $_ })) {
+                $inSlice = @($slice.Policies | ForEach-Object { $states[[string]$_.id] })
+                if ($inSlice.State -contains 'Covered') { continue }
+                $unread = @($inSlice | Where-Object State -eq 'Unknown')
+                if ($unread.Count -eq 0) { $complete = $false; break }
+                $doubt = $unread[0]
+            }
+            if ($complete -and -not $doubt) { $hit = $sliceScopes[[string]@($Slices)[0].Policies[0].id] }
+            elseif ($complete -and -not $unknown) { $unknown = $doubt }
         }
         if ($hit) { $covered++; $firstCover[$id] = $hit.Policy; continue }
         $open.Add([pscustomobject]@{

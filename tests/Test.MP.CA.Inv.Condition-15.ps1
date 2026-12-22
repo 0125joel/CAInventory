@@ -63,7 +63,18 @@ function Test-MpCAInvCondition15 {
             Add-Missing $unclear (@($own.Unclear) + @($access.Unclear))
             $narrowed = [System.Collections.Generic.List[object]]::new()
             Add-Missing $narrowed (@($own.Narrowed) + @($access.Narrowed))
+            # Policies per device platform count together when no platform is left out.
+            $byPlatform = @($own.Narrowed | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow @($definition.Allow + 'Platforms')).Count -eq 0 })
+            $platformProven = [System.Collections.Generic.List[object]]::new()
+            Add-Missing $platformProven (@($byPlatform | Where-Object { (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -eq 'All' }) + @($access.ProvenPlatform))
+            $platformUnclear = [System.Collections.Generic.List[object]]::new()
+            Add-Missing $platformUnclear (@($byPlatform | Where-Object { $_ -notin $platformProven }) + @($access.UnclearPlatform))
+            $slices = @(Get-CAInvPlatformSlice -Policies @($platformProven))
+            $allSlices = @(Get-CAInvPlatformSlice -Policies @(@($platformProven) + @($platformUnclear)))
             [pscustomobject]@{
+                Slices = $slices; AllSlices = $allSlices
+                Together = @(if ($slices.Count -gt 0) { $platformProven })
+                Judge = @(@($unclear) + @(if ($allSlices.Count -gt 0) { $platformUnclear }))
                 Name = $definition.Name; Need = $definition.Need; Allow = $definition.Allow; Listed = $listed
                 Proven = @($proven); Unclear = @($unclear); Narrowed = @($narrowed); Own = $own
                 Verdict = ''; Text = ''; Coverage = $null; ProvenCovered = ''
@@ -79,7 +90,7 @@ function Test-MpCAInvCondition15 {
                 if ($items.Count -eq 0) { return '' }
                 " Not counted: $(@($items | Group-Object Reason | Sort-Object Count -Descending | ForEach-Object { "$(Format-CAInvCount $_.Count 'policy' 'policies') ($($_.Name -replace '^No, ', ''))" }) -join ', ')."
             }
-            if ($control.Proven.Count -eq 0 -and $control.Unclear.Count -eq 0) {
+            if ($control.Proven.Count -eq 0 -and $control.Unclear.Count -eq 0 -and $control.AllSlices.Count -eq 0) {
                 $control.Verdict = 'Failed'
                 $narrowedText = if ($control.Narrowed.Count -gt 0) { " $((Get-CAInvNarrowedFinding -Policies $control.Narrowed -Allow $control.Allow -Singular 'would count' -Plural 'would count').Summary)" } else { '' }
                 $control.Text = "$($control.Name): no policy that is on gives $($control.Need) for all resources on unmanaged devices.$narrowedText$(Get-NotCountedText $notCounted)"
@@ -95,21 +106,21 @@ function Test-MpCAInvCondition15 {
                         throw
                     }
                 }
-                $first = Get-CAInvUserCoverage -Policies $control.Proven -Users $users -Narrowed $control.Narrowed -Allow $control.Allow -GuestTypeColumn
+                $first = Get-CAInvUserCoverage -Policies $control.Proven -Users $users -Narrowed $control.Narrowed -Allow $control.Allow -GuestTypeColumn -Slices $control.Slices
                 $control.ProvenCovered = "$($first.Covered) of $($first.Total)"
-                if ($first.Verdict -eq 'Passed' -or $control.Unclear.Count -eq 0) {
+                if ($first.Verdict -eq 'Passed' -or $control.Judge.Count -eq 0) {
                     $control.Verdict = $first.Verdict
                     $control.Coverage = $first
                 }
                 else {
-                    $second = Get-CAInvUserCoverage -Policies @($control.Proven + $control.Unclear) -Users $users -Narrowed $control.Narrowed -Allow $control.Allow -GuestTypeColumn
+                    $second = Get-CAInvUserCoverage -Policies @($control.Proven + $control.Unclear) -Users $users -Narrowed $control.Narrowed -Allow $control.Allow -GuestTypeColumn -Slices $control.AllSlices
                     $control.Verdict = if ($second.Verdict -eq 'Passed') { 'Investigate' } else { $second.Verdict }
                     $control.Coverage = if ($second.Verdict -eq 'Passed') { $first } else { $second }
                 }
                 $control.Text = switch ($control.Verdict) {
                     'Failed' { "$($control.Name): not every user has $($control.Need) on unmanaged devices. $($control.Coverage.Summary)$(Get-NotCountedText @($notCounted | Where-Object Reason -NotLike 'No, narrowed by *'))" }
                     'Skipped' { "$($control.Name): coverage could not be fully measured. $($control.Coverage.Summary)" }
-                    'Investigate' { "$($control.Name): $($control.ProvenCovered) users are proven covered. The others depend on the device filter of $(Get-Names $control.Unclear), which a person must judge." }
+                    'Investigate' { "$($control.Name): $($control.ProvenCovered) users are proven covered. The others depend on the device filter of $(Get-Names $control.Judge), which a person must judge." }
                     default { '' }
                 }
             }
@@ -128,7 +139,7 @@ function Test-MpCAInvCondition15 {
             (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -ne 'None'
         })
         $browser = $controls[1]
-        if ($always.Count -gt 0 -and $browser.Own.Proven.Count + $browser.Own.Unclear.Count -gt 0 -and $browser.Verdict -in 'Passed', 'Investigate') {
+        if ($always.Count -gt 0 -and @(@($browser.Proven) + $browser.Together + $browser.Judge | Where-Object { $_ -in $browser.Listed.Policy }).Count -gt 0 -and $browser.Verdict -in 'Passed', 'Investigate') {
             $conflict = "$(Get-Names $always) $(if ($always.Count -eq 1) { 'makes' } else { 'make' }) the browser session always persistent, and Microsoft Learn does not say which policy wins."
             $browser.Text = if ($browser.Verdict -eq 'Investigate') { "$($browser.Text) $conflict" } else { "$($browser.Name): $conflict" }
             $browser.Verdict = 'Investigate'
@@ -137,12 +148,12 @@ function Test-MpCAInvCondition15 {
 
         $verdict = @('Failed', 'Skipped', 'Investigate', 'Passed' | Where-Object { $_ -in $controls.Verdict })[0]
         $counted = [System.Collections.Generic.List[object]]::new()
-        foreach ($control in $controls) { Add-Missing $counted (@($control.Proven) + @($(if ($control.Verdict -eq 'Investigate') { $control.Unclear }))) }
+        foreach ($control in $controls) { Add-Missing $counted (@($control.Proven) + $control.Together + @($(if ($control.Verdict -eq 'Investigate') { $control.Judge }))) }
         $text = @($controls | Where-Object Verdict -ne 'Passed' | ForEach-Object Text) -join ' '
 
         $longText = ''
         if ($verdict -in 'Passed', 'Failed') {
-            $long = @(@($controls[0].Own.Proven) + @($controls[0].Own.Unclear) | Where-Object { (Get-FrequencyHour $_) -gt 1 })
+            $long = @(@($controls[0].Own.Proven) + @($controls[0].Own.Unclear) + @($controls[0].Together) | Where-Object { (Get-FrequencyHour $_) -gt 1 })
             if ($long.Count -gt 0) { $longText = " The Microsoft template uses a sign-in frequency of 1 hour; $(Format-CAInvCount $long.Count 'counted policy' 'counted policies') $(if ($long.Count -eq 1) { 'allows' } else { 'allow' }) longer." }
         }
         $offText = if ($keptOutOff.Count -gt 0 -and $verdict -ne 'Passed') { " $(Format-CAInvCount $keptOutOff.Count 'policy' 'policies') would keep unmanaged devices out but $(if ($keptOutOff.Count -eq 1) { 'is' } else { 'are' }) report-only or off, so not counted." } else { '' }
@@ -175,11 +186,15 @@ function Test-MpCAInvCondition15 {
             foreach ($control in $Items) {
                 foreach ($item in $control.Listed) {
                     $row = Get-CAInvPolicyRow -Policy $item.Policy
-                    [pscustomobject]@{ Control = $control.Name; Policy = $row.Policy; State = $row.State; Counted = $item.Reason }
+                    [pscustomobject]@{ Control = $control.Name; Policy = $row.Policy; State = $row.State; Counted = $(if ($item.Policy -in $control.Together) { 'Yes, together with the policies for the other platforms' } else { $item.Reason }) }
                 }
                 foreach ($policy in @($control.Proven | Where-Object { $_ -notin $control.Listed.Policy })) {
                     $row = Get-CAInvPolicyRow -Policy $policy
                     [pscustomobject]@{ Control = $control.Name; Policy = $row.Policy; State = $row.State; Counted = 'Yes, only managed devices get in' }
+                }
+                foreach ($policy in @($control.Together | Where-Object { $_ -notin $control.Listed.Policy })) {
+                    $row = Get-CAInvPolicyRow -Policy $policy
+                    [pscustomobject]@{ Control = $control.Name; Policy = $row.Policy; State = $row.State; Counted = 'Yes, together with the policies for the other platforms' }
                 }
             }
         }
@@ -198,7 +213,7 @@ function Test-MpCAInvCondition15 {
             return Complete-CAInvTest -Skipped -Summary "$text$offText$factText" -Table @(Get-CoverageRow @($controls | Where-Object Verdict -eq 'Skipped')) -MaxRows 100 -Evidence $slim
         }
         $rows = @(foreach ($control in @($controls | Where-Object Verdict -eq 'Investigate')) {
-            foreach ($policy in @($control.Unclear) + @($always | Where-Object { $control.Name -eq $browser.Name -and $_ -notin $control.Unclear })) {
+            foreach ($policy in @($control.Judge) + @($always | Where-Object { $control.Name -eq $browser.Name -and $_ -notin $control.Judge })) {
                 $row = Get-CAInvPolicyRow -Policy $policy
                 $reach = Get-CAInvUnmanagedDeviceReach -Policy $policy
                 [pscustomobject]@{

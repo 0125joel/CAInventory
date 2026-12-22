@@ -14,6 +14,8 @@ Five new checks on sessions, devices and authentication flows. **Expect differen
 - `Condition-16` Idle session timeout for Microsoft 365 web apps: fails when the timeout is longer than 3 hours or absent and not every user needs a managed device (CIS 1.3.2, Microsoft Learn). Investigate when the managed device depends on a filter a person must judge.
 - `Condition-17` Downloads on unmanaged devices restricted: fails when no policy restricts them or covers no user (Zero Trust Assessment test 41080, Microsoft Learn). Investigate when the restriction is only partly proven; `CAInventory.ManualConfirmations` can confirm it.
 
+`Condition-15`, `Condition-16` and `Condition-17` count policies per device platform together when they leave no platform out, for example a managed device on Windows and iOS and a block on every other platform.
+
 ### Changed
 
 - `Condition-07` no longer says that an open authentication transfer is fine. `Condition-13` checks it.

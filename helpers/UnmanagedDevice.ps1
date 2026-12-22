@@ -174,6 +174,37 @@ function Test-CAInvPolicyFiltersAppsOut {
     [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.applicationFilter.mode' -Default '') -eq 'exclude'
 }
 
+function Get-CAInvPlatformSlice {
+    <#
+    .SYNOPSIS
+    Policies that each apply to some device platforms, per platform, when together they leave no platform out.
+    .DESCRIPTION
+    A tenant can require a managed device on Windows and iOS and block every other platform. Each policy covers part of
+    the sign-ins, together they cover them all. The caller passes only policies that nothing but the platform limits.
+    Every platform Graph knows is tested, each other value a policy names, and a platform Microsoft Entra does not
+    recognize (Microsoft Learn: a block for unsupported platforms includes any device and excludes the supported ones).
+    .OUTPUTS
+    Platform and Policies per platform, for Get-CAInvUserCoverage -Slices. Nothing when a platform has no policy.
+    #>
+    [CmdletBinding()]
+    param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
+    Write-CAInvTrace 'helper Get-CAInvPlatformSlice'
+    $sets = @(foreach ($policy in @($Policies | Where-Object { $_ })) {
+            $include = @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.includePlatforms' -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
+            $exclude = @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.platforms.excludePlatforms' -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
+            [pscustomobject]@{ Policy = $policy; All = $include.Count -eq 0 -or $include -contains 'all'; Include = $include; Exclude = $exclude }
+        })
+    if ($sets.Count -eq 0) { return }
+    $platforms = @(@('android', 'iOS', 'windows', 'windowsPhone', 'macOS', 'linux', 'not recognized') + @($sets.Include) + @($sets.Exclude) |
+            Where-Object { $_ -and $_ -notin 'all', 'none' } | Sort-Object -Unique)
+    $slices = @(foreach ($platform in $platforms) {
+            $hits = @($sets | Where-Object { ($_.All -or $_.Include -contains $platform) -and $_.Exclude -notcontains $platform -and $_.Exclude -notcontains 'all' } | ForEach-Object Policy)
+            if ($hits.Count -eq 0) { return }
+            [pscustomobject]@{ Platform = $platform; Policies = $hits }
+        })
+    $slices
+}
+
 function Get-CAInvUnmanagedAccessPolicy {
     <#
     .SYNOPSIS
@@ -185,8 +216,8 @@ function Get-CAInvUnmanagedAccessPolicy {
     not show, so such a policy is Unclear.
     .OUTPUTS
     Proven (applies to every unmanaged device), Unclear (Get-CAInvUnmanagedDeviceReach gives Part or Unknown, or an
-    application filter excludes apps) and
-    Narrowed (another condition limits it to part of the sign-ins).
+    application filter excludes apps) and Narrowed (another condition limits it to part of the sign-ins).
+    ProvenPlatform and UnclearPlatform are the Narrowed ones that only device platforms limit, for Get-CAInvPlatformSlice.
     #>
     [CmdletBinding()]
     param(
@@ -202,12 +233,15 @@ function Get-CAInvUnmanagedAccessPolicy {
             [pscustomobject]@{
                 Policy = $_; Reach = (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach; Hidden = $hidden
                 Narrow = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter).Count -gt 0
+                ByPlatform = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter, Platforms).Count -eq 0
             }
         } | Where-Object Reach -NE 'None')
     [pscustomobject]@{
         Proven   = @($matching | Where-Object { -not $_.Narrow -and $_.Reach -eq 'All' -and -not $_.Hidden } | ForEach-Object Policy)
         Unclear  = @($matching | Where-Object { -not $_.Narrow -and ($_.Reach -ne 'All' -or $_.Hidden) } | ForEach-Object Policy)
         Narrowed = @($matching | Where-Object Narrow | ForEach-Object Policy)
+        ProvenPlatform  = @($matching | Where-Object { $_.Narrow -and $_.ByPlatform -and $_.Reach -eq 'All' -and -not $_.Hidden } | ForEach-Object Policy)
+        UnclearPlatform = @($matching | Where-Object { $_.Narrow -and $_.ByPlatform -and ($_.Reach -ne 'All' -or $_.Hidden) } | ForEach-Object Policy)
     }
 }
 
