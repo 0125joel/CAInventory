@@ -59,11 +59,11 @@ Operation
     }
     if ($open) { $open.To = $last.AddHours(24) }
     foreach ($stop in $stops) { if ($stop.To -gt $Now.UtcDateTime) { $stop.To = $Now.UtcDateTime } }
-    [pscustomobject]@{
-        # Before the window only a stop that is known to run into it counts.
-        Stops    = [object[]]@($stops | Where-Object { $_.From -ge $Start.UtcDateTime -or ($_.Resumed -and $_.To -gt $Start.UtcDateTime) })
-        Warnings = [object[]]@($warnings | Where-Object At -GE $Start.UtcDateTime)
-    }
+    # Before the window only a stop that is known to run into it counts.
+    $inWindow = @($stops | Where-Object { $_.From -ge $Start.UtcDateTime -or ($_.Resumed -and $_.To -gt $Start.UtcDateTime) })
+    $warned = @($warnings | Where-Object At -GE $Start.UtcDateTime)
+    Write-CAInvTrace "ingestion loss stops=$($inWindow.Count) warnings=$($warned.Count)"
+    [pscustomobject]@{ Stops = [object[]]$inWindow; Warnings = [object[]]$warned }
 }
 
 function Read-CAInvLogSilence {
@@ -115,7 +115,10 @@ AADNonInteractiveUserSignInLogs
         $index = [int][Math]::Floor(($bin - $Start.UtcDateTime).TotalMinutes / 5)
         $bins[$index] = $count + [long]$bins[$index]
     }
-    if ($null -eq $first) { return [pscustomobject]@{ JudgedFrom = $null; Proven = @(); Unknown = @(); Assumed = 0 } }
+    if ($null -eq $first) {
+        Write-CAInvTrace 'log silence no records'
+        return [pscustomobject]@{ JudgedFrom = $null; Proven = @(); Unknown = @(); Assumed = 0 }
+    }
 
     $tail = $Days * 288 - 24
     $complete = Get-CAInvExportStart -FirstRecord $first -WindowStart $Start.UtcDateTime -Days $Days -Retention $Retention
@@ -173,8 +176,10 @@ AADNonInteractiveUserSignInLogs
             }
         }
     }
+    $judgedFrom = $Start.UtcDateTime.AddMinutes(5 * $origin)
+    Write-CAInvTrace "log silence judged-from=$($judgedFrom.ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)) proven=$($proven.Count) unknown=$($unknown.Count) assumed=$assumed"
     [pscustomobject]@{
-        JudgedFrom = $Start.UtcDateTime.AddMinutes(5 * $origin)
+        JudgedFrom = $judgedFrom
         Proven     = [object[]]@($proven)
         Unknown    = [object[]]@($unknown)
         Assumed    = $assumed
