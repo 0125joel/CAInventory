@@ -6,9 +6,10 @@ function Test-MpCAInvDevice14 {
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies')
         $expected = 'Every enabled internal user can only get in from a compliant or hybrid joined device, or not at all, through enabled policies for all resources. Only configured emergency accounts and Directory Synchronization Accounts may be left out.'
+        $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Device-14'
         $sorted = Get-CAInvManagedDevicePolicy -Policies $policies
         if (@($sorted.Candidates | Where-Object { -not $_.Reason -and $_.AllResources }).Count -eq 0) {
-            $none = Get-CAInvManagedDeviceCoverage -Policies $policies
+            $none = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted
             $affected = @($none.NotCounted | ForEach-Object Policy)
             $lead = if ($none.HasCounted) { "Not every internal user needs a managed device. No counted policy covers: $($none.MissingSlices -join '; ')." }
                 else { 'No enabled policy requires a managed device for all resources, so company data can be reached from any device.' }
@@ -17,7 +18,7 @@ function Test-MpCAInvDevice14 {
 
         $users = @(Get-CAInvCoverageUser | Where-Object { (Get-CAInvUserGuestType -User $_) -notin 'b2bCollaborationGuest', 'b2bCollaborationMember' })
         $custom = @(Get-CAInvCustomRoleId -Policies @($sorted.Candidates | Where-Object { -not $_.Reason } | ForEach-Object Policy))
-        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Users $users -IgnoreRoleId $custom
+        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users -IgnoreRoleId $custom
         $coverage = $result.Coverage
 
         # Extra fact, after the verdict is known; it never changes it.

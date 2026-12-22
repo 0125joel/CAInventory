@@ -6,9 +6,10 @@ function Test-MpCAInvDevice13 {
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies')
         $expected = 'Every enabled user who actively holds an administrator role (the 14 roles in config/admin-roles.json and every role Microsoft Graph labels as privileged) can only get in from a compliant or hybrid joined device, or not at all, through enabled policies for all resources. Only configured emergency accounts and Directory Synchronization Accounts may be left out.'
+        $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Device-13'
         $sorted = Get-CAInvManagedDevicePolicy -Policies $policies
         if (@($sorted.Candidates | Where-Object { -not $_.Reason -and $_.AllResources }).Count -eq 0) {
-            $none = Get-CAInvManagedDeviceCoverage -Policies $policies
+            $none = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted
             $affected = @($none.NotCounted | ForEach-Object Policy)
             $lead = if ($none.HasCounted) { "Not every administrator needs a managed device. No counted policy covers: $($none.MissingSlices -join '; ')." }
                 else { 'No enabled policy requires a managed device for all resources, so an administrator account can be used from any device.' }
@@ -19,7 +20,7 @@ function Test-MpCAInvDevice13 {
         $externalTypes = 'b2bCollaborationGuest', 'b2bCollaborationMember'
         $external = @($administrators.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -in $externalTypes })
         $users = @($administrators.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -notin $externalTypes })
-        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Users $users -Roles $administrators.Roles -IgnoreRoleId $administrators.CustomRoleId
+        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users -Roles $administrators.Roles -IgnoreRoleId $administrators.CustomRoleId
         $coverage = $result.Coverage
 
         $externalText = if ($external.Count -gt 0) { " $(Format-CAInvCount $external.Count 'external user') with such a role $(if ($external.Count -eq 1) { 'is' } else { 'are' }) not judged here (see MP.CA.Inv.Identity-25 and MP.CA.Inv.Identity-20)." } else { '' }
@@ -30,7 +31,7 @@ function Test-MpCAInvDevice13 {
         $otherText = ''
         $others = @($administrators.Other.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -notin $externalTypes })
         if ($others.Count -gt 0) {
-            $other = (Get-CAInvManagedDeviceCoverage -Policies $policies -Users $others -Roles $administrators.Other.Roles -IgnoreRoleId $administrators.CustomRoleId).Coverage
+            $other = (Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $others -Roles $administrators.Other.Roles -IgnoreRoleId $administrators.CustomRoleId).Coverage
             $otherRows = @($other.Rows | Where-Object Result -eq 'Not covered')
             foreach ($row in $otherRows) { $row.Result = 'Not judged' }
             $count = @($other.Uncovered).Count

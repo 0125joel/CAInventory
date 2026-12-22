@@ -11,9 +11,12 @@ function Get-CAInvManagedDevicePolicy {
     policies where a managed device is only one of the ways in).
     #>
     [CmdletBinding()]
-    param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
+    param(
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
+        [AllowEmptyCollection()] [string[]] $AcceptedApplication = @()
+    )
     Write-CAInvTrace 'helper Get-CAInvManagedDevicePolicy'
-    $allowed = @(Get-CAInvLearnAppExclusion)
+    $allowed = @(Get-CAInvLearnAppExclusion) + $AcceptedApplication
     $candidates = [System.Collections.Generic.List[object]]::new()
     $alternative = [System.Collections.Generic.List[object]]::new()
     foreach ($policy in @($Policies | Where-Object { $_ } | Sort-Object { [string]$_.displayName })) {
@@ -51,21 +54,25 @@ function Get-CAInvManagedDeviceCoverage {
     Shared by MP.CA.Inv.Device-13 and Device-14. Coverage is measured first with the policies that apply to every
     unmanaged device (Proven), and, when that does not pass, again with those whose device filter a person must judge.
     Policies limited to device platforms count together when no platform is left out. An application that a policy
-    excludes must be covered by another counted policy, and a policy for single applications can do that.
+    excludes must be covered by another counted policy, and a policy for single applications can do that. The exceptions are
+    the applications that Microsoft Learn recommends to exclude and those in -Accepted (Get-CAInvAcceptedFinding).
     .OUTPUTS
     Verdict (Passed, Failed, Skipped or Investigate), Coverage (Get-CAInvUserCoverage, $null without a policy for all
-    resources), ProvenCovered ('3 of 5'), Counted, Judge, NotCounted (Policy, Reason), MissingSlices, Alternative and
-    HasCounted (a policy counts for at least one resource).
+    resources), ProvenCovered ('3 of 5'), Counted, Judge, NotCounted (Policy, Reason), MissingSlices, Alternative,
+    HasCounted (a policy counts for at least one resource) and AcceptedText (Get-CAInvAcceptedAppText).
     #>
     [CmdletBinding()]
     param(
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
         [hashtable] $Roles = @{},
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @()
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
+        [object] $Accepted
     )
     Write-CAInvTrace 'helper Get-CAInvManagedDeviceCoverage'
-    $sorted = Get-CAInvManagedDevicePolicy -Policies $Policies
+    $acceptedApps = @(if ($Accepted) { $Accepted.Names })
+    $leaveOut = @(Get-CAInvLearnAppExclusion) + $acceptedApps
+    $sorted = Get-CAInvManagedDevicePolicy -Policies $Policies -AcceptedApplication $acceptedApps
     $countable = @($sorted.Candidates | Where-Object { -not $_.Reason })
     $proven = @($countable | Where-Object Proven)
     $judge = @($countable | Where-Object { -not $_.Proven })
@@ -73,7 +80,7 @@ function Get-CAInvManagedDeviceCoverage {
     function Get-Set($Items) {
         $limited = @($Items | Where-Object ByPlatform).Count -gt 0
         $missing = @()
-        $slices = @(Get-CAInvPolicySlice -Policies @($Items | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication @(Get-CAInvLearnAppExclusion) -Missing ([ref]$missing))
+        $slices = @(Get-CAInvPolicySlice -Policies @($Items | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication $leaveOut -Missing ([ref]$missing))
         [pscustomobject]@{
             Policies = @($Items | Where-Object Plain | ForEach-Object Policy)
             Slices   = $slices
@@ -134,13 +141,14 @@ function Get-CAInvManagedDeviceCoverage {
         MissingSlices = @($missingSlices)
         Alternative   = @($sorted.Alternative)
         HasCounted    = $countable.Count -gt 0
+        AcceptedText  = if ($Accepted) { Get-CAInvAcceptedAppText -Policies @($countable | ForEach-Object Policy) -Accepted $Accepted -Recommended @(Get-CAInvLearnAppExclusion) } else { '' }
     }
 }
 
 function Get-CAInvManagedDeviceText {
     <#
     .SYNOPSIS
-    The sentences that Device-13 and Device-14 both add: what was not counted and why.
+    The sentences that Device-13 and Device-14 both add: what was not counted and why, and which excluded apps are accepted.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -154,7 +162,7 @@ function Get-CAInvManagedDeviceText {
     if ($other -gt 0) {
         $text += " $(Format-CAInvCount $other 'policy' 'policies') $(if ($other -eq 1) { 'offers' } else { 'offer' }) another way in, such as MFA or app protection, as an alternative to a managed device; $(if ($other -eq 1) { 'it does' } else { 'they do' }) not count, because the device is then not required."
     }
-    $text
+    "$text$($Result.AcceptedText)"
 }
 
 function Get-CAInvManagedDeviceRow {

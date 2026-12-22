@@ -236,6 +236,27 @@ function Get-CAInvLearnAppExclusion {
     if ($Guest) { '810dcf14-1858-4bf2-8134-4c369fa3235b' }
 }
 
+function Get-CAInvAcceptedAppText {
+    <#
+    .SYNOPSIS
+    The sentence that names the apps that -Policies exclude and the organization accepted, with the entries that are not valid.
+    .DESCRIPTION
+    -Accepted is the result of Get-CAInvAcceptedFinding. An app that Microsoft Learn recommends to exclude (-Recommended)
+    needs no acceptance and is not named.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
+        [Parameter(Mandatory)] [object] $Accepted,
+        [AllowEmptyCollection()] [string[]] $Recommended = @()
+    )
+    Write-CAInvTrace 'helper Get-CAInvAcceptedAppText'
+    $apps = @($Policies | Where-Object { $_ } | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } |
+            Where-Object { $_ -and $_ -notin $Recommended -and $Accepted.Names.Contains([string]$_) } | Sort-Object -Unique)
+    "$(if ($apps.Count -gt 0) { " Accepted in CAInventory.AcceptedFindings: $($apps -join ', ')." })$($Accepted.Note)"
+}
+
 function Get-CAInvPolicySlice {
     <#
     .SYNOPSIS
@@ -280,7 +301,8 @@ function Get-CAInvPolicySlice {
         foreach ($app in $excluded) {
             # A filter that excludes apps can leave this one out too, which the policy does not show.
             $proving = @($Policies | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app) -and -not (Test-CAInvPolicyFiltersAppsOut $_) })
-            if ($app -notin $notOffice) {
+            # When the whole suite may be left out, it does not matter whether the app is part of it.
+            if ($app -notin $notOffice -and $IgnoreApplication -notcontains 'Office365') {
                 $unsure = @($proving | Where-Object {
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()) -contains 'Office365' -and
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -notcontains $app

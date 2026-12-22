@@ -42,10 +42,13 @@ function Test-MpCAInvIdentity26 {
                 })
         }
         # An application that a policy excludes must be covered by another policy, and platforms count together.
-        # The apps that Learn recommends to exclude are the exception.
+        # The apps that Learn recommends to exclude and the accepted ones are the exception.
+        $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Identity-26'
+        $recommended = @(Get-CAInvLearnAppExclusion -Guest)
+        $acceptedText = Get-CAInvAcceptedAppText -Policies @($countable | ForEach-Object Policy) -Accepted $accepted -Recommended $recommended
         $missing = @()
         $limited = @($countable | Where-Object ByPlatform).Count -gt 0
-        $slices = @(Get-CAInvPolicySlice -Policies @($countable | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication @(Get-CAInvLearnAppExclusion -Guest) -Missing ([ref]$missing))
+        $slices = @(Get-CAInvPolicySlice -Policies @($countable | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication @($recommended + @($accepted.Names)) -Missing ([ref]$missing))
         $plain = @($countable | Where-Object Plain | ForEach-Object Policy)
         $proof = @(@($plain) + @($slices | ForEach-Object { $_.Policies }) | Sort-Object id -Unique)
         foreach ($item in @($countable | Where-Object { $_.Policy -notin $proof })) {
@@ -85,15 +88,16 @@ function Test-MpCAInvIdentity26 {
             $named = if ($reaching.Count -gt 0) { " Not counted: $(@($reaching | ForEach-Object { "'$($_.Policy.displayName)' ($($_.Reason -replace '^No, '))" }) -join ', ')." } else { '' }
             $lead = if ($countable.Count -eq 0) { 'No policy that is on makes guests sign in again within 24 hours on all resources.' }
                 else { "Not every guest has to sign in again within 24 hours. No counted policy covers: $($missing -join '; ')." }
-            return Complete-CAInvTest -Passed $false -Summary "$lead$named" -Table @($reaching | ForEach-Object { Get-LimitRow $_.Policy $_.Reason }) -Expected $expected -AffectedObjects @($reaching | ForEach-Object Policy) -AffectedObjectType ConditionalAccess
+            return Complete-CAInvTest -Passed $false -Summary "$lead$named$acceptedText" -Table @($reaching | ForEach-Object { Get-LimitRow $_.Policy $_.Reason }) -Expected $expected -AffectedObjects @($reaching | ForEach-Object Policy) -AffectedObjectType ConditionalAccess
         }
         $coverage = Get-CAInvUserCoverage -Policies $plain -Users $guests -Slices $slices -Narrowed $narrowed -GuestTypeColumn -IgnoreRoleId $custom
         if ($coverage.Verdict -ne 'Passed') {
+            $coverage.Summary = "$($coverage.Summary)$acceptedText"
             return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every guest has to sign in again within 24 hours.' -Expected $expected -AffectedObjects $proof
         }
         $covering = @($proof | Where-Object { Test-ReachesGuest $_ 'Covered' })
         $rows = if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($covering | ForEach-Object { Get-LimitRow $_ $(if ($_ -in $plain) { 'Yes' } else { 'Yes, together with the other policies' }) }) }
-        Complete-CAInvTest -Passed $true -Summary "Every enabled guest has to sign in again within 24 hours, through $(Format-CAInvCount $covering.Count 'policy' 'policies').$($coverage.Note)" -Table $rows -AffectedObjects $covering -AffectedObjectType ConditionalAccess -Evidence $covering
+        Complete-CAInvTest -Passed $true -Summary "Every enabled guest has to sign in again within 24 hours, through $(Format-CAInvCount $covering.Count 'policy' 'policies').$($coverage.Note)$acceptedText" -Table $rows -AffectedObjects $covering -AffectedObjectType ConditionalAccess -Evidence $covering
     }
     catch { Complete-CAInvTest -Investigate -Summary "The session lifetime of guests could not be checked: $($_.Exception.Message)" -Expected 'The Conditional Access policies and users can be read.' }
 }

@@ -246,6 +246,47 @@ function Format-CAInvUserName {
     [string]$User.id
 }
 
+function Get-CAInvUserOverlap {
+    <#
+    .SYNOPSIS
+    Which of -Users a policy in -First and a policy in -Second both apply to.
+    .DESCRIPTION
+    Only the user conditions are compared (Test-CAInvUserInScope); the caller chooses policies whose other conditions
+    overlap. -IgnoreRoleId holds the custom roles, which Conditional Access does not enforce.
+    .OUTPUTS
+    Users (proven in both), FirstPolicies (the policies in -First that reach one of them) and Unread (the number of users for
+    whom a group, role or tenant that cannot be read decides).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $First,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Second,
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
+        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @()
+    )
+    Write-CAInvTrace 'helper Get-CAInvUserOverlap'
+    $groups = @{}
+    $roles = @{}
+    foreach ($id in @($IgnoreRoleId | Where-Object { $_ })) { $roles[$id] = @{ Set = [System.Collections.Generic.HashSet[string]]::new(); Error = '' } }
+    $firstScopes = @(foreach ($policy in $First) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roles })
+    $secondScopes = @(foreach ($policy in $Second) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roles })
+    $both = [System.Collections.Generic.List[object]]::new()
+    $reaching = [System.Collections.Generic.List[object]]::new()
+    $unread = 0
+    foreach ($user in @($Users | Where-Object { $_ })) {
+        $asked = @{ UserId = [string]$user.id; GuestType = Get-CAInvUserGuestType -User $user; Groups = $groups; Roles = $roles }
+        $inFirst = @(foreach ($scope in $firstScopes) { [pscustomobject]@{ Policy = $scope.Policy; State = (Test-CAInvUserInScope -Scope $scope @asked).State } })
+        if (@($inFirst | Where-Object State -in 'Covered', 'Unknown').Count -eq 0) { continue }
+        $inSecond = @(foreach ($scope in $secondScopes) { (Test-CAInvUserInScope -Scope $scope @asked).State })
+        if ($inFirst.State -contains 'Covered' -and $inSecond -contains 'Covered') {
+            $both.Add($user)
+            foreach ($hit in @($inFirst | Where-Object State -eq 'Covered')) { if ($hit.Policy -notin $reaching) { $reaching.Add($hit.Policy) } }
+        }
+        elseif ($inSecond -contains 'Covered' -or $inSecond -contains 'Unknown') { $unread++ }
+    }
+    [pscustomobject]@{ Users = $both.ToArray(); FirstPolicies = $reaching.ToArray(); Unread = $unread }
+}
+
 function Get-CAInvUserCoverage {
     <#
     .SYNOPSIS
