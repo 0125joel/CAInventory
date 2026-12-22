@@ -2,7 +2,7 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
-## Unreleased
+## 0.3.6
 
 The checks on directory roles now also work in a tenant without Entra ID P2 or Governance. **Expect different results after this update** in such a tenant: role checks that were Skipped now give a result. No new permissions.
 
