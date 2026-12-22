@@ -952,7 +952,7 @@
       "domain": "6.13",
       "category": "Privileged Identity Management",
       "title": "PIM activation policy (MFA/justification)",
-      "description": "Reads the PIM role policy (end-user activation rules) of each role Microsoft names for phishing-resistant MFA (config/admin-roles.json) and checks whether MFA or an authentication context, and a justification, are required when activating. Gap if a role has neither MFA nor an enforced authentication context. An authentication context counts only with an enabled Conditional Access policy behind it that excludes none of the eligible users. For Global Administrator the check also requires approval with an approver (Zero Trust Assessment test 21817, CIS 5.3.4). Without these requirements, a compromised account can activate a privileged role with no extra verification.",
+      "description": "Reads the PIM role policy (end-user activation rules) of each role Microsoft names for phishing-resistant MFA (config/admin-roles.json) and checks whether MFA or an authentication context, and a justification, are required when activating. Gap if a role has neither MFA nor an enforced authentication context. An authentication context counts only with an enabled Conditional Access policy behind it that applies to every eligible user. For Global Administrator the check also requires approval with an approver (Zero Trust Assessment test 21817, CIS 5.3.4). Without these requirements, a compromised account can activate a privileged role with no extra verification.",
       "reliability": "high",
       "licenseRequirement": [
         "EntraIdP2",

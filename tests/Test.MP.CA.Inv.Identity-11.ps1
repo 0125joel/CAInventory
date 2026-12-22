@@ -12,9 +12,12 @@ function Test-MpCAInvIdentity11 {
         $targets = @($definitions | Where-Object { $_.displayName -in $names })
         if ($targets.Count -eq 0) { $targets = @([pscustomobject]@{ id='62e90394-69f5-4237-9190-012177145e10'; displayName='Global Administrator' }) }
         # An authentication context only protects activation when an enabled CA policy targets it with MFA or an authentication
-        # strength and does not exclude the eligible users. With no policy in any state targeting it, Entra falls back to plain MFA
+        # strength and reaches the eligible users. With no policy in any state targeting it, Entra falls back to plain MFA
         # as a safety net for a configuration mistake; an off or report-only policy, or an excluded eligible user, switches that off.
+        # Learn: the policy must include all users or the eligible users; one on the role itself does not apply during activation.
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        $scopeGroups = @{}
+        $scopeRoles = @{}
         function Get-ContextState($Target, $Claim) {
             $targeting = @($policies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @()) -contains $Claim })
             if ($targeting.Count -eq 0) { return [pscustomobject]@{ Status = 'NoPolicy'; Excluded = @() } }
@@ -23,61 +26,51 @@ function Test-MpCAInvIdentity11 {
             $enforcing = @($enabled | Where-Object { Test-CAInvPolicyRequiresMfa -Policy $_ })
             if ($enforcing.Count -eq 0) { return [pscustomobject]@{ Status = 'NoStepUp'; Excluded = @() } }
             # A policy that includes only custom or deleted roles applies to nobody (Microsoft Learn).
-            $reach = @($enforcing | ForEach-Object { [pscustomobject]@{ Policy = $_; Nobody = Get-CAInvCustomRoleOnly -Policy $_ } })
-            $enforcing = @($reach | Where-Object Nobody -ne 'Yes' | ForEach-Object Policy)
+            $enforcing = @($enforcing | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -ne 'Yes' })
             if ($enforcing.Count -eq 0) { return [pscustomobject]@{ Status = 'ReachesNobody'; Excluded = @() } }
-            # Policies that certainly apply to somebody; of the others a role definition could not be read.
-            $sure = @($reach | Where-Object Nobody -eq 'No' | ForEach-Object Policy)
-            $whenIncluded = if ($sure.Count -gt 0) { 'Enforced' } else { 'ReachUnknown' }
-            $roleIds = @([string]$Target.id, [string](Get-CAInvProperty -InputObject $Target -Path 'templateId' -Default '') | Where-Object { $_ })
-            $hasExclusion = @($enforcing | Where-Object {
-                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeUsers' -Default @()).Count -gt 0 -or
-                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeGroups' -Default @()).Count -gt 0 -or
-                @(@(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeRoles' -Default @()) | Where-Object { $_ -in $roleIds }).Count -gt 0
-            }).Count -gt 0
-            if (-not $hasExclusion) { return [pscustomobject]@{ Status = $whenIncluded; Excluded = @() } }
+            # All users without any exclusion reaches every eligible user, so nothing more has to be read.
+            $whole = @($enforcing | Where-Object {
+                $users = Get-CAInvProperty -InputObject $_ -Path 'conditions.users' -Default $null
+                @(Get-CAInvScopeValue -Users $users -Name 'includeUsers') -contains 'All' -and
+                    @('excludeUsers', 'excludeGroups', 'excludeRoles' | ForEach-Object { Get-CAInvScopeValue -Users $users -Name $_ }).Count -eq 0 -and
+                    -not (Get-CAInvProperty -InputObject $users -Path 'excludeGuestsOrExternalUsers' -Default $null)
+            })
+            if ($whole.Count -gt 0) { return [pscustomobject]@{ Status = 'Enforced'; Excluded = @() } }
             try {
-                $instances = @(Read-CAInvGraph -Uri 'roleManagement/directory/roleEligibilityScheduleInstances' -ApiVersion v1.0 `
-                        -Filter "roleDefinitionId eq '$($Target.id)'" -QueryParameters @{ '$expand' = 'principal' })
-                $userNames = @{}
-                $groupIds = [System.Collections.Generic.List[string]]::new()
-                foreach ($instance in $instances) {
+                $eligibleIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleEligibilityScheduleInstances' -ApiVersion v1.0 `
+                        -Filter "roleDefinitionId eq '$($Target.id)'" -QueryParameters @{ '$expand' = 'principal' })) {
                     $principal = Get-CAInvProperty -InputObject $instance -Path 'principal' -Default $null
                     $principalId = [string](Get-CAInvProperty -InputObject $principal -Path 'id' -Default $instance.principalId)
-                    $type = [string](Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default '')
-                    if ($type -like '*group') { $groupIds.Add($principalId) }
-                    elseif ($type -like '*user') {
-                        $userNames[$principalId] = [string](Get-CAInvProperty -InputObject $principal -Path 'userPrincipalName' -Default (Get-CAInvProperty -InputObject $principal -Path 'displayName' -Default ''))
+                    # An eligible role-assignable group makes its members eligible.
+                    if ([string](Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default '') -like '*group') {
+                        foreach ($member in @((Get-CAInvGroupMemberSet -GroupId $principalId).Ids)) { [void]$eligibleIds.Add([string]$member) }
                     }
+                    else { [void]$eligibleIds.Add($principalId) }
                 }
-                # An eligible role-assignable group makes its members eligible.
-                $groupMembers = Read-CAInvIdentityMembership -GroupIds @($groupIds)
-                foreach ($id in $groupIds) { foreach ($member in @($groupMembers[$id])) { if (-not $userNames.ContainsKey([string]$member)) { $userNames[[string]$member] = '' } } }
-                $excludeGroupIds = @($enforcing | ForEach-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeGroups' -Default @()) })
-                $excludeMembers = Read-CAInvIdentityMembership -GroupIds $excludeGroupIds
-                # An eligible user is unprotected only when every enforcing policy excludes them.
-                function Get-ExcludedId($Set) { @($userNames.Keys | Where-Object {
-                    $userId = $_
-                    @($Set | Where-Object {
-                        $policy = $_
-                        $userId -in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @()) -or
-                        @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @()) | Where-Object { $_ -in $roleIds }).Count -gt 0 -or
-                        @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @()) | Where-Object { $userId -in @($excludeMembers[$_]) }).Count -gt 0
-                    }).Count -eq $Set.Count
-                } | Sort-Object) }
-                $excludedIds = @(Get-ExcludedId $enforcing)
-                if ($excludedIds.Count -eq 0) {
-                    # Only a policy in doubt may still apply to them.
-                    if ($sure.Count -gt 0 -and $sure.Count -lt $enforcing.Count -and @(Get-ExcludedId $sure).Count -gt 0) { return [pscustomobject]@{ Status = 'ExclusionUnknown'; Excluded = @() } }
-                    return [pscustomobject]@{ Status = $whenIncluded; Excluded = @() }
+                # A disabled account cannot activate a role.
+                $eligible = if ($eligibleIds.Count -gt 0) { @(Get-CAInvCoverageUser -Id @($eligibleIds)) } else { @() }
+                if ($eligible.Count -eq 0) { return [pscustomobject]@{ Status = 'NobodyEligible'; Excluded = @() } }
+                $roleIds = @([string]$Target.id, [string](Get-CAInvProperty -InputObject $Target -Path 'templateId' -Default '') | Where-Object { $_ })
+                $scopes = @(foreach ($policy in $enforcing) { ConvertTo-CAInvUserScope -Policy $policy -Groups $scopeGroups -Roles $scopeRoles })
+                $onRole = @($scopes | Where-Object { @($_.IncludeRoles | Where-Object { $_ -in $roleIds }).Count -gt 0 }).Count -gt 0
+                $unknown = $false
+                $open = @(foreach ($user in @($eligible | Sort-Object userPrincipalName)) {
+                    # The holders of a role are the active ones: during activation the user does not hold the role yet (Microsoft Learn).
+                    $states = @(foreach ($scope in $scopes) { (Test-CAInvUserInScope -Scope $scope -UserId ([string]$user.id) -GuestType (Get-CAInvUserGuestType -User $user) -Groups $scopeGroups -Roles $scopeRoles).State })
+                    if ($states -contains 'Covered') { continue }
+                    if ($states -contains 'Unknown') { $unknown = $true; continue }
+                    [pscustomobject]@{ Name = [string]$(if ($user.userPrincipalName) { $user.userPrincipalName } else { $user.id }); Excluded = $states -contains 'Excluded' }
+                })
+                if ($open.Count -eq 0) { return [pscustomobject]@{ Status = $(if ($unknown) { 'ReachUnknown' } else { 'Enforced' }); Excluded = @() } }
+                [pscustomobject]@{
+                    Status = 'NotReached'; OnRole = $onRole -and @($open | Where-Object { -not $_.Excluded }).Count -gt 0
+                    Excluded = @($open | ForEach-Object { "$($_.Name) ($(if ($_.Excluded) { 'excluded' } else { 'not included' }))" })
                 }
-                $resolved = Resolve-CAInvName -Id @($excludedIds | Where-Object { -not $userNames[$_] })
-                $excluded = @($excludedIds | ForEach-Object { if ($userNames[$_]) { $userNames[$_] } else { $resolved[$_] } })
-                [pscustomobject]@{ Status = 'ExcludesEligible'; Excluded = $excluded }
             }
             catch {
                 if (-not (Test-CAInvReadError $_)) { throw }
-                [pscustomobject]@{ Status = 'ExclusionUnknown'; Excluded = @(); Error = $_.Exception.Message }
+                [pscustomobject]@{ Status = 'ReachUnknown'; Excluded = @(); Error = $_.Exception.Message }
             }
         }
         $unreadable = [System.Collections.Generic.List[string]]::new()
@@ -129,7 +122,8 @@ function Test-MpCAInvIdentity11 {
                 ContextId=$claim
                 ContextStatus=$contextState.Status
                 ContextEnforcedByCa=($contextState.Status -eq 'Enforced')
-                ExcludedEligibleUsers=@($contextState.Excluded)
+                EligibleUsersNotReached=@($contextState.Excluded)
+                PolicyOnThisRole=[bool](Get-CAInvProperty -InputObject $contextState -Path 'OnRole' -Default $false)
                 Justification=($enabled -contains 'Justification')
             }
         })
@@ -140,6 +134,8 @@ function Test-MpCAInvIdentity11 {
             return Complete-CAInvTest -Skipped -SkipReason 'No PIM role policy readable' -Summary "No role activation policy could be read.$unreadableText First error: $firstError"
         }
         $rows = @(@($evidence | ForEach-Object {
+            # Inside a switch $_ is the value that is matched.
+            $open = $_.EligibleUsersNotReached
             [pscustomobject]@{
                 Role = $_.Role
                 'MFA on activation' = $_.Mfa
@@ -149,9 +145,9 @@ function Test-MpCAInvIdentity11 {
                     'PolicyNotOn' { 'Set, but every policy that targets it is off or report-only; no MFA safety net' }
                     'NoStepUp' { 'Set, but no enabled policy that targets it requires MFA or an authentication strength; no MFA safety net' }
                     'ReachesNobody' { 'Set, but every enabled policy that enforces it includes only custom or deleted roles, so it applies to nobody; no MFA safety net' }
-                    'ExcludesEligible' { "Set, but the enforcing policy excludes eligible users: $($_.ExcludedEligibleUsers -join ', ')" }
-                    'ReachUnknown' { 'Set, but a role definition could not be read, so it is not known whether the enforcing policy applies to anybody' }
-                    'ExclusionUnknown' { 'Enforced by a Conditional Access policy, but it could not be read whether it applies to every eligible user' }
+                    'NotReached' { "Set, but no enforcing policy applies to eligible users: $(@($open | Select-Object -First 20) -join ', ')$(if ($open.Count -gt 20) { " and $($open.Count - 20) more" })" }
+                    'NobodyEligible' { 'Set, with a Conditional Access policy that enforces it; no enabled user is eligible for this role' }
+                    'ReachUnknown' { 'Enforced by a Conditional Access policy, but it could not be read whether it applies to every eligible user' }
                     default { 'No' }
                 })
                 Justification = $_.Justification
@@ -164,9 +160,9 @@ function Test-MpCAInvIdentity11 {
                 })
             }
         }) + $unreadableRows)
-        $noStepUp = @($evidence | Where-Object { (-not $_.Mfa -and $_.ContextStatus -notin @('Enforced', 'ExclusionUnknown', 'ReachUnknown')) -or $_.ContextStatus -eq 'ExcludesEligible' })
-        # With MFA in PIM itself it does not matter whether the policy applies to anybody.
-        $unknown = @($evidence | Where-Object { $_.ContextStatus -eq 'ExclusionUnknown' -or ($_.ContextStatus -eq 'ReachUnknown' -and -not $_.Mfa) })
+        # MFA in PIM itself meets the requirement, whatever the policy behind the authentication context does.
+        $noStepUp = @($evidence | Where-Object { -not $_.Mfa -and $_.ContextStatus -notin @('Enforced', 'NobodyEligible', 'ReachUnknown') })
+        $unknown = @($evidence | Where-Object { $_.ContextStatus -eq 'ReachUnknown' -and -not $_.Mfa })
         $unknownText = if ($unknown.Count -gt 0) { " For $(Format-CAInvCount $unknown.Count 'role') it could not be read whether the enforcing Conditional Access policy applies to every eligible user." } else { '' }
         $noJustification = @($evidence | Where-Object { -not $_.Justification })
         $gaJudged = @($evidence | Where-Object { $_.Approval -ne 'NotJudged' }).Count -gt 0
@@ -178,21 +174,24 @@ function Test-MpCAInvIdentity11 {
             $nothing = @($noStepUp | Where-Object ContextStatus -eq 'Off')
             $fallback = @($noStepUp | Where-Object ContextStatus -eq 'NoPolicy')
             $notOn = @($noStepUp | Where-Object { $_.ContextStatus -in @('PolicyNotOn', 'NoStepUp') })
-            $excludes = @($noStepUp | Where-Object ContextStatus -eq 'ExcludesEligible')
+            $notReached = @($noStepUp | Where-Object ContextStatus -eq 'NotReached')
             $parts = @()
             if ($nothing.Count -gt 0) { $parts += "$(Format-Roles $nothing 'requires' 'require') neither MFA nor an authentication context, so a compromised account can activate $(if ($nothing.Count -eq 1) { 'it' } else { 'them' }) without extra verification" }
             if ($fallback.Count -gt 0) { $parts += "$(Format-Roles $fallback 'uses' 'use') an authentication context that no Conditional Access policy targets, so no policy enforces the authentication context set in PIM; Entra falls back to plain MFA only as a safety net for that configuration mistake" }
             if ($notOn.Count -gt 0) { $parts += "$(Format-Roles $notOn 'uses' 'use') an authentication context whose Conditional Access policies are off, report-only or require no MFA or authentication strength, so the MFA safety net does not apply and activation needs no MFA" }
             $nobody = @($noStepUp | Where-Object ContextStatus -eq 'ReachesNobody')
             if ($nobody.Count -gt 0) { $parts += "$(Format-Roles $nobody 'uses' 'use') an authentication context whose enforcing Conditional Access policies include only custom or deleted roles, so they apply to nobody, the MFA safety net does not apply and activation needs no MFA" }
-            if ($excludes.Count -gt 0) { $parts += "$(Format-Roles $excludes 'uses' 'use') an authentication context whose enforcing Conditional Access policy excludes eligible users ($(@($excludes | ForEach-Object { "$($_.Role): $($_.ExcludedEligibleUsers -join ', ')" }) -join '; ')), so they activate without that verification and without the MFA safety net" }
+            if ($notReached.Count -gt 0) {
+                $parts += "$(Format-Roles $notReached 'uses' 'use') an authentication context whose enforcing Conditional Access policies do not apply to every eligible user ($(@($notReached | ForEach-Object { "$($_.Role): $(Format-CAInvNameList -Names @($_.EligibleUsersNotReached))" }) -join '; ')), so they activate without that verification and without the MFA safety net"
+                if (@($notReached | Where-Object PolicyOnThisRole).Count -gt 0) { $parts += 'A policy that includes the role itself does not apply during activation, because the user does not hold the role yet: include all users or the eligible users' }
+            }
             if ($noJustification.Count -gt 0) { $parts += "$(Format-Roles $noJustification 'does' 'do') not require a justification" }
             if ($noApproval.Count -gt 0) { $parts += 'Global Administrator can be activated without approval' }
             if ($noApprover.Count -gt 0) { $parts += 'Global Administrator requires approval, but no approver is selected' }
-            return Complete-CAInvTest -Passed $false -Summary "When someone activates a privileged role in PIM: $($parts -join '. ').$unknownText$unreadableText" -Table $rows -Expected "Every recommended privileged role requires MFA, or an authentication context enforced by an enabled Conditional Access policy that excludes none of its eligible users, and a justification on activation.$(if ($gaJudged) { ' Global Administrator also requires approval, with at least one approver selected.' }) Change this under the role settings in PIM." -Evidence $rawData
+            return Complete-CAInvTest -Passed $false -Summary "When someone activates a privileged role in PIM: $($parts -join '. ').$unknownText$unreadableText" -Table $rows -Expected "Every recommended privileged role requires MFA, or an authentication context enforced by an enabled Conditional Access policy that applies to every eligible user, and a justification on activation.$(if ($gaJudged) { ' Global Administrator also requires approval, with at least one approver selected.' }) Change this under the role settings in PIM." -Evidence $rawData
         }
         if ($unknown.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "Every role policy we could read requires step-up verification and a justification, but for $(Format-CAInvCount $unknown.Count 'role') it could not be read whether the enforcing Conditional Access policy applies to every eligible user.$unreadableText" -Table $rows -Expected 'The eligible users of every role can be read and none is excluded from the Conditional Access policy that enforces the authentication context.' -Evidence $rawData
+            return Complete-CAInvTest -Skipped -Summary "Every role policy we could read requires step-up verification and a justification, but for $(Format-CAInvCount $unknown.Count 'role') it could not be read whether the enforcing Conditional Access policy applies to every eligible user.$unreadableText" -Table $rows -Expected 'The eligible users of every role can be read and a Conditional Access policy that enforces the authentication context applies to each of them.' -Evidence $rawData
         }
         if ($unreadable.Count -gt 0) {
             return Complete-CAInvTest -Skipped -Summary "Every role policy we could read requires step-up verification and a justification, but some could not be read.$unreadableText" -Table $rows -Expected 'Every recommended privileged role policy can be read and requires MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification on activation.' -Evidence $rawData
