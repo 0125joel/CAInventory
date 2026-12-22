@@ -5,9 +5,15 @@ function Test-MpCAInvAuth12 {
     param()
     try {
         $missing = $null
-        $users = @(Read-CAInvRegistrationReadiness -IncludeGuestAdmin -MissingAdmin ([ref]$missing))
+        $agents = $null
+        $users = @(Read-CAInvRegistrationReadiness -IncludeGuestAdmin -MissingAdmin ([ref]$missing) -AgentUser ([ref]$agents))
         $missing = @($missing | Where-Object { $_ })
-        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No registration report rows remain after leaving out guests that hold no admin role and synchronization accounts.' }
+        $agents = @($agents | Where-Object { $_ })
+        # Learn: the user account of an agent cannot have a password or passkey and cannot get a privileged administrator role.
+        $agentNote = if ($agents.Count -gt 0) {
+            " $(Format-CAInvCount $agents.Count 'user account of an agent holds' 'user accounts of agents hold') a directory role: $(@($agents | ForEach-Object { "$($_.Name) ($($_.Role))" }) -join '; '). Such an account cannot register a method. Check whether it needs the role."
+        } else { '' }
+        if ($users.Count -eq 0 -and $agents.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No registration report rows remain after leaving out guests that hold no admin role and synchronization accounts.' }
 
         # A proven gap is an administrator with no method that counts (false). Null means not established (read error or unknown value).
         $adminGaps = @($users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant })
@@ -59,6 +65,7 @@ function Test-MpCAInvAuth12 {
             if ($missing.Count -gt 0) {
                 $summary += " $(Format-CAInvCount $missing.Count 'other administrator') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no registration row and could not be checked."
             }
+            $summary += $agentNote
             $expected = 'Every administrator has a phishing-resistant method registered before a policy requires it.'
             if ($externalGaps.Count -gt 0) { $expected += ' For an administrator from another organization: remove the role, or give the person an administrator account in this tenant.' }
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence @($adminGaps + $otherReview + $unknownOnly)
@@ -67,13 +74,13 @@ function Test-MpCAInvAuth12 {
         # Package 5 (ZT 21782, rule 3): every administrator needs a registration row. A missing row is not a pass.
         if ($missing.Count -gt 0) {
             $names = Resolve-CAInvName -Id $missing -Max 50
-            return Complete-CAInvTest -Skipped -SkipReason 'Registration row missing for administrator' -Summary "$(Format-CAInvCount $missing.Count 'administrator') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no row in the registration report, so a phishing-resistant method could not be checked: $(@($missing | ForEach-Object { [string]$names[[string]$_] }) -join ', ')." -Table $rows
+            return Complete-CAInvTest -Skipped -SkipReason 'Registration row missing for administrator' -Summary "$(Format-CAInvCount $missing.Count 'administrator') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no row in the registration report, so a phishing-resistant method could not be checked: $(@($missing | ForEach-Object { [string]$names[[string]$_] }) -join ', ').$agentNote" -Table $rows
         }
 
         # Not established: the reason comes first; an unknown value or a certificate rule is judged by a person.
         if ($adminNotRead.Count -gt 0) {
             $reason = [string]$adminNotRead[0].PhishingResistance.Reason
-            return Complete-CAInvTest -Skipped -SkipReason 'Phishing-resistant methods not read' -Summary "For $(Format-CAInvCount $adminNotRead.Count 'administrator') the phishing-resistant methods could not be read, so one is not established: $reason" -Table $rows -Evidence $adminUnknown
+            return Complete-CAInvTest -Skipped -SkipReason 'Phishing-resistant methods not read' -Summary "For $(Format-CAInvCount $adminNotRead.Count 'administrator') the phishing-resistant methods could not be read, so one is not established: $reason$agentNote" -Table $rows -Evidence $adminUnknown
         }
         if ($adminInvestigate.Count -gt 0) {
             $detected = @($adminInvestigate | ForEach-Object {
@@ -83,7 +90,12 @@ function Test-MpCAInvAuth12 {
                 if (@($_.PhishingResistance.Rules).Count -gt 0) { $parts += 'a certificate whose rules decide per certificate' }
                 "$($_.UserPrincipalName): $($parts -join ' and ')"
             }) -join '; '
-            return Complete-CAInvTest -Investigate -Summary "Phishing-resistant method not established for $(Format-CAInvCount $adminInvestigate.Count 'administrator'). Detected: $detected. Check in the Entra admin center whether the method counts." -Table $rows -Expected 'Every administrator has a phishing-resistant method registered before a policy requires it.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $adminUnknown
+            return Complete-CAInvTest -Investigate -Summary "Phishing-resistant method not established for $(Format-CAInvCount $adminInvestigate.Count 'administrator'). Detected: $detected. Check in the Entra admin center whether the method counts.$agentNote" -Table $rows -Expected 'Every administrator has a phishing-resistant method registered before a policy requires it.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $adminUnknown
+        }
+
+        if ($agents.Count -gt 0) {
+            $agentRows = @($agents | ForEach-Object { [pscustomobject][ordered]@{ User = $_.Name; Admin = $true; Issue = 'User account of an agent, cannot register a method'; Methods = 'none' } })
+            return Complete-CAInvTest -Investigate -Summary "No other administrator has a proven gap.$agentNote" -Table @($rows + $agentRows) -Expected 'No user account of an agent holds a directory role it does not need.' -AffectedObjects @($agents | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Users
         }
 
         $otherNote = if ($otherReview.Count -gt 0) { " $(Format-CAInvCount $otherReview.Count 'user is' 'users are') reported as able to do MFA without a registered method; the table lists them." } else { '' }

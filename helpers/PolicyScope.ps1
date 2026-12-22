@@ -79,7 +79,8 @@ function Get-CAInvRoleHolderIds {
     .DESCRIPTION
     Conditional Access targets users actively assigned a role (Microsoft Learn), so eligible assignments that are
     not activated, administrative-unit scoped assignments and service principals are left out. Reads
-    roleManagement/directory/roleAssignmentScheduleInstances once per run (all active assignments, grouped by role,
+    roleManagement/directory/roleAssignmentScheduleInstances, or roleAssignments in a tenant without PIM (no Entra ID P2
+    or Governance), once per run (all active assignments, grouped by role,
     run store RoleHolders key __instances) instead of once per role; a failed read is kept for the run as well and
     throws on every call. Group members come from Get-CAInvGroupMemberSet, so a group is read once per run whatever
     reads it.
@@ -92,7 +93,9 @@ function Get-CAInvRoleHolderIds {
     if (-not $store.ContainsKey('__instances')) {
         try {
             $byRole = @{}
-            foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances' -QueryParameters @{ '$expand' = 'principal' } -ApiVersion v1.0)) {
+            $instances = @(if (Test-CAInvPimAvailable) { Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances' -QueryParameters @{ '$expand' = 'principal' } -ApiVersion v1.0 }
+                else { Read-CAInvPlainRoleAssignment })
+            foreach ($instance in $instances) {
                 if (-not $instance) { continue }
                 $role = [string](Get-CAInvProperty -InputObject $instance -Path 'roleDefinitionId' -Default '')
                 if (-not $byRole.ContainsKey($role)) { $byRole[$role] = [System.Collections.Generic.List[object]]::new() }
@@ -116,6 +119,9 @@ function Get-CAInvRoleHolderIds {
                     '#microsoft.graph.user' { $ids.Add($principalId) }
                     '#microsoft.graph.group' { foreach ($member in @((Get-CAInvGroupMemberSet -GroupId $principalId).Ids)) { $ids.Add([string]$member) } }
                     '#microsoft.graph.servicePrincipal' { }
+                    # The PIM schedules return an agent identity with its own type; roleAssignments returns it as a service principal.
+                    '#microsoft.graph.agentIdentity' { }
+                    '#microsoft.graph.agentIdentityBlueprintPrincipal' { }
                     default { throw "The principal type of an assignment of role $RoleId could not be read." }
                 }
             }

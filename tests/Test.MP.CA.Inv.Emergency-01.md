@@ -7,7 +7,7 @@ CIS Microsoft 365 Foundations Benchmark 1.1.2 asks for two emergency access acco
 - **Skipped:** no emergency account is configured and two or more enabled, cloud-only users hold a permanent Global Administrator assignment; the result names them and what to set. Also when a Graph read fails.
 - **Failed:** fewer than two distinct accounts are configured, or a configured account does not exist in this tenant. The result names that account; the other checks go on with the accounts that do exist. Also Failed when none is configured and fewer than two enabled, cloud-only users hold a permanent Global Administrator assignment, because then there cannot be two.
 
-**Needs:** Graph (`users`, `users/{id}`, directory role definitions and role assignment schedule instances). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+**Needs:** Graph (`users`, `users/{id}`, directory role definitions and role assignment schedule instances). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`. In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
 
 **Not proven:** the count does not establish the readiness of the accounts. Names and permanent Global Administrator membership do not confirm that an account is an emergency account; other cloud-only Global Administrators are candidates only and are never counted.
 
