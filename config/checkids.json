@@ -983,7 +983,7 @@
       "category": "Protected actions",
       "title": "Protected actions on CA management",
       "reviewQuestion": "Do you want to require extra verification before someone changes CA policy?",
-      "description": "A protected action ties an authentication context to a permission, so someone must first satisfy a Conditional Access policy before they can perform the action. Microsoft recommends this for the management of Conditional Access itself: whoever can change CA can turn off every other control, and that permission isn't tied to a role but to whoever holds it through whatever path. The check looks at whether the three management actions create, update, and delete are tied to a context.",
+      "description": "A protected action ties an authentication context to a permission, so someone must first satisfy a Conditional Access policy before they can perform the action. Whoever can change Conditional Access can turn off every other control. The check looks at the three actions that create, update and delete policies and the three that change the authentication context of a protected action. Each needs a context with an enabled policy that asks for more than MFA (a passwordless or phishing-resistant strength, a sign-in frequency, a managed device or a block), and that policy must cover everyone who can perform the action.",
       "reliability": "high",
       "defaultSeverity": "Medium",
       "licenseRequirement": [
@@ -1179,7 +1179,7 @@
       "domain": "6.22",
       "category": "Conditional Access",
       "title": "Risk-based CA policy present",
-      "description": "Checks the Conditional Access side of Microsoft's recommended risk policies: an enabled user risk policy that requires risk remediation or a password change at high user risk, and an enabled sign-in risk policy that requires MFA, an authentication strength or a block at high sign-in risk, kept as separate policies. Fails when one is missing or an enabled policy combines both risk conditions. Readable without a P2 license, but the risk conditions only fire with Microsoft Entra ID P2.",
+      "description": "Checks the Conditional Access side of Microsoft's recommended risk policies for every enabled internal user and all resources: an enabled policy that requires risk remediation or a password change at high user risk, and enabled policies that require MFA, an authentication strength or a block at medium and at high sign-in risk, kept separate from the user risk policy. Fails when a user, a resource or a risk level is left open, when a policy is narrowed by a location, platform or another condition, or when one policy combines both risks. The risk conditions only fire with Microsoft Entra ID P2.",
       "reliability": "high",
       "defaultSeverity": "High",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-policies"
@@ -1286,6 +1286,17 @@
       "learnUrl": "https://learn.microsoft.com/en-us/entra/fundamentals/zero-trust-protect-tenants"
     },
     {
+      "checkId": "Identity-26",
+      "layer": 1,
+      "domain": "6.21",
+      "category": "Conditional Access",
+      "title": "Guest sessions limited to 24 hours",
+      "description": "Checks whether every enabled guest (B2B collaboration guest or local guest) has to sign in again within 24 hours: a sign-in frequency of 24 hours or less, or every time, or a block, through enabled policies for all resources. A guest session without such a limit stays usable after it is stolen. The 24 hours come from Zero Trust Assessment test 21824; Microsoft Learn gives no number for guests.",
+      "reliability": "high",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime"
+    },
+    {
       "checkId": "Device-12",
       "layer": 4,
       "domain": "6.27",
@@ -1295,6 +1306,28 @@
       "reliability": "high",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-device-unknown-unsupported"
+    },
+    {
+      "checkId": "Device-13",
+      "layer": 4,
+      "domain": "6.27",
+      "category": "Conditional Access",
+      "title": "Managed device required for administrators",
+      "description": "Checks whether everyone who actively holds one of the 14 administrator roles or a role that Microsoft labels as privileged, custom roles and roles on an administrative unit included, can only get in from a compliant or hybrid joined device, for all resources. Policies on directory roles do not apply to custom roles or to roles on a smaller scope. Holders of other roles are shown and do not decide (Microsoft Learn template for administrators, CIS 5.2.2.9).",
+      "reliability": "high",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-alt-admin-device-compliand-hybrid"
+    },
+    {
+      "checkId": "Device-14",
+      "layer": 4,
+      "domain": "6.27",
+      "category": "Conditional Access",
+      "title": "Managed device required for all users",
+      "description": "Checks whether every enabled internal user can only get in from a compliant or hybrid joined device, for all resources. MFA or app protection as an alternative does not count, because the device is then not required. External users are left out (Microsoft Learn template Require device compliance, Zero Trust Assessment test 21892, CIS 5.2.2.9).",
+      "reliability": "high",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-device-compliance"
     }
   ]
 }

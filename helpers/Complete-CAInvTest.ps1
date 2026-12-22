@@ -262,6 +262,8 @@ function Invoke-CAInvRolloutCheck {
         'Device-09' { Test-MpCAInvDevice09 }
         'Device-11' { Test-MpCAInvDevice11 }
         'Device-12' { Test-MpCAInvDevice12 }
+        'Device-13' { Test-MpCAInvDevice13 }
+        'Device-14' { Test-MpCAInvDevice14 }
         'Emergency-01' { Test-MpCAInvEmergency01 }
         'Emergency-02' { Test-MpCAInvEmergency02 }
         'Emergency-03' { Test-MpCAInvEmergency03 }
@@ -290,6 +292,7 @@ function Invoke-CAInvRolloutCheck {
         'Identity-08' { Test-MpCAInvIdentity08 }
         'Identity-10' { Test-MpCAInvIdentity10 }
         'Identity-11' { Test-MpCAInvIdentity11 }
+        'Identity-13' { Test-MpCAInvIdentity13 }
         'Identity-17' { Test-MpCAInvIdentity17 }
         'Identity-20' { Test-MpCAInvIdentity20 }
         'Identity-21' { Test-MpCAInvIdentity21 }
@@ -297,6 +300,7 @@ function Invoke-CAInvRolloutCheck {
         'Identity-23' { Test-MpCAInvIdentity23 }
         'Identity-24' { Test-MpCAInvIdentity24 }
         'Identity-25' { Test-MpCAInvIdentity25 }
+        'Identity-26' { Test-MpCAInvIdentity26 }
         default {
             throw [System.Management.Automation.ErrorRecord]::new(
                 [System.Exception]::new("No native test function for $CheckId."), 'CAInvNoCheckFunction', 'ObjectNotFound', $CheckId)

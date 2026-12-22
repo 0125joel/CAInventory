@@ -63,7 +63,7 @@ Every setting with an example or its default. Copy only the ones you need.
 
 With `Connect-Maester -Service Graph, Azure`, the pack finds the workspace through the Entra diagnostic settings. It needs read access to the diagnostic settings and the workspace (for example Log Analytics Reader). With several workspaces, the pack uses the one in the subscription selected in Azure (`Connect-AzAccount -Subscription` or `Set-AzContext`), or `CAInventory.WorkspaceId`, which wins. When neither decides, the checks that need Log Analytics end as `Skipped` and the Policy impact page reads Graph.
 
-`Condition-13` and `Condition-15` add an optional fact from the `SigninLogs` table, and `Condition-17` one from the `CloudAppEvents` table, over `CAInventory.ImpactLookbackDays` days. Without a workspace or the table the fact is left out and the result is the same.
+`Condition-13`, `Condition-15`, `Device-13` and `Device-14` add an optional fact from the `SigninLogs` table, and `Condition-17` and `Evidence-09` one from the `CloudAppEvents` table, over `CAInventory.ImpactLookbackDays` days. Without a workspace or the table the fact is left out and the result is the same.
 
 The optional `CA.Inv.LogAnalytics` connector pins the tenant and workspace. It takes `TenantId` and `WorkspaceId` from, in this order:
 

@@ -74,7 +74,7 @@ flowchart TD
     EX -- some missing --> EXF["Emergency-01 Failed, missing entries named"]
     EX -- none found --> EXE["Emergency-01 Failed, other checks that read the accounts error"]
     EX -- all found --> EXOK["Accounts used by the Emergency checks"]
-    EM -- yes --> COV["The 16 coverage checks, and Condition-16 when it judges coverage, allow these accounts to stay uncovered"]
+    EM -- yes --> COV["The 20 coverage checks, and Condition-16 when it judges coverage, allow these accounts to stay uncovered"]
     EM -- no --> COV0["Uncovered permanent Global Administrator gives Skipped, one may be an emergency account"]
     MC{"ManualConfirmations has TestId=date, valid?"} -- missing or invalid --> MCH["Check shows the hint to record a review"]
     MC -- older than 365 days, or 90 for Emergency-06 --> MCH
