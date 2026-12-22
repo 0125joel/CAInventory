@@ -52,7 +52,7 @@ function Test-MpCAInvDevice14 {
     catch {
         # What no policy covers is open for everyone, whoever the users are.
         if ($openSlices.Count -gt 0 -and (Test-CAInvReadError $_)) {
-            return Complete-CAInvTest -Passed $false -Summary "Not every internal user needs a managed device. No counted policy covers: $($openSlices -join '; '). The users could not be read: $($_.Exception.Message)" -Table @(Get-CAInvManagedDeviceRow -Result $none) -Expected $expected -AffectedObjects @(@($none.Counted) + @($none.Judge)) -AffectedObjectType ConditionalAccess
+            return Complete-CAInvTest -Passed $false -Summary "Not every internal user needs a managed device. No counted policy covers: $($openSlices -join '; '). Not everything could be read: $($_.Exception.Message)" -Table @(Get-CAInvManagedDeviceRow -Result $none) -Expected $expected -AffectedObjects @(@($none.Counted) + @($none.Judge)) -AffectedObjectType ConditionalAccess
         }
         Complete-CAInvTest -Investigate -Summary "Managed devices for all users could not be checked: $($_.Exception.Message)" -Expected 'The Conditional Access policies and users can be read.'
     }

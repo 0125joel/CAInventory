@@ -88,6 +88,7 @@ function Test-MpCAInvEvidence09 {
         # users, and Microsoft advises excluding them from the user risk and sign-in risk policies. They are left out.
         $users = @()
         $overlap = $null
+        $partText = ''
         # A block for all resources, without an exclusion, that nothing but high user risk narrows. The remediation of a user it reaches never starts.
         $blocking = @($userRiskPolicies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.userRiskLevels' -Default @()) -contains 'high' -and (Test-CAInvPolicyBlocks -Policy $_) })
         $fullBlocks = @($blocking | Where-Object {
@@ -95,6 +96,11 @@ function Test-MpCAInvEvidence09 {
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ }).Count -eq 0 -and
                 -not (Test-CAInvPolicyFiltersAppsOut $_)
+            })
+        # The same block with an app left out: Learn does not describe that case, so it is named and does not decide.
+        $partBlocks = @($blocking | Where-Object {
+                $_ -notin $fullBlocks -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow 'UserRisk').Count -eq 0 -and
+                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All'
             })
         $unread = ''
         $unreadError = $null
@@ -118,6 +124,21 @@ function Test-MpCAInvEvidence09 {
                     continue
                 }
                 if ($part.Coverage.Verdict -eq 'Failed') { $problems += "$($part.Label) policies leave users uncovered: $($part.Coverage.Summary)" }
+            }
+            if ($partBlocks.Count -gt 0 -and $userPart.Counted.Count -gt 0) {
+                try {
+                    $named = Get-CAInvPolicyRole -Policies @($partBlocks + $userPart.Counted)
+                    $partOverlap = Get-CAInvUserOverlap -First $partBlocks -Second $userPart.Counted -Users $users -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
+                    $count = $partOverlap.Users.Count
+                    if ($count -gt 0) {
+                        $names = @($partOverlap.FirstPolicies | ForEach-Object { "'$($_.displayName)'" }) -join ', '
+                        $partText = " $(Format-CAInvCount $count 'user') who $(if ($count -eq 1) { 'has' } else { 'have' }) to remediate $(if ($count -eq 1) { 'is' } else { 'are' }) also blocked at high user risk by $names, except on the apps it leaves out. A block overrides remediation, and Microsoft advises to assign a user to only one of these policies. This does not decide the result."
+                    }
+                }
+                catch {
+                    # It never decides the result, so a failed read does not either.
+                    if (-not (Test-CAInvReadError $_)) { throw }
+                }
             }
             # Learn (risk-based access policies): a block overrides remediation, so assign a user to only one of them.
             if ($fullBlocks.Count -gt 0 -and $userPart.Counted.Count -gt 0) {
@@ -159,6 +180,7 @@ function Test-MpCAInvEvidence09 {
         $leftOut = @($signInCounted | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } | Where-Object { $_ -in @(Get-CAInvLearnAppExclusion) } | Sort-Object -Unique)
         if ($leftOut.Count -gt 0) { $notes += " A sign-in risk policy leaves out $($leftOut -join ', '), which Microsoft Learn recommends to exclude." }
         # Recommendations, not part of the verdict.
+        $notes += $partText
         $notEveryTime = @($signInCounted | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) -and (Get-CAInvSignInFrequencyHour -Policy $_) -ne 0 })
         if ($notEveryTime.Count -gt 0) { $notes += " $(Format-CAInvCount $notEveryTime.Count 'counted sign-in risk policy' 'counted sign-in risk policies') $(if ($notEveryTime.Count -eq 1) { 'does' } else { 'do' }) not require a sign-in frequency of every time, which Microsoft Learn recommends." }
         $notResistant = @($highSignIn | Where-Object {

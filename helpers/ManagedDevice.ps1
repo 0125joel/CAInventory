@@ -58,7 +58,7 @@ function Get-CAInvManagedDeviceCoverage {
     the applications that Microsoft Learn recommends to exclude and those in -Accepted (Get-CAInvAcceptedFinding).
     .OUTPUTS
     Verdict (Passed, Failed, Skipped or Investigate), Coverage (Get-CAInvUserCoverage, $null without a policy for all
-    resources), ProvenCovered ('3 of 5'), Counted, Judge, NotCounted (Policy, Reason), MissingSlices,
+    resources), ProvenCovered ('3 of 5'), JudgeNames, Counted, Judge, NotCounted (Policy, Reason), MissingSlices,
     OpenSlices (what every policy that may count leaves open, for every user), Alternative,
     HasCounted (a policy counts for at least one resource) and AcceptedText (Get-CAInvAcceptedAppText).
     #>
@@ -115,6 +115,13 @@ function Get-CAInvManagedDeviceCoverage {
             else { $verdict = $again.Verdict; $coverage = $again }
         }
     }
+    # The policies to judge that cover someone: only those does a Failed result depend on.
+    $judgeNames = @(if ($verdict -eq 'Failed' -and $coverage -and $judge.Count -gt 0) {
+            $judged = @($judge | ForEach-Object Policy)
+            $reached = @($Users | Where-Object { $_ -and $coverage.FirstCover.ContainsKey([string]$_.id) })
+            $deciding = (Get-CAInvUserOverlap -First $judged -Second $judged -Users $reached -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId).FirstPolicies
+            $judged | Where-Object { $_ -in $deciding } | ForEach-Object { "'$($_.displayName)'" }
+        })
     # A policy takes part when it counts on its own or is in a slice, with the policies to judge included.
     $whole = Get-Set $countable
     $used += @($whole.Policies) + @($whole.Slices | ForEach-Object Policies)
@@ -137,6 +144,7 @@ function Get-CAInvManagedDeviceCoverage {
         Verdict       = $verdict
         Coverage      = $coverage
         ProvenCovered = $provenCovered
+        JudgeNames    = $judgeNames
         Counted       = @($proven | Where-Object { $_.Policy -notin $leftOut } | ForEach-Object Policy)
         Judge         = @($judge | Where-Object { $_.Policy -notin $leftOut } | ForEach-Object Policy)
         NotCounted    = $notCounted
@@ -160,8 +168,8 @@ function Get-CAInvManagedDeviceText {
     $text = ''
     # A Failed result can still count policies a person must judge: say that this coverage is not proven.
     $coverage = $Result.Coverage
-    if ($Result.Verdict -eq 'Failed' -and $coverage -and $Result.Judge.Count -gt 0 -and $Result.ProvenCovered -ne "$($coverage.Covered) of $($coverage.Total)") {
-        $text += " The coverage depends on the device filter of $(@($Result.Judge | ForEach-Object { "'$($_.displayName)'" }) -join ', '), which a person must judge; without it $($Result.ProvenCovered) users are proven covered."
+    if ($Result.Verdict -eq 'Failed' -and $coverage -and $Result.JudgeNames.Count -gt 0 -and $Result.ProvenCovered -ne "$($coverage.Covered) of $($coverage.Total)") {
+        $text += " The coverage depends on the device filter of $($Result.JudgeNames -join ', '), which a person must judge; without it $($Result.ProvenCovered) users are proven covered."
     }
     if ($Result.NotCounted.Count -gt 0) {
         $text += " Not counted: $(@($Result.NotCounted | Group-Object Reason | Sort-Object Count -Descending | ForEach-Object { "$(Format-CAInvCount $_.Count 'policy' 'policies') ($($_.Name))" }) -join ', ')."

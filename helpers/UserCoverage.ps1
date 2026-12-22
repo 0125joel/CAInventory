@@ -167,7 +167,7 @@ function Test-CAInvUserInScope {
     Microsoft Learn: the exclude action overrides the include action in a policy. A user is excluded by its id, a
     group it is a transitive member of, a role it actively holds or its guest type, and included the same way or by
     All users. A group that no longer exists includes and excludes nobody. Excluded and Unknown carry Via (user,
-    group, role, guest type, tenant) and Id. Unknown means a group or role could not be read, or the guest type is
+    group, role, role definition, guest type, tenant) and Id. Unknown means a group or role could not be read, or the guest type is
     limited to specific external tenants: the home tenant of a user is not on its user object.
     #>
     [CmdletBinding()]
@@ -199,7 +199,9 @@ function Test-CAInvUserInScope {
         foreach ($roleId in $Scope.ExcludeRoles) {
             $info = $Roles[$roleId]
             if ($null -eq $info -or $info.Error) { if (-not $unknown) { $unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'role'; Id = $roleId } }; continue }
-            if ($info.Set.Contains($UserId)) { $excluded = [pscustomobject]@{ State = 'Excluded'; Via = 'role'; Id = $roleId }; break }
+            if (-not $info.Set.Contains($UserId)) { continue }
+            if ($info['Doubt']) { if (-not $unknown) { $unknown = [pscustomobject]@{ State = 'Unknown'; Via = 'role definition'; Id = $roleId } }; continue }
+            $excluded = [pscustomobject]@{ State = 'Excluded'; Via = 'role'; Id = $roleId }; break
         }
     }
 
@@ -220,7 +222,9 @@ function Test-CAInvUserInScope {
         foreach ($roleId in $Scope.IncludeRoles) {
             $info = $Roles[$roleId]
             if ($null -eq $info -or $info.Error) { if (-not $maybe) { $maybe = [pscustomobject]@{ State = 'Unknown'; Via = 'role'; Id = $roleId } }; continue }
-            if ($info.Set.Contains($UserId)) { $included = $true; break }
+            if (-not $info.Set.Contains($UserId)) { continue }
+            if ($info['Doubt']) { if (-not $maybe) { $maybe = [pscustomobject]@{ State = 'Unknown'; Via = 'role definition'; Id = $roleId } }; continue }
+            $included = $true; break
         }
     }
     # An exclusion is only reported for a policy that includes the user (or may): it decides nothing otherwise.
@@ -260,7 +264,17 @@ function New-CAInvRoleSet {
     Write-CAInvTrace 'helper New-CAInvRoleSet'
     $roles = @{}
     foreach ($id in @($IgnoreRoleId | Where-Object { $_ })) { $roles[$id] = @{ Set = [System.Collections.Generic.HashSet[string]]::new(); Error = '' } }
-    foreach ($id in @($UnreadRoleId | Where-Object { $_ })) { $roles[$id] = @{ Set = $null; Error = 'The role definition could not be read.' } }
+    foreach ($id in @($UnreadRoleId | Where-Object { $_ })) {
+        # Whoever does not hold the role is not touched by it, custom or not. Only its holders are in doubt.
+        try {
+            $holders = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-CAInvRoleHolderIds -RoleId $id), [System.StringComparer]::OrdinalIgnoreCase)
+            $roles[$id] = @{ Set = $holders; Error = ''; Doubt = $true }
+        }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $roles[$id] = @{ Set = $null; Error = [string]$_.Exception.Message }
+        }
+    }
     $roles
 }
 
@@ -459,7 +473,7 @@ function Get-CAInvUserCoverage {
     $shown = @($sorted | Select-Object -First 50)
     $groupIds = @($shown | ForEach-Object { @($_.Exclusions) + @($_.Unknown) } | Where-Object { $_ -and $_.Via -eq 'group' } | ForEach-Object Id) + $gone
     $groupNames = if ($groupIds.Count -gt 0) { Resolve-CAInvName -Id @($groupIds | Select-Object -Unique) -Max 50 } else { @{} }
-    $roleIds = @($shown | ForEach-Object { @($_.Exclusions) + @($_.Unknown) } | Where-Object { $_ -and $_.Via -eq 'role' } | ForEach-Object Id)
+    $roleIds = @($shown | ForEach-Object { @($_.Exclusions) + @($_.Unknown) } | Where-Object { $_ -and $_.Via -in 'role', 'role definition' } | ForEach-Object Id)
     $roleNames = if ($roleIds.Count -gt 0) { Get-CAInvRoleName -Id @($roleIds | Select-Object -Unique) } else { @{} }
     $typeNames = Get-CAInvGuestTypeNames
     $policyCount = $scopes.Count
@@ -473,11 +487,12 @@ function Get-CAInvUserCoverage {
             'Sync' { 'Holds Directory Synchronization Accounts, which Microsoft''s templates exclude (see MP.CA.Inv.Identity-05)' }
             'Unknown' {
                 $u = $item.Unknown
-                $name = if ($u.Via -eq 'group') { [string]$groupNames[$u.Id] } elseif ($u.Via -eq 'role') { [string]$roleNames[$u.Id] } else { [string]$u.Id }
+                $name = if ($u.Via -eq 'group') { [string]$groupNames[$u.Id] } elseif ($u.Via -in 'role', 'role definition') { [string]$roleNames[$u.Id] } else { [string]$u.Id }
                 if (-not $name) { $name = [string]$u.Id }
                 switch ($u.Via) {
                     'group' { "The members of group $name could not be read" }
                     'role' { "The active holders of role $name could not be read" }
+                    'role definition' { "Holds role $name, whose definition could not be read. Conditional Access does not apply to a custom role" }
                     'tenant' { "A policy includes or excludes $($typeNames[$u.Id]) only for specific external tenants, and the home tenant of a user cannot be read" }
                     'sync' { 'Could not read whether the user holds Directory Synchronization Accounts' }
                     'application' { "Application $name is excluded by a policy. If it is part of Office 365, no policy that meets this check covers it for this user" }
@@ -544,7 +559,7 @@ function Get-CAInvUserCoverage {
     }
     if ($unknownItems.Count -gt 0) {
         $reasons = @($unknownItems | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique | ForEach-Object {
-                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'tenant' { 'the home tenant of external users' } 'application' { 'whether an excluded application is part of Office 365' } 'sync' { "Directory Synchronization Accounts holders$(if ($syncError) { " ($syncError)" })" } }
+                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'role definition' { 'the definition of a role they hold' } 'tenant' { 'the home tenant of external users' } 'application' { 'whether an excluded application is part of Office 365' } 'sync' { "Directory Synchronization Accounts holders$(if ($syncError) { " ($syncError)" })" } }
             })
         $parts.Add("For $(Format-CAInvCount $unknownItems.Count 'user') it is not known whether $(if ($unknownItems.Count -eq 1) { 'the user is' } else { 'they are' }) covered, because $($reasons -join ' and ') could not be read.")
     }

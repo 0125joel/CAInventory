@@ -268,9 +268,11 @@ function Get-CAInvAcceptedAppText {
         [AllowEmptyCollection()] [string[]] $Recommended = @()
     )
     Write-CAInvTrace 'helper Get-CAInvAcceptedAppText'
+    # Accepting the suite accepts its members (Get-CAInvPolicySlice).
+    $suite = @(if ($Accepted.Names.Contains('Office365')) { Get-CAInvOfficeSuiteApp })
     $apps = @($Policies | Where-Object { $_ } | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } |
-            Where-Object { $_ -and $_ -notin $Recommended -and $Accepted.Names.Contains([string]$_) } | Sort-Object -Unique)
-    "$(if ($apps.Count -gt 0) { " Accepted in CAInventory.AcceptedFindings: $($apps -join ', ')." })$($Accepted.Note)"
+            Where-Object { $_ -and $_ -notin $Recommended -and ($Accepted.Names.Contains([string]$_) -or $_ -in $suite) } | Sort-Object -Unique)
+    "$(if ($apps.Count -gt 0) { " Accepted in CAInventory.AcceptedFindings: $(@($apps | ForEach-Object { if ($Accepted.Names.Contains([string]$_)) { $_ } else { "$_ (part of Office365)" } }) -join ', ')." })$($Accepted.Note)"
 }
 
 function Get-CAInvPolicySlice {
