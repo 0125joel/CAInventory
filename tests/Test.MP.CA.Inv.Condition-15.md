@@ -8,7 +8,7 @@ Checks that sessions on unmanaged devices end within a set time and that the bro
 
 **Needs:** Graph `identity/conditionalAccess/policies` (Read-CAInvGraph). When a policy could count: `users` (permission `User.Read.All`), and `groups/{id}/transitiveMembers` (`Group.Read.All`) and role assignments (`RoleManagement.Read.Directory`) for the groups and roles that such policies include or exclude, as in the other coverage checks. Optional: the sign-in logs in Log Analytics, for one extra sentence about successful interactive sign-ins from devices that are not managed, over `CAInventory.ImpactLookbackDays` days; it never changes the result. Settings `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` (optional).
 
-**Not proven:** Which limit wins when several policies apply. Mobile apps. A browser that stays open (see MP.CA.Inv.Condition-16) and downloads (see MP.CA.Inv.Condition-17). Stricter limits for administrators are judged by MP.CA.Inv.Condition-03. The result is a point-in-time view of users, groups and roles.
+**Not proven:** A sign-in frequency on managed devices: CIS 5.2.2.13 asks for 7 days or less on every device, and this check proves it for unmanaged devices only. Which limit wins when several policies apply. Mobile apps. A browser that stays open (see MP.CA.Inv.Condition-16) and downloads (see MP.CA.Inv.Condition-17). Stricter limits for administrators are judged by MP.CA.Inv.Condition-03. The result is a point-in-time view of users, groups and roles.
 
 <!--- Results --->
 %TestResult%

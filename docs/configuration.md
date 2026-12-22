@@ -41,6 +41,7 @@ Every setting with an example or its default. Copy only the ones you need.
 |---|---|---|
 | `Identity-02` (also `Auth-09`, `Identity-04`) | user id or user principal name | `"MP.CA.Inv.Identity-02\|svc-backup@contoso.onmicrosoft.com=2026-12-06"` |
 | `Auth-18` | federated domain | `"MP.CA.Inv.Auth-18\|fabrikam.com=2026-12-06"` |
+| `Condition-13` | `All users`, or one user (id or user principal name) or excluded group (id or display name) | `"MP.CA.Inv.Condition-13\|All users=2026-12-06"` |
 | `Device-08` | platform: `Windows`, `iOS`, `macOS`, `Android Enterprise` or `Android` | `"MP.CA.Inv.Device-08\|iOS=2026-12-06"` |
 | `Foundation-12` | app id or display name | `"MP.CA.Inv.Foundation-12\|11111111-2222-3333-4444-555555555555=2026-12-06"` |
 | `Govern-01` | user, group or role, id or display name | `"MP.CA.Inv.Govern-01\|Pilot users=2026-12-06"` |

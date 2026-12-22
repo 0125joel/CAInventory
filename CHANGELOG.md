@@ -8,7 +8,7 @@ Five new checks on sessions, devices and authentication flows. **Expect differen
 
 ### Added
 
-- `Condition-13` Authentication transfer blocked: fails when a user is not covered by an enabled policy that blocks authentication transfer on all resources (Microsoft Learn, Zero Trust Assessment test 21828, CIS 5.2.2.17).
+- `Condition-13` Authentication transfer blocked: fails when a user is not covered by an enabled policy that blocks authentication transfer on all resources (Microsoft Learn, Zero Trust Assessment test 21828, CIS 5.2.2.17). A documented business need can be accepted in `CAInventory.AcceptedFindings`, for all users, a group or a user.
 - `Condition-14` MFA every time for Intune enrollment: fails when a user can enroll a device without MFA every time, and no policy blocks it (CIS 5.2.2.11, Microsoft Learn). Skipped without an Intune license.
 - `Condition-15` Sessions on unmanaged devices: fails when a user has no sign-in frequency of 7 days or less, or no browser session that is never persistent, on unmanaged devices (Microsoft Learn template, CIS 5.2.2.13). Investigate when that depends on a device filter a person must judge, or when another policy makes the browser session always persistent.
 - `Condition-16` Idle session timeout for Microsoft 365 web apps: fails when the timeout is longer than 3 hours or absent and not every user needs a managed device (CIS 1.3.2, Microsoft Learn). Investigate when the managed device depends on a filter a person must judge.
