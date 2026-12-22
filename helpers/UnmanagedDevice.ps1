@@ -229,7 +229,8 @@ function Get-CAInvPolicySlice {
     A policy that excludes Office365 does not prove an application that another policy excludes, unless it names it:
     Microsoft Learn lists the suite by name only and says that the list changes. Microsoft admin portals, Azure
     management and -IgnoreApplication are not part of it.
-    -Missing receives the labels of the slices without a policy.
+    -Missing receives the labels of the slices without a policy. A platform that is open for every resource, and a
+    resource that is open on several platforms, comes once.
     .OUTPUTS
     Platform (a label such as 'windows, all other resources') and Policies per slice, for Get-CAInvUserCoverage -Slices.
     Nothing when a slice has no policy.
@@ -273,7 +274,7 @@ function Get-CAInvPolicySlice {
     else { $resources[''] = $Policies }
 
     $seen = [System.Collections.Generic.HashSet[string]]::new()
-    $open = [System.Collections.Generic.List[string]]::new()
+    $open = [System.Collections.Generic.List[object]]::new()
     $slices = [System.Collections.Generic.List[object]]::new()
     foreach ($os in $platforms.Keys) {
         foreach ($resource in $resources.Keys) {
@@ -282,13 +283,26 @@ function Get-CAInvPolicySlice {
             $inResource = @($resources[$resource])
             $hits = @($platforms[$os] | Where-Object { $inResource -contains $_ })
             if ($hits.Count -eq 0) {
-                if (@($platforms[$os] | Where-Object { @($maybeOffice[$resource]) -contains $_ }).Count -gt 0) { $label += ' (may be part of Office 365, which another policy excludes)' }
-                $open.Add($label); continue
+                $note = if (@($platforms[$os] | Where-Object { @($maybeOffice[$resource]) -contains $_ }).Count -gt 0) { ' (may be part of Office 365, which another policy excludes)' } else { '' }
+                $open.Add([pscustomobject]@{ Platform = $os; Resource = $resource; Label = $label; Note = $note }); continue
             }
             if ($seen.Add(@($hits | ForEach-Object { [string]$_.id }) -join ',')) { $slices.Add([pscustomobject]@{ Platform = $label; Policies = $hits }) }
         }
     }
-    if ($Missing) { $Missing.Value = @($open) }
+    if ($Missing) {
+        # A platform that is open for every resource comes once; the rest comes once per resource, with its platforms.
+        $whole = @($platforms.Keys | Where-Object { $os = $_; $os -and @($open | Where-Object Platform -eq $os).Count -eq $resources.Count })
+        $Missing.Value = @(
+            $whole
+            foreach ($group in @($open | Where-Object { $_.Platform -notin $whole } | Group-Object -Property Resource, Note)) {
+                $first = $group.Group[0]
+                $label = if ($group.Count -eq 1) { $first.Label }
+                    elseif ($group.Count -eq $platforms.Count) { $first.Resource }
+                    else { "$($first.Resource) on $(@($group.Group | ForEach-Object Platform) -join ', ')" }
+                "$label$($first.Note)"
+            }
+        )
+    }
     if ($open.Count -eq 0) { $slices }
 }
 
