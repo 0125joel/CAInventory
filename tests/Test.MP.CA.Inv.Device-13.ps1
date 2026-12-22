@@ -69,7 +69,7 @@ function Test-MpCAInvDevice13 {
         $ids = @($users | ForEach-Object { [string]$_.id } | Where-Object { $_ -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' })
         if ($ids.Count -eq $users.Count -and $ids.Count -gt 0 -and $ids.Count -le 500) {
             $list = @($ids | ForEach-Object { "`"$_`"" }) -join ', '
-            $fact = Get-CAInvSignInFact -Query "SigninLogs | where TimeGenerated > ago({days}d) and ResultType == `"0`" | where UserId in ($list) | summarize Total = count(), SignIns = countif(tostring(DeviceDetail.isManaged) != `"true`"), Users = dcountif(UserId, tostring(DeviceDetail.isManaged) != `"true`")"
+            $fact = Get-CAInvSignInFact -Query "SigninLogs | where TimeGenerated > ago({days}d) and ResultType == `"0`" | where UserId in ($list) | $(Get-CAInvUnmanagedSignInKql)"
             # Without any successful sign-in in scope the log says nothing.
             if ($fact.Read -and $fact.Rows.Count -gt 0 -and [long](Get-CAInvProperty $fact.Rows[0] 'Total' 0) -gt 0) {
                 $signIns = [long]$fact.Rows[0].SignIns

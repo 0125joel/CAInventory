@@ -149,7 +149,7 @@ function Test-MpCAInvCondition15 {
 
         # Extra fact, after the verdict is known; it never changes it.
         $factText = ''
-        $fact = Get-CAInvSignInFact -Query 'SigninLogs | where TimeGenerated > ago({days}d) and ResultType == "0" | summarize Total = count(), SignIns = countif(tostring(DeviceDetail.isManaged) != "true"), Users = dcountif(UserId, tostring(DeviceDetail.isManaged) != "true")'
+        $fact = Get-CAInvSignInFact -Query "SigninLogs | where TimeGenerated > ago({days}d) and ResultType == `"0`" | $(Get-CAInvUnmanagedSignInKql)"
         # Without any successful sign-in in scope the log says nothing.
         if ($fact.Read -and $fact.Rows.Count -gt 0 -and [long](Get-CAInvProperty $fact.Rows[0] 'Total' 0) -gt 0) {
             $signIns = [long]$fact.Rows[0].SignIns

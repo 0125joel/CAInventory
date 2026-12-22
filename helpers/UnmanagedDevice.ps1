@@ -216,6 +216,22 @@ function Get-CAInvPlatformSlice {
     $slices
 }
 
+function Get-CAInvUnmanagedSignInKql {
+    <#
+    .SYNOPSIS
+    The last step of a SigninLogs query: Total, and the SignIns and Users from an unmanaged device.
+    .DESCRIPTION
+    Microsoft Learn (control-access-from-unmanaged-devices): unmanaged is not hybrid joined and not compliant. The log field
+    isManaged says something else: it can be false for a hybrid joined device and true for one that is not compliant.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    Write-CAInvTrace 'helper Get-CAInvUnmanagedSignInKql'
+    $unmanaged = 'tostring(DeviceDetail.isCompliant) != "true" and not(tostring(DeviceDetail.trustType) has "hybrid")'
+    "summarize Total = count(), SignIns = countif($unmanaged), Users = dcountif(UserId, $unmanaged)"
+}
+
 function Get-CAInvLearnAppExclusion {
     <#
     .SYNOPSIS
