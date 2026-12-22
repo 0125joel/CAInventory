@@ -46,16 +46,17 @@ function Read-CAInvMethodUsageCore {
         # read of the periods Graph still keeps comes before the usage query, because the workspace rows of a period
         # are only left out when Graph has read that period. Without gaps the query is the same as it always was.
         $now = [datetimeoffset]::UtcNow
+        # Graph keeps 30 days with Entra ID P1 and 7 days without it. A license that cannot be read counts as 30 to
+        # fill a gap, and as 7 to tell a quiet stretch from a gap: there an empty answer must mean no sign-ins.
+        $keep = 30; $proofDays = 7
+        try { $keep = if ((Get-CAInvLicense).EntraIdP1) { 30 } else { 7 }; $proofDays = $keep }
+        catch { if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw } }
         $gaps = @()
-        try { $gaps = @((Read-CAInvMethodGap -Days $days -Now $now).Gaps) }
+        try { $gaps = @((Read-CAInvMethodGap -Days $days -Now $now -Retention ([int](Get-CAInvProperty $window 'Retention' 0)) -GraphDays $proofDays).Gaps) }
         catch {
             if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw }
             $coverage.GapError = $_.Exception.Message
         }
-        # Graph keeps 30 days with Entra ID P1 and 7 days without it. A license that cannot be read counts as 30.
-        $keep = 30
-        try { $keep = if ((Get-CAInvLicense).EntraIdP1) { 30 } else { 7 } }
-        catch { if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw } }
         $fillFrom = $now.UtcDateTime.AddDays(-$keep)
         $older = [System.Collections.Generic.List[object]]::new()
         $fillable = [System.Collections.Generic.List[object]]::new()

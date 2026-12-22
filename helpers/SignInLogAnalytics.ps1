@@ -269,7 +269,13 @@ AADNonInteractiveUserSignInLogs
     # recovery after a gap that ended just before the window runs into it. The last two hours are never judged; they are
     # read from Graph (tail), because ingestion is behind.
     $tailBin = $Days * 288 - 24
-    $gaps = @(Get-CAInvImpactGap -Bins $bins -BinCount $tailBin -ActiveHours $graphHours -FirstBin -576)
+    # Bins before the first record say nothing when the export started there; its first day is a gap of its own.
+    $completeFrom = Get-CAInvExportStart -FirstRecord $earliestAll -WindowStart $start.UtcDateTime -Days $Days -Retention $table.Retention
+    $startBins = 0
+    if ($null -ne $completeFrom) { $startBins = [Math]::Min($tailBin, [Math]::Max(0, [int][Math]::Ceiling(($completeFrom - $start.UtcDateTime).TotalMinutes / 5))) }
+    # Graph keeps 30 days with Entra ID P1 and 7 without. Unknown counts as 7: an empty answer must mean no sign-ins.
+    $graphDays = try { if ((Get-CAInvLicense).EntraIdP1) { 30 } else { 7 } } catch { 7 }
+    $gaps = @(Get-CAInvImpactGap -Bins $bins -BinCount $tailBin -ActiveHours $graphHours -FirstBin -576 -StartBins $startBins -Start $start -Now $end -GraphDays $graphDays)
     if ($gaps.Count -gt 100) {
         return New-CAInvImpactFallback NotEligible "workspace $workspaceName misses non-interactive sign-ins in $($gaps.Count) separate periods" $workspaceName
     }
@@ -663,8 +669,10 @@ function Get-CAInvImpactGap {
 
     Returns objects From and To (bin indexes, To exclusive) and Expected (the sign-ins the gap should hold), by From.
     A run of empty bins is a gap when it is expected to hold 50 or more sign-ins, when it is 24 hours or longer, or
-    when an hour lies completely in it and Graph had sign-ins then. A quiet stretch below that is ignored. Each gap
-    is widened, because its edges are incomplete too: by 30 minutes before it (sign-ins created just before the daily
+    when an hour lies completely in it and Graph had sign-ins then. A quiet stretch below that is ignored. In a small
+    tenant sign-ins come in bursts, so a quiet stretch can look like a gap (measured: whole weekends). With -Start and
+    -GraphDays Graph is asked whether it has a sign-in in the empty bins (Get-CAInvQuietRun); without one it is no gap.
+    Each gap is widened, because its edges are incomplete too: by 30 minutes before it (sign-ins created just before the daily
     cap stops ingestion are still under way) and by three hours after it (measured: sign-ins kept missing for up to
     an hour and a half after the workspace received rows again; every sign-in after that was there).
     #>
@@ -674,7 +682,13 @@ function Get-CAInvImpactGap {
         [Parameter(Mandatory)] [AllowNull()] [hashtable] $Bins,
         [Parameter(Mandatory)] [int] $BinCount,
         [AllowNull()] [hashtable] $ActiveHours,
-        [ValidateRange(-100000, 0)] [int] $FirstBin = 0
+        [ValidateRange(-100000, 0)] [int] $FirstBin = 0,
+        # The time of bin 0, the end of the window and the days Graph keeps: needed to ask Graph. 0 days: Graph is not asked.
+        [datetimeoffset] $Start,
+        [datetimeoffset] $Now = [datetimeoffset]::UtcNow,
+        [ValidateRange(0, 30)] [int] $GraphDays = 0,
+        # The first bins of the window that are incomplete because the export had just started (Get-CAInvExportStart).
+        [ValidateRange(0, 100000)] [int] $StartBins = 0
     )
     Write-CAInvTrace 'helper Get-CAInvImpactGap'
     if (-not $Bins) { $Bins = @{} }
@@ -682,43 +696,24 @@ function Get-CAInvImpactGap {
     # Runs of empty bins. Two runs with at most two bins between them are one run: a single busy bin is not a
     # sign that the export works again.
     $zeroRuns = [System.Collections.Generic.List[object]]::new()
-    $bin = $FirstBin
+    $bin = if ($StartBins -gt 0) { $StartBins } else { $FirstBin }
     while ($bin -lt $BinCount) {
         if ([long]$Bins[$bin] -ne 0) { $bin++; continue }
         $runStart = $bin
         while ($bin -lt $BinCount -and [long]$Bins[$bin] -eq 0) { $bin++ }
         $zeroRuns.Add([pscustomobject]@{ From = $runStart; To = $bin })
     }
-    $joined = [System.Collections.Generic.List[object]]::new()
-    foreach ($run in $zeroRuns) {
-        $last = if ($joined.Count -gt 0) { $joined[$joined.Count - 1] } else { $null }
-        if ($null -ne $last -and $run.From - $last.To -le 2) { $last.To = $run.To }
-        else { $joined.Add([pscustomobject]@{ From = $run.From; To = $run.To }) }
+    $rule = @{ Bins = $Bins; BinCount = $BinCount; ActiveHours = $ActiveHours; FirstBin = $FirstBin }
+    $found = @(Get-CAInvGapFromRun -Run $zeroRuns.ToArray() @rule)
+    if ($GraphDays -gt 0 -and $found.Count -gt 0) {
+        # Graph judges each empty run on its own: in a small tenant one real gap would otherwise keep every quiet
+        # hour it was joined with. The rule then runs again on what is left.
+        $asked = @(foreach ($gap in $found) { foreach ($part in $gap.Parts) { [pscustomobject]@{ From = $part.From; To = $part.To; Expected = $gap.Average * ($part.To - $part.From) } } })
+        $quiet = @(Get-CAInvQuietRun -Run $asked -Start $Start -Now $Now -GraphDays $GraphDays)
+        if ($quiet.Count -gt 0) { $found = @(Get-CAInvGapFromRun -Run @($zeroRuns | Where-Object { $_.From -notin $quiet }) @rule) }
     }
-
-    $found = [System.Collections.Generic.List[object]]::new()
-    foreach ($run in $joined) {
-        $from = [int]$run.From
-        $to = [int]$run.To
-        # The sign-ins of the busy bins just before and just after the run (one hour each), inside the bins judged.
-        $sum = 0L; $count = 0
-        for ($n = [Math]::Max($FirstBin, $from - 12); $n -lt $from; $n++) { if ([long]$Bins[$n] -gt 0) { $sum += [long]$Bins[$n]; $count++ } }
-        for ($n = $to; $n -lt [Math]::Min($BinCount, $to + 12); $n++) { if ([long]$Bins[$n] -gt 0) { $sum += [long]$Bins[$n]; $count++ } }
-        $average = if ($count -gt 0) { $sum / $count } else { 0 }
-        $expected = [double]($average * ($to - $from))
-        $isGap = $expected -ge 50 -or ($to - $from) -ge 288
-        if (-not $isGap) {
-            for ($h = [int][Math]::Ceiling($from / 12); ($h + 1) * 12 -le $to; $h++) {
-                if ([int]$ActiveHours[$h] -gt 0) { $isGap = $true; break }
-            }
-        }
-        if (-not $isGap) { continue }
-        # Only the part inside the window: a gap before it can still reach into it with its margin.
-        $gapFrom = [Math]::Max(0, $from - 6)
-        $gapTo = [Math]::Min($BinCount, $to + 36)
-        if ($gapTo -le $gapFrom) { continue }
-        $found.Add([pscustomobject]@{ From = $gapFrom; To = $gapTo; Expected = [double]($average * [Math]::Max(0, $to - [Math]::Max(0, $from))) })
-    }
+    if ($StartBins -gt 0) { $found = @([pscustomobject]@{ From = 0; To = [Math]::Min($StartBins, $BinCount); Expected = 0.0 }) + $found }
+    $found = @($found | Sort-Object -Property From)
 
     # Widened gaps that overlap or touch become one. The sign-ins the workspace holds in the final range are added
     # once per final range.
@@ -737,6 +732,145 @@ function Get-CAInvImpactGap {
         $gap.Expected = [double]($gap.Expected + $held)
     }
     @($merged | Sort-Object -Property From)
+}
+
+function Get-CAInvGapFromRun {
+    <#
+    .SYNOPSIS
+    The gaps in a list of runs of empty bins: joined, held against the rule of Get-CAInvImpactGap, and widened.
+    .DESCRIPTION
+    Returns per gap From, To and Expected inside the window, Average (sign-ins per busy bin around it) and Parts (the
+    empty runs it was joined from). The other parameters are those of Get-CAInvImpactGap.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Run,
+        [Parameter(Mandatory)] [hashtable] $Bins,
+        [Parameter(Mandatory)] [int] $BinCount,
+        [Parameter(Mandatory)] [hashtable] $ActiveHours,
+        [Parameter(Mandatory)] [int] $FirstBin
+    )
+    Write-CAInvTrace "helper Get-CAInvGapFromRun runs=$($Run.Count)"
+    $joined = [System.Collections.Generic.List[object]]::new()
+    foreach ($item in $Run) {
+        $last = if ($joined.Count -gt 0) { $joined[$joined.Count - 1] } else { $null }
+        if ($null -ne $last -and $item.From - $last.To -le 2) { $last.To = $item.To; $last.Parts.Add($item) }
+        else {
+            $parts = [System.Collections.Generic.List[object]]::new()
+            $parts.Add($item)
+            $joined.Add([pscustomobject]@{ From = $item.From; To = $item.To; Parts = $parts })
+        }
+    }
+    foreach ($stretch in $joined) {
+        $from = [int]$stretch.From
+        $to = [int]$stretch.To
+        # The sign-ins of the busy bins just before and just after the run (one hour each), inside the bins judged.
+        $sum = 0L; $count = 0
+        for ($n = [Math]::Max($FirstBin, $from - 12); $n -lt $from; $n++) { if ([long]$Bins[$n] -gt 0) { $sum += [long]$Bins[$n]; $count++ } }
+        for ($n = $to; $n -lt [Math]::Min($BinCount, $to + 12); $n++) { if ([long]$Bins[$n] -gt 0) { $sum += [long]$Bins[$n]; $count++ } }
+        $average = if ($count -gt 0) { $sum / $count } else { 0 }
+        $expected = [double]($average * ($to - $from))
+        $isGap = $expected -ge 50 -or ($to - $from) -ge 288
+        if (-not $isGap) {
+            for ($h = [int][Math]::Ceiling($from / 12); ($h + 1) * 12 -le $to; $h++) {
+                if ([int]$ActiveHours[$h] -gt 0) { $isGap = $true; break }
+            }
+        }
+        if (-not $isGap) { continue }
+        # Only the part inside the window: a gap before it can still reach into it with its margin.
+        $gapFrom = [Math]::Max(0, $from - 6)
+        $gapTo = [Math]::Min($BinCount, $to + 36)
+        if ($gapTo -le $gapFrom) { continue }
+        [pscustomobject]@{
+            From = $gapFrom; To = $gapTo; Expected = [double]($average * [Math]::Max(0, $to - [Math]::Max(0, $from)))
+            Average = [double]$average; Parts = $stretch.Parts
+        }
+    }
+}
+
+function Get-CAInvQuietRun {
+    <#
+    .SYNOPSIS
+    The From of every -Run item that is a quiet stretch, not a gap: Graph has no non-interactive sign-in there either.
+    .DESCRIPTION
+    -Run holds runs of empty five-minute bins: From, To (exclusive) and Expected (the sign-ins it should hold). Graph
+    is asked for one sign-in in at most 40 of them: the 20 that should hold the most, then the longest. A sign-in
+    proves a gap, none proves a quiet stretch.
+
+    A run that was not asked (older than Graph keeps, or past the 40) counts as quiet when a proven quiet stretch was
+    at least as long and was expected to hold at least as many sign-ins: this tenant is that silent at times.
+    Otherwise it stays a gap. When Graph cannot be read, every run stays a gap.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)] [object[]] $Run,
+        [Parameter(Mandatory)] [datetimeoffset] $Start,
+        [Parameter(Mandatory)] [datetimeoffset] $Now,
+        [Parameter(Mandatory)] [ValidateRange(1, 30)] [int] $GraphDays
+    )
+    Write-CAInvTrace 'helper Get-CAInvQuietRun'
+    # One day less than Graph keeps: at the edge sign-ins are being removed, and an empty answer would prove nothing.
+    $oldest = $Now.AddDays(1 - $GraphDays)
+    $young = @($Run | Where-Object { $Start.AddMinutes(5 * $_.From) -ge $oldest })
+    $most = @($young | Sort-Object -Property Expected -Descending | Select-Object -First 20)
+    $mostFrom = @($most | ForEach-Object { $_.From })
+    $longest = @($young | Where-Object { $_.From -notin $mostFrom } | Sort-Object -Property { $_.To - $_.From } -Descending | Select-Object -First (40 - $most.Count))
+    $asked = @($most) + @($longest)
+    if ($asked.Count -eq 0) { return }
+    # Up to the last second before the next bin, which does have sign-ins.
+    $ranges = @($asked | ForEach-Object { [pscustomobject]@{ From = $Start.AddMinutes(5 * $_.From); To = $Start.AddMinutes(5 * $_.To).AddSeconds(-1) } })
+    try {
+        Assert-CAInvSignInTenant
+        $read = Read-CAInvSignInSlice -Kind NonInteractiveSample -Days $GraphDays -Range $ranges -Now $Now
+    }
+    catch {
+        if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw }
+        Write-CAInvTrace "gap check failed runs=$($Run.Count) error=$($_.Exception.Message)"
+        return
+    }
+    $signIns = @{}
+    foreach ($item in @($read.Stats.Ranges)) { $signIns[([datetimeoffset]$item.From).UtcTicks] = [long]$item.SignIns }
+    # A run without an answer is not proven quiet.
+    $quiet = @($asked | Where-Object { $key = $Start.AddMinutes(5 * $_.From).UtcTicks; $signIns.ContainsKey($key) -and $signIns[$key] -eq 0 })
+    $askedFrom = @($asked | ForEach-Object { $_.From })
+    $alike = @(foreach ($item in $Run) {
+            if ($item.From -in $askedFrom) { continue }
+            foreach ($known in $quiet) {
+                if ($known.To - $known.From -ge $item.To - $item.From -and $known.Expected -ge $item.Expected) { $item; break }
+            }
+        })
+    Write-CAInvTrace "gap check runs=$($Run.Count) asked=$($asked.Count) quiet=$($quiet.Count) alike=$($alike.Count)"
+    @($quiet) + @($alike) | ForEach-Object { [int]$_.From }
+}
+
+function Get-CAInvExportStart {
+    <#
+    .SYNOPSIS
+    The time from which the workspace is complete when its first record shows that the export started then, or $null.
+    .DESCRIPTION
+    An export that just started delivers only part of the sign-ins at first (measured: 43 percent missing over six hours,
+    complete after about nine and a half), so the first 24 hours count as incomplete; 24 is the pack's own margin.
+    The first record shows a start when it is more than a day after the window start, or when the table keeps the two
+    days before the window that the queries read as well, but its first record is less than a day before the window.
+    #>
+    [CmdletBinding()]
+    [OutputType([datetime])]
+    param(
+        [AllowNull()] [object] $FirstRecord,
+        [Parameter(Mandatory)] [datetime] $WindowStart,
+        [Parameter(Mandatory)] [int] $Days,
+        # Days the table keeps; 0 when unknown.
+        [int] $Retention = 0
+    )
+    if ($null -eq $FirstRecord) { return $null }
+    $age = ([datetime]$FirstRecord - $WindowStart).TotalDays
+    if ($age -gt 1 -or ($Retention -ge $Days + 2 -and $age -gt -1)) {
+        Write-CAInvTrace "export start first-record-days-after-window-start=$([Math]::Round($age, 1).ToString([cultureinfo]::InvariantCulture))"
+        return ([datetime]$FirstRecord).AddHours(24)
+    }
+    $null
 }
 
 function Split-CAInvImpactRange {
