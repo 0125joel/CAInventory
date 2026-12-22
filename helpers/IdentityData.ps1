@@ -205,7 +205,15 @@ function Read-CAInvIdentityRole {
     $agentUsers = Get-CAInvAgentUserId
     foreach ($instance in $instances) {
         $roleId = [string]$instance.roleDefinitionId
-        if (-not $definitions.ContainsKey($roleId)) { $definitions[$roleId] = Read-CAInvUnlistedRoleDefinition -Id $roleId }
+        if (-not $definitions.ContainsKey($roleId)) {
+            # A built-in role has the same id in every tenant, so a role that cannot be read is never mistaken for a known one.
+            # Its rows stay, with the reason, so it does not hide what the other roles prove.
+            $definitions[$roleId] = try { Read-CAInvUnlistedRoleDefinition -Id $roleId }
+                catch {
+                    if (-not (Test-CAInvReadError $_)) { throw }
+                    [pscustomobject]@{ displayName = "Unknown role ($roleId)"; templateId = $roleId; roleError = [string]$_.Exception.Message }
+                }
+        }
         $definition = $definitions[$roleId]
         $principal = Get-CAInvProperty -InputObject $instance -Path 'principal' -Default $null
         $principalId = Get-CAInvProperty -InputObject $principal -Path 'id' -Default $instance.principalId
@@ -220,6 +228,8 @@ function Read-CAInvIdentityRole {
             roleDefinitionId = $roleId
             # Only set for a role that the list leaves out; MP.CA.Inv.Identity-25 reads the label of the listed roles itself.
             isPrivileged = Get-CAInvProperty -InputObject $definition -Path 'isPrivileged' -Default $null
+            # The reason when the role itself could not be read, so it is unknown what it allows.
+            roleError = Get-CAInvProperty -InputObject $definition -Path 'roleError' -Default ''
             assignmentType = $instance.assignmentType
             endDateTime = $instance.endDateTime
         }

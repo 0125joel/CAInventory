@@ -9,7 +9,7 @@ Checks every enabled CA policy that requires an approved client app or an app pr
 
 **Needs:** Graph `users` with `userType`, `userPrincipalName`, `externalUserState` and `creationType` (external users, Read-CAInvDirectoryUser), `identity/conditionalAccess/policies` (v1.0), and the members of each group and the holders of each role that an app policy uses. Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** B2B direct connect users are not in your directory, so a policy that reaches only them is not judged. A policy limited to specific external tenants is not resolved and is Skipped. Report-only and disabled policies do not count.
+**Not proven:** B2B direct connect users are not in your directory, so a policy that reaches only them is not judged. A policy limited to specific external tenants is not resolved and is Skipped. Report-only and disabled policies do not count. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them.
 
 <!--- Results --->
 %TestResult%

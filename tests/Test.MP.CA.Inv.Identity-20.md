@@ -10,7 +10,7 @@ Checks every enabled CA policy that requires a compliant or hybrid joined device
 
 **Needs:** Graph `users` with `userType`, `userPrincipalName`, `externalUserState` and `creationType` (external users, Read-CAInvDirectoryUser), `identity/conditionalAccess/policies`, the members of each group and the holders of each role that a device policy uses, and `policies/crossTenantAccessPolicy/partners` and `default` (read only when a device policy applies to an external user). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Partner trust does not establish device-trust coverage for every guest home tenant. App protection policies and approved client apps for external users are judged by MP.CA.Inv.Identity-24. A policy limited to specific external tenants is not resolved and is Skipped.
+**Not proven:** Partner trust does not establish device-trust coverage for every guest home tenant. App protection policies and approved client apps for external users are judged by MP.CA.Inv.Identity-24. A policy limited to specific external tenants is not resolved and is Skipped. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them.
 
 <!--- Results --->
 %TestResult%
