@@ -1,4 +1,4 @@
-function Resolve-CAInvFilterTerm {
+function ConvertTo-CAInvFilterValue {
     <#
     .SYNOPSIS
     Reduces a rule part without parentheses to 'True', 'False' or 'Unknown'; $null when it is not well formed.
@@ -93,12 +93,12 @@ function Test-CAInvDeviceFilterRule {
         if ($close -lt 1) { return 'Unknown' }
         $open = $tokens.LastIndexOf('(', $close)
         if ($open -lt 0 -or $close - $open -lt 2) { return 'Unknown' }
-        $value = Resolve-CAInvFilterTerm -Part $tokens.GetRange($open + 1, $close - $open - 1).ToArray() -Unregistered ($null -eq $Device)
+        $value = ConvertTo-CAInvFilterValue -Part $tokens.GetRange($open + 1, $close - $open - 1).ToArray() -Unregistered ($null -eq $Device)
         if (-not $value) { return 'Unknown' }
         $tokens.RemoveRange($open, $close - $open + 1)
         $tokens.Insert($open, $value)
     }
-    $value = Resolve-CAInvFilterTerm -Part $tokens.ToArray() -Unregistered ($null -eq $Device)
+    $value = ConvertTo-CAInvFilterValue -Part $tokens.ToArray() -Unregistered ($null -eq $Device)
     if ($value) { $value } else { 'Unknown' }
 }
 
