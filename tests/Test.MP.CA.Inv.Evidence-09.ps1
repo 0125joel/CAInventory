@@ -87,8 +87,8 @@ function Test-MpCAInvEvidence09 {
         # Learn (Authentication and Conditional Access for External ID): user risk cannot be resolved for external
         # users, and Microsoft advises excluding them from the user risk and sign-in risk policies. They are left out.
         $users = @()
-        $overlap = $null
-        $partText = ''
+        $overriding = @()
+        $overlapUnread = 0
         # A block for all resources, without an exclusion, that nothing but high user risk narrows. The remediation of a user it reaches never starts.
         $blocking = @($userRiskPolicies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.userRiskLevels' -Default @()) -contains 'high' -and (Test-CAInvPolicyBlocks -Policy $_) })
         $fullBlocks = @($blocking | Where-Object {
@@ -97,7 +97,7 @@ function Test-MpCAInvEvidence09 {
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ }).Count -eq 0 -and
                 -not (Test-CAInvPolicyFiltersAppsOut $_)
             })
-        # The same block with an app left out: Learn does not describe that case, so it is named and does not decide.
+        # The same block with apps left out.
         $partBlocks = @($blocking | Where-Object {
                 $_ -notin $fullBlocks -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow 'UserRisk').Count -eq 0 -and
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All'
@@ -125,32 +125,22 @@ function Test-MpCAInvEvidence09 {
                 }
                 if ($part.Coverage.Verdict -eq 'Failed') { $problems += "$($part.Label) policies leave users uncovered: $($part.Coverage.Summary)" }
             }
-            # Only remediation for all resources is sure to meet such a block on a resource.
+            # Learn (risk-based access policies): a block overrides remediation, so assign a user to only one of them. A block
+            # that leaves apps out still overrides it on every other resource. Only remediation for all resources is sure to
+            # meet such a block on a resource.
             $broad = @($userPart.Counted | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' })
-            if ($partBlocks.Count -gt 0 -and $broad.Count -gt 0) {
+            foreach ($pair in @(@{ Blocks = $fullBlocks; Remediation = $userPart.Counted; Part = $false }, @{ Blocks = $partBlocks; Remediation = $broad; Part = $true })) {
+                if ($pair.Blocks.Count -eq 0 -or $pair.Remediation.Count -eq 0) { continue }
                 try {
-                    $named = Get-CAInvPolicyRole -Policies @($partBlocks + $broad)
-                    $partOverlap = Get-CAInvUserOverlap -First $partBlocks -Second $broad -Users $users -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
-                    $count = $partOverlap.Users.Count
+                    $named = Get-CAInvPolicyRole -Policies @($pair.Blocks + $pair.Remediation)
+                    $found = Get-CAInvUserOverlap -First $pair.Blocks -Second $pair.Remediation -Users $users -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
+                    $overriding += @($found.FirstPolicies)
+                    $overlapUnread = [Math]::Max($overlapUnread, $found.Unread)
+                    $count = $found.Users.Count
                     if ($count -gt 0) {
-                        $names = @($partOverlap.FirstPolicies | ForEach-Object { "'$($_.displayName)'" }) -join ', '
-                        $partText = " $(Format-CAInvCount $count 'user') who $(if ($count -eq 1) { 'has' } else { 'have' }) to remediate $(if ($count -eq 1) { 'is' } else { 'are' }) also blocked at high user risk by $names, which $(if ($partOverlap.FirstPolicies.Count -eq 1) { 'leaves' } else { 'leave' }) apps out. A block overrides remediation, and Microsoft advises to assign a user to only one of these policies. This does not decide the result."
-                    }
-                }
-                catch {
-                    # It never decides the result, so a failed read does not either.
-                    if (-not (Test-CAInvReadError $_)) { throw }
-                }
-            }
-            # Learn (risk-based access policies): a block overrides remediation, so assign a user to only one of them.
-            if ($fullBlocks.Count -gt 0 -and $userPart.Counted.Count -gt 0) {
-                try {
-                    $named = Get-CAInvPolicyRole -Policies @($fullBlocks + $userPart.Counted)
-                    $overlap = Get-CAInvUserOverlap -First $fullBlocks -Second $userPart.Counted -Users $users -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
-                    $count = $overlap.Users.Count
-                    if ($count -gt 0) {
-                        $names = @($overlap.FirstPolicies | ForEach-Object { "'$($_.displayName)'" }) -join ', '
-                        $problems += "$(Format-CAInvCount $count 'user') $(if ($count -eq 1) { 'is' } else { 'are' }) blocked at high user risk by $names and also $(if ($count -eq 1) { 'has' } else { 'have' }) to remediate, and a block overrides the remediation"
+                        $names = @($found.FirstPolicies | ForEach-Object { "'$($_.displayName)'" }) -join ', '
+                        $partText = if ($pair.Part) { ' (with apps left out)' } else { '' }
+                        $problems += "$(Format-CAInvCount $count 'user') $(if ($count -eq 1) { 'is' } else { 'are' }) blocked at high user risk by $names$partText and also $(if ($count -eq 1) { 'has' } else { 'have' }) to remediate, and a block overrides the remediation"
                     }
                 }
                 catch {
@@ -182,7 +172,6 @@ function Test-MpCAInvEvidence09 {
         $leftOut = @($signInCounted | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } | Where-Object { $_ -in @(Get-CAInvLearnAppExclusion) } | Sort-Object -Unique)
         if ($leftOut.Count -gt 0) { $notes += " A sign-in risk policy leaves out $($leftOut -join ', '), which Microsoft Learn recommends to exclude." }
         # Recommendations, not part of the verdict.
-        $notes += $partText
         $notEveryTime = @($signInCounted | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) -and (Get-CAInvSignInFrequencyHour -Policy $_) -ne 0 })
         if ($notEveryTime.Count -gt 0) { $notes += " $(Format-CAInvCount $notEveryTime.Count 'counted sign-in risk policy' 'counted sign-in risk policies') $(if ($notEveryTime.Count -eq 1) { 'does' } else { 'do' }) not require a sign-in frequency of every time, which Microsoft Learn recommends." }
         $notResistant = @($highSignIn | Where-Object {
@@ -213,7 +202,7 @@ function Test-MpCAInvEvidence09 {
             $hours = Get-CAInvSignInFrequencyHour -Policy $Policy
             $frequency = if ($null -eq $hours) { 'Not set' } elseif ($hours -eq 0) { 'Every time' } else { "$hours hours" }
             $meets = if ($Policy.id -in @($combined.id)) { 'No, it combines both risks' }
-                elseif ($overlap -and $Policy.id -in @($overlap.FirstPolicies.id)) { 'No, it blocks the remediation' }
+                elseif ($Policy.id -in @($overriding | ForEach-Object id)) { 'No, it blocks the remediation' }
                 elseif ($Policy.id -in @($parts | ForEach-Object { $_.Counted.id })) { 'Yes' }
                 elseif ($narrowedNames.Contains([string]$Policy.id)) { 'No, only part of the sign-ins' }
                 else { 'No' }
@@ -228,7 +217,7 @@ function Test-MpCAInvEvidence09 {
         $table = @($rows) + @($coverageRows)
 
         if ($problems.Count -gt 0) {
-            $blocking = @($blocking | Where-Object { -not $overlap -or $_.id -notin @($overlap.FirstPolicies.id) })
+            $blocking = @($blocking | Where-Object { $_.id -notin @($overriding | ForEach-Object id) })
             $blockText = if ($blocking.Count -gt 0) { " $(Format-CAInvCount $blocking.Count 'policy' 'policies') $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) at high user risk: that stops the user, but Microsoft recommends risk remediation." } else { '' }
             return Complete-CAInvTest -Passed $false -Summary ('Risk-based Conditional Access is incomplete, so not every risky user and sign-in is stopped and remediated automatically: ' + ($problems -join '; ') + ".$blockText$unread$notes$(Get-CAInvSessionControlFact)") -Table $table -MaxRows 60 -Expected 'A policy that is on requires risk remediation or a password change at high user risk, and a separate policy that is on requires MFA or blocks at medium and high sign-in risk. Neither policy combines both risks or is limited to part of the sign-ins. Together they cover all resources and include every enabled user; only emergency accounts and external users are left out. No user is blocked and also has to remediate.' -AffectedObjects $shown -AffectedObjectType ConditionalAccess -Evidence $shown
         }
@@ -239,8 +228,8 @@ function Test-MpCAInvEvidence09 {
         if ($skippedCoverage.Count -gt 0) {
             return Complete-CAInvTest -Skipped -Summary "The recommended risk policies exist, but their coverage could not be fully measured. $(@($skippedCoverage | ForEach-Object { $_.Summary } | Select-Object -Unique) -join ' ')" -Table $table -MaxRows 60
         }
-        if ($overlap -and $overlap.Unread -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "The recommended risk policies exist, but for $(Format-CAInvCount $overlap.Unread 'user') it is not known whether they are blocked at high user risk instead of remediated: a group or role of the policies could not be read." -Table $table -MaxRows 60
+        if ($overlapUnread -gt 0) {
+            return Complete-CAInvTest -Skipped -Summary "The recommended risk policies exist, but for $(Format-CAInvCount $overlapUnread 'user') it is not known whether they are blocked at high user risk instead of remediated: a group or role of the policies could not be read." -Table $table -MaxRows 60
         }
         $coverageNotes = @($parts | ForEach-Object { $_.Coverage.Note } | Select-Object -Unique) -join ''
         Complete-CAInvTest -Passed $true -Summary "The recommended risk policies are in place: $(Format-CAInvCount $userPart.Counted.Count 'user risk policy' 'user risk policies') and $(Format-CAInvCount $signInCounted.Count 'sign-in risk policy' 'sign-in risk policies'). Together they include every enabled user except external users, on all resources.$coverageNotes$notes$(Get-CAInvSessionControlFact)" -Table $table -MaxRows 60 -AffectedObjects $shown -AffectedObjectType ConditionalAccess -Evidence $shown
