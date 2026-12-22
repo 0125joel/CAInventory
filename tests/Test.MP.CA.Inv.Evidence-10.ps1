@@ -74,6 +74,11 @@ function Test-MpCAInvEvidence10 {
         catch { Write-CAInvTrace "daily cap not read error=$($_.Exception.Message)" }
         if ($loss -and $loss.Warnings.Count -gt 0) { $context += " The workspace also warned $(Format-CAInvCount $loss.Warnings.Count 'time') about its ingestion rate without saying that data was dropped." }
 
+        $others = @(Get-CAInvProperty $window 'OtherWorkspaces' @() | ForEach-Object { ([string]$_ -split '/')[-1] })
+        if ($others.Count -gt 0) {
+            $context += " Not checked: $(Format-CAInvCount $others.Count 'other workspace') that also $(if ($others.Count -eq 1) { 'receives' } else { 'receive' }) sign-in logs ($($others -join ', '))."
+        }
+
         $expected = 'The workspace reports no stop or drop of ingestion, and there is no silent period in which Graph does hold sign-ins. Raise or remove the daily cap, or repair the diagnostic setting.'
         $gapCount = $stops.Count + $silent.Count
         if ($gapCount -gt 0) {

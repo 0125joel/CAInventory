@@ -99,9 +99,12 @@ function Read-CAInvLogWindowCore {
     elseif ($workspaces.Count -eq 1) { $selected = @($workspaces[0]) }
     else { throw 'Several workspaces receive Entra logs: select the subscription of one with Set-AzContext, or set CAInventory.WorkspaceId.' }
     $chosen = $selected[0]
+    # The run reads one workspace; the others that receive sign-in logs are only named.
+    $others = @($workspaces | Where-Object { $_.ResourceId -ne $chosen.ResourceId -and @($_.Categories | Where-Object { $_ -in 'SignInLogs', 'NonInteractiveUserSignInLogs' }).Count -gt 0 } | ForEach-Object ResourceId)
     [pscustomobject]@{
         Source='Log Analytics'; Desired=$desired; Retention=$chosen.Retention
         Effective=[Math]::Min($desired, $chosen.Retention); Workspace=$chosen.ResourceId; Categories=$chosen.Categories; GoneWorkspaces=@($gone)
+        OtherWorkspaces=$others
     }
 }
 
