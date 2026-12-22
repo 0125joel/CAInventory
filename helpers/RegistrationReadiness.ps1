@@ -22,6 +22,8 @@ function Read-CAInvRegistrationReadiness {
     }).Count -gt 0) {
         throw 'Role assignments contain unresolved or unrecognized principal types; administrator classification is incomplete.'
     }
+    # An agent cannot register a method, with or without a role, so no user account of an agent is judged here.
+    $agentUsers = Get-CAInvAgentUserId
     # Members of role-assigned groups hold the role too; service and agent principals have no registration row.
     $groupRoles = @($roles | Where-Object { $_.principalType -eq '#microsoft.graph.group' })
     if ($groupRoles.Count -gt 0) {
@@ -35,7 +37,7 @@ function Read-CAInvRegistrationReadiness {
                 # a member whose type is not returned stays a user, so a missing registration row is not hidden.
                 $memberId = if ($member -is [string]) { $member } else { [string]$member.id }
                 $type = if ($member -is [string]) { '' } else { [string]$member.type }
-                $memberType = if ($type -and $type -ne '#microsoft.graph.user') { $type } else { '#microsoft.graph.user' }
+                $memberType = if ($type -and $type -ne '#microsoft.graph.user') { $type } elseif ($agentUsers.Contains($memberId)) { '#microsoft.graph.agentUser' } else { '#microsoft.graph.user' }
                 [pscustomobject]@{
                     principalId = $memberId; principalType = $memberType; principalName = ''
                     roleName = $groupRole.roleName; roleTemplate = $groupRole.roleTemplate
@@ -46,8 +48,6 @@ function Read-CAInvRegistrationReadiness {
         $roles = @(@($roles | Where-Object { $_.principalType -ne '#microsoft.graph.group' }) + @($expanded))
     }
     $agentRoles = @($roles | Where-Object { $_.principalType -eq '#microsoft.graph.agentUser' })
-    # An agent without a role cannot register a method either, so no account of an agent is judged here.
-    $agentUsers = Get-CAInvAgentUserId
     $agentIds = @($agentRoles | ForEach-Object { [string]$_.principalId } | Sort-Object -Unique)
     $roles = @($roles | Where-Object { $_.principalType -ne '#microsoft.graph.agentUser' })
     if ($null -ne $AgentUser) {

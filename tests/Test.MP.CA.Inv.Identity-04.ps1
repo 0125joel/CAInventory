@@ -12,6 +12,7 @@ function Test-MpCAInvIdentity04 {
         $agentUsers = Get-CAInvAgentUserId
         $users = @(Read-CAInvIdentityUser | Where-Object {
             $_.userType -eq 'Member' -and $_.accountEnabled -and -not $agentUsers.Contains([string]$_.id) -and
+            [string](Get-CAInvProperty -InputObject $_ -Path '@odata.type' -Default '') -ne '#microsoft.graph.agentUser' -and
             "$($_.userPrincipalName) $($_.displayName)" -match '(?i)\b(svc|service|sa-|admin-svc|shared|room|equip|test|automation|noreply|no-reply)\b'
         })
         $roles = @(Read-CAInvIdentityRole -IncludeEligible)
