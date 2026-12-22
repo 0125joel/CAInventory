@@ -63,6 +63,7 @@ function Complete-CAInvTest {
             # must stay visible, so it stays Investigate.
             if (-not $KeepOnError) {
                 if (Test-CAInvReadError -ErrorRecord $caught) { return Complete-CAInvTest -Skipped -Summary $Summary }
+                Write-CAInvTrace "check error $($caught.Exception.Message) at $([System.IO.Path]::GetFileName([string]$caught.InvocationInfo.ScriptName)):$($caught.InvocationInfo.ScriptLineNumber)"
                 $Summary += ' This is an error in the check itself, not a finding about your tenant.'
             }
         }
@@ -91,6 +92,9 @@ function Complete-CAInvTest {
         Kind    = $kind
         Passed  = if ($kind -eq 'Verdict') { $Passed } else { $null }
         Summary = $Summary
+        # An inventory records facts and gives no verdict, so a rollout wave does not wait for it. Any other skip still counts,
+        # also one that the target set put in its place (the summary then differs).
+        Inventory = $kind -eq 'Skipped' -and $SkipReason -eq 'Inventory, not a control.' -and $Summary -ceq $PSBoundParameters['Summary']
     }
 
     # Capture mode (Invoke-CAInvCheckVerdict): record the first verdict instead of writing a Maester result.
@@ -113,6 +117,9 @@ function Complete-CAInvTest {
         $recorded = Get-CAInvRunStore -Name Verdict -RequireToken
         if ($null -ne $recorded -and -not $recorded.ContainsKey($checkId)) { $recorded[$checkId] = $verdict }
     }
+
+    $outcome = if ($kind -eq 'Verdict') { if ($Passed) { 'Passed' } else { 'Failed' } } else { $kind }
+    Complete-CAInvCheckTrace -Outcome $outcome -Reason $(if ($kind -eq 'Skipped') { if ($SkipReason) { "$SkipReason | $Summary" } else { $Summary } })
 
     $detail = $Summary
     if ($note) { $detail += "`n`n$note" }
@@ -176,6 +183,8 @@ function Invoke-CAInvCheckVerdict {
     # target set cannot reach a later reader either.
     $recorded = if ($NoReuse) { $null } else { Get-CAInvRunStore -Name Verdict -RequireToken }
     $verdict = if ($null -ne $recorded -and $recorded.ContainsKey($CheckId)) { $recorded[$CheckId] } else { $null }
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    Write-CAInvTrace "rollout check $CheckId $(if ($verdict) { 'reused' } else { 'start' })"
     if (-not $verdict) {
         $script:CAInvCapture = [pscustomobject]@{ Verdict = $null }
         try {
@@ -183,24 +192,27 @@ function Invoke-CAInvCheckVerdict {
             try { $null = Invoke-CAInvRolloutCheck -CheckId $CheckId }
             catch {
                 if ($_.FullyQualifiedErrorId -like 'CAInvNoCheckFunction*') {
+                    Write-CAInvTrace "rollout check $CheckId no test function"
                     return [pscustomobject]@{ CheckId = $CheckId; Status = 'Not assessed'; Summary = "No native test function for $CheckId." }
                 }
                 if ($_.FullyQualifiedErrorId -notlike 'CAInvCaptureSkip*') { $err = $_ }
             }
             $verdict = $script:CAInvCapture.Verdict
             if (-not $verdict) {
+                Write-CAInvTrace "rollout check $CheckId no verdict seconds=$(Format-CAInvTraceSecond $watch) error=$($err.Exception.Message)"
                 $why = if ($err) { "Evaluation error: $($err.Exception.Message)" } else { 'The test produced no verdict.' }
                 return [pscustomobject]@{ CheckId = $CheckId; Status = 'Not assessed'; Summary = $why }
             }
         }
         finally { $script:CAInvCapture = $null }
+        Write-CAInvTrace "rollout check $CheckId done outcome=$(if ($verdict.Kind -eq 'Verdict') { if ($verdict.Passed) { 'Passed' } else { 'Failed' } } else { $verdict.Kind }) seconds=$(Format-CAInvTraceSecond $watch)"
     }
     $status = switch ($verdict.Kind) {
         'Verdict' { if ($verdict.Passed) { 'Ready' } else { 'Gap' } }
         'Investigate' { 'Review required' }
         'Skipped' { 'Not assessed' }
     }
-    [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary }
+    [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary; Inventory = [bool]$verdict.Inventory }
 }
 
 function Invoke-CAInvRolloutCheck {
@@ -279,6 +291,7 @@ function Invoke-CAInvRolloutCheck {
         'Identity-22' { Test-MpCAInvIdentity22 }
         'Identity-23' { Test-MpCAInvIdentity23 }
         'Identity-24' { Test-MpCAInvIdentity24 }
+        'Identity-25' { Test-MpCAInvIdentity25 }
         default {
             throw [System.Management.Automation.ErrorRecord]::new(
                 [System.Exception]::new("No native test function for $CheckId."), 'CAInvNoCheckFunction', 'ObjectNotFound', $CheckId)
@@ -294,6 +307,7 @@ function Get-CAInvManualConfirmation {
         [string] $Id,
         [int] $ValidDays = 365
     )
+    Write-CAInvTrace 'helper Get-CAInvManualConfirmation'
     $hint = " To record a completed review, add '$Id=yyyy-MM-dd' to CAInventory.ManualConfirmations."
     $entry = @(Get-MtSetting -Name 'CAInventory.ManualConfirmations' -Default @()) |
         Where-Object { ([string]$_ -split '=', 2)[0].Trim() -eq $Id } | Select-Object -Last 1
@@ -322,6 +336,7 @@ function Get-CAInvAcceptedFinding {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $Id)
+    Write-CAInvTrace 'helper Get-CAInvAcceptedFinding'
     $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $invalid = [System.Collections.Generic.List[string]]::new()
     $styles = [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal

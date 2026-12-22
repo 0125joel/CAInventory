@@ -21,6 +21,7 @@ function Get-CAInvReadPermission {
         '^domains/[^/]+/federationConfiguration'                                      = 'Domain-InternalFederation.Read.All'
         '^policies/deviceRegistrationPolicy'                                          = 'Policy.Read.DeviceConfiguration'
         '^reports/authenticationMethods/userRegistrationDetails'                      = 'AuditLog.Read.All'
+        '^users/[^/]+/authentication/fido2Methods'                                    = 'UserAuthMethod-Passkey.Read.All'
         '^auditLogs/'                                                                 = 'AuditLog.Read.All'
         '^deviceManagement/managedDevices'                                            = 'DeviceManagementManagedDevices.Read.All'
         '^deviceManagement/deviceCompliancePolicies'                                  = 'DeviceManagementConfiguration.Read.All'

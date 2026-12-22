@@ -13,6 +13,7 @@ function Get-CAInvUserIdSet {
         [System.Collections.Generic.List[string]] $MissingGroups,
         [System.Collections.Generic.HashSet[string]] $KnownUserIds
     )
+    Write-CAInvTrace 'helper Get-CAInvUserIdSet'
     if ($IncludeUsers -contains 'GuestsOrExternalUsers') {
         throw 'Guest/external-user targeting cannot be resolved completely from the available audience.'
     }
@@ -75,6 +76,7 @@ function Get-CAInvUserIdSet {
 function Get-CAInvAppProtectionTargets {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $CollectionUri)
+    Write-CAInvTrace 'helper Get-CAInvAppProtectionTargets'
     $policies = @(Read-CAInvGraph $CollectionUri)
     $result = [System.Collections.Generic.List[object]]::new()
     foreach ($policy in $policies) {
@@ -143,6 +145,7 @@ function Test-CAInvAppProtectionAudience {
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Protections,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $TenantUsers
     )
+    Write-CAInvTrace 'helper Test-CAInvAppProtectionAudience'
     $groups = @(Get-CAInvProperty $Policy 'conditions.users.includeGroups' @())
     $users = @(Get-CAInvProperty $Policy 'conditions.users.includeUsers' @())
     $rolesIn = @(Get-CAInvProperty $Policy 'conditions.users.includeRoles' @())

@@ -204,6 +204,7 @@ function New-CAInvReportPage {
         [Parameter(Mandatory)][string] $DataJson,
         [Parameter(Mandatory)][string] $Script
     )
+    Write-CAInvTrace 'helper New-CAInvReportPage'
     $style = Get-CAInvReportStyle
     $safeTitle = ConvertTo-CAInvHtmlText $Title
     @"
@@ -413,7 +414,7 @@ function ConvertTo-CAInvRolloutTableHtml {
             $testId = [string](Get-CAInvReportValue $check 'TestId' ('MP.CA.Inv.' + $id))
             $term = Get-CAInvOutcomeTerm ([string](Get-CAInvReportValue $check 'Status' 'Not assessed'))
             [void]$ckHtml.Append('<div class="ck"><span class="mono">' + (ConvertTo-CAInvHtmlText $testId) + '</span><span class="pill r-' + $term + '">' + $term + '</span></div>')
-            if (Get-CAInvReportValue $check 'StatusReplaced' $false) {
+            if ((Get-CAInvReportValue $check 'StatusReplaced' $false) -or (Get-CAInvReportValue $check 'Inventory' $false)) {
                 $note = [string](Get-CAInvReportValue $check 'Note' 'Status of this condition comes from the user list')
                 [void]$ckHtml.Append('<div class="ckn">' + (ConvertTo-CAInvHtmlText $note) + '</div>')
             }
@@ -438,7 +439,9 @@ function ConvertTo-CAInvRolloutTableHtml {
             [void]$obs.Append('<span class="from">From the user list</span>')
         }
         if ($manual) {
-            [void]$obs.Append('<span class="hint">Not measurable from the tenant. Confirm it yourself before this wave opens; it does not block the gate on its own.</span>')
+            # The note is usually part of the observation already.
+            $manualNote = [string](Get-CAInvReportValue $cond 'ManualNote' 'Not measurable from the tenant. Confirm it yourself before this wave opens; it does not block the gate on its own.')
+            if (-not $detail.Contains($manualNote)) { [void]$obs.Append('<span class="hint">' + (ConvertTo-CAInvHtmlText $manualNote) + '</span>') }
         }
         $requires = [string](Get-CAInvReportValue $cond 'RequiresSetting' '')
         if ($requires) { [void]$obs.Append('<span class="req">' + (ConvertTo-CAInvHtmlText $requires) + '</span>') }
@@ -456,7 +459,7 @@ function ConvertTo-CAInvRolloutTableHtml {
                 $Drill[$dk] = [ordered]@{ title = $title; users = $users }
                 [void]$obs.Append('<details class="dd" data-key="' + (ConvertTo-CAInvHtmlText $dk) + '"><summary>' + $users.Count + ' ' + (ConvertTo-CAInvHtmlText $title) + '</summary><ul class="users"></ul><div class="more unk"></div><button type="button" class="btn">Export CSV</button></details>')
             }
-            elseif ($detail -notmatch '^0 ') {
+            elseif ($status -eq 'Ready' -and $detail -notmatch '^0 ') {
                 [void]$obs.Append('<span class="hint">0 ' + (ConvertTo-CAInvHtmlText $title) + '</span>')
             }
         }
@@ -478,6 +481,7 @@ function New-CAInvRolloutHtml {
         # Which policies the waves counted (Get-CAInvTargetSetDescription): Text, and Unmatched entries.
         [AllowNull()] $TargetSet
     )
+    Write-CAInvTrace 'helper New-CAInvRolloutHtml'
     $gateLabel = @{ Open = 'Wave may open'; OpenPendingManual = 'May open after manual confirmation'; Closed = 'Wave may not open yet' }
     $gateClass = @{ Open = 's-pass'; OpenPendingManual = 's-skip out'; Closed = 's-fail' }
     $drill = @{}
@@ -586,7 +590,7 @@ function Get-CAInvRegistrationScript {
     switch (k) {
       case 'admin': return u.admin ? 1 : 0;
       case 'mfa': return u.mfa ? 1 : 0;
-      case 'pr': return u.pr ? 1 : 0;
+      case 'pr': return u.pr === true ? 2 : u.pr === null ? 1 : 0;
       case 'meets': return u.meets === true ? 2 : u.meets === null ? 1 : 0;
       case 'methods': return u.methods.length;
       default: return String(u[k] == null ? '' : u[k]).toLowerCase();
@@ -668,7 +672,7 @@ function Get-CAInvRegistrationScript {
       tr.appendChild(cell(u.name, u.name === 'Unknown' ? 'unk' : null));
       tr.appendChild(cell(u.admin ? 'Yes' : 'No'));
       tr.appendChild(cell(yn(u.mfa), u.mfa ? null : 'bad'));
-      tr.appendChild(cell(yn(u.pr), (!u.pr && u.admin) ? 'bad' : null));
+      tr.appendChild(cell(yn(u.pr), (u.pr === false && u.admin) ? 'bad' : u.pr === null ? 'unk' : null));
       tr.appendChild(cell(yn(u.meets), u.meets === false ? 'bad' : u.meets === null ? 'unk' : null));
       tr.appendChild(cell(u.strongest, u.strongest === 'None' ? 'unk' : null));
       tr.appendChild(cell(u.preferred, (u.preferred === 'Unknown' || u.preferred === 'None') ? 'unk' : null));
@@ -720,12 +724,14 @@ function Get-CAInvRegistrationUsersData {
             $signin = (Get-CAInvReportDate $last).ToString("yyyy-MM-dd HH:mm 'UTC'", $inv)
         }
         $meets = Get-CAInvReportValue $user 'MeetsMinimum'
+        $pr = Get-CAInvReportValue $user 'PhishingResistant'
+        $pr = if ($null -eq $pr) { $null } else { [bool]$pr }
         [ordered]@{
             upn       = [string](Get-CAInvReportValue $user 'UserPrincipalName' '')
             name      = $name
             admin     = [bool](Get-CAInvReportValue $user 'IsAdmin' $false)
             mfa       = [bool](Get-CAInvReportValue $user 'MfaRegistered' $false)
-            pr        = [bool](Get-CAInvReportValue $user 'PhishingResistant' $false)
+            pr        = $pr
             meets     = if ($null -eq $meets) { $null } else { [bool]$meets }
             strongest = if ($strongest) { $strongest } else { 'None' }
             preferred = $preferred
@@ -739,6 +745,7 @@ function New-CAInvRegistrationHtml {
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] $Report, [Parameter(Mandatory)] $Meta)
+    Write-CAInvTrace 'helper New-CAInvRegistrationHtml'
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     $usersError = [string](Get-CAInvReportValue $Report 'UsersError' '')
     $signIn = Get-CAInvReportValue $Report 'SignIn'
@@ -778,8 +785,9 @@ function New-CAInvRegistrationHtml {
             members = $users.Count
             admins  = @($users | Where-Object { $_.admin }).Count
             mfa     = @($users | Where-Object { $_.mfa }).Count
-            pr      = @($users | Where-Object { $_.pr }).Count
-            adminNoPr = @($users | Where-Object { $_.admin -and -not $_.pr }).Count
+            pr      = @($users | Where-Object { $_.pr -eq $true }).Count
+            adminNoPr = @($users | Where-Object { $_.admin -and $_.pr -eq $false }).Count
+            adminPrUnknown = @($users | Where-Object { $_.admin -and $null -eq $_.pr }).Count
             below   = @($users | Where-Object { $_.meets -eq $false }).Count
             unknown = @($users | Where-Object { $null -eq $_.meets }).Count
         }
@@ -788,6 +796,7 @@ function New-CAInvRegistrationHtml {
             @($n.pr, 'phishing-resistant', $false), @($n.adminNoPr, 'admins without phishing-resistant', $true),
             @($n.below, 'below minimum', $true), @($n.unknown, 'minimum unknown', $false)
         )
+        if ($n.adminPrUnknown -gt 0) { $tiles += , @($n.adminPrUnknown, 'admins phishing-resistant unknown', $false) }
         $sbc = [System.Text.StringBuilder]::new()
         [void]$sbc.Append('<div class="counts" aria-label="Counts">')
         foreach ($t in $tiles) {
@@ -841,6 +850,8 @@ function New-CAInvRegistrationHtml {
         $days = Get-CAInvReportValue $usage 'WindowDays'
         $windowText = if ($measured -and $days) { "$days days from Log Analytics." } else { 'not measured.' }
         [void]$facts.Append('<div><b>Window:</b> ' + (ConvertTo-CAInvHtmlText $windowText) + '</div>')
+        $gapNote = [string](Get-CAInvReportValue $usage 'GapNote' '')
+        if ($gapNote) { [void]$facts.Append('<div><b>Log Analytics gaps:</b> ' + (ConvertTo-CAInvHtmlText $gapNote.Trim()) + '</div>') }
         $unknown = @(Get-CAInvReportValue $matrix 'UnknownMethods' @() | Where-Object { $_ })
         [void]$facts.Append('<div><b>Unknown method names in the logs:</b> ' + $(if ($unknown.Count) { ConvertTo-CAInvHtmlText ($unknown -join ', ') } else { 'none' }) + '.</div>')
         $unmatched = @(Get-CAInvReportValue $matrix 'UnmatchedUsage' @() | Where-Object { $_ })

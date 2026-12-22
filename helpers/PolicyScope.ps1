@@ -87,6 +87,7 @@ function Get-CAInvRoleHolderIds {
     [CmdletBinding()]
     [OutputType([string[]])]
     param([Parameter(Mandatory)] [string] $RoleId)
+    Write-CAInvTrace 'helper Get-CAInvRoleHolderIds'
     $store = Get-CAInvRunStore -Name RoleHolders
     if (-not $store.ContainsKey('__instances')) {
         try {

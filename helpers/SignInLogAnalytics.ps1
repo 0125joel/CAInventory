@@ -8,10 +8,18 @@ function Read-CAInvImpactNonInteractiveSignIn {
     at 5 requests per 10 seconds: 14 days of a 32-user tenant took over 8 minutes. Log Analytics can group identical
     sign-ins in the query, so the page receives a few thousand rows instead of a hundred thousand.
 
-    Log Analytics is only used when every check in Test-CAInvImpactLogAnalyticsSource passes, and then for the whole
-    window: a window is never assembled from both sources. Any doubt (not eligible, a query error, a truncated or
+    Log Analytics is the base of the window when the workspace can prove it holds the window's sign-ins (see
+    Read-CAInvImpactLogAnalytics). The periods it misses, and the last two hours, are read from Graph, with half an
+    hour around each missing period; each moment of the window comes from exactly one source, so nothing counts
+    twice. Any doubt that does not come from a missing period (not eligible, a query error, a truncated or
     incomplete answer) reads the whole window from Graph and records why in the read stats
-    (Get-CAInvSignInReadStats -Kind NonInteractive: Source, FallbackKind, FallbackReason).
+    (Get-CAInvSignInReadStats -Kind NonInteractive: Source, FallbackKind, FallbackReason). A failed Graph read of a
+    missing period is not retried with the whole window from Graph: the error is kept for the run and thrown again.
+
+    -GraphOnly (CAInventory.ImpactGraphOnly) reads the whole window from Graph without looking at Log Analytics: the
+    workspace is not resolved, the cached decision is not read, and the stats say Source Graph with FallbackKind
+    Setting. Use it when every sign-in must count, for example just before a policy goes On; in a busy tenant it can
+    take more than an hour.
 
     The Log Analytics rows are condensed: one row per group of sign-ins that are identical in every field the
     impact model reads, with CAInvSignInCount and the newest createdDateTime (see Get-CAInvPolicyImpact). They are
@@ -21,18 +29,30 @@ function Read-CAInvImpactNonInteractiveSignIn {
     param(
         [Parameter(Mandatory)] [int] $Days,
         # The end of the window; a parameter so a test can pin it.
-        [datetimeoffset] $Now = [datetimeoffset]::UtcNow
+        [datetimeoffset] $Now = [datetimeoffset]::UtcNow,
+        # CAInventory.ImpactGraphOnly: the whole window from Graph, Log Analytics is not used.
+        [switch] $GraphOnly
     )
+    Write-CAInvTrace 'helper Read-CAInvImpactNonInteractiveSignIn'
     if ($Days -lt 1 -or $Days -gt 30) {
         throw 'CAInventory.ImpactLookbackDays must be between 1 and 30.'
     }
     # The workspace is part of the cache key, so choosing another workspace in the same session reads again.
-    $workspaceKey = try { [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId } catch { '' }
+    $workspaceKey = if ($GraphOnly) { '' } else { try { [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId } catch { '' } }
     $cache = Get-CAInvRunStore -Name SignIn
     if (-not $script:CAInvSignInReadStats) { $script:CAInvSignInReadStats = @{} }
-    $cached = $cache['NonInteractiveSource']
+    $cached = if ($GraphOnly) { $null } else { $cache['NonInteractiveSource'] }
     $decision = $null
-    if ($cached -and $cached.Days -eq $Days -and $cached.WorkspaceKey -eq $workspaceKey) {
+    if ($GraphOnly) {
+        Write-CAInvTrace 'law decision skipped by setting'
+        $decision = @{
+            Days = $Days; WorkspaceKey = $workspaceKey; Source = 'Graph'; FallbackKind = 'Setting'
+            FallbackReason = 'CAInventory.ImpactGraphOnly is true'; Workspace = $null; LogAnalyticsSeconds = 0
+        }
+    }
+    elseif ($cached -and $cached.Days -eq $Days -and $cached.WorkspaceKey -eq $workspaceKey) {
+        # A failed Graph read of a missing period: the same error again, without reading again.
+        if ($cached.ContainsKey('Record')) { throw $cached.Record }
         if ($cached.Source -eq 'Log Analytics') {
             $script:CAInvSignInReadStats['NonInteractive'] = $cached.Stats
             return $cached.Rows
@@ -45,14 +65,31 @@ function Read-CAInvImpactNonInteractiveSignIn {
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         $read = $null
         $fallback = $null
+        $graphAnswer = $null
         try {
             $read = Read-CAInvImpactLogAnalytics -Days $Days -Now $Now
-            if (-not $read.Succeeded) { $fallback = $read }
+            if ($read.GraphRecord) { $graphAnswer = $read; $read = $null }
+            elseif (-not $read.Succeeded) { $fallback = $read }
         }
         catch {
             # A bug or an unexpected answer is a reason to use Graph, never a reason to lose the page.
             $fallback = [pscustomobject]@{ FallbackKind = 'Failed'; FallbackReason = $_.Exception.Message; Workspace = $null }
         }
+        # Outside the try above, so the error of a missing period is not turned into a whole-window read from Graph.
+        if ($graphAnswer) {
+            $record = $graphAnswer.GraphRecord
+            Write-CAInvTrace "law decision graph failed workspace=$($graphAnswer.Workspace) error=$($record.Exception.Message)"
+            $script:CAInvSignInReadStats['NonInteractive'] = [pscustomobject]@{
+                Kind = 'NonInteractive'; Source = 'Log Analytics'; Workspace = $graphAnswer.Workspace; Days = $Days
+                ReadAt = [datetime]::UtcNow; Succeeded = $false; Error = $record.Exception.Message
+            }
+            Set-CAInvRunStoreEntry -Name SignIn -Key NonInteractiveSource -Value @{
+                Days = $Days; WorkspaceKey = $workspaceKey; Source = 'Log Analytics'; Record = $record
+            }
+            throw $record
+        }
+        if ($fallback) { Write-CAInvTrace "law decision fallback=$($fallback.FallbackKind) reason=$($fallback.FallbackReason) seconds=$([Math]::Round($watch.Elapsed.TotalSeconds, 1))" }
+        else { Write-CAInvTrace "law decision used rows=$($read.Stats.Rows) slices=$($read.Stats.Slices) queries=$($read.Stats.Queries) splits=$($read.Stats.Splits) gaps=$(@($read.Stats.GraphGaps).Count) graphrows=$($read.Stats.GraphRows) seconds=$([Math]::Round($watch.Elapsed.TotalSeconds, 1))" }
         if (-not $fallback) {
             $read.Stats | Add-Member -NotePropertyName Seconds -NotePropertyValue ([Math]::Round($watch.Elapsed.TotalSeconds, 1)) -Force
             $script:CAInvSignInReadStats['NonInteractive'] = $read.Stats
@@ -67,7 +104,11 @@ function Read-CAInvImpactNonInteractiveSignIn {
             FallbackKind = $fallback.FallbackKind; FallbackReason = $fallback.FallbackReason; Workspace = $fallback.Workspace
             LogAnalyticsSeconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
         }
-        Set-CAInvRunStoreEntry -Name SignIn -Key NonInteractiveSource -Value $decision
+        # A failed query is not kept, so the next check asks the workspace again. A NotEligible answer describes the
+        # workspace itself and is kept for the run.
+        if ($fallback.FallbackKind -ne 'Failed') {
+            Set-CAInvRunStoreEntry -Name SignIn -Key NonInteractiveSource -Value $decision
+        }
     }
 
     try { $rows = Read-CAInvNonInteractiveSignIn -Days $Days }
@@ -92,14 +133,19 @@ function Read-CAInvImpactLogAnalytics {
     .DESCRIPTION
     Returns Succeeded, Rows and Stats, or Succeeded = $false with FallbackKind (NotEligible: the workspace cannot
     prove it holds the window; Failed: it qualified but a query did not return a complete answer) and
-    FallbackReason. Never returns part of the window.
+    FallbackReason. A failed Graph read of a missing period returns GraphRecord (the error) instead, with no
+    fallback: the caller shows the error, it does not read the whole window from Graph. Never returns part of
+    the window.
 
-    The window is split into slices on hour boundaries so that each slice holds fewer than -RowBudget sign-ins
-    (counted by the coverage query). A slice returns at most as many groups as it has sign-ins, so the 500,000
-    record limit of the query API cannot be reached unless one hour alone holds more; that is still detected. A
-    slice that hits the size or time limit is split in two and read again, down to one hour. Every slice must
-    return a total that equals the sum of its groups, computed from the same materialized data, so a dropped row
-    anywhere in the query fails the read instead of shrinking a count.
+    The workspace is the base. Its coverage is counted per five-minute bin (Get-CAInvImpactGap finds the periods
+    it misses), and those periods, each with a margin (half an hour before, three hours after), and the last two hours are read from Graph
+    (Read-CAInvNonInteractiveSignInRange). The workspace is queried for every other moment, in slices of hours so
+    that each slice holds fewer than -RowBudget sign-ins (counted by the coverage query). The gaps are left out of
+    each query (-Exclude), so no sign-in is counted from both sources. A slice returns at most as many groups as
+    it has sign-ins, so the 500,000 record limit of the query API cannot be reached unless one hour alone holds
+    more; that is still detected. A slice that hits the size or time limit is split in two and read again, down
+    to one hour. Every slice must return a total that equals the sum of its groups, computed from the same
+    materialized data, so a dropped row anywhere in the query fails the read instead of shrinking a count.
     #>
     [CmdletBinding()]
     param(
@@ -112,6 +158,7 @@ function Read-CAInvImpactLogAnalytics {
         # Read from the run's cache (Read-CAInvSignIn) when not given.
         [AllowNull()] [AllowEmptyCollection()] [object[]] $InteractiveRows
     )
+    Write-CAInvTrace 'helper Read-CAInvImpactLogAnalytics'
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
     $culture = [cultureinfo]::InvariantCulture
     $end = [datetimeoffset]::FromUnixTimeSeconds($Now.ToUnixTimeSeconds())
@@ -145,35 +192,36 @@ function Read-CAInvImpactLogAnalytics {
 
     $budget = @{ Sent = [System.Collections.Generic.Queue[datetime]]::new(); Count = 0; Max = $MaxQueries }
 
-    # 3b. Coverage from the data itself: hourly counts from two days before the window, so the oldest record shows
-    # whether the table reaches back to the window start, and the skew between TimeGenerated (which the slice
-    # queries prefilter on, for speed) and CreatedDateTime (which they select on, as Graph does) is measured.
+    # 3b. Coverage from the data itself: counts per five-minute bin from two days before the window, so the oldest
+    # record shows whether the table reaches back to the window start, and the skew between TimeGenerated (which the
+    # slice queries prefilter on, for speed) and CreatedDateTime (which they select on, as Graph does) is measured.
+    # Five minutes is the unit in which the gaps are found (Get-CAInvImpactGap).
     $from = $start.ToString($format, $culture)
     $coverageQuery = @"
 AADNonInteractiveUserSignInLogs
 | where TimeGenerated >= datetime($from) - 2d
 | where CreatedDateTime >= datetime($from) - 2d
-| summarize Rows = count(), Earliest = min(CreatedDateTime), Latest = max(CreatedDateTime), MaxSkewSeconds = max(abs(datetime_diff('second', TimeGenerated, CreatedDateTime))) by Hour = bin_at(CreatedDateTime, 1h, datetime($from))
+| summarize Rows = count(), Earliest = min(CreatedDateTime), Latest = max(CreatedDateTime), MaxSkewSeconds = max(abs(datetime_diff('second', TimeGenerated, CreatedDateTime))) by Bin = bin_at(CreatedDateTime, 5m, datetime($from))
 "@
     $coverage = try { Invoke-CAInvImpactQuery -Query $coverageQuery -Budget $budget } catch {
         $kind = if ($_.FullyQualifiedErrorId -like 'CAInvNotConnectedLogAnalytics*') { 'NotEligible' } else { 'Failed' }
         return New-CAInvImpactFallback $kind "the coverage query failed ($($_.Exception.Message))" $workspaceName
     }
-    $hours = @{}
+    $bins = @{}
     $earliestAll = $null; $earliest = $null; $latest = $null; $skew = 0
     foreach ($row in $coverage) {
-        $hour = ConvertTo-CAInvUtcDate $row.Hour
+        $bin = ConvertTo-CAInvUtcDate $row.Bin
         $first = ConvertTo-CAInvUtcDate $row.Earliest
         $last = ConvertTo-CAInvUtcDate $row.Latest
         $count = 0L
-        if ($null -eq $hour -or $null -eq $first -or $null -eq $last -or -not [long]::TryParse([string]$row.Rows, [ref]$count)) {
-            return New-CAInvImpactFallback Failed 'the coverage query returned a row without hour, count or dates' $workspaceName
+        if ($null -eq $bin -or $null -eq $first -or $null -eq $last -or -not [long]::TryParse([string]$row.Rows, [ref]$count)) {
+            return New-CAInvImpactFallback Failed 'the coverage query returned a row without bin, count or dates' $workspaceName
         }
         if ($null -ne $row.MaxSkewSeconds -and [double]$row.MaxSkewSeconds -gt $skew) { $skew = [double]$row.MaxSkewSeconds }
         if ($null -eq $earliestAll -or $first -lt $earliestAll) { $earliestAll = $first }
-        if ($hour -lt $start.UtcDateTime) { continue }
-        $index = [int][Math]::Floor(($hour - $start.UtcDateTime).TotalHours)
-        $hours[$index] = $count + [long]$hours[$index]
+        $index = [int][Math]::Floor(($bin - $start.UtcDateTime).TotalMinutes / 5)
+        $bins[$index] = $count + [long]$bins[$index]
+        if ($index -lt 0) { continue }
         if ($null -eq $earliest -or $first -lt $earliest) { $earliest = $first }
         if ($null -eq $latest -or $last -gt $latest) { $latest = $last }
     }
@@ -191,15 +239,13 @@ AADNonInteractiveUserSignInLogs
     if (($end.UtcDateTime - $latest).TotalHours -gt 24) {
         return New-CAInvImpactFallback NotEligible "the newest non-interactive sign-in in workspace $workspaceName is from $($latest.ToString('yyyy-MM-dd HH:mm', $culture)) UTC" $workspaceName
     }
-    # An hour gap inside a day: every hour in which Graph has successful interactive sign-ins must have
-    # non-interactive ones in the workspace too, because a successful interactive sign-in is followed by token
-    # requests for the apps it opens. A failed one (a wrong password, a blocked or interrupted sign-in, a password
-    # spray at night) gets no tokens, so it proves nothing and is not counted. An hour without any means the export
-    # may have stopped, and the read falls back to Graph. The last two hours are not checked: Log Analytics
-    # ingestion runs minutes to hours behind (Learn, data ingestion time).
+    # The Graph interactive sign-ins show the hours in which the export should have rows: a successful interactive
+    # sign-in is followed by token requests for the apps it opens. A failed one (a wrong password, a blocked or
+    # interrupted sign-in) gets no tokens, so it proves nothing and is not counted. The last two hours are not
+    # used: Log Analytics ingestion runs minutes to hours behind (Learn, data ingestion time).
     if (-not $PSBoundParameters.ContainsKey('InteractiveRows')) {
         $InteractiveRows = try { @(Read-CAInvSignIn) } catch {
-            return New-CAInvImpactFallback NotEligible "the interactive sign-ins, needed to prove the export ran every hour, could not be read ($($_.Exception.Message))" $workspaceName
+            return New-CAInvImpactFallback NotEligible "the interactive sign-ins, needed to find the periods the export misses, could not be read ($($_.Exception.Message))" $workspaceName
         }
     }
     $checkUntil = $end.UtcDateTime.AddHours(-2)
@@ -217,34 +263,49 @@ AADNonInteractiveUserSignInLogs
             $graphHours[$hourIndex] = 1 + [int]$graphHours[$hourIndex]
         }
     }
-    foreach ($index in @($graphHours.Keys | Sort-Object)) {
-        if ([long]$hours[$index] -eq 0) {
-            $hourText = $start.AddHours($index).ToString('yyyy-MM-dd HH:mm', $culture)
-            return New-CAInvImpactFallback NotEligible "workspace $workspaceName has no non-interactive sign-ins in the hour from $hourText UTC, while Graph has $($graphHours[$index]) successful interactive ones then, so a gap in the export cannot be ruled out" $workspaceName
-        }
+
+    # 4a. The gaps: periods the workspace should hold sign-ins for and does not (Get-CAInvImpactGap). Each gap has
+    # a margin on both sides, which Graph reads too. The two days before the window are judged as well, because the
+    # recovery after a gap that ended just before the window runs into it. The last two hours are never judged; they are
+    # read from Graph (tail), because ingestion is behind.
+    $tailBin = $Days * 288 - 24
+    # Bins before the first record say nothing when the export started there; its first day is a gap of its own.
+    $completeFrom = Get-CAInvExportStart -FirstRecord $earliestAll -WindowStart $start.UtcDateTime -Days $Days -Retention $table.Retention
+    $startBins = 0
+    if ($null -ne $completeFrom) { $startBins = [Math]::Min($tailBin, [Math]::Max(0, [int][Math]::Ceiling(($completeFrom - $start.UtcDateTime).TotalMinutes / 5))) }
+    # Graph keeps 30 days with Entra ID P1 and 7 without. Unknown counts as 7: an empty answer must mean no sign-ins.
+    $graphDays = try { if ((Get-CAInvLicense).EntraIdP1) { 30 } else { 7 } } catch { 7 }
+    $gaps = @(Get-CAInvImpactGap -Bins $bins -BinCount $tailBin -ActiveHours $graphHours -FirstBin -576 -StartBins $startBins -Start $start -Now $end -GraphDays $graphDays)
+    if ($gaps.Count -gt 100) {
+        return New-CAInvImpactFallback NotEligible "workspace $workspaceName misses non-interactive sign-ins in $($gaps.Count) separate periods" $workspaceName
     }
-    # A day without a single token refresh does not happen in a tenant with users; it means the export stopped.
-    for ($day = 0; $day -lt $Days; $day++) {
-        $sum = 0L
-        for ($h = $day * 24; $h -lt ($day + 1) * 24; $h++) { $sum += [long]$hours[$h] }
-        if ($sum -eq 0) {
-            return New-CAInvImpactFallback NotEligible "workspace $workspaceName has no non-interactive sign-ins on $($start.AddDays($day).ToString('yyyy-MM-dd', $culture)), so a gap in the export cannot be ruled out" $workspaceName
-        }
+    # Per five-minute bin: read from Graph (inside a gap or in the tail) or from the workspace.
+    $gapBin = [bool[]]::new($Days * 288)
+    foreach ($gap in $gaps) { for ($b = $gap.From; $b -lt $gap.To; $b++) { $gapBin[$b] = $true } }
+    $workspaceBins = 0L
+    for ($b = 0; $b -lt $tailBin; $b++) { if (-not $gapBin[$b]) { $workspaceBins += [long]$bins[$b] } }
+    if ($workspaceBins -eq 0) {
+        return New-CAInvImpactFallback NotEligible "workspace $workspaceName holds no complete period of non-interactive sign-ins in the window" $workspaceName
     }
 
-    # 4. Slices: consecutive hours with fewer than RowBudget sign-ins together. Hours after the window end (rows
-    # logged while reading) fall in the last slice, which is open-ended like the newest Graph slice.
-    $lastHour = $Days * 24 - 1
-    foreach ($key in @($hours.Keys)) { if ($key -gt $lastHour) { $hours[$lastHour] = [long]$hours[$lastHour] + [long]$hours[$key] } }
+    # 4b. Slices: consecutive hours with fewer than RowBudget sign-ins together, counted outside the gaps and before
+    # the tail. The last slice ends where the tail starts, so no hour is read twice.
+    $lastHour = $Days * 24 - 3
+    $hourSums = @{}
+    for ($h = 0; $h -le $lastHour; $h++) {
+        $hourSum = 0L
+        for ($b = $h * 12; $b -lt ($h + 1) * 12; $b++) { if (-not $gapBin[$b]) { $hourSum += [long]$bins[$b] } }
+        $hourSums[$h] = $hourSum
+    }
     $pending = [System.Collections.Generic.Stack[object]]::new()
     $slices = [System.Collections.Generic.List[object]]::new()
-    $first = 0; $sum = 0L
+    $sliceFirst = 0; $sliceSum = 0L
     for ($h = 0; $h -le $lastHour; $h++) {
-        $n = [long]$hours[$h]
-        if ($h -gt $first -and $sum + $n -ge $RowBudget) { $slices.Add(@($first, ($h - 1))); $first = $h; $sum = 0L }
-        $sum += $n
+        $n = [long]$hourSums[$h]
+        if ($h -gt $sliceFirst -and $sliceSum + $n -ge $RowBudget) { $slices.Add(@($sliceFirst, ($h - 1))); $sliceFirst = $h; $sliceSum = 0L }
+        $sliceSum += $n
     }
-    $slices.Add(@($first, $lastHour))
+    $slices.Add(@($sliceFirst, $lastHour))
     for ($i = $slices.Count - 1; $i -ge 0; $i--) { $pending.Push($slices[$i]) }
 
     $notApplied = (@(Get-CAInvImpactNotAppliedResult) | ForEach-Object { '"' + $_ + '"' }) -join ', '
@@ -253,16 +314,25 @@ AADNonInteractiveUserSignInLogs
     $total = 0L; $queryRows = 0L; $splits = 0; $read = 0
     while ($pending.Count -gt 0) {
         $slice = $pending.Pop()
+        # A slice without any sign-in outside the gaps has nothing to read.
+        $hourTotal = 0L
+        for ($h = $slice[0]; $h -le $slice[1]; $h++) { $hourTotal += [long]$hourSums[$h] }
+        if ($hourTotal -eq 0) { continue }
         $sliceFrom = $start.AddHours($slice[0])
-        $sliceTo = if ($slice[1] -ge $lastHour) { $null } else { $start.AddHours($slice[1] + 1) }
-        $query = New-CAInvImpactSignInQuery -From $sliceFrom -To $sliceTo -NotApplied $notApplied
+        $sliceTo = $start.AddHours($slice[1] + 1)
+        # The gaps that overlap this slice are read from Graph, so the workspace query leaves them out.
+        $excluded = @($gaps | Where-Object { $_.From -lt ($slice[1] + 1) * 12 -and $_.To -gt $slice[0] * 12 } | ForEach-Object {
+                [pscustomobject]@{ From = $start.AddMinutes($_.From * 5); To = $start.AddMinutes($_.To * 5) }
+            })
+        $query = New-CAInvImpactSignInQuery -From $sliceFrom -To $sliceTo -NotApplied $notApplied -Exclude $excluded
         $rows = $null
         try { $rows = Invoke-CAInvImpactQuery -Query $query -Budget $budget }
         catch {
             $message = $_.Exception.Message
             # Only the limits of a single query are worth a smaller slice; any other error would fail again.
-            $limit = $message -match 'E_QUERY_RESULT_SET_TOO_LARGE|PartialError|exceeded|too large|time ?out|timed out|E_RUNAWAY_QUERY|LowMemory|memory'
+            $limit = $message -match 'E_QUERY_RESULT_SET_TOO_LARGE|PartialError|exceeded|too large|time ?out|timed out|E_RUNAWAY_QUERY|LowMemory|memory|\b504\b|Gateway ?Timeout'
             if ($limit -and $slice[1] -gt $slice[0]) {
+                Write-CAInvTrace "law split hours=$($slice[0])-$($slice[1]) reason=$($message.Substring(0, [Math]::Min(160, $message.Length)))"
                 $middle = $slice[0] + [int][Math]::Floor(($slice[1] - $slice[0]) / 2)
                 $pending.Push(@(($middle + 1), $slice[1]))
                 $pending.Push(@($slice[0], $middle))
@@ -278,12 +348,12 @@ AADNonInteractiveUserSignInLogs
         $totalRows = @($rows | Where-Object { $_.RowKind -eq 'total' })
         if ($totalRows.Count -ne 1) { return New-CAInvImpactFallback Failed 'a slice query returned no total row' $workspaceName }
         $sliceTotal = [long]$totalRows[0].SignInCount
-        $sliceSum = 0L
+        $sliceCount = 0L
         foreach ($row in $rows) {
             if ($row.RowKind -ne 'group') { continue }
             $count = 0L
             if (-not [long]::TryParse([string]$row.SignInCount, [ref]$count) -or $count -lt 1) { return New-CAInvImpactFallback Failed 'a group row has no valid SignInCount' $workspaceName }
-            $sliceSum += $count
+            $sliceCount += $count
             # Every column the query grouped by, so groups from different slices merge only when truly identical.
             $key = [string]::Join($separator, [string[]]@($row.UserId, $row.UserPrincipalName, $row.AppDisplayName, $row.ResourceDisplayName,
                     $row.ClientAppUsed, $row.DeviceOS, $row.DeviceCompliant, $row.DeviceTrust, $row.Country, $row.FailureReason, $row.ErrorCode, $row.TokenCode, $row.Had, $row.Policies))
@@ -295,37 +365,105 @@ AADNonInteractiveUserSignInLogs
             }
             else { $groups[$key] = @{ Row = $row; Count = $count; LastSeen = $seen } }
         }
-        if ($sliceSum -ne $sliceTotal) {
-            return New-CAInvImpactFallback Failed "a slice query grouped $sliceSum of $sliceTotal sign-ins" $workspaceName
+        if ($sliceCount -ne $sliceTotal) {
+            return New-CAInvImpactFallback Failed "a slice query grouped $sliceCount of $sliceTotal sign-ins" $workspaceName
         }
         $total += $sliceTotal
     }
-
     $converted = ConvertFrom-CAInvImpactSignInGroup -Group $groups.Values
-    $stats = [pscustomobject]@{
-        Kind          = 'NonInteractive'
-        EventType     = 'nonInteractiveUser'
-        Source        = 'Log Analytics'
-        Workspace     = $workspaceName
-        Days          = $Days
-        From          = $start
-        To            = $end
-        Earliest      = $earliest
-        Latest        = $latest
-        Rows          = $total
-        GroupedRows   = $converted.Count
-        QueryRows     = $queryRows
-        Queries       = $budget.Count
-        Slices        = $read
-        Splits        = $splits
-        Retention     = $table.Retention
-        ReadAt        = [datetime]::UtcNow
-        Succeeded     = $true
-        Error         = $null
-        FallbackKind  = $null
-        FallbackReason = $null
+
+    # 5. Graph reads the gaps (each one split into pieces) and the tail, as ranges that do not overlap. Log Analytics
+    # holds every moment outside them, so each moment comes from exactly one source.
+    $tailFrom = $start.AddMinutes($tailBin * 5)
+    $tailHeld = 0L
+    for ($b = $tailBin; $b -lt $Days * 288; $b++) { $tailHeld += [long]$bins[$b] }
+    # The tail is 24 bins (two hours). Expected from the workspace's own sign-ins there, or from the rate just before
+    # the tail, whichever is larger; it only sizes the Graph pieces.
+    $recent = [System.Collections.Generic.List[long]]::new()
+    for ($b = [Math]::Max(0, $tailBin - 12); $b -lt $tailBin; $b++) { if ([long]$bins[$b] -gt 0) { $recent.Add([long]$bins[$b]) } }
+    $tailRate = if ($recent.Count) { 24 * (($recent | Measure-Object -Sum).Sum / $recent.Count) } else { 0 }
+    $tailExpected = [double][Math]::Max([double]$tailHeld, $tailRate)
+    $ranges = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $gaps.Count; $i++) {
+        foreach ($piece in @(Split-CAInvImpactRange -From $gaps[$i].From -To $gaps[$i].To -Expected $gaps[$i].Expected)) {
+            $ranges.Add([pscustomobject]@{ From = $start.AddMinutes($piece.From * 5); To = $start.AddMinutes($piece.To * 5); Gap = $i })
+        }
     }
-    [pscustomobject]@{ Succeeded = $true; Rows = $converted; Stats = $stats }
+    foreach ($piece in @(Split-CAInvImpactRange -From $tailBin -To ($Days * 288) -Expected $tailExpected)) {
+        # The newest piece runs up to now, as the newest Graph slice does.
+        $pieceTo = if ($piece.To -eq $Days * 288) { $null } else { $start.AddMinutes($piece.To * 5) }
+        $ranges.Add([pscustomobject]@{ From = $start.AddMinutes($piece.From * 5); To = $pieceTo; Gap = -1 })
+    }
+    $graphRead = $null
+    try { $graphRead = Read-CAInvNonInteractiveSignInRange -Days $Days -Range $ranges.ToArray() }
+    catch {
+        # Not a reason to read the whole window from Graph: the caller gets the error and shows it.
+        $record = $_
+        return [pscustomobject]@{ Succeeded = $false; GraphRecord = $record; FallbackKind = $null; FallbackReason = $null; Workspace = $workspaceName }
+    }
+    $rangeSigns = @{}
+    foreach ($item in @($graphRead.Stats.Ranges)) { $rangeSigns[([datetimeoffset]$item.From).UtcTicks] = [long]$item.SignIns }
+    $gapSigns = @{}
+    foreach ($range in $ranges) {
+        $signIns = [long]$rangeSigns[([datetimeoffset]$range.From).UtcTicks]
+        if ($range.Gap -ge 0) { $gapSigns[$range.Gap] = $signIns + [long]$gapSigns[$range.Gap] }
+    }
+    $graphRows = @($graphRead.Rows)
+    $graphLatest = $null
+    foreach ($signIn in $graphRows) {
+        $when = ConvertTo-CAInvUtcDate $signIn.createdDateTime
+        if ($null -ne $when -and ($null -eq $graphLatest -or $when -gt $graphLatest)) { $graphLatest = $when }
+    }
+    $graphEarliest = if ($null -ne $graphRead.Stats.Earliest) { ([datetimeoffset]$graphRead.Stats.Earliest).UtcDateTime } else { $null }
+    $allEarliest = @($earliest, $graphEarliest) | Where-Object { $null -ne $_ } | Sort-Object | Select-Object -First 1
+    $allLatest = @($latest, $graphLatest) | Where-Object { $null -ne $_ } | Sort-Object -Descending | Select-Object -First 1
+
+    # Only for information: the workspace reports when its daily cap stopped ingestion (Learn, "Set daily cap on Log
+    # Analytics workspace"). An error here is ignored; the result does not depend on it.
+    $dailyCap = @()
+    if ($gaps.Count -gt 0) {
+        $capQuery = '_LogOperation | where TimeGenerated >= datetime(' + $from + ') - 1d | where Category =~ "Ingestion" | where Detail contains "OverQuota" | summarize by TimeGenerated | order by TimeGenerated asc'
+        try {
+            # Assigned first: the helper returns the list as one object, which a pipeline would not take apart.
+            $capRows = Invoke-CAInvImpactQuery -Query $capQuery -Budget $budget
+            $dailyCap = @(foreach ($row in $capRows) { ConvertTo-CAInvUtcDate $row.TimeGenerated })
+        }
+        catch { $dailyCap = @() }
+    }
+
+    $gapList = [object[]]@(for ($i = 0; $i -lt $gaps.Count; $i++) {
+            [pscustomobject]@{ From = $start.AddMinutes($gaps[$i].From * 5).UtcDateTime; To = $start.AddMinutes($gaps[$i].To * 5).UtcDateTime; SignIns = [long]$gapSigns[$i] }
+        })
+    $allRows = [object[]]@(@($converted) + $graphRows)
+    $stats = [pscustomobject]@{
+        Kind            = 'NonInteractive'
+        EventType       = 'nonInteractiveUser'
+        Source          = 'Log Analytics'
+        Workspace       = $workspaceName
+        Days            = $Days
+        From            = $start
+        To              = $end
+        Earliest        = $allEarliest
+        Latest          = $allLatest
+        Rows            = $total + [long]$graphRead.Stats.Rows
+        GroupedRows     = $allRows.Count
+        QueryRows       = $queryRows
+        Queries         = $budget.Count
+        Slices          = $read
+        Splits          = $splits
+        Retention       = $table.Retention
+        GraphRows       = [long]$graphRead.Stats.Rows
+        GraphPages      = [int]$graphRead.Stats.Pages
+        GraphGaps       = $gapList
+        GraphTailFrom   = $tailFrom.UtcDateTime
+        DailyCapReached = [object[]]@($dailyCap)
+        ReadAt          = [datetime]::UtcNow
+        Succeeded       = $true
+        Error           = $null
+        FallbackKind    = $null
+        FallbackReason  = $null
+    }
+    [pscustomobject]@{ Succeeded = $true; Rows = $allRows; Stats = $stats }
 }
 
 function New-CAInvImpactFallback {
@@ -365,13 +503,17 @@ function Invoke-CAInvImpactQuery {
     # splits the slice for those.
     $retries = if ($Budget.ContainsKey('Retries')) { [int]$Budget.Retries } else { 3 }
     for ($attempt = 0; ; $attempt++) {
-        try { return , @(Read-CAInvLogAnalytics -Query $Query) }
+        $queryStart = [datetime]::UtcNow
+        try { $rowsOut = @(Read-CAInvLogAnalytics -Query $Query); Write-CAInvTrace "law query ok rows=$($rowsOut.Count) attempt=$attempt seconds=$([Math]::Round(([datetime]::UtcNow - $queryStart).TotalSeconds, 1))"; return , $rowsOut }
         catch {
             $message = [string]$_.Exception.Message
             $status = 0
             $response = $_.Exception.Response
             if ($null -ne $response) { try { $status = [int]$response.StatusCode } catch { $status = 0 } }
-            $transient = $status -in @(429, 500, 502, 503, 504) -or ($status -eq 0 -and $message -match '\b(429|502|503|504)\b|TooManyRequests|ServiceUnavailable|BadGateway|GatewayTimeout')
+            # A 504 is the query running past its 3-minute server timeout (Learn, Log Analytics timeouts). Asking again
+            # waits the same 3 minutes, so it is not transient: the caller splits the slice instead.
+            $transient = $status -in @(429, 500, 502, 503) -or ($status -eq 0 -and $message -match '\b(429|502|503)\b|TooManyRequests|ServiceUnavailable|BadGateway')
+            Write-CAInvTrace "law query error status=$status attempt=$attempt transient=$transient seconds=$([Math]::Round(([datetime]::UtcNow - $queryStart).TotalSeconds, 1))"
             if (-not $transient -or $attempt -ge $retries) { throw }
             $delay = 5 * [Math]::Pow(2, $attempt)
             if ($null -ne $response) {
@@ -405,7 +547,10 @@ function New-CAInvImpactSignInQuery {
         [Parameter(Mandatory)] [datetimeoffset] $From,
         # [object], not [Nullable[datetimeoffset]]: PowerShell unwraps a nullable, so .Value would be $null.
         [AllowNull()] [object] $To,
-        [Parameter(Mandatory)] [string] $NotApplied
+        [Parameter(Mandatory)] [string] $NotApplied,
+        # Periods that Graph reads instead (Read-CAInvImpactLogAnalytics gaps): each object has From and To, [From, To).
+        # Left out of the query so that no sign-in is counted from both sources.
+        [AllowNull()] [object[]] $Exclude
     )
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
     $culture = [cultureinfo]::InvariantCulture
@@ -417,6 +562,12 @@ function New-CAInvImpactSignInQuery {
         $toText = ([datetimeoffset]$To).ToString($format, $culture)
         $time += " and TimeGenerated < datetime($toText) + 2d"
         $created += " and CreatedDateTime < datetime($toText)"
+    }
+    foreach ($period in @($Exclude)) {
+        if ($null -eq $period) { continue }
+        $periodFrom = ([datetimeoffset]$period.From).ToString($format, $culture)
+        $periodTo = ([datetimeoffset]$period.To).ToString($format, $culture)
+        $created += "`n| where not(CreatedDateTime >= datetime($periodFrom) and CreatedDateTime < datetime($periodTo))"
     }
     @"
 let notApplied = dynamic([$NotApplied]);
@@ -506,29 +657,245 @@ function ConvertFrom-CAInvImpactSignInGroup {
     @($rows | Sort-Object -Property createdDateTime -Descending -Stable)
 }
 
-function Format-CAInvNonInteractiveSourceNote {
+function Get-CAInvImpactGap {
     <#
     .SYNOPSIS
-    One sentence that says where the non-interactive sign-ins of this run came from, or '' when they were not read.
+    The periods in which the workspace misses non-interactive sign-ins, as five-minute bin ranges.
     .DESCRIPTION
-    Uses Get-CAInvSignInReadStats -Kind NonInteractive, the same stats the Policy impact page shows.
+    -Bins counts the sign-ins per five-minute bin (bin index to count; a missing bin is 0). Bins -FirstBin to
+    -BinCount - 1 are judged; the window starts at bin 0, a negative -FirstBin adds time before it, and only the part
+    of a gap inside the window is returned. -ActiveHours counts the successful interactive sign-ins from Graph per hour (hour index
+    to count): every such sign-in is followed by token requests, so an hour with one and no workspace rows is a gap.
+
+    Returns objects From and To (bin indexes, To exclusive) and Expected (the sign-ins the gap should hold), by From.
+    A run of empty bins is a gap when it is expected to hold 50 or more sign-ins, when it is 24 hours or longer, or
+    when an hour lies completely in it and Graph had sign-ins then. A quiet stretch below that is ignored. In a small
+    tenant sign-ins come in bursts, so a quiet stretch can look like a gap (measured: whole weekends). With -Start and
+    -GraphDays Graph is asked whether it has a sign-in in the empty bins (Get-CAInvQuietRun); without one it is no gap.
+    Each gap is widened, because its edges are incomplete too: by 30 minutes before it (sign-ins created just before the daily
+    cap stops ingestion are still under way) and by three hours after it (measured: sign-ins kept missing for up to
+    an hour and a half after the workspace received rows again; every sign-in after that was there).
     #>
     [CmdletBinding()]
-    [OutputType([string])]
-    param()
-    $stats = try { Get-CAInvSignInReadStats -Kind NonInteractive } catch { $null }
-    # A read that failed was not served by any source; the verdict already says the sign-ins were not read.
-    if ($null -eq $stats -or (Get-CAInvProperty -InputObject $stats -Path 'Succeeded' -Default $true) -eq $false) { return '' }
-    $source = [string](Get-CAInvProperty -InputObject $stats -Path 'Source' -Default 'Graph')
-    if ($source -eq 'Log Analytics') {
-        $workspace = [string](Get-CAInvProperty -InputObject $stats -Path 'Workspace' -Default '')
-        $name = if ($workspace) { ' (workspace ' + ($workspace -split '/')[-1] + ')' } else { '' }
-        return " The non-interactive sign-ins were read from Log Analytics$name."
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)] [AllowNull()] [hashtable] $Bins,
+        [Parameter(Mandatory)] [int] $BinCount,
+        [AllowNull()] [hashtable] $ActiveHours,
+        [ValidateRange(-100000, 0)] [int] $FirstBin = 0,
+        # The time of bin 0, the end of the window and the days Graph keeps: needed to ask Graph. 0 days: Graph is not asked.
+        [datetimeoffset] $Start,
+        [datetimeoffset] $Now = [datetimeoffset]::UtcNow,
+        [ValidateRange(0, 30)] [int] $GraphDays = 0,
+        # The first bins of the window that are incomplete because the export had just started (Get-CAInvExportStart).
+        [ValidateRange(0, 100000)] [int] $StartBins = 0
+    )
+    Write-CAInvTrace 'helper Get-CAInvImpactGap'
+    if (-not $Bins) { $Bins = @{} }
+    if (-not $ActiveHours) { $ActiveHours = @{} }
+    # Runs of empty bins. Two runs with at most two bins between them are one run: a single busy bin is not a
+    # sign that the export works again.
+    $zeroRuns = [System.Collections.Generic.List[object]]::new()
+    $bin = if ($StartBins -gt 0) { $StartBins } else { $FirstBin }
+    while ($bin -lt $BinCount) {
+        if ([long]$Bins[$bin] -ne 0) { $bin++; continue }
+        $runStart = $bin
+        while ($bin -lt $BinCount -and [long]$Bins[$bin] -eq 0) { $bin++ }
+        $zeroRuns.Add([pscustomobject]@{ From = $runStart; To = $bin })
     }
-    $reason = [string](Get-CAInvProperty -InputObject $stats -Path 'FallbackReason' -Default '')
-    if (-not $reason) { return ' The non-interactive sign-ins were read from Graph.' }
-    if ([string](Get-CAInvProperty -InputObject $stats -Path 'FallbackKind' -Default '') -eq 'Failed') {
-        return " The non-interactive sign-ins were read from Graph, because Log Analytics failed: $($reason.TrimEnd('.'))."
+    $rule = @{ Bins = $Bins; BinCount = $BinCount; ActiveHours = $ActiveHours; FirstBin = $FirstBin }
+    $found = @(Get-CAInvGapFromRun -Run $zeroRuns.ToArray() @rule)
+    if ($GraphDays -gt 0 -and $found.Count -gt 0) {
+        # Graph judges each empty run on its own: in a small tenant one real gap would otherwise keep every quiet
+        # hour it was joined with. The rule then runs again on what is left.
+        $asked = @(foreach ($gap in $found) { foreach ($part in $gap.Parts) { [pscustomobject]@{ From = $part.From; To = $part.To; Expected = $gap.Average * ($part.To - $part.From) } } })
+        $quiet = @(Get-CAInvQuietRun -Run $asked -Start $Start -Now $Now -GraphDays $GraphDays)
+        if ($quiet.Count -gt 0) { $found = @(Get-CAInvGapFromRun -Run @($zeroRuns | Where-Object { $_.From -notin $quiet }) @rule) }
     }
-    " The non-interactive sign-ins were read from Graph; Log Analytics was not used: $($reason.TrimEnd('.'))."
+    if ($StartBins -gt 0) { $found = @([pscustomobject]@{ From = 0; To = [Math]::Min($StartBins, $BinCount); Expected = 0.0 }) + $found }
+    $found = @($found | Sort-Object -Property From)
+
+    # Widened gaps that overlap or touch become one. The sign-ins the workspace holds in the final range are added
+    # once per final range.
+    $merged = [System.Collections.Generic.List[object]]::new()
+    foreach ($gap in $found) {
+        $last = if ($merged.Count -gt 0) { $merged[$merged.Count - 1] } else { $null }
+        if ($null -ne $last -and $gap.From -le $last.To) {
+            $last.To = [Math]::Max($last.To, $gap.To)
+            $last.Expected += $gap.Expected
+        }
+        else { $merged.Add([pscustomobject]@{ From = $gap.From; To = $gap.To; Expected = [double]$gap.Expected }) }
+    }
+    foreach ($gap in $merged) {
+        $held = 0L
+        for ($n = $gap.From; $n -lt $gap.To; $n++) { $held += [long]$Bins[$n] }
+        $gap.Expected = [double]($gap.Expected + $held)
+    }
+    @($merged | Sort-Object -Property From)
+}
+
+function Get-CAInvGapFromRun {
+    <#
+    .SYNOPSIS
+    The gaps in a list of runs of empty bins: joined, held against the rule of Get-CAInvImpactGap, and widened.
+    .DESCRIPTION
+    Returns per gap From, To and Expected inside the window, Average (sign-ins per busy bin around it) and Parts (the
+    empty runs it was joined from). The other parameters are those of Get-CAInvImpactGap.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Run,
+        [Parameter(Mandatory)] [hashtable] $Bins,
+        [Parameter(Mandatory)] [int] $BinCount,
+        [Parameter(Mandatory)] [hashtable] $ActiveHours,
+        [Parameter(Mandatory)] [int] $FirstBin
+    )
+    Write-CAInvTrace "helper Get-CAInvGapFromRun runs=$($Run.Count)"
+    $joined = [System.Collections.Generic.List[object]]::new()
+    foreach ($item in $Run) {
+        $last = if ($joined.Count -gt 0) { $joined[$joined.Count - 1] } else { $null }
+        if ($null -ne $last -and $item.From - $last.To -le 2) { $last.To = $item.To; $last.Parts.Add($item) }
+        else {
+            $parts = [System.Collections.Generic.List[object]]::new()
+            $parts.Add($item)
+            $joined.Add([pscustomobject]@{ From = $item.From; To = $item.To; Parts = $parts })
+        }
+    }
+    foreach ($stretch in $joined) {
+        $from = [int]$stretch.From
+        $to = [int]$stretch.To
+        # The sign-ins of the busy bins just before and just after the run (one hour each), inside the bins judged.
+        $sum = 0L; $count = 0
+        for ($n = [Math]::Max($FirstBin, $from - 12); $n -lt $from; $n++) { if ([long]$Bins[$n] -gt 0) { $sum += [long]$Bins[$n]; $count++ } }
+        for ($n = $to; $n -lt [Math]::Min($BinCount, $to + 12); $n++) { if ([long]$Bins[$n] -gt 0) { $sum += [long]$Bins[$n]; $count++ } }
+        $average = if ($count -gt 0) { $sum / $count } else { 0 }
+        $expected = [double]($average * ($to - $from))
+        $isGap = $expected -ge 50 -or ($to - $from) -ge 288
+        if (-not $isGap) {
+            for ($h = [int][Math]::Ceiling($from / 12); ($h + 1) * 12 -le $to; $h++) {
+                if ([int]$ActiveHours[$h] -gt 0) { $isGap = $true; break }
+            }
+        }
+        if (-not $isGap) { continue }
+        # Only the part inside the window: a gap before it can still reach into it with its margin.
+        $gapFrom = [Math]::Max(0, $from - 6)
+        $gapTo = [Math]::Min($BinCount, $to + 36)
+        if ($gapTo -le $gapFrom) { continue }
+        [pscustomobject]@{
+            From = $gapFrom; To = $gapTo; Expected = [double]($average * [Math]::Max(0, $to - [Math]::Max(0, $from)))
+            Average = [double]$average; Parts = $stretch.Parts
+        }
+    }
+}
+
+function Get-CAInvQuietRun {
+    <#
+    .SYNOPSIS
+    The From of every -Run item that is a quiet stretch, not a gap: Graph has no non-interactive sign-in there either.
+    .DESCRIPTION
+    -Run holds runs of empty five-minute bins: From, To (exclusive) and Expected (the sign-ins it should hold). Graph
+    is asked for one sign-in in at most 40 of them: the 20 that should hold the most, then the longest. A sign-in
+    proves a gap, none proves a quiet stretch.
+
+    A run that was not asked (older than Graph keeps, or past the 40) counts as quiet when a proven quiet stretch was
+    at least as long and was expected to hold at least as many sign-ins: this tenant is that silent at times.
+    Otherwise it stays a gap. When Graph cannot be read, every run stays a gap.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [Parameter(Mandatory)] [object[]] $Run,
+        [Parameter(Mandatory)] [datetimeoffset] $Start,
+        [Parameter(Mandatory)] [datetimeoffset] $Now,
+        [Parameter(Mandatory)] [ValidateRange(1, 30)] [int] $GraphDays
+    )
+    Write-CAInvTrace 'helper Get-CAInvQuietRun'
+    # One day less than Graph keeps: at the edge sign-ins are being removed, and an empty answer would prove nothing.
+    $oldest = $Now.AddDays(1 - $GraphDays)
+    $young = @($Run | Where-Object { $Start.AddMinutes(5 * $_.From) -ge $oldest })
+    $most = @($young | Sort-Object -Property Expected -Descending | Select-Object -First 20)
+    $mostFrom = @($most | ForEach-Object { $_.From })
+    $longest = @($young | Where-Object { $_.From -notin $mostFrom } | Sort-Object -Property { $_.To - $_.From } -Descending | Select-Object -First (40 - $most.Count))
+    $asked = @($most) + @($longest)
+    if ($asked.Count -eq 0) { return }
+    # Up to the last second before the next bin, which does have sign-ins.
+    $ranges = @($asked | ForEach-Object { [pscustomobject]@{ From = $Start.AddMinutes(5 * $_.From); To = $Start.AddMinutes(5 * $_.To).AddSeconds(-1) } })
+    try {
+        Assert-CAInvSignInTenant
+        $read = Read-CAInvSignInSlice -Kind NonInteractiveSample -Days $GraphDays -Range $ranges -Now $Now
+    }
+    catch {
+        if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw }
+        Write-CAInvTrace "gap check failed runs=$($Run.Count) error=$($_.Exception.Message)"
+        return
+    }
+    $signIns = @{}
+    foreach ($item in @($read.Stats.Ranges)) { $signIns[([datetimeoffset]$item.From).UtcTicks] = [long]$item.SignIns }
+    # A run without an answer is not proven quiet.
+    $quiet = @($asked | Where-Object { $key = $Start.AddMinutes(5 * $_.From).UtcTicks; $signIns.ContainsKey($key) -and $signIns[$key] -eq 0 })
+    $askedFrom = @($asked | ForEach-Object { $_.From })
+    $alike = @(foreach ($item in $Run) {
+            if ($item.From -in $askedFrom) { continue }
+            foreach ($known in $quiet) {
+                if ($known.To - $known.From -ge $item.To - $item.From -and $known.Expected -ge $item.Expected) { $item; break }
+            }
+        })
+    Write-CAInvTrace "gap check runs=$($Run.Count) asked=$($asked.Count) quiet=$($quiet.Count) alike=$($alike.Count)"
+    @($quiet) + @($alike) | ForEach-Object { [int]$_.From }
+}
+
+function Get-CAInvExportStart {
+    <#
+    .SYNOPSIS
+    The time from which the workspace is complete when its first record shows that the export started then, or $null.
+    .DESCRIPTION
+    An export that just started delivers only part of the sign-ins at first (measured: 43 percent missing over six hours,
+    complete after about nine and a half), so the first 24 hours count as incomplete; 24 is the pack's own margin.
+    The first record shows a start when it is more than a day after the window start, or when the table keeps the two
+    days before the window that the queries read as well, but its first record is less than a day before the window.
+    #>
+    [CmdletBinding()]
+    [OutputType([datetime])]
+    param(
+        [AllowNull()] [object] $FirstRecord,
+        [Parameter(Mandatory)] [datetime] $WindowStart,
+        [Parameter(Mandatory)] [int] $Days,
+        # Days the table keeps; 0 when unknown.
+        [int] $Retention = 0
+    )
+    if ($null -eq $FirstRecord) { return $null }
+    $age = ([datetime]$FirstRecord - $WindowStart).TotalDays
+    if ($age -gt 1 -or ($Retention -ge $Days + 2 -and $age -gt -1)) {
+        Write-CAInvTrace "export start first-record-days-after-window-start=$([Math]::Round($age, 1).ToString([cultureinfo]::InvariantCulture))"
+        return ([datetime]$FirstRecord).AddHours(24)
+    }
+    $null
+}
+
+function Split-CAInvImpactRange {
+    <#
+    .SYNOPSIS
+    Cuts a range of five-minute bins into consecutive pieces that cover it exactly, for Graph reads.
+    .DESCRIPTION
+    The number of pieces is the largest of: the expected sign-ins divided by 5,000, the bins divided by one day
+    (288), and one, and never more than the bins. Each piece is read on its own; five pieces run at a time.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)] [int] $From,
+        [Parameter(Mandatory)] [int] $To,
+        [double] $Expected = 0
+    )
+    $bins = $To - $From
+    if ($bins -lt 1) { return }
+    $pieces = [Math]::Max([Math]::Max([int][Math]::Ceiling($Expected / 5000), [int][Math]::Ceiling($bins / 288)), 1)
+    $pieces = [Math]::Min($pieces, $bins)
+    for ($i = 0; $i -lt $pieces; $i++) {
+        [pscustomobject]@{
+            From = $From + [int][Math]::Floor($bins * $i / $pieces)
+            To   = $From + [int][Math]::Floor($bins * ($i + 1) / $pieces)
+        }
+    }
 }

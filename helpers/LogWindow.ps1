@@ -1,6 +1,27 @@
 function Read-CAInvLogWindow {
+    <#
+    .SYNOPSIS
+    The sign-in log window of the run (Read-CAInvLogWindowCore), read once per run and tenant.
+    .DESCRIPTION
+    Most Log Analytics checks and the report ask for the window, and each read is several ARM calls. The returned
+    object is shared between the callers and must be treated as read-only.
+    #>
     [CmdletBinding()]
     param()
+    $lookback = [string](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
+    $key = "LogWindow|$lookback"
+    $kept = Get-CAInvSharedEntry -Key $key
+    if ($null -ne $kept) { return $kept.Value }
+    try { $value = Read-CAInvLogWindowCore }
+    catch { Set-CAInvSharedEntry -Key $key -Record $_; throw }
+    Set-CAInvSharedEntry -Key $key -Value $value
+    $value
+}
+
+function Read-CAInvLogWindowCore {
+    [CmdletBinding()]
+    param()
+    Write-CAInvTrace 'helper Read-CAInvLogWindow'
     $desired = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
     if ($desired -lt 1 -or $desired -gt 90) { throw 'CAInventory.LookbackDays must be between 1 and 90.' }
     $diagnostics = Read-CAInvArm -Path '/providers/microsoft.aadiam/diagnosticSettings' -ApiVersion '2017-04-01-preview'
@@ -108,6 +129,7 @@ function Read-CAInvTableRetention {
         [Parameter(Mandatory)] [ValidatePattern('^[A-Za-z0-9_]+$')] [string] $Table,
         [AllowNull()] [object] $Workspace
     )
+    Write-CAInvTrace 'helper Read-CAInvTableRetention'
     $read = Read-CAInvArm -Path "$WorkspaceResourceId/tables/$Table" -ApiVersion '2022-10-01'
     $days = Get-CAInvProperty $read 'properties.retentionInDays'
     $source = if ($Table -eq 'SigninLogs') { 'SignInLogs table' } else { "$Table table" }

@@ -32,12 +32,12 @@ A reference means the test gives evidence for part of the control, not that the 
 
 ## Notes per area
 
-- **Method matrix (`Auth-05..07`)**: Graph method names are mapped in `config/policy-method-mode-map.json`, sign-in values in `config/kql-auth-method-map.json`. Unknown values give `Skipped` and are named. Without observed use, `Auth-07` is `Skipped`.
+- **Method matrix (`Auth-05..07`)**: Graph method names are mapped in `config/policy-method-mode-map.json`, sign-in values in `config/kql-auth-method-map.json`. Unknown values give `Skipped` and are named. Without observed use, `Auth-07` is `Skipped`. Periods in which Log Analytics misses sign-ins are read from Graph where Graph still keeps them; `Auth-06` and `Auth-07` are `Skipped` when the missing periods leave a verdict unproven.
 - **App protection (`Device-11`)**: report-only policies count, disabled ones do not, deleted groups count as empty. Disabled user accounts are not counted as target. Assignment filters are not evaluated.
 - **Log window (`Evidence-04..06`)**: uses the retention of the `SigninLogs` table. Retention and diagnostic settings do not prove that every log arrived.
 - **Emergency accounts (`Emergency-01..09`)**: need `EmergencyAccountUpn` or `EmergencyAccountId`. An account without sign-in activity counts as never signed in.
 - **Lifecycle (`Govern-04`)**: lists Microsoft lifecycle dates. Whether each one affects the tenant shows in the related checks.
-- **Legacy sign-ins (`Condition-11`)**: each sign-in ID counts once, because Log Analytics can hold the same sign-in twice.
+- **Legacy sign-ins (`Condition-11`)**: read from Graph, as `Condition-09` reads them. It shows a breakdown only, with the first 200 rows.
 
 ## Sources
 

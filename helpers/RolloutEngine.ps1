@@ -4,8 +4,9 @@ function Get-CAInvRolloutEngineRule {
     [pscustomobject]@{
         # Emergency-06 is a manual procedure and always Investigate; it must not keep the Emergency wave closed (B6).
         ManualByDesign   = @('Emergency-06')
-        # Auth-12 counts unregistered users and admins without a phishing-resistant method together; the user list is more precise (B7).
-        DrilldownReplaces = @{ adminsWithoutPhishingResistant = 'Auth-12'; notMfaRegistered = 'Auth-12' }
+        # Auth-12 judges the administrators, so for registration the user list decides (B7). For the administrators Auth-12
+        # itself decides: it also knows guest administrators and administrators without a registration row.
+        DrilldownReplaces = @{ notMfaRegistered = 'Auth-12' }
         DrilldownTitle   = @{
             adminsWithoutPhishingResistant = 'admins without a phishing-resistant method'
             notMfaRegistered               = 'users not MFA registered'
@@ -13,6 +14,8 @@ function Get-CAInvRolloutEngineRule {
         Rank             = @{ 'Gap' = 0; 'Review required' = 1; 'Not assessed' = 2; 'Ready' = 3 }
         RequiresSetting  = 'Set CAInventory.EmergencyAccountUpn or CAInventory.EmergencyAccountId.'
         ManualNote       = 'Not measurable from the tenant. Confirm it yourself before this wave opens; it does not block the gate on its own.'
+        InventoryNote    = 'This check lists the facts and gives no verdict. Confirm it yourself before this wave opens; it does not block the gate on its own.'
+        InventoryMark    = 'Inventory: facts only, no verdict'
         ReplacedNote     = 'Status of this condition comes from the user list'
     }
 }
@@ -47,11 +50,19 @@ function Get-CAInvRolloutDrilldown {
     if ($null -eq $Users) {
         return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = $UsersError }
     }
-    $matched = switch ($Key) {
-        'adminsWithoutPhishingResistant' { @($Users | Where-Object { $_.IsAdmin -and -not $_.PhishingResistant }) }
-        'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered }) }
+    if ($Key -eq 'adminsWithoutPhishingResistant') {
+        $proven = @($Users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant })
+        $notEstablished = @($Users | Where-Object { $_.IsAdmin -and $null -eq $_.PhishingResistant })
+        # Without a proven gap, an administrator whose method is not established leaves the verdict to Auth-12 (as an unread user list does).
+        if ($proven.Count -eq 0 -and $notEstablished.Count -gt 0) {
+            return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = "The phishing-resistant method of $(Format-CAInvCount $notEstablished.Count 'administrator') could not be established." }
+        }
     }
-    $upns = [string[]]@($matched | ForEach-Object { $_.UserPrincipalName } | Where-Object { $_ } | Sort-Object -Unique)
+    $matched = switch ($Key) {
+        'adminsWithoutPhishingResistant' { @($Users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant }) }
+        'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered -and -not $_.IsGuest -and -not $_.NoRegistrationRow }) }
+    }
+    $upns = [string[]]@($matched | ForEach-Object { if ($_.UserPrincipalName) { $_.UserPrincipalName } else { $_.Id } } | Where-Object { $_ } | Sort-Object -Unique)
     return [pscustomobject]@{ Key = $Key; Title = $title; Users = $upns; Error = $null }
 }
 
@@ -80,26 +91,35 @@ function Get-CAInvConditionStatus {
             $check.StatusReplaced = $true
             $check.Note = $rule.ReplacedNote
         }
+        elseif ($verdict -and $verdict.Inventory) {
+            $check.Inventory = $true
+            $check.Note = $rule.InventoryMark
+        }
         [pscustomobject]$check
     }
     $checks = @($checks)
 
-    $contributors = @($checks | Where-Object { $_.CheckId -notin $rule.ManualByDesign -and $_.CheckId -ne $replaced } |
+    $contributors = @($checks | Where-Object { $_.CheckId -notin $rule.ManualByDesign -and $_.CheckId -ne $replaced -and -not $_.Inventory } |
             ForEach-Object { [pscustomobject]@{ Status = $_.Status; Summary = $_.Summary } })
     if ($drilldown -and $null -eq $drilldown.Error) {
         $count = @($drilldown.Users).Count
-        $contributors += [pscustomobject]@{
-            Status  = if ($count -eq 0) { 'Ready' } else { 'Review required' }
-            Summary = "$count $($drilldown.Title)"
+        # An empty list proves nothing when the check decides; a listed user always counts.
+        if ($replaced -or $count -gt 0) {
+            $contributors += [pscustomobject]@{
+                Status  = if ($count -eq 0) { 'Ready' } else { 'Review required' }
+                Summary = "$count $($drilldown.Title)"
+            }
         }
     }
 
     $manual = $false
+    $manualNote = $null
     if ($contributors.Count -eq 0) {
         $manual = $true
         $status = 'Not assessed'
         $observation = @($checks | ForEach-Object { $_.Summary } | Where-Object { $_ }) -join ' '
-        $detail = (@($observation, $rule.ManualNote) | Where-Object { $_ }) -join ' '
+        $manualNote = if (@($checks | Where-Object { $_.Inventory }).Count -gt 0) { $rule.InventoryNote } else { $rule.ManualNote }
+        $detail = (@($observation, $manualNote) | Where-Object { $_ }) -join ' '
     }
     else {
         $worst = $contributors | Sort-Object { $rule.Rank[$_.Status] } | Select-Object -First 1
@@ -115,6 +135,7 @@ function Get-CAInvConditionStatus {
         Why             = [string]$Condition.why
         Status          = $status
         Manual          = $manual
+        ManualNote      = $manualNote
         Detail          = $detail
         Checks          = $checks
         RequiresSetting = $requiresSetting
@@ -139,6 +160,7 @@ function Resolve-CAInvRolloutPlan {
         [AllowNull()] [object[]] $Users,
         [string] $UsersError
     )
+    Write-CAInvTrace 'helper Resolve-CAInvRolloutPlan'
 
     $waves = foreach ($wave in @($Config.waves | Sort-Object { [int]$_.order })) {
         $conditions = @(foreach ($condition in @($wave.conditions)) {

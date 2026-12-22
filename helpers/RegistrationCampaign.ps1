@@ -1,6 +1,7 @@
 function Read-CAInvRegistrationCampaign {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvRegistrationCampaign'
     $policies = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
     if ($policies.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
     $campaign = Get-CAInvProperty $policies[0] 'registrationEnforcement.authenticationMethodsRegistrationCampaign'

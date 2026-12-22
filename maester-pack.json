@@ -4,7 +4,7 @@
   "Guid": "33ff9682-fb51-4c32-8e9e-a8e67c1fb8ba",
   "Name": "CAInventory",
   "Description": "Check your tenant's readiness for Conditional Access and see rollout gaps, user registration and authentication methods in one Maester report.",
-  "Version": "0.3.4",
+  "Version": "0.3.5",
   "Publisher": "0125joel",
   "License": "MIT",
   "Homepage": "https://github.com/0125joel/CAInventory",
@@ -85,7 +85,7 @@
     "CAInventory.LookbackDays": {
       "Type": "int",
       "Default": 90,
-      "Description": "Requested log lookback; available retention may be shorter."
+      "Description": "Requested log lookback in days (1 to 90); available retention may be shorter."
     },
     "CAInventory.IncludeSensitiveMethodDetails": {
       "Type": "bool",
@@ -105,7 +105,7 @@
     "CAInventory.ManualConfirmations": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-15, Emergency-06 and Govern-02; a confirmation is valid for 365 days, for Emergency-06 90 days."
+      "Description": "Completed manual reviews as 'TestId=yyyy-MM-dd' (for example 'MP.CA.Inv.Auth-15=2026-12-06'). Applies to Auth-09, Auth-15, Emergency-06, Govern-02, Identity-02 and Identity-04; a confirmation is valid for 365 days, for Emergency-06 90 days."
     },
     "CAInventory.AcceptedFindings": {
       "Type": "string[]",
@@ -130,17 +130,27 @@
     "CAInventory.ImpactLookbackDays": {
       "Type": "int",
       "Default": 14,
-      "Description": "Days of interactive and non-interactive sign-ins the Policy impact page reads (1 to 30). A longer window reads more non-interactive sign-ins and takes longer."
+      "Description": "Days of interactive and non-interactive sign-ins the Policy impact page reads (1 to 30). Condition-09, Condition-10 and Condition-11 use it for the non-interactive sign-ins. A longer window reads more non-interactive sign-ins and takes longer."
     },
     "CAInventory.ImpactBlockThresholdPercent": {
       "Type": "int",
       "Default": 10,
       "Description": "Percentage of evaluated sign-ins (0 to 100) at which the Policy impact page marks a policy's block rate."
     },
+    "CAInventory.ImpactGraphOnly": {
+      "Type": "bool",
+      "Default": false,
+      "Description": "Read all non-interactive sign-ins of the Policy impact window from Graph and do not use Log Analytics. Use it when every sign-in must count, for example just before a policy goes On; in a busy tenant it can take more than an hour."
+    },
     "CAInventory.ReportOnlyMinimumDays": {
       "Type": "int",
       "Default": 14,
       "Description": "Days a policy must be in report-only (1 to 30) before the Policy impact page can show it as having no impact. A shorter or unknown time shows as too short to judge."
+    },
+    "CAInventory.Trace": {
+      "Type": "bool",
+      "Default": false,
+      "Description": "Write a trace file for troubleshooting to test-results in the current folder: every check, the Graph, Azure and Log Analytics reads and the main steps, with their duration. The file can hold object and subscription ids, resource group and workspace names, filter and query text, and error messages."
     }
   },
   "Report": {

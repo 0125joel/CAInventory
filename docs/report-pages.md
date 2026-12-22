@@ -9,7 +9,8 @@ The pages list users. Treat the report as confidential. `CAInventory.AttachRepor
 Per wave (emergency accounts, admins, end users): the conditions, their status (`Ready`, `Gap`, `Review required`, `Not assessed`) and whether the wave may open. Each condition links to its test.
 
 - `Emergency-06` needs a manual confirmation and does not hold a wave back on its own.
-- For phishing-resistant admins and MFA registration, the user list decides. One unregistered end user does not hold back the admin wave.
+- An inventory check (`Auth-01`, `Auth-11`) lists facts and gives no verdict, so it does not hold a wave back. When it could not be read, it does. A condition with only an inventory check needs a manual confirmation.
+- For phishing-resistant admins, `Auth-12` decides, guest administrators and administrators without a registration row included. For MFA registration, the user list decides. One unregistered end user does not hold back the admin wave. Key restrictions of passkeys are checked for administrators only; a phishing-resistant value that cannot be established is shown as unknown, not as a gap.
 - `Report-01` reuses the results of the checks that already ran. Run it on its own and it evaluates all 22 conditions again, which takes longer.
 
 ### Target policy set
@@ -32,7 +33,7 @@ The results and pages say which set they used and name entries that matched no p
 
 Every member user: admin status, MFA registration, phishing-resistant method, strongest and preferred method, last sign-in and registered methods. With filters, sorting and CSV export.
 
-The method matrix shows observed use from Log Analytics. Without Log Analytics it shows `Not measured`, never `0`. Last sign-in needs Entra ID P1; without it the column shows `Unknown`.
+The method matrix shows observed use from Log Analytics. Without Log Analytics it shows `Not measured`, never `0`. When Log Analytics misses sign-ins for some periods, the page names the periods read from Graph and the periods that could not be read. Last sign-in needs Entra ID P1; without it the column shows `Unknown`.
 
 ## Policy impact
 
@@ -59,10 +60,19 @@ Interactive sign-ins come from Graph. Non-interactive sign-ins (mostly token ref
 - one workspace is selected;
 - the Entra diagnostic setting sends `NonInteractiveUserSignInLogs` to it;
 - the table is on the Analytics plan and keeps at least the window;
-- its data starts within a day of the window start, has no empty day and is less than a day old;
-- it has non-interactive sign-ins in every hour in which Graph has interactive ones (except the last two hours, which may not be ingested yet), so an export that stopped for a few hours is caught.
+- its data starts within a day of the window start and is less than a day old.
 
-Otherwise they come from Graph, which allows 5 requests per 10 seconds; in a busy tenant that takes minutes. The two sources are never mixed.
+Log Analytics is then the base. Two kinds of moment come from Graph instead, which allows 5 requests per 10 seconds, so in a busy tenant that takes minutes:
+
+- the last two hours, because Log Analytics ingestion runs behind;
+- a period the workspace misses. A period is recognised when the workspace has no non-interactive sign-ins for a while, although the sign-ins around it, or Graph's successful interactive sign-ins, say there should be some. Graph is then asked whether it has a non-interactive sign-in in the silent part; when it has none, the period was only quiet and is not a gap. When Graph cannot answer, it stays a gap. The half hour before such a period and the three hours after it are read from Graph too, because the workspace can be incomplete then;
+- the first 24 hours after the export to the workspace started, when that falls in the window, because the workspace receives only part of the sign-ins at first. The 24 hours are a margin of the pack, not a Microsoft figure. When the export started more than a day after the start of the window, the whole window is read from Graph.
+
+Each moment of the window comes from one source only, so nothing is counted twice. The page names the periods read from Graph. When the workspace reports that its [daily cap](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap) was reached, the page names those times too; Log Analytics then stops collecting until the cap resets. If reading a missing period from Graph fails, the page shows the read error instead of a partial count.
+
+The limit: a period in which the workspace holds only part of the sign-ins is not recognised, so it is counted as it is. Sign-ins read from Graph have no token protection code, so a token protection failure in such a period counts as a block.
+
+Azure Monitor does not guarantee that every log record arrives; Microsoft says small data losses can occur ([Resource logs](https://learn.microsoft.com/azure/azure-monitor/logs/resource-logs)). A user with a single blocked sign-in can therefore be missing. Set `CAInventory.ImpactGraphOnly` to `true` to read everything from Graph.
 
 The query counts identical sign-ins as one row with a count, so the numbers are exact. Log Analytics can hold the same sign-in twice; each sign-in ID counts once. A truncated or partial answer counts as a failure and the page then reads Graph. The page shows which source it used, and why Graph was used.
 

@@ -1,7 +1,8 @@
 function Read-CAInvIdentityUser {
     [CmdletBinding()]
     param()
-    Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity' -ApiVersion v1.0
+    Write-CAInvTrace 'helper Read-CAInvIdentityUser'
+    Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity&$top=500' -ApiVersion v1.0
 }
 
 function Read-CAInvDirectoryUser {
@@ -15,6 +16,7 @@ function Read-CAInvDirectoryUser {
     #>
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvDirectoryUser'
     $store = Get-CAInvRunStore -Name Directory
     if (-not $store.ContainsKey('users')) {
         try {
@@ -63,26 +65,47 @@ function Get-CAInvGroupMemberSet {
 
 function Read-CAInvIdentityRole {
     [CmdletBinding()]
-    param([switch] $IncludeEligible)
+    param(
+        [switch] $IncludeEligible,
+        # Without PIM (no Entra ID P2 or Governance) there are no schedules: read the plain role assignments, all permanent.
+        [switch] $WithoutPim,
+        # Receives the reasons of the assignment reads (active, eligible) that failed. Without it the first read error is thrown.
+        # With it a failed read does not hide what the other read returns; when nothing could be read the error is thrown.
+        [ref] $ReadErrors
+    )
+    Write-CAInvTrace 'helper Read-CAInvIdentityRole'
     $definitions = @{}
     foreach ($definition in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleDefinitions?$select=id,displayName,templateId' -ApiVersion v1.0)) {
         $definitions[[string]$definition.id] = $definition
     }
     $instances = [System.Collections.Generic.List[object]]::new()
-    foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
-        $instances.Add($instance)
-    }
-    if ($IncludeEligible) {
-        foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleEligibilityScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
-            $instances.Add([pscustomobject]@{
-                principal = $instance.principal
-                principalId = $instance.principalId
-                roleDefinitionId = $instance.roleDefinitionId
-                assignmentType = 'Eligible'
-                endDateTime = $instance.endDateTime
-            })
+    $sources = @(
+        if ($WithoutPim) { [pscustomobject]@{ Uri = 'roleManagement/directory/roleAssignments?$expand=principal'; Type = 'Assigned' } }
+        else {
+            [pscustomobject]@{ Uri = 'roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal'; Type = '' }
+            if ($IncludeEligible) { [pscustomobject]@{ Uri = 'roleManagement/directory/roleEligibilityScheduleInstances?$expand=principal'; Type = 'Eligible' } }
+        }
+    )
+    $failed = [System.Collections.Generic.List[string]]::new()
+    foreach ($source in $sources) {
+        try {
+            foreach ($instance in @(Read-CAInvGraph -Uri $source.Uri -ApiVersion v1.0)) {
+                $instances.Add([pscustomobject]@{
+                    principal = $instance.principal
+                    principalId = $instance.principalId
+                    roleDefinitionId = $instance.roleDefinitionId
+                    assignmentType = $(if ($source.Type) { $source.Type } else { $instance.assignmentType })
+                    endDateTime = $instance.endDateTime
+                })
+            }
+        }
+        catch {
+            if ($null -eq $ReadErrors -or -not (Test-CAInvReadError $_)) { throw }
+            $failed.Add([string]$_.Exception.Message)
+            if ($failed.Count -eq $sources.Count) { throw }
         }
     }
+    if ($null -ne $ReadErrors) { $ReadErrors.Value = @($failed) }
     foreach ($instance in $instances) {
         $definition = $definitions[[string]$instance.roleDefinitionId]
         if (-not $definition) { throw "Role definition $($instance.roleDefinitionId) could not be resolved." }
@@ -93,6 +116,7 @@ function Read-CAInvIdentityRole {
             principalName = Get-CAInvProperty -InputObject $principal -Path 'displayName' -Default ''
             roleName = $definition.displayName
             roleTemplate = $definition.templateId
+            roleDefinitionId = [string]$instance.roleDefinitionId
             assignmentType = $instance.assignmentType
             endDateTime = $instance.endDateTime
         }
@@ -104,22 +128,38 @@ function Read-CAInvIdentityMembership {
     param([string[]] $GroupIds, [switch] $Direct, [ref] $MissingGroupIds,
         # Return each member as id and @odata.type (empty when Graph does not return it) instead of the id alone.
         [switch] $WithType)
+    Write-CAInvTrace 'helper Read-CAInvIdentityMembership'
     $members = @{}
     $missing = [System.Collections.Generic.List[string]]::new()
     $relationship = if ($Direct) { 'members' } else { 'transitiveMembers' }
+    # Each group is read once per run and relationship (run store Directory), so the checks that share a group do not read it again.
+    $store = Get-CAInvRunStore -Name Directory
     foreach ($id in @($GroupIds | Where-Object { $_ } | Select-Object -Unique)) {
-        try {
-            $read = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0)
-            $members[$id] = if ($WithType) {
-                @($read | ForEach-Object { [pscustomobject]@{ id = [string]$_.id; type = [string](Get-CAInvProperty $_ '@odata.type' '') } })
-            } else { @($read | ForEach-Object { $_.id }) }
+        $key = "membersRaw|$relationship|$id"
+        if (-not $store.ContainsKey($key)) {
+            try {
+                # Only id and type are kept: the raw Graph objects would be a second copy of every member for the run.
+                $items = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0 | ForEach-Object {
+                    [pscustomobject]@{ id = [string]$_.id; type = [string](Get-CAInvProperty $_ '@odata.type' '') }
+                })
+                $store[$key] = @{ Items = $items; Gone = $false; Error = $null }
+            }
+            catch {
+                $record = $_
+                # A group that no longer exists has no members; other failures are kept for the run and still abort the caller.
+                if (Test-CAInvGraphNotFound $record) { $store[$key] = @{ Items = @(); Gone = $true; Error = $null } }
+                else { $store[$key] = @{ Items = @(); Gone = $false; Error = $record }; throw $record }
+            }
         }
-        catch {
-            # A group that no longer exists has no members; other failures still abort the caller.
-            if (-not (Test-CAInvGraphNotFound $_)) { throw }
+        $entry = $store[$key]
+        if ($entry.Error) { throw $entry.Error }
+        if ($entry.Gone) {
             $members[$id] = @()
             $missing.Add($id)
+            continue
         }
+        $read = @($entry.Items)
+        $members[$id] = if ($WithType) { $read } else { @($read | ForEach-Object { $_.id }) }
     }
     if ($PSBoundParameters.ContainsKey('MissingGroupIds')) { $MissingGroupIds.Value = $missing.ToArray() }
     return $members
@@ -128,6 +168,7 @@ function Read-CAInvIdentityMembership {
 function Get-CAInvIdentityActivity {
     [CmdletBinding()]
     param([AllowEmptyCollection()][object[]] $Users)
+    Write-CAInvTrace 'helper Get-CAInvIdentityActivity'
     $anyActivity = $false
     $rows = @(foreach ($user in $Users) {
         $last = $null
@@ -156,6 +197,7 @@ function Get-CAInvPermanentGlobalAdminId {
         [AllowEmptyCollection()] [object[]] $Roles,
         [switch] $UsersOnly
     )
+    Write-CAInvTrace 'helper Get-CAInvPermanentGlobalAdminId'
     $source = if ($PSBoundParameters.ContainsKey('Roles')) { @($Roles) } else { @(Read-CAInvIdentityRole) }
     $ids = [System.Collections.Generic.List[string]]::new()
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -180,6 +222,7 @@ function Get-CAInvEmergencyCandidateId {
     [CmdletBinding()]
     [OutputType([string[]])]
     param()
+    Write-CAInvTrace 'helper Get-CAInvEmergencyCandidateId'
     $store = Get-CAInvRunStore -Name Directory
     if (-not $store.ContainsKey('emergencyCandidates')) { $store['emergencyCandidates'] = @(Get-CAInvPermanentGlobalAdminId -UsersOnly) }
     @($store['emergencyCandidates'])

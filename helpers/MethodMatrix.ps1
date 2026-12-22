@@ -1,7 +1,29 @@
 function Read-CAInvMethodUsage {
+    <#
+    .SYNOPSIS
+    The method usage of the run (Read-CAInvMethodUsageCore), read once per run and tenant.
+    .DESCRIPTION
+    Auth-05, Auth-06, Auth-07 and the report use the same usage. The returned object is shared between the
+    callers and must be treated as read-only.
+    #>
     [CmdletBinding()]
     param()
+    $key = 'MethodUsage'
+    $kept = Get-CAInvSharedEntry -Key $key
+    if ($null -ne $kept) { return $kept.Value }
+    try { $value = Read-CAInvMethodUsageCore }
+    catch { Set-CAInvSharedEntry -Key $key -Record $_; throw }
+    Set-CAInvSharedEntry -Key $key -Value $value
+    $value
+}
+
+function Read-CAInvMethodUsageCore {
+    [CmdletBinding()]
+    param()
+    Write-CAInvTrace 'helper Read-CAInvMethodUsage'
     $window = $null
+    # What Log Analytics misses and what Graph filled in (see Read-CAInvMethodGap). Set in both branches below.
+    $coverage = @{ Filled = @(); Missing = @(); GapError = ''; FillError = ''; CompleteDays = 0; NeededDays = 0 }
     try {
         $mapping = Read-CAInvConfig 'kql-auth-method-map'
         if (-not $mapping.map) { throw 'The method translation maps are incomplete.' }
@@ -20,13 +42,60 @@ function Read-CAInvMethodUsage {
                 'CAInvNoUsageSource', 'ResourceUnavailable', $null)
         }
         $days = [int]$window.Effective
+        # Log Analytics can miss sign-ins for periods (an export that stopped). The periods are found first; the Graph
+        # read of the periods Graph still keeps comes before the usage query, because the workspace rows of a period
+        # are only left out when Graph has read that period. Without gaps the query is the same as it always was.
+        $now = [datetimeoffset]::UtcNow
+        # Graph keeps 30 days with Entra ID P1 and 7 days without it. A license that cannot be read counts as 30 to
+        # fill a gap, and as 7 to tell a quiet stretch from a gap: there an empty answer must mean no sign-ins.
+        $keep = 30; $proofDays = 7
+        try { $keep = if ((Get-CAInvLicense).EntraIdP1) { 30 } else { 7 }; $proofDays = $keep }
+        catch { if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw } }
+        $gaps = @()
+        try { $gaps = @((Read-CAInvMethodGap -Days $days -Now $now -Retention ([int](Get-CAInvProperty $window 'Retention' 0)) -GraphDays $proofDays).Gaps) }
+        catch {
+            if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw }
+            $coverage.GapError = $_.Exception.Message
+        }
+        $fillFrom = $now.UtcDateTime.AddDays(-$keep)
+        $older = [System.Collections.Generic.List[object]]::new()
+        $fillable = [System.Collections.Generic.List[object]]::new()
+        foreach ($gap in $gaps) {
+            $olderTo = if ($gap.To -lt $fillFrom) { $gap.To } else { $fillFrom }
+            if ($gap.From -lt $olderTo) { $older.Add([pscustomobject]@{ From = $gap.From; To = $olderTo }) }
+            $fillPart = if ($gap.From -gt $fillFrom) { $gap.From } else { $fillFrom }
+            if ($fillPart -lt $gap.To) { $fillable.Add([pscustomobject]@{ From = $fillPart; To = $gap.To }) }
+        }
+        $graphCounts = @{}
+        $filled = @()
+        $missing = @($older)
+        if ($fillable.Count -gt 0) {
+            try {
+                $graphCounts = Read-CAInvMethodUsageFromGraph -Range @($fillable) -Now $now
+                $filled = @($fillable)
+            }
+            catch {
+                if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw }
+                $coverage.FillError = $_.Exception.Message
+                # Nothing was read from Graph: every gap is missing.
+                $missing = @($gaps)
+            }
+        }
+        $coverage.Filled = @($filled)
+        $coverage.Missing = @($missing)
+        # The workspace rows of the periods Graph read are left out of the sign-in table only.
+        $signInFilter = ''
+        foreach ($part in $filled) {
+            $signInFilter += ' | where not(CreatedDateTime >= datetime(' + $part.From.ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture) +
+                ') and CreatedDateTime < datetime(' + $part.To.ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture) + '))'
+        }
         # A succeeded step counts whatever the sign-in's final ResultType: fresh MFA usually sits in a record that
         # ends in an interrupt (50097, 50199, 65001), and the record with ResultType 0 only says "Previously satisfied".
         # A step repeated across the records of one flow counts once.
         $query = @"
 let win = ${days}d;
 union
-  (SigninLogs | where TimeGenerated >= ago(win) | where UserType =~ "member" | project TimeGenerated, CorrelationId, AuthenticationDetails),
+  (SigninLogs | where TimeGenerated >= ago(win) | where UserType =~ "member"$signInFilter | project TimeGenerated, CorrelationId, AuthenticationDetails),
   (AADNonInteractiveUserSignInLogs | where TimeGenerated >= ago(win) | where UserType =~ "member" | project TimeGenerated, CorrelationId, AuthenticationDetails)
 | mv-expand parsed = todynamic(AuthenticationDetails)
 | where tostring(parsed.succeeded) == "true"
@@ -36,6 +105,8 @@ union
 | summarize Count = count(), LastUse = max(TimeGenerated) by AuthMethod
 "@
         $usage = @(Read-CAInvLogAnalytics -Query $query)
+        # Graph counts join the workspace rows by method name, so a name Graph returns is mapped like any other.
+        $usage = @($usage) + @(foreach ($name in $graphCounts.Keys) { [pscustomobject]@{ AuthMethod = [string]$name; Count = [int]$graphCounts[$name] } })
         if ($usage.Count -eq 0) { throw 'No authentication method usage rows were returned; zero use cannot be inferred.' }
         $totals = @{}
         $unknown = [System.Collections.Generic.List[string]]::new()
@@ -53,16 +124,48 @@ union
             if (-not $totals.ContainsKey($key)) { $totals[$key] = 0 }
             $totals[$key] += $count
         }
-        @{ Measured = $true; Reason = ''; Window = $window; Totals = $totals; Unknown = $unknown.ToArray() }
+        # Complete days: the days back from now with no gap at all. Rounding to whole seconds can leave a
+        # value a few milliseconds short of a day, so one minute of tolerance is added.
+        $coverage.NeededDays = [int][Math]::Min([int]$window.Effective, $keep)
+        $coverage.CompleteDays = if ($coverage.GapError) { 0 }
+            elseif ($missing.Count -eq 0) { [int]$window.Effective }
+            else {
+                $latest = ($missing | ForEach-Object { $_.To } | Measure-Object -Maximum).Maximum
+                [int][Math]::Max(0, [Math]::Floor((($now.UtcDateTime - $latest).TotalMinutes + 1) / 1440))
+            }
+        $result = @{ Measured = $true; Reason = ''; Window = $window; Totals = $totals; Unknown = $unknown.ToArray() }
+        foreach ($key in $coverage.Keys) { $result[$key] = $coverage[$key] }
+        $result
     }
     catch {
-        @{ Measured = $false; Reason = $_.Exception.Message; Error = $_; Window = $window; Totals = @{}; Unknown = @() }
+        $result = @{ Measured = $false; Reason = $_.Exception.Message; Error = $_; Window = $window; Totals = @{}; Unknown = @() }
+        foreach ($key in $coverage.Keys) { $result[$key] = $coverage[$key] }
+        $result
     }
 }
 
 function Get-CAInvMethodRegistrationMatrix {
+    <#
+    .SYNOPSIS
+    The registration matrix of the run (Get-CAInvMethodRegistrationMatrixCore), read once per run and tenant.
+    .DESCRIPTION
+    The returned object is shared between the callers and must be treated as read-only.
+    #>
     [CmdletBinding()]
     param()
+    $key = 'MethodRegistration'
+    $kept = Get-CAInvSharedEntry -Key $key
+    if ($null -ne $kept) { return $kept.Value }
+    try { $value = Get-CAInvMethodRegistrationMatrixCore }
+    catch { Set-CAInvSharedEntry -Key $key -Record $_; throw }
+    Set-CAInvSharedEntry -Key $key -Value $value
+    $value
+}
+
+function Get-CAInvMethodRegistrationMatrixCore {
+    [CmdletBinding()]
+    param()
+    Write-CAInvTrace 'helper Get-CAInvMethodRegistrationMatrix'
     $policies = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
     if ($policies.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
     $policy = $policies[0]
@@ -213,6 +316,7 @@ function Get-CAInvMethodRegistrationMatrix {
 function Read-CAInvMethodMatrix {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Read-CAInvMethodMatrix'
     $registration = Get-CAInvMethodRegistrationMatrix
     $usage = Read-CAInvMethodUsage
     if (-not $usage.Measured) { if ($usage.Error) { throw $usage.Error }; throw $usage.Reason }
@@ -227,11 +331,21 @@ function Read-CAInvMethodMatrix {
     })
     $configIds = @($rows | ForEach-Object { $_.Method })
     $unmatched = @($totals.Keys | Where-Object { $_ -notin $configIds } | Sort-Object)
+    # The gaps of the sign-in log (see Format-CAInvMethodGapNote). Its six values are read here once, for the verdicts.
+    $coverage = [pscustomobject]@{
+        Filled       = @(Get-CAInvProperty $usage 'Filled' @())
+        Missing      = @(Get-CAInvProperty $usage 'Missing' @())
+        GapError     = [string](Get-CAInvProperty $usage 'GapError' '')
+        FillError    = [string](Get-CAInvProperty $usage 'FillError' '')
+        CompleteDays = [int](Get-CAInvProperty $usage 'CompleteDays' 0)
+        NeededDays   = [int](Get-CAInvProperty $usage 'NeededDays' 0)
+    }
     [pscustomobject]@{
         Rows=$rows; UnknownMethods=$unknown; Window=$usage.Window
         UnmatchedUsage=@($unmatched | ForEach-Object { [pscustomobject]@{ Method=$_; Observed=$totals[$_] } })
         UsersWithoutPreferredMethodField=$registration.UsersWithoutPreferredMethodField
         MigrationState=$registration.MigrationState
+        Coverage=$coverage
     }
 }
 

@@ -4,6 +4,9 @@ function Test-MpCAInvEvidence09 {
     [OutputType([bool])]
     param()
     try {
+        # Risk conditions need Entra ID P2. Foundation-01 fails a risk policy in a tenant without it.
+        $licenses = Get-CAInvLicense
+        if (-not $licenses.EntraIdP2) { return Complete-CAInvTest -Skipped -Summary 'Entra ID P2 was not detected, so risk-based Conditional Access is not available.' }
         # The Prefer header makes Graph return riskRemediation; without it that control reads as unknownFutureValue.
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0 -Headers @{ Prefer = 'include-unknown-enum-members' })
         $enabled = @($policies | Where-Object { (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) })

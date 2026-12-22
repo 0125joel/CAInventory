@@ -37,7 +37,9 @@ function Get-CAInvTarget {
         # Set-AzContext must take effect in the same session. A failed lookup is not kept, so it is tried again.
         $key = "$tenant|$([string]$context.Subscription.Id)"
         if (-not $script:CAInvFoundWorkspace.ContainsKey($key)) {
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
             $found = try { [string](Find-CAInvLogAnalyticsWorkspace) } catch { $reason = $_.Exception.Message; Write-Verbose $reason; '' }
+            Write-CAInvTrace "workspace lookup $(if ($found) { 'found' } else { "failed error=$reason" }) seconds=$(Format-CAInvTraceSecond $watch)"
             if ($found) { $script:CAInvFoundWorkspace[$key] = $found }
         }
         $workspace = [string]$script:CAInvFoundWorkspace[$key]

@@ -18,8 +18,13 @@ function Read-CAInvArm {
     if ($Path -match '[?#]' -or $Path.StartsWith('//') -or $Path -match '(^|/)\.\.(/|$)') {
         throw 'ARM paths must be relative resource paths without a query or fragment.'
     }
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
     try { $response = Invoke-AzRestMethod -Method GET -Path "${Path}?api-version=$ApiVersion" -ErrorAction Stop }
-    catch { throw (ConvertTo-CAInvReadError -ErrorRecord $_) }
+    catch {
+        Write-CAInvTrace "arm failed $Path seconds=$(Format-CAInvTraceSecond $watch) error=$($_.Exception.Message)"
+        throw (ConvertTo-CAInvReadError -ErrorRecord $_)
+    }
+    Write-CAInvTrace "arm read $Path version=$ApiVersion status=$(Get-CAInvProperty $response 'StatusCode') seconds=$(Format-CAInvTraceSecond $watch)"
     if ($null -eq $response -or $response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
         $status = Get-CAInvProperty $response 'StatusCode'
         $hint = if ($status -eq 404) { ' It was deleted or moved, or this account has no access to it.' } else { '' }

@@ -2,6 +2,63 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## 0.3.5
+
+Emergency accounts and administrators are now judged by Microsoft's own list of phishing-resistant methods, and gaps in Log Analytics no longer hide sign-ins. **Expect different results after this update**, mainly for `Emergency-07`, `Auth-06`, `Auth-07`, `Auth-12`, `Condition-09` to `Condition-11`, `Evidence-09` and the Rollout waves page.
+
+No new permissions. `Auth-12` now also uses `UserAuthMethod-Passkey.Read.All`, which 0.3.4 added for `Emergency-07`.
+
+### Added
+
+- `Identity-25` Guests with a privileged role: fails when a user of type Guest holds a role that Microsoft labels as privileged, active or eligible, directly or through a group. The home organization of a guest decides how that account is protected (Zero Trust Assessment test 22128). External members with such a role are listed and do not fail the check. The pack now has 107 checks.
+- `CAInventory.ImpactGraphOnly`: set it to `true` to read all non-interactive sign-ins on the Policy impact page from Graph and skip Log Analytics. Use it when every sign-in must count, for example just before a policy goes On. In a busy tenant it can take more than an hour. Default `false`.
+- `CAInventory.Trace`: set it to `true` to write a trace file for a slow or failing run, `test-results/CAInventory-trace-<UTC time>.log`. It holds every check, the Graph, Azure and Log Analytics reads and the main steps, with durations. Tokens are not written and user principal names are masked, but object IDs, workspace names and error messages can be in it, so read the file before you share it. Default `false`. See [Troubleshooting](docs/troubleshooting.md#trace-a-run).
+- `docs/settings-flow.md`: diagrams that show what a run does with each setting.
+
+### Changed
+
+#### Phishing-resistant methods
+
+- `Emergency-07` follows the built-in Phishing-resistant MFA strength. A passkey in Authenticator, a passkey on Windows, a synced passkey, Windows Hello for Business and Platform Credential for macOS now count, next to a FIDO2 security key and a multifactor certificate. A passkey without attestation counts too. An own security key or a certificate stays the advice for an emergency account.
+- In `Emergency-07` and `Auth-12` a method counts only when the account can use it: the method is turned on, the account is in its target groups and not excluded, and the passkey profiles and key restrictions (AAGUID) allow the passkey. The result names what stands in the way.
+- `Auth-12` can therefore fail where it passed before, for example for an administrator with only a single-factor certificate. When no administrator has a proven gap, it gives Skipped if the methods of an administrator cannot be read, and Investigate if a method value is unknown or certificate rules decide per certificate.
+- `Auth-12` tells an administrator from another organization (B2B guest or member) apart. Such an account cannot register a passkey in your tenant, so the result advises to remove the role or to give the person an account in your tenant. It also shows whether you trust the MFA of the home tenant. The check fails even with that trust, because the methods in the home tenant cannot be read. An enabled external administrator without a registration row now gives Failed instead of Skipped.
+- `Auth-11`, the Registration & methods page and the Rollout waves page use the same rule. A method that cannot be established shows as unknown, not as a gap. Key restrictions are checked for emergency accounts and administrators only.
+
+#### Rollout waves
+
+- The admin wave follows `Auth-12`. The page could show Ready while `Auth-12` gave Failed or Skipped, because its user list left out guest administrators and administrators without a registration row. An administrator without a phishing-resistant method now shows as Gap instead of Review required.
+- An inventory check no longer keeps a wave closed. `Auth-01` and `Auth-11` have given no verdict since 0.3.4, so the admin and end user waves could not open. They now count only when they could not be read. A condition with only an inventory check asks for your confirmation.
+
+#### Gaps in Log Analytics
+
+- **What counts as a gap:** a silent period in which Graph does have a non-interactive sign-in, for example after the daily cap was reached. When Graph has none, the period was only quiet. When Graph cannot answer, it stays a gap. The first 24 hours after the export to the workspace started count as incomplete too; that is a margin of the pack, not a Microsoft figure.
+- **Policy impact** keeps Log Analytics as the base and reads the gaps from Graph, with the half hour before and the three hours after, and always the last two hours. Before, one gap sent the whole window to Graph, which could take more than an hour. That now happens only when Log Analytics cannot serve as the base, for example when the export started more than a day after the start of the window. The page names the periods and the daily cap times. When a period cannot be read, it shows the read error instead of a partial count.
+- `Auth-05`, `Auth-06`, `Auth-07` and the Registration & methods page read the interactive sign-ins of a gap from Graph, as far back as Graph keeps them (30 days with Entra ID P1, 7 days without), and name the periods.
+- `Auth-06` gives Skipped when a method looks unused, but sign-ins are missing that Graph could not supply.
+- `Auth-07` could give Passed while sign-ins were missing. It now gives Skipped when recent sign-ins are missing and Graph could not supply them. When only older sign-ins are missing, it passes over the days that Graph keeps and says so.
+
+#### Legacy authentication
+
+- `Condition-09` and `Condition-10` ask Graph only for the legacy clients in the non-interactive log. They read every non-interactive sign-in before, which could take more than an hour in a busy tenant. They no longer use Log Analytics.
+- An empty non-interactive log is not a pass. `Condition-09` and `Condition-10` then give Skipped, unless the interactive log already decides the verdict.
+- `Condition-11` reads the same sign-ins as `Condition-09`, so it no longer needs Log Analytics. It also breaks down legacy use that is only in the non-interactive log.
+
+#### Per check
+
+- `Evidence-04` names the diagnostic setting that sends logs to a destination that no longer exists, so you can see which one to repair or remove. The verdict does not change.
+- `Evidence-09` gives Skipped without Entra ID P2. It gave Failed in a tenant that cannot use risk-based policies. `Foundation-01` still fails when a policy uses risk without P2.
+
+#### Reading and speed
+
+- Method usage, method registration, the log window and group members are read once per run and shared by the checks and the report.
+- A failed read holds for the run: later checks that need the same data get the same error without a new attempt. After a temporary failure of the policy list, every check that reads it is Skipped. Run the pack again to retry.
+- A Log Analytics query that times out (504) is split at once instead of repeated first.
+
+### Fixed
+
+- The description of `CAInventory.ManualConfirmations` in the manifest named three of the six checks that use it. It now also names `Auth-09`, `Identity-02` and `Identity-04`.
+
 ## 0.3.4
 
 A check now passes only when it tested something. **Expect different results after this update.** Your tenant did not change; the verdicts did.

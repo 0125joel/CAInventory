@@ -33,12 +33,13 @@ function Measure-CAInvUserMethodMinimum {
 function Get-CAInvMethodReport {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Get-CAInvMethodReport'
     $usage = Read-CAInvMethodUsage
     $window = Get-CAInvProperty $usage.Window 'Effective'
     $report = [ordered]@{
         Rows = @(); UnknownMethods = @($usage.Unknown); UnmatchedUsage = @()
         UsersWithoutPreferredMethodField = $null; MigrationState = $null; Error = $null
-        Usage = @{ Measured = [bool]$usage.Measured; Reason = [string]$usage.Reason; WindowDays = $(if ($null -ne $window) { [int]$window } else { $null }) }
+        Usage = @{ Measured = [bool]$usage.Measured; Reason = [string]$usage.Reason; WindowDays = $(if ($null -ne $window) { [int]$window } else { $null }); GapNote = (Format-CAInvMethodGapNote -Coverage $usage).Trim() }
     }
     try { $registration = Get-CAInvMethodRegistrationMatrix }
     catch {
@@ -69,10 +70,17 @@ function Get-CAInvMethodReport {
 function Get-CAInvRegistrationReport {
     [CmdletBinding()]
     param()
+    Write-CAInvTrace 'helper Get-CAInvRegistrationReport'
     $readiness = $null
     $usersError = $null
-    try { $readiness = @(Read-CAInvRegistrationReadiness) }
-    catch { $usersError = $_.Exception.Message }
+    # The rollout page needs guest administrators too, as Auth-12 judges them. A guest row that cannot be read must not
+    # cost the page its members, so the members are then read on their own; Auth-12 still decides the wave.
+    try { $readiness = @(Read-CAInvRegistrationReadiness -IncludeGuestAdmin) }
+    catch {
+        Write-CAInvTrace "registration report without guest administrators: $($_.Exception.Message)"
+        try { $readiness = @(Read-CAInvRegistrationReadiness) }
+        catch { $usersError = $_.Exception.Message }
+    }
 
     $signInRead = $true
     $signInReason = $null
@@ -89,6 +97,8 @@ function Get-CAInvRegistrationReport {
     try { $map = Read-CAInvConfig 'method-strength-map' } catch { $map = $null }
 
     $users = @(foreach ($user in $(if ($null -ne $readiness) { $readiness } else { @() })) {
+        # This page lists members with a registration row only.
+        if ($user.IsGuest -or $user.NoRegistrationRow) { continue }
         $id = [string]$user.Id
         $displayName = $null
         $lastSignIn = $null
