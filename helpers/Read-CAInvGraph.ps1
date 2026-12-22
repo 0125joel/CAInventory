@@ -186,7 +186,10 @@ function Get-CAInvLicense {
     Write-CAInvTrace 'helper Get-CAInvLicense'
     $skus = @(Read-CAInvGraph -Uri 'subscribedSkus')
     if ($skus.Count -eq 0) { throw 'No subscribed SKUs returned; license context is unknown.' }
-    $plans = @($skus | ForEach-Object { $_.servicePlans } | ForEach-Object { $_.servicePlanName })
+    # Learn: after its end a subscription is first in a grace period (Warning) in which everything still works. A suspended,
+    # deleted or locked out subscription gives users no access, so it does not count as a license.
+    $usable = @($skus | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'capabilityStatus' -Default '') -notin 'Suspended', 'Deleted', 'LockedOut' })
+    $plans = @($usable | ForEach-Object { $_.servicePlans } | ForEach-Object { $_.servicePlanName })
     $map = Read-CAInvConfig -Name 'sku-license-map'
     $capabilities = @{}
     foreach ($capability in $map.capabilities.PSObject.Properties) {

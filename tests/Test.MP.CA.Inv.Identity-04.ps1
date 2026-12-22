@@ -8,8 +8,11 @@ function Test-MpCAInvIdentity04 {
             $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeUsers' -Default @()) -contains 'All'
         })
         if ($policies.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled all-users CA policies apply to this cross-check.' }
+        # Learn: a policy for all users does not apply to the user account of an agent.
+        $agentUsers = Get-CAInvAgentUserId
         $users = @(Read-CAInvIdentityUser | Where-Object {
-            $_.userType -eq 'Member' -and $_.accountEnabled -and
+            $_.userType -eq 'Member' -and $_.accountEnabled -and -not $agentUsers.Contains([string]$_.id) -and
+            [string](Get-CAInvProperty -InputObject $_ -Path '@odata.type' -Default '') -ne '#microsoft.graph.agentUser' -and
             "$($_.userPrincipalName) $($_.displayName)" -match '(?i)\b(svc|service|sa-|admin-svc|shared|room|equip|test|automation|noreply|no-reply)\b'
         })
         $roles = @(Read-CAInvIdentityRole -IncludeEligible)

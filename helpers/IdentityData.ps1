@@ -32,6 +32,36 @@ function Read-CAInvDirectoryUser {
     $store['users'].Users
 }
 
+function Get-CAInvAgentUserId {
+    <#
+    .SYNOPSIS
+    Ids of the user accounts of agents (agentUser), read once per run (run store Directory).
+    .DESCRIPTION
+    Such an account is a user object, but Conditional Access policies for all users or for groups do not apply to it,
+    and it cannot have a password or passkey (Learn). When the list cannot be read it is empty; an account that Graph
+    returns with its own type is then still recognized by the caller.
+    #>
+    [CmdletBinding()]
+    param()
+    Write-CAInvTrace 'helper Get-CAInvAgentUserId'
+    $store = Get-CAInvRunStore -Name Directory
+    if (-not $store.ContainsKey('agentUsers')) {
+        $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        try {
+            foreach ($agent in @(Read-CAInvGraph -Uri 'users/microsoft.graph.agentUser' -QueryParameters @{ '$select' = 'id' } -ApiVersion v1.0)) {
+                if ($agent -and $agent.id) { [void]$ids.Add([string]$agent.id) }
+            }
+        }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            Write-CAInvTrace "user accounts of agents not read: $($_.Exception.Message)"
+            Write-Verbose "The user accounts of agents could not be read: $($_.Exception.Message)"
+        }
+        $store['agentUsers'] = $ids
+    }
+    , $store['agentUsers']
+}
+
 function Get-CAInvGroupMemberSet {
     <#
     .SYNOPSIS
@@ -86,11 +116,11 @@ function Test-CAInvPimAvailable {
 function Read-CAInvPlainRoleAssignment {
     <#
     .SYNOPSIS
-    The role assignments of a tenant without PIM, without those of principals from another tenant.
+    The role assignments of a tenant without PIM, without those of groups from another tenant.
     .DESCRIPTION
     roleAssignments also returns roles given to groups of a partner tenant, which the PIM schedules leave out. Those
     groups do not exist in this tenant, so their members cannot be read here. principalOrganizationId is the home
-    tenant of the principal; an assignment without it is kept.
+    tenant of the principal. Only a group is left out: a guest is a user object in this tenant and must stay visible.
     #>
     [CmdletBinding()]
     param()
@@ -99,9 +129,32 @@ function Read-CAInvPlainRoleAssignment {
     foreach ($assignment in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignments?$expand=principal' -ApiVersion v1.0)) {
         if (-not $assignment) { continue }
         $homeTenant = [string](Get-CAInvProperty -InputObject $assignment -Path 'principalOrganizationId' -Default '')
-        if ($tenantId -and $homeTenant -and $homeTenant -ne $tenantId) { continue }
+        $type = [string](Get-CAInvProperty -InputObject $assignment -Path 'principal.@odata.type' -Default '')
+        if ($type -eq '#microsoft.graph.group' -and $tenantId -and $homeTenant -and $homeTenant -ne $tenantId) { continue }
         $assignment
     }
+}
+
+function Read-CAInvUnlistedRoleDefinition {
+    <#
+    .SYNOPSIS
+    A role definition that the list of role definitions leaves out, read by its id.
+    .DESCRIPTION
+    Graph leaves deprecated roles, such as AdHoc License Administrator, out of the list, but an assignment can still
+    point to one. Read from beta, because only beta says whether the role is privileged. Without that label the role
+    cannot be judged, so this throws.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [string] $Id)
+    Write-CAInvTrace 'helper Read-CAInvUnlistedRoleDefinition'
+    try { $definition = @(Read-CAInvGraph -Uri "roleManagement/directory/roleDefinitions/$Id" -ApiVersion beta)[0] }
+    catch {
+        if (-not (Test-CAInvReadError $_)) { throw }
+        throw "Role definition $Id could not be resolved: $($_.Exception.Message)"
+    }
+    $label = Get-CAInvProperty -InputObject $definition -Path 'isPrivileged' -Default $null
+    if (-not $definition -or $label -isnot [bool]) { throw "Role definition $Id could not be resolved." }
+    $definition
 }
 
 function Read-CAInvIdentityRole {
@@ -149,17 +202,34 @@ function Read-CAInvIdentityRole {
         }
     }
     if ($null -ne $ReadErrors) { $ReadErrors.Value = @($failed) }
+    $agentUsers = Get-CAInvAgentUserId
     foreach ($instance in $instances) {
-        $definition = $definitions[[string]$instance.roleDefinitionId]
-        if (-not $definition) { throw "Role definition $($instance.roleDefinitionId) could not be resolved." }
+        $roleId = [string]$instance.roleDefinitionId
+        if (-not $definitions.ContainsKey($roleId)) {
+            # A built-in role has the same id in every tenant, so a role that cannot be read is never mistaken for a known one.
+            # Its rows stay, with the reason, so it does not hide what the other roles prove.
+            $definitions[$roleId] = try { Read-CAInvUnlistedRoleDefinition -Id $roleId }
+                catch {
+                    if (-not (Test-CAInvReadError $_)) { throw }
+                    [pscustomobject]@{ displayName = "Unknown role ($roleId)"; templateId = $roleId; roleError = [string]$_.Exception.Message }
+                }
+        }
+        $definition = $definitions[$roleId]
         $principal = Get-CAInvProperty -InputObject $instance -Path 'principal' -Default $null
+        $principalId = Get-CAInvProperty -InputObject $principal -Path 'id' -Default $instance.principalId
+        $principalType = Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default ''
+        if ($principalType -eq '#microsoft.graph.user' -and $agentUsers.Contains([string]$principalId)) { $principalType = '#microsoft.graph.agentUser' }
         [pscustomobject]@{
-            principalId = Get-CAInvProperty -InputObject $principal -Path 'id' -Default $instance.principalId
-            principalType = Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default ''
+            principalId = $principalId
+            principalType = $principalType
             principalName = Get-CAInvProperty -InputObject $principal -Path 'displayName' -Default ''
             roleName = $definition.displayName
             roleTemplate = $definition.templateId
-            roleDefinitionId = [string]$instance.roleDefinitionId
+            roleDefinitionId = $roleId
+            # Only set for a role that the list leaves out; MP.CA.Inv.Identity-25 reads the label of the listed roles itself.
+            isPrivileged = Get-CAInvProperty -InputObject $definition -Path 'isPrivileged' -Default $null
+            # The reason when the role itself could not be read, so it is unknown what it allows.
+            roleError = Get-CAInvProperty -InputObject $definition -Path 'roleError' -Default ''
             assignmentType = $instance.assignmentType
             endDateTime = $instance.endDateTime
         }

@@ -171,8 +171,14 @@ function Test-CAInvAppProtectionAudience {
     $target = Get-CAInvUserIdSet @userSet
     # A disabled account cannot sign in, so it is never blocked. Dropping it here also covers disabled members of a group and users that the policy names directly.
     # The set comes back from the function as a plain array, so it is filtered and not edited.
-    $disabledIds = [System.Collections.Generic.HashSet[string]]::new([string[]]@($TenantUsers | Where-Object { (Get-CAInvProperty $_ 'accountEnabled') -eq $false } | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') }), [System.StringComparer]::OrdinalIgnoreCase)
-    $target = @($target | Where-Object { -not $disabledIds.Contains([string]$_) })
+    $notBlockedIds = [System.Collections.Generic.HashSet[string]]::new([string[]]@($TenantUsers | Where-Object { (Get-CAInvProperty $_ 'accountEnabled') -eq $false } | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') }), [System.StringComparer]::OrdinalIgnoreCase)
+    # Learn: a policy for users does not apply to the user account of an agent, so it is never blocked either.
+    $agentUsers = Get-CAInvAgentUserId
+    foreach ($user in $TenantUsers) {
+        $userId = [string](Get-CAInvProperty $user 'id' '')
+        if ($agentUsers.Contains($userId) -or [string](Get-CAInvProperty $user '@odata.type' '') -eq '#microsoft.graph.agentUser') { [void]$notBlockedIds.Add($userId) }
+    }
+    $target = @($target | Where-Object { -not $notBlockedIds.Contains([string]$_) })
 
     $covered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($protection in $Protections) {

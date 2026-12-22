@@ -7,7 +7,7 @@ Checks the Conditional Access side of Microsoft's recommended risk policies: a u
 
 **Needs:** Graph (`subscribedSkus`, `identity/conditionalAccess/policies`, `users`, the members of the groups and the holders of the roles that the risk policies include or exclude); optionally `CAInventory.TenantId`; the emergency accounts `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. No Log Analytics or ARM.
 
-**Not proven:** the applications the policies cover and their application exclusions, and whether the policy also sets sign-in frequency to every time. The sign-in policy is accepted at `high` only; Microsoft recommends `medium` and `high`. Whether every covered user has an Entra ID P2 license is not checked. A user risk policy that blocks instead of remediating is not counted. Also not proven: whether external users are protected by risk policies in their home tenant.
+**Not proven:** the applications the policies cover and their application exclusions, and whether the policy also sets sign-in frequency to every time. The sign-in policy is accepted at `high` only; Microsoft recommends `medium` and `high`. Whether every covered user has an Entra ID P2 license is not checked. A user risk policy that blocks instead of remediating is not counted. Also not proven: whether external users are protected by risk policies in their home tenant. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them.
 
 <!--- Results --->
 %TestResult%
