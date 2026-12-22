@@ -78,7 +78,13 @@ function Test-MpCAInvGovern01 {
                 if ($judged.ContainsKey($id)) { continue }
                 $judged[$id] = 'Open'
                 if ($accepted.Names.Contains($id) -or ($names[$id] -and $accepted.Names.Contains([string]$names[$id]))) { $judged[$id] = 'Accepted'; continue }
-                if ($kind -eq 'role') { if ($id -eq $syncRole) { $judged[$id] = 'Allowed' }; continue }
+                if ($kind -eq 'role') {
+                    # An excluded custom role excludes nobody (Microsoft Learn), as a deleted group does.
+                    $roleKind = Get-CAInvPolicyRoleKind -RoleId $id
+                    if ($id -eq $syncRole -or $roleKind -eq 'Custom') { $judged[$id] = 'Allowed' }
+                    elseif ($roleKind -eq 'Unknown') { $judged[$id] = 'Unread'; $unread.Add("The definition of role $id could not be read, so it is not known whether the exclusion works.") }
+                    continue
+                }
                 if ($kind -eq 'user') {
                     if ($id -in $emergency -or $id -in $sync) { $judged[$id] = 'Allowed' }
                     elseif ($id -in $candidates) { $judged[$id] = 'Candidate' }

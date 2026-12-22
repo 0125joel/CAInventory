@@ -94,8 +94,8 @@ function ConvertTo-CAInvUserScope {
     The user conditions of a policy as sets, with the members of its groups and the holders of its roles resolved.
     .DESCRIPTION
     Groups go into -Groups (id -> Set, Gone, Error) through Get-CAInvGroupMemberSet and roles into -Roles (id -> Set,
-    Error) through Get-CAInvRoleHolderIds, both read once per run. A read error is kept in the entry, so only the
-    users it affects become unknown.
+    Error, Doubt) through Get-CAInvPolicyRoleHolder, both read once per run. A read error is kept in the entry, so only
+    the users it affects become unknown.
     #>
     [CmdletBinding()]
     param(
@@ -123,14 +123,7 @@ function ConvertTo-CAInvUserScope {
     }
     foreach ($roleId in @($includeRoles + $excludeRoles)) {
         if ($Roles.ContainsKey($roleId)) { continue }
-        try {
-            $holders = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-CAInvRoleHolderIds -RoleId $roleId), [System.StringComparer]::OrdinalIgnoreCase)
-            $Roles[$roleId] = @{ Set = $holders; Error = '' }
-        }
-        catch {
-            if (-not (Test-CAInvReadError $_)) { throw }
-            $Roles[$roleId] = @{ Set = $null; Error = [string]$_.Exception.Message }
-        }
+        $Roles[$roleId] = Get-CAInvPolicyRoleHolder -RoleId $roleId
     }
     $keywords = @('All', 'None', 'GuestsOrExternalUsers', 'AllAgentIdUsers')
     $guestPath = @{}
@@ -250,42 +243,13 @@ function Format-CAInvUserName {
     [string]$User.id
 }
 
-function New-CAInvRoleSet {
-    <#
-    .SYNOPSIS
-    The -Roles table of ConvertTo-CAInvUserScope, with the roles that include nobody and those that are not known.
-    #>
-    [CmdletBinding()]
-    [OutputType([hashtable])]
-    param(
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $UnreadRoleId = @()
-    )
-    Write-CAInvTrace 'helper New-CAInvRoleSet'
-    $roles = @{}
-    foreach ($id in @($IgnoreRoleId | Where-Object { $_ })) { $roles[$id] = @{ Set = [System.Collections.Generic.HashSet[string]]::new(); Error = '' } }
-    foreach ($id in @($UnreadRoleId | Where-Object { $_ })) {
-        # Whoever does not hold the role is not touched by it, custom or not. Only its holders are in doubt.
-        try {
-            $holders = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-CAInvRoleHolderIds -RoleId $id), [System.StringComparer]::OrdinalIgnoreCase)
-            $roles[$id] = @{ Set = $holders; Error = ''; Doubt = $true }
-        }
-        catch {
-            if (-not (Test-CAInvReadError $_)) { throw }
-            $roles[$id] = @{ Set = $null; Error = [string]$_.Exception.Message }
-        }
-    }
-    $roles
-}
-
 function Get-CAInvUserOverlap {
     <#
     .SYNOPSIS
     Which of -Users a policy in -First and a policy in -Second both apply to.
     .DESCRIPTION
     Only the user conditions are compared (Test-CAInvUserInScope); the caller chooses policies whose other conditions
-    overlap. -IgnoreRoleId holds the custom roles, which Conditional Access does not enforce, and -UnreadRoleId the
-    roles of which that is not known (Get-CAInvPolicyRole).
+    overlap.
     .OUTPUTS
     Users (proven in both), FirstPolicies (the policies in -First that reach one of them) and Unread (the number of users for
     whom a group, role or tenant that cannot be read decides).
@@ -294,13 +258,11 @@ function Get-CAInvUserOverlap {
     param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $First,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Second,
-        [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $UnreadRoleId = @()
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Users
     )
     Write-CAInvTrace 'helper Get-CAInvUserOverlap'
     $groups = @{}
-    $roles = New-CAInvRoleSet -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId
+    $roles = @{}
     $firstScopes = @(foreach ($policy in $First) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roles })
     $secondScopes = @(foreach ($policy in $Second) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roles })
     $both = [System.Collections.Generic.List[object]]::new()
@@ -341,9 +303,8 @@ function Get-CAInvUserCoverage {
     -Slices (Get-CAInvPlatformSlice) are policies that each apply to some device platforms: a user is also covered when
     every slice has a policy that covers the user. In a slice with Doubt (Get-CAInvPolicySlice) a user without a policy
     is Unknown instead of uncovered.
-    -IgnoreRoleId are roles that include and exclude nobody in these policies. Learn: Conditional Access policies are not
-    enforced for administrative-unit scoped or custom roles. -UnreadRoleId are roles of which it is not known whether they
-    are custom (Get-CAInvPolicyRole): a user for whom one decides is Unknown.
+    A custom role in a policy includes and excludes nobody (Get-CAInvPolicyRoleHolder). When it is not known whether a role
+    is custom, a user for whom it decides is Unknown.
     .OUTPUTS
     Verdict (Passed, Failed or Skipped), Total, Covered, Rows (uncovered, unknown, allowed users and deleted groups),
     Evidence, Summary (for Failed and Skipped), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
@@ -357,16 +318,14 @@ function Get-CAInvUserCoverage {
         [string[]] $Allow = @(),
         [hashtable] $Roles = @{},
         [switch] $GuestTypeColumn,
-        [AllowEmptyCollection()] [AllowNull()] [object[]] $Slices,
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $UnreadRoleId = @()
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Slices
     )
     Write-CAInvTrace 'helper Get-CAInvUserCoverage'
     $Policies = @($Policies | Where-Object { $_ })
     $Users = @($Users | Where-Object { $_ })
     $Narrowed = @($Narrowed | Where-Object { $_ })
     $groups = @{}
-    $roleSets = New-CAInvRoleSet -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId
+    $roleSets = @{}
     $scopes = @(foreach ($policy in $Policies) { ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roleSets })
     # One scope per policy, also when it is in more than one slice.
     $sliceScopes = [System.Collections.Generic.Dictionary[string, object]]::new()
@@ -467,6 +426,14 @@ function Get-CAInvUserCoverage {
         }
     }
 
+    # A policy that an uncovered user would fall under when Conditional Access did support custom roles.
+    $customUsed = @(if ($uncoveredItems.Count -gt 0) {
+            foreach ($scope in @(@($scopes) + @($sliceScopes.Values) | Sort-Object Name -Unique)) {
+                $ignored = @($scope.IncludeRoles | ForEach-Object { $roleSets[$_] } | Where-Object { $_ -and $_['Ignored'] -and $_['Ignored'].Count -gt 0 })
+                if (@($uncoveredItems | Where-Object { $id = $_.Id; @($ignored | Where-Object { $_['Ignored'].Contains($id) }).Count -gt 0 }).Count -gt 0) { $scope.Name }
+            }
+        })
+
     $gone = @($groups.Keys | Where-Object { $groups[$_].Gone } | Sort-Object)
     $order = @{ Uncovered = 0; Unknown = 1; Emergency = 2; Sync = 3 }
     $sorted = @($open | Sort-Object @{ Expression = { $order[$_.Status] } }, @{ Expression = { Format-CAInvUserName $_.User } })
@@ -556,6 +523,9 @@ function Get-CAInvUserCoverage {
         if ($byNarrowed.Count -gt 0) {
             $parts.Add("$(Format-CAInvCount $narrowedUsed.Count 'policy' 'policies') would cover $(if ($byNarrowed.Count -eq $uncovered.Count) { $(if ($uncovered.Count -eq 1) { 'this user' } else { 'them' }) } else { "$($byNarrowed.Count) of them" }), but only for part of the sign-ins: $(@($narrowedUsed | ForEach-Object { "'$_'" }) -join ', ').")
         }
+    }
+    if ($customUsed.Count -gt 0) {
+        $parts.Add("$(@($customUsed | ForEach-Object { "'$_'" }) -join ', ') $(if ($customUsed.Count -eq 1) { 'includes' } else { 'include' }) a custom role that an uncovered user holds. Conditional Access does not support custom roles, so include the user or a group instead.")
     }
     if ($unknownItems.Count -gt 0) {
         $reasons = @($unknownItems | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique | ForEach-Object {

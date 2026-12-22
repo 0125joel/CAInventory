@@ -114,8 +114,7 @@ function Test-MpCAInvEvidence09 {
                         -not (Test-CAInvPolicyFiltersAppsOut $_)
                     })
                 try {
-                    $named = Get-CAInvPolicyRole -Policies @(@($part.Counted) + @($part.Narrowed))
-                    $part.Coverage = Get-CAInvUserCoverage -Policies $everywhere -Users $users -Slices $part.Slices -Narrowed $part.Narrowed -Allow $part.Allow -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
+                    $part.Coverage = Get-CAInvUserCoverage -Policies $everywhere -Users $users -Slices $part.Slices -Narrowed $part.Narrowed -Allow $part.Allow
                 }
                 catch {
                     # The other parts are still measured: they can prove a gap.
@@ -132,8 +131,7 @@ function Test-MpCAInvEvidence09 {
             foreach ($pair in @(@{ Blocks = $fullBlocks; Remediation = $userPart.Counted; Part = $false }, @{ Blocks = $partBlocks; Remediation = $broad; Part = $true })) {
                 if ($pair.Blocks.Count -eq 0 -or $pair.Remediation.Count -eq 0) { continue }
                 try {
-                    $named = Get-CAInvPolicyRole -Policies @($pair.Blocks + $pair.Remediation)
-                    $found = Get-CAInvUserOverlap -First $pair.Blocks -Second $pair.Remediation -Users $users -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
+                    $found = Get-CAInvUserOverlap -First $pair.Blocks -Second $pair.Remediation -Users $users
                     $overriding += @($found.FirstPolicies)
                     $overlapUnread = [Math]::Max($overlapUnread, $found.Unread)
                     $count = $found.Users.Count

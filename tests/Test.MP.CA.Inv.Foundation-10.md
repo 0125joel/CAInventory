@@ -7,7 +7,9 @@ Microsoft creates Conditional Access policies in the tenant itself, in report-on
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}/transitiveMembers`, `users/{id}` (Read-CAInvGraph). Settings `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn`, `CAInventory.TenantId`.
 
-**Not proven:** A policy of your own whose name starts with Microsoft-managed: is counted too; Graph has no property that proves who created a policy. A match counts as including an emergency account through all users, the account itself, a group it is a transitive member of, or any directory role; role membership is not resolved, so a role include counts on the safe side. A match without a user include (agent identities, agent users, guests only, workload identities) is not checked for exclusions.
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+
+**Not proven:** A policy of your own whose name starts with Microsoft-managed: is counted too; Graph has no property that proves who created a policy. A match counts as including an emergency account through all users, the account itself, a group it is a transitive member of, or any built-in directory role; role membership is not resolved, so a role include counts on the safe side. A match without a user include (agent identities, agent users, guests only, workload identities) is not checked for exclusions.
 
 <!--- Results --->
 %TestResult%

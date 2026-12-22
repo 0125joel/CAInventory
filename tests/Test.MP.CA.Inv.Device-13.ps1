@@ -22,9 +22,8 @@ function Test-MpCAInvDevice13 {
         $externalTypes = 'b2bCollaborationGuest', 'b2bCollaborationMember'
         $external = @($administrators.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -in $externalTypes })
         $users = @($administrators.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -notin $externalTypes })
-        $named = Get-CAInvPolicyRole -Policies @($sorted.Candidates | Where-Object { -not $_.Reason } | ForEach-Object Policy)
         if ($users.Count -eq 0 -and $administrators.Unread.Count -gt 0 -and $openSlices.Count -gt 0) { throw "$($administrators.Unread -join ', ') could not be read." }
-        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users -Roles $administrators.Roles -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
+        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users -Roles $administrators.Roles
         $coverage = $result.Coverage
 
         $externalText = if ($external.Count -gt 0) { " $(Format-CAInvCount $external.Count 'external user') with such a role $(if ($external.Count -eq 1) { 'is' } else { 'are' }) not judged here (see MP.CA.Inv.Identity-25 and MP.CA.Inv.Identity-20)." } else { '' }
@@ -35,7 +34,7 @@ function Test-MpCAInvDevice13 {
         $otherText = ''
         $others = @($administrators.Other.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -notin $externalTypes })
         if ($others.Count -gt 0) {
-            $other = (Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $others -Roles $administrators.Other.Roles -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread).Coverage
+            $other = (Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $others -Roles $administrators.Other.Roles).Coverage
             $otherRows = @($other.Rows | Where-Object Result -eq 'Not covered')
             foreach ($row in $otherRows) { $row.Result = 'Not judged' }
             $count = @($other.Uncovered).Count

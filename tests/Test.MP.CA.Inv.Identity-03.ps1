@@ -27,7 +27,7 @@ function Test-MpCAInvIdentity03 {
             [pscustomobject]@{
                 Id = $policy.id
                 ExcludedIds = $excluded.Ids
-                Unread = $excluded.Unread
+                Excluded = $excluded
             }
         })
         $missingRegistration = [System.Collections.Generic.HashSet[string]]::new()
@@ -40,7 +40,8 @@ function Test-MpCAInvIdentity03 {
             $proven = $false
             foreach ($scope in $policyScopes) {
                 if ($scope.ExcludedIds.Contains($userId)) { continue }
-                if ($scope.Unread) { if (-not $userUnread) { $userUnread = $scope.Unread }; continue }
+                $doubt = Get-CAInvExclusionDoubt -Excluded $scope.Excluded -UserId $userId
+                if ($doubt) { if (-not $userUnread) { $userUnread = $doubt }; continue }
                 if (-not $detail -or $null -eq $detail.isMfaCapable) { [void]$missingRegistration.Add($userId); continue }
                 if (-not $detail.isMfaCapable) { $proven = $true; break }
             }

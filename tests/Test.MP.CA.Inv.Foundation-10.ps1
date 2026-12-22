@@ -44,7 +44,8 @@ function Test-MpCAInvFoundation10 {
                     $scope[$account.id].Add($policy)
                     $excludedIds = $excludedBy[[string]$policy.id]
                     if ($excludedIds.Ids.Contains([string]$account.id)) { continue }
-                    if ($excludedIds.Unread) { throw $excludedIds.Unread }
+                    $doubt = Get-CAInvExclusionDoubt -Excluded $excludedIds -UserId ([string]$account.id)
+                    if ($doubt) { throw $doubt }
                     [pscustomobject]@{
                         User=$account.userPrincipalName; Policy=$policy.displayName
                         State=$policy.state

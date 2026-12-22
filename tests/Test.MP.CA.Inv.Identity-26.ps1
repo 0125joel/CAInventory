@@ -59,9 +59,8 @@ function Test-MpCAInvIdentity26 {
 
         # Policies on custom roles are not enforced (Microsoft Learn).
         $narrowed = @($other | Where-Object { $_.Reason -like 'No, narrowed by *' } | ForEach-Object Policy)
-        $named = Get-CAInvPolicyRole -Policies @(@($countable | ForEach-Object Policy) + @($other | ForEach-Object Policy))
         $groups = @{}
-        $roles = New-CAInvRoleSet -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
+        $roles = @{}
         function Test-ReachesGuest($Policy, [string[]] $State) {
             $scope = ConvertTo-CAInvUserScope -Policy $Policy -Groups $groups -Roles $roles
             foreach ($guest in $guests) {
@@ -83,7 +82,7 @@ function Test-MpCAInvIdentity26 {
                 else { "Not every guest has to sign in again within 24 hours. No counted policy covers: $($missing -join '; ')." }
             return Complete-CAInvTest -Passed $false -Summary "$lead$reachText$acceptedText" -Table @($reaching | ForEach-Object { Get-LimitRow $_.Policy $_.Reason }) -Expected $expected -AffectedObjects @($reaching | ForEach-Object Policy) -AffectedObjectType ConditionalAccess
         }
-        $coverage = Get-CAInvUserCoverage -Policies $plain -Users $guests -Slices $slices -Narrowed $narrowed -GuestTypeColumn -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
+        $coverage = Get-CAInvUserCoverage -Policies $plain -Users $guests -Slices $slices -Narrowed $narrowed -GuestTypeColumn
         if ($coverage.Verdict -ne 'Passed') {
             $coverage.Summary = "$($coverage.Summary)$acceptedText"
             return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every guest has to sign in again within 24 hours.' -Expected $expected -AffectedObjects $proof

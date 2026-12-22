@@ -12,6 +12,8 @@ A user whose guest type the policy excludes (internal guest, B2B collaboration g
 
 **Needs:** Graph `subscribedSkus`, `identity/conditionalAccess/policies`, `users` (with `accountEnabled`), `groups/{id}/transitiveMembers`, active role assignments for targeted roles (`roleManagement/directory/roleAssignmentScheduleInstances`, or `roleManagement/directory/roleAssignments` in a tenant without Entra ID P2 or Governance), and the iOS and Android `managedAppProtections` with assignments; `CAInventory.TenantId` (optional).
 
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+
 **Not proven:** nested group interpretation and collection completeness remain limitations. Whether an approved client app gives the same protection as app protection is not checked. Whether a disabled account is enabled again later is not judged. B2B direct connect users and service providers have no user object, so they are not counted. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them.
 
 <!--- Results --->

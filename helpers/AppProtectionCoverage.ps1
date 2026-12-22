@@ -158,9 +158,15 @@ function Test-CAInvAppProtectionAudience {
     }
     $missingGroups = [System.Collections.Generic.List[string]]::new()
     $knownUsers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    # Conditional Access sees the users that actively hold the role.
-    $roleUsersIn = @($rolesIn | Where-Object { $_ } | ForEach-Object { Get-CAInvRoleHolderIds -RoleId $_ })
-    $roleUsersOut = @($rolesOut | Where-Object { $_ } | ForEach-Object { Get-CAInvRoleHolderIds -RoleId $_ })
+    # Conditional Access sees the users that actively hold a built-in role.
+    function Get-RoleUser($RoleId) {
+        $holders = Get-CAInvPolicyRoleHolder -RoleId $RoleId
+        if ($holders.Error) { throw $holders.Error }
+        if ($holders.Doubt) { throw "The definition of role $RoleId could not be read, so it is not known whether the policy applies to its holders." }
+        $holders.Set
+    }
+    $roleUsersIn = @($rolesIn | Where-Object { $_ } | ForEach-Object { Get-RoleUser $_ })
+    $roleUsersOut = @($rolesOut | Where-Object { $_ } | ForEach-Object { Get-RoleUser $_ })
     $userSet = @{
         TenantUsers = $TenantUsers; IncludeUsers = @($users | Where-Object { $_ }); IncludeGroups = $groups
         ExcludeUsers = @(Get-CAInvProperty $Policy 'conditions.users.excludeUsers' @()); ExcludeRoleUsers = @($roleUsersOut | Where-Object { $_ })

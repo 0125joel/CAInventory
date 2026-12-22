@@ -192,6 +192,7 @@ function Read-CAInvIdentityRole {
                     roleDefinitionId = $instance.roleDefinitionId
                     assignmentType = $(if ($source.Type) { $source.Type } else { $instance.assignmentType })
                     endDateTime = $instance.endDateTime
+                    directoryScopeId = Get-CAInvProperty -InputObject $instance -Path 'directoryScopeId' -Default '/'
                 })
             }
         }
@@ -229,6 +230,8 @@ function Read-CAInvIdentityRole {
             assignmentType = $instance.assignmentType
             endDateTime = $instance.endDateTime
         }
+        # Only an assignment on a smaller scope, such as an administrative unit, gets this field.
+        if ($instance.directoryScopeId -ne '/') { $row['directoryScopeId'] = [string]$instance.directoryScopeId }
         # Only a role that the list leaves out gets these fields: whether it is privileged, or why it could not be read.
         # MP.CA.Inv.Identity-25 reads the label of the listed roles itself.
         foreach ($name in 'isPrivileged', 'roleError') {

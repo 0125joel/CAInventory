@@ -77,35 +77,78 @@ function Get-CAInvRoleCatalog {
     $store['__catalog']
 }
 
-function Get-CAInvPolicyRole {
+function Get-CAInvPolicyRoleKind {
     <#
     .SYNOPSIS
-    Which roles that -Policies include or exclude are custom, and of which that is not known.
+    Whether Conditional Access applies a policy to a directory role: BuiltIn, Custom or Unknown.
     .DESCRIPTION
-    Learn: Conditional Access policies are not enforced for custom roles, so Custom is for -IgnoreRoleId of
-    Get-CAInvUserCoverage. The definitions (Get-CAInvRoleCatalog) are read only when a policy names a role. When they, or
-    the definition of a named role, cannot be read, that role is Unread, for -UnreadRoleId: only the users it decides for
-    become unknown. The roles of config/admin-roles.json and Directory Synchronization Accounts are known to be built in.
-    .OUTPUTS
-    Custom and Unread (role ids).
+    Learn (concept-conditional-access-users-groups): only built-in directory roles are supported. A policy that includes or
+    excludes a custom role reaches nobody through it. The roles of config/admin-roles.json and Directory Synchronization
+    Accounts are known to be built in; for any other role the definitions are read (Get-CAInvRoleCatalog). Unknown means
+    that they, or the definition of this role, could not be read. A role the catalog does not know and nobody holds is BuiltIn:
+    it reaches nobody either way.
     #>
     [CmdletBinding()]
-    param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
-    Write-CAInvTrace 'helper Get-CAInvPolicyRole'
-    $named = @(foreach ($policy in @($Policies | Where-Object { $_ })) {
-            foreach ($path in 'conditions.users.includeRoles', 'conditions.users.excludeRoles') { Get-CAInvProperty -InputObject $policy -Path $path -Default @() }
-        }) | Where-Object { $_ } | Sort-Object -Unique
-    if (@($named).Count -eq 0) { return [pscustomobject]@{ Custom = @(); Unread = @() } }
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $RoleId)
+    $builtIn = @((Read-CAInvConfig -Name 'admin-roles').phishingResistantRoleTemplateIds.ids.PSObject.Properties.Value) + 'd29b2b05-8046-44ba-8758-1e26182fcf32'
+    if ($RoleId -in $builtIn) { return 'BuiltIn' }
     $catalog = try { Get-CAInvRoleCatalog }
         catch {
             if (-not (Test-CAInvReadError $_)) { throw }
             [pscustomobject]@{ Roles = @{}; Error = [string]$_.Exception.Message; Unlisted = @() }
         }
-    $builtIn = @((Read-CAInvConfig -Name 'admin-roles').phishingResistantRoleTemplateIds.ids.PSObject.Properties.Value) + 'd29b2b05-8046-44ba-8758-1e26182fcf32'
-    [pscustomobject]@{
-        Custom = @($named | Where-Object { $catalog.Roles.ContainsKey([string]$_) -and -not $catalog.Roles[[string]$_].IsBuiltIn })
-        Unread = @($named | Where-Object { $_ -notin $builtIn -and -not $catalog.Roles.ContainsKey([string]$_) -and ($catalog.Error -or $_ -in $catalog.Unlisted) })
+    if ($catalog.Roles.ContainsKey($RoleId)) { return $(if ($catalog.Roles[$RoleId].IsBuiltIn) { 'BuiltIn' } else { 'Custom' }) }
+    if ($catalog.Error -or $RoleId -in $catalog.Unlisted) { 'Unknown' } else { 'BuiltIn' }
+}
+
+function Get-CAInvPolicyRoleHolder {
+    <#
+    .SYNOPSIS
+    The users that a role in a Conditional Access policy reaches.
+    .DESCRIPTION
+    The active holders on the whole tenant (Get-CAInvRoleHolderIds), and nobody for a custom role (Get-CAInvPolicyRoleKind).
+    Every check that turns a role of a policy into users goes through here.
+    .OUTPUTS
+    A hashtable with Set (user ids, $null when the holders could not be read), Error (text or ''), Doubt ($true when it is
+    not known whether the role is custom: the policy may or may not reach the users in Set, and nobody else) and Ignored
+    (the holders of a custom role, whom the policy does not reach through it; empty when they could not be read).
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param([Parameter(Mandatory)] [string] $RoleId)
+    $holders = $null
+    $failure = ''
+    $none = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    try { $holders = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-CAInvRoleHolderIds -RoleId $RoleId), [System.StringComparer]::OrdinalIgnoreCase) }
+    catch {
+        if (-not (Test-CAInvReadError $_)) { throw }
+        $failure = [string]$_.Exception.Message
     }
+    # A role that nobody holds reaches nobody, whatever its kind.
+    $kind = if (-not $failure -and $holders.Count -eq 0) { 'BuiltIn' } else { Get-CAInvPolicyRoleKind -RoleId $RoleId }
+    if ($kind -eq 'Custom') { return @{ Set = $none; Error = ''; Doubt = $false; Ignored = $(if ($failure) { , $none } else { , $holders }) } }
+    @{ Set = $holders; Error = $failure; Doubt = $kind -eq 'Unknown'; Ignored = $none }
+}
+
+function Get-CAInvCustomRoleOnly {
+    <#
+    .SYNOPSIS
+    Whether a policy targets nobody because it includes only custom roles: Yes, No or Unknown.
+    .DESCRIPTION
+    Learn: custom roles are not supported in a Conditional Access policy (Get-CAInvPolicyRoleKind). Unknown means that a
+    role definition that decides this could not be read.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object] $Policy)
+    $users = Get-CAInvProperty -InputObject $Policy -Path 'conditions.users' -Default $null
+    $roles = @(Get-CAInvProperty -InputObject $users -Path 'includeRoles' -Default @() | Where-Object { $_ })
+    $others = @(@(Get-CAInvProperty -InputObject $users -Path 'includeUsers' -Default @()) + @(Get-CAInvProperty -InputObject $users -Path 'includeGroups' -Default @()) +
+        @(Get-CAInvProperty -InputObject $users -Path 'includeGuestsOrExternalUsers' -Default @()) | Where-Object { $_ -and $_ -ne 'None' })
+    if ($roles.Count -eq 0 -or $others.Count -gt 0) { return 'No' }
+    $kinds = @($roles | ForEach-Object { Get-CAInvPolicyRoleKind -RoleId ([string]$_) })
+    if ($kinds -contains 'BuiltIn') { 'No' } elseif ($kinds -contains 'Unknown') { 'Unknown' } else { 'Yes' }
 }
 
 function Get-CAInvScopedRoleHolder {

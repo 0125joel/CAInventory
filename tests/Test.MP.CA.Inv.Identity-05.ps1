@@ -16,15 +16,22 @@ function Test-MpCAInvIdentity05 {
         foreach ($policy in @($policies | Where-Object { $_.state -eq 'enabled' })) { $excludedBy[[string]$policy.id] = Get-CAInvPolicyExcludedId -Policy $policy }
         $unread = [System.Collections.Generic.List[string]]::new()
         $evidence = @(foreach ($holder in $holders) {
-            $heldRoles = @($roles | Where-Object { $_.principalId -eq $holder.principalId } | ForEach-Object { $_.roleTemplate })
+            # Conditional Access sees only roles on the whole tenant.
+            $heldRoles = @($roles | Where-Object { $_.principalId -eq $holder.principalId -and [string](Get-CAInvProperty $_ 'directoryScopeId' '/') -eq '/' } | ForEach-Object { $_.roleTemplate })
             foreach ($policy in $policies) {
                 if ($policy.state -ne 'enabled') { continue }
                 try {
                     # A policy that does not include the account cannot block it, whatever it excludes.
                     $includeUsers = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeUsers' -Default @())
-                    $included = $includeUsers -contains 'All' -or $includeUsers -contains $holder.principalId -or
-                        @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeRoles' -Default @()) | Where-Object { $_ -in $heldRoles }).Count -gt 0
+                    $included = $includeUsers -contains 'All' -or $includeUsers -contains $holder.principalId
                     $groupUnread = ''
+                    foreach ($roleId in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeRoles' -Default @() | Where-Object { $_ -and $_ -in $heldRoles })) {
+                        if ($included) { break }
+                        # A custom role in a policy includes nobody (Microsoft Learn).
+                        $kind = Get-CAInvPolicyRoleKind -RoleId ([string]$roleId)
+                        if ($kind -eq 'BuiltIn') { $included = $true }
+                        elseif ($kind -eq 'Unknown' -and -not $groupUnread) { $groupUnread = "The definition of role $roleId could not be read, so it is not known whether the policy applies to its holders." }
+                    }
                     foreach ($groupId in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @() | Where-Object { $_ })) {
                         if ($included) { break }
                         try { if ((Get-CAInvGroupMemberSet -GroupId ([string]$groupId)).Ids.Contains([string]$holder.principalId)) { $included = $true } }
@@ -43,7 +50,8 @@ function Test-MpCAInvIdentity05 {
                     if ($syncTemplate -in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @())) { continue }
                     $excludedIds = $excludedBy[[string]$policy.id]
                     if ($excludedIds.Ids.Contains([string]$holder.principalId)) { continue }
-                    if ($excludedIds.Unread) { throw $excludedIds.Unread }
+                    $doubt = Get-CAInvExclusionDoubt -Excluded $excludedIds -UserId ([string]$holder.principalId)
+                    if ($doubt) { throw $doubt }
                     [pscustomobject]@{
                         Principal=$holder.principalId; Name=$holder.principalName; Policy=$policy.displayName
                     }

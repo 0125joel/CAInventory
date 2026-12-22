@@ -8,7 +8,8 @@ function Test-CAInvPolicyIncludesUser {
     'AllAgentIdUsers', guests or external users only, or no user include at all (a policy for workload or agent
     identities). That way a policy aimed at agents is left out even when Graph returns no agent fields.
     Role membership is not resolved: any included role counts as including the user, the safe side for an
-    emergency account that holds Global Administrator.
+    emergency account that holds Global Administrator. Only a custom role does not count: Conditional Access does not
+    support it (Get-CAInvPolicyRoleKind).
     -Membership maps group ids to transitive member ids (Read-CAInvIdentityMembership). A group that is not in it is
     read with Get-CAInvGroupMemberSet. A group that cannot be read does not stop the others: a match in another group
     wins, and without a match the first read error is thrown as text.
@@ -22,8 +23,12 @@ function Test-CAInvPolicyIncludesUser {
     )
     $includeUsers = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeUsers' -Default @() | Where-Object { $_ })
     if ($includeUsers -contains 'All' -or $includeUsers -contains $UserId) { return $true }
-    if (@(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeRoles' -Default @() | Where-Object { $_ }).Count -gt 0) { return $true }
     $unread = ''
+    foreach ($roleId in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeRoles' -Default @() | Where-Object { $_ })) {
+        $kind = Get-CAInvPolicyRoleKind -RoleId ([string]$roleId)
+        if ($kind -eq 'BuiltIn') { return $true }
+        if ($kind -eq 'Unknown' -and -not $unread) { $unread = "The definition of role $roleId could not be read, so it is not known whether the policy applies to its holders." }
+    }
     foreach ($groupId in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeGroups' -Default @() | Where-Object { $_ })) {
         if ($Membership.ContainsKey($groupId)) {
             if ($UserId -in @($Membership[$groupId])) { return $true }
@@ -47,12 +52,14 @@ function Get-CAInvPolicyExcludedId {
     .DESCRIPTION
     Returns Ids (a case-insensitive set) and Unread (the first read error as text, or ''). Each group and role is read
     in its own try, so one that cannot be read does not hide the others; the ids it would have added are missing, which
-    is what Unread tells. Guest types (excludeGuestsOrExternalUsers) are not resolved.
+    is what Unread tells. Doubt (user id -> text) holds the holders of a role of which it is not known whether it is custom:
+    a custom role excludes nobody. Ask Get-CAInvExclusionDoubt per user. Guest types (excludeGuestsOrExternalUsers) are not resolved.
     #>
     [CmdletBinding()]
     param([AllowNull()] [object] $Policy)
     $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $unread = ''
+    $doubt = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($id in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeUsers' -Default @() | Where-Object { $_ })) { [void]$ids.Add([string]$id) }
     foreach ($groupId in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { $_ })) {
         try { foreach ($member in @((Get-CAInvGroupMemberSet -GroupId ([string]$groupId)).Ids)) { [void]$ids.Add([string]$member) } }
@@ -62,13 +69,27 @@ function Get-CAInvPolicyExcludedId {
         }
     }
     foreach ($roleId in @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ })) {
-        try { foreach ($holder in @(Get-CAInvRoleHolderIds -RoleId ([string]$roleId))) { [void]$ids.Add([string]$holder) } }
-        catch {
-            if (-not (Test-CAInvReadError $_)) { throw }
-            if (-not $unread) { $unread = [string]$_.Exception.Message }
+        $holders = Get-CAInvPolicyRoleHolder -RoleId ([string]$roleId)
+        if ($holders.Error) { if (-not $unread) { $unread = $holders.Error }; continue }
+        foreach ($holder in $holders.Set) {
+            if ($holders.Doubt) { $doubt[[string]$holder] = "The definition of role $roleId could not be read, so it is not known whether the policy excludes its holders." }
+            else { [void]$ids.Add([string]$holder) }
         }
     }
-    [pscustomobject]@{ Ids = $ids; Unread = $unread }
+    [pscustomobject]@{ Ids = $ids; Unread = $unread; Doubt = $doubt }
+}
+
+function Get-CAInvExclusionDoubt {
+    <#
+    .SYNOPSIS
+    Why it is not known whether a policy excludes a user that is not in Ids of Get-CAInvPolicyExcludedId, or ''.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object] $Excluded, [Parameter(Mandatory)] [string] $UserId)
+    if ($Excluded.Ids.Contains($UserId)) { return '' }
+    if ($Excluded.Unread) { return [string]$Excluded.Unread }
+    [string]$Excluded.Doubt[$UserId]
 }
 
 function Read-CAInvRoleInstance {

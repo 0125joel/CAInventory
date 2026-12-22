@@ -7,6 +7,8 @@ Aggregates the exclusions in the CA policies: user, group, role and application 
 
 **Needs:** Graph (`identity/conditionalAccess/policies`, `groups/{id}/transitiveMembers`, role assignments, `identityGovernance/accessReviews/definitions` with `AccessReview.Read.All`); optionally `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, `CAInventory.AcceptedFindings` and `CAInventory.TenantId`.
 
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+
 **Not proven:** exception owner, reason and approval are not read; an accepted object only records that you reviewed it. MP.CA.Inv.Foundation-12 judges the excluded applications, and MP.CA.Inv.Emergency-03 whether the emergency accounts are excluded.
 
 <!--- Results --->

@@ -5,6 +5,7 @@ function Test-MpCAInvFoundation07 {
     param()
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        $doubt = [System.Collections.Generic.List[string]]::new()
         $exposed = @(foreach ($policy in $policies) {
             if ($policy.state -ne 'enabled') { continue }
             $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
@@ -19,14 +20,19 @@ function Test-MpCAInvFoundation07 {
             }
             $include = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeUsers' -Default @())
             $exclusions = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @()) +
-                @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @()) +
-                @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @())
-            if ($include -contains 'All' -and $exclusions.Count -eq 0) { $policy }
+                @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())
+            if ($include -notcontains 'All' -or $exclusions.Count -gt 0) { continue }
+            # An excluded custom role excludes nobody (Microsoft Learn).
+            $kinds = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ } | ForEach-Object { Get-CAInvPolicyRoleKind -RoleId ([string]$_) })
+            if ($kinds -contains 'BuiltIn') { continue }
+            if ($kinds -contains 'Unknown') { $doubt.Add([string]$policy.displayName); continue }
+            $policy
         })
         if ($exposed.Count -gt 0) {
             $rows = @($exposed | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $exposed.Count 'enabled policy' 'enabled policies') $(if ($exposed.Count -eq 1) { 'includes' } else { 'include' }) all users without any exclusion, so every account, including any emergency account, is in scope." -Table $rows -Expected 'Every enabled policy that includes all users excludes at least your emergency accounts, directly or through a group.' -AffectedObjects $exposed -AffectedObjectType ConditionalAccess -Evidence $exposed
         }
+        if ($doubt.Count -gt 0) { throw "The role definitions could not be read, so it is not known whether the excluded roles of these policies are custom roles, which exclude nobody: $($doubt -join ', ')." }
         Complete-CAInvTest -Passed $true -Summary 'No enabled policy that restricts sign-in includes all users without exclusions.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Exclusion data unavailable: $($_.Exception.Message)" }

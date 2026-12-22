@@ -23,6 +23,8 @@ Nine new checks: on sessions, devices and authentication flows, on managed devic
 
 ### Changed
 
+- **Custom roles in a policy:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy no longer includes or excludes anyone. **Expect different results** when you have such a policy. This goes for every check that measures which users a policy reaches: the coverage checks in Foundation, Identity, Auth, Condition and Device, and `Condition-04`, `Device-11`, `Emergency-03`, `Foundation-07`, `Foundation-10`, `Foundation-12`, `Govern-01`, `Identity-03`, `Identity-04` and `Identity-05`. The coverage checks name a policy that an uncovered user would fall under through a custom role. A role definition that decides the result and cannot be read gives Skipped.
+- `Identity-05` no longer counts a role that the sync account holds only on an administrative unit as a reason that a policy includes it.
 - `Condition-07` no longer says that an open authentication transfer is fine. `Condition-13` checks it.
 - The note about policies that exclude applications, in the summary of the coverage checks, now also counts an application filter in exclude mode. No verdict changes by it.
 - `Identity-08` says that a public group in a restricted management administrative unit fails because it is public. The verdict is the same.

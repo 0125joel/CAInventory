@@ -24,7 +24,7 @@ function Test-MpCAInvIdentity04 {
         }
         $policyScopes = @(foreach ($policy in $policies) {
             $excluded = Get-CAInvPolicyExcludedId -Policy $policy
-            [pscustomobject]@{ ExcludedIds = $excluded.Ids; Unread = $excluded.Unread }
+            [pscustomobject]@{ ExcludedIds = $excluded.Ids; Excluded = $excluded }
         })
         $unread = [System.Collections.Generic.List[string]]::new()
         $candidates = @(foreach ($user in $users) {
@@ -34,7 +34,8 @@ function Test-MpCAInvIdentity04 {
             $proven = $false
             foreach ($scope in $policyScopes) {
                 if ($scope.ExcludedIds.Contains($userId)) { continue }
-                if ($scope.Unread) { if (-not $userUnread) { $userUnread = $scope.Unread }; continue }
+                $doubt = Get-CAInvExclusionDoubt -Excluded $scope.Excluded -UserId $userId
+                if ($doubt) { if (-not $userUnread) { $userUnread = $doubt }; continue }
                 $proven = $true
                 break
             }

@@ -24,6 +24,8 @@ function Test-MpCAInvCondition04 {
         function Get-CoveredApp($Policy) {
             # Which users a policy targets is not judged (Microsoft advises a pilot group), only that it targets somebody.
             $includeUsers = @(Get-CAInvProperty $Policy 'conditions.users.includeUsers' @() | Where-Object { $_ })
+            # A policy with only custom roles targets nobody (Microsoft Learn).
+            if ((Get-CAInvCustomRoleOnly -Policy $Policy) -eq 'Yes') { return @() }
             $others = @(Get-CAInvProperty $Policy 'conditions.users.includeGroups' @()) + @(Get-CAInvProperty $Policy 'conditions.users.includeRoles' @()) + @(Get-CAInvProperty $Policy 'conditions.users.includeGuestsOrExternalUsers' @())
             if ($includeUsers.Count -gt 0 -and @($includeUsers | Where-Object { $_ -ne 'None' }).Count -eq 0 -and @($others | Where-Object { $_ }).Count -eq 0) { return @() }
             @($apps | Where-Object { Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $_.Id })
@@ -44,6 +46,10 @@ function Test-MpCAInvCondition04 {
             if ($missing.Count -gt 0) {
                 return Complete-CAInvTest -Passed $false -Summary "Token protection is on, but not for $(Join-Name $missing), so a stolen sign-in token for those apps can be replayed from another device." -Table $rows -Expected $expected -AffectedObjects $enabled -AffectedObjectType ConditionalAccess -Evidence $enabled
             }
+            # Passed may not rest on a policy of which it is not known whether it targets anybody.
+            $sure = @($counting | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -ne 'Unknown' })
+            $unsure = @($apps | Where-Object { $app = $_; @($sure | Where-Object { $covered[[string]$_.id].Id -contains $app.Id }).Count -eq 0 })
+            if ($unsure.Count -gt 0) { throw 'The definition of a role that a policy with token protection targets could not be read, so it is not known whether the policy applies to anybody.' }
             return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $counting.Count 'policy' 'policies') $(if ($counting.Count -eq 1) { 'uses' } else { 'use' }) token protection for Exchange Online, SharePoint Online and Teams, so stolen sign-in tokens cannot be replayed from another device." -Table $rows -AffectedObjects $counting -AffectedObjectType ConditionalAccess -Evidence $counting
         }
         $summary = 'No policy that is on uses token protection, so a stolen sign-in token can be replayed from another device.'

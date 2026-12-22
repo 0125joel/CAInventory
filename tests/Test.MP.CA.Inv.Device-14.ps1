@@ -19,8 +19,7 @@ function Test-MpCAInvDevice14 {
         }
 
         $users = @(Get-CAInvCoverageUser | Where-Object { (Get-CAInvUserGuestType -User $_) -notin 'b2bCollaborationGuest', 'b2bCollaborationMember' })
-        $named = Get-CAInvPolicyRole -Policies @($sorted.Candidates | Where-Object { -not $_.Reason } | ForEach-Object Policy)
-        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users -IgnoreRoleId $named.Custom -UnreadRoleId $named.Unread
+        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users
         $coverage = $result.Coverage
 
         # Extra fact, after the verdict is known; it never changes it.

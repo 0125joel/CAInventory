@@ -10,6 +10,8 @@ Checks whether downloads in the browser are restricted on unmanaged devices, for
 
 **Needs:** Graph `identity/conditionalAccess/policies` (permission `Policy.Read.All`). `users` with id, userPrincipalName, displayName, userType, accountEnabled, externalUserState and creationType (permission `User.Read.All`), the members of the groups and the holders of the roles that a counted policy includes or excludes (permissions `Group.Read.All` and `RoleManagement.Read.Directory`), and the emergency accounts in `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` when a user is not covered. Settings `CAInventory.ManualConfirmations` and `CAInventory.TenantId` (optional). Optional: Log Analytics with the `CloudAppEvents` table, for one extra sentence about session controls that acted; it never changes the result.
 
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+
 **Not proven:** The settings in Defender for Cloud Apps, SharePoint and Exchange. Attachments in Exchange. Anyone links, which these policies do not reach. Desktop apps and sync. Which other apps hold sensitive files.
 
 <!--- Results --->

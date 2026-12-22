@@ -12,6 +12,16 @@ For each check the sources are read in this order:
 
 Maester's own tests (`MT.<id>`) are a further reference. They are compared with our check, but do not decide it.
 
+## Roles in a policy
+
+This rule holds for every check that reads which users a policy includes or excludes.
+
+- **Purpose:** a check counts a user as covered or excluded only when Conditional Access really applies the policy that way.
+- **Source:** Microsoft Learn, [Users, groups, agents, and workload identities](https://learn.microsoft.com/entra/identity/conditional-access/concept-conditional-access-users-groups): only built-in directory roles are supported. Custom roles and roles on an administrative unit or an object are not.
+- **Proof:** Graph `isBuiltIn` of the role definition, and the active role assignments on the whole tenant. Which built-in roles exist is not guessed from a name.
+- **Result:** a custom role includes and excludes nobody. A role assignment on a smaller scope does not bring its holder under the policy. When a definition that decides the result cannot be read, the check is Skipped; a gap that is proven without it stays Failed.
+- **Other checks:** all these checks share one rule, so they agree with each other. `Identity-11` is not affected: it compares a policy with the built-in roles by id.
+
 ## Basis
 
 | Basis | Meaning |

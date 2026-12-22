@@ -7,6 +7,8 @@ Checks whether every enabled user must complete MFA each time when enrolling a d
 
 **Needs:** Graph `subscribedSkus` and `identity/conditionalAccess/policies` (Read-CAInvGraph). `users` (permission `User.Read.All`), `groups/{id}/transitiveMembers` (permission `Group.Read.All`) and the role assignments (permission `RoleManagement.Read.Directory`) for the groups and roles that the policies use. Settings `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn` and `CAInventory.TenantId`.
 
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+
 **Not proven:** The result is a point-in-time view. Whether the Microsoft Intune Enrollment service principal exists in the tenant is not checked. Enrollment restrictions and enrollment methods in Intune are not judged, and some enrollment types cannot show an MFA prompt on the enrolling device.
 
 <!--- Results --->

@@ -67,8 +67,6 @@ function Get-CAInvManagedDeviceCoverage {
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
         [hashtable] $Roles = @{},
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreRoleId = @(),
-        [AllowEmptyCollection()] [AllowNull()] [string[]] $UnreadRoleId = @(),
         [object] $Accepted
     )
     Write-CAInvTrace 'helper Get-CAInvManagedDeviceCoverage'
@@ -91,7 +89,7 @@ function Get-CAInvManagedDeviceCoverage {
         }
     }
     function Get-Coverage($Set) {
-        Get-CAInvUserCoverage -Policies $Set.Policies -Slices $Set.Slices -Narrowed $Set.Narrowed -Allow DeviceFilter -Users $Users -Roles $Roles -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId
+        Get-CAInvUserCoverage -Policies $Set.Policies -Slices $Set.Slices -Narrowed $Set.Narrowed -Allow DeviceFilter -Users $Users -Roles $Roles
     }
 
     $verdict = 'Failed'
@@ -138,7 +136,7 @@ function Get-CAInvManagedDeviceCoverage {
     $judgeNames = @(if ($verdict -eq 'Failed' -and $coverage -and $judge.Count -gt 0) {
             $judged = @($judge | ForEach-Object Policy | Where-Object { $_ -notin $leftOut })
             $reached = @($Users | Where-Object { $_ -and $coverage.FirstCover.ContainsKey([string]$_.id) -and -not $sure.ContainsKey([string]$_.id) })
-            $deciding = (Get-CAInvUserOverlap -First $judged -Second $judged -Users $reached -IgnoreRoleId $IgnoreRoleId -UnreadRoleId $UnreadRoleId).FirstPolicies
+            $deciding = (Get-CAInvUserOverlap -First $judged -Second $judged -Users $reached).FirstPolicies
             $judged | Where-Object { $_ -in $deciding } | ForEach-Object { "'$($_.displayName)'" }
         })
     [pscustomobject]@{
