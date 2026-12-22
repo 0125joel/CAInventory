@@ -19,8 +19,8 @@ This rule holds for every check that reads which users a policy includes or excl
 - **Purpose:** a check counts a user as covered or excluded only when Conditional Access really applies the policy that way.
 - **Source:** Microsoft Learn, [Users, groups, agents, and workload identities](https://learn.microsoft.com/entra/identity/conditional-access/concept-conditional-access-users-groups): only built-in directory roles are supported. Custom roles and roles on an administrative unit or an object are not.
 - **Proof:** Graph `isBuiltIn` of the role definition, and the active role assignments on the whole tenant. Which built-in roles exist is not guessed from a name.
-- **Result:** a custom role includes and excludes nobody. A role assignment on a smaller scope does not bring its holder under the policy. When a definition that decides the result cannot be read, the check is Skipped; a gap that is proven without it stays Failed.
-- **Other checks:** all these checks share one rule, so they agree with each other. `Identity-11` is not affected: it compares a policy with the built-in roles by id.
+- **Result:** a custom role, or a role that no longer exists, includes and excludes nobody. A role assignment on a smaller scope does not bring its holder under the policy. When a definition that decides the result cannot be read, the check is Skipped; a gap that is proven without it stays Failed.
+- **Other checks:** all these checks share one rule, so they agree with each other. `Identity-11` uses it to leave out a policy that applies to nobody; it does not check that a policy includes every eligible user.
 
 ## Basis
 

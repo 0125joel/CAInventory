@@ -7,7 +7,7 @@ Checks whether enabled CA policies enforce Token Protection (sessionControls.sec
 
 **Needs:** Graph `identity/conditionalAccess/policies` (always read from beta: the v1.0 list leaves out policies that use beta-only settings); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
-**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
 
 **Not proven:** which users the policies target is not judged: Microsoft advises to start with a pilot group, so user coverage is not judged. Whether the devices and clients support token protection is not checked, and neither are the platforms and client apps a policy limits itself to.
 

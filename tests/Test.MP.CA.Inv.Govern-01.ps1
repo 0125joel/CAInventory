@@ -79,9 +79,9 @@ function Test-MpCAInvGovern01 {
                 $judged[$id] = 'Open'
                 if ($accepted.Names.Contains($id) -or ($names[$id] -and $accepted.Names.Contains([string]$names[$id]))) { $judged[$id] = 'Accepted'; continue }
                 if ($kind -eq 'role') {
-                    # An excluded custom role excludes nobody (Microsoft Learn), as a deleted group does.
+                    # An excluded custom role (Microsoft Learn) or deleted role excludes nobody, as a deleted group does.
                     $roleKind = Get-CAInvPolicyRoleKind -RoleId $id
-                    if ($id -eq $syncRole -or $roleKind -eq 'Custom') { $judged[$id] = 'Allowed' }
+                    if ($id -eq $syncRole -or $roleKind -in 'Custom', 'Gone') { $judged[$id] = 'Allowed' }
                     elseif ($roleKind -eq 'Unknown') { $judged[$id] = 'Unread'; $unread.Add("The definition of role $id could not be read, so it is not known whether the exclusion works.") }
                     continue
                 }
@@ -156,7 +156,7 @@ function Test-MpCAInvGovern01 {
         if (@($on | Where-Object { $_.Candidate.Count -gt 0 }).Count -gt 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "The only exclusions that nothing accounts for are permanent Global Administrators. No emergency accounts are configured, so it cannot be told whether these are. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.$($accepted.Note)" -Table $rows -MaxRows $maxRows
         }
-        $text = if ($on.Count -eq 0) { 'No policy that is on excludes users, groups or roles.' } else { "Every user, group and role that $(Format-CAInvCount $on.Count 'policy' 'policies') $(if ($on.Count -eq 1) { 'excludes' } else { 'exclude' }) is accounted for: an emergency account, a Directory Synchronization Account, a group without other members or in an active access review, or accepted by you." }
+        $text = if ($on.Count -eq 0) { 'No policy that is on excludes users, groups or roles.' } else { "Every user, group and role that $(Format-CAInvCount $on.Count 'policy' 'policies') $(if ($on.Count -eq 1) { 'excludes' } else { 'exclude' }) is accounted for: an emergency account, a Directory Synchronization Account, a group without other members or in an active access review, a custom or deleted role (which excludes nobody), or accepted by you." }
         Complete-CAInvTest -Passed $true -Summary "$text$(if (@($signals | Where-Object { $_.ExcludedApplications.Count -gt 0 }).Count -gt 0) { ' MP.CA.Inv.Foundation-12 judges the excluded applications.' })$(if (@($signals | Where-Object { $_.ExcludedGuests.Count -gt 0 }).Count -gt 0) { ' MP.CA.Inv.Identity-21 and MP.CA.Inv.Identity-23 judge MFA for the excluded guest and external users.' })$($accepted.Note)" -Table $rows -MaxRows $maxRows -Evidence $signals
     }
     catch { Complete-CAInvTest -Investigate -Summary "The exclusion surface could not be assessed: $($_.Exception.Message)" }

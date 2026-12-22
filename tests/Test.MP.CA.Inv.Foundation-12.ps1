@@ -108,7 +108,7 @@ function Test-MpCAInvFoundation12 {
                 $unread = $false
                 $judgement = if (-not (Test-CAInvPolicyEnabled $policy)) { 'Not counted: the policy is not on' }
                     elseif (@(Get-PolicyDemand $policy).Count -eq 0) { 'Not counted: the policy only sets session controls' }
-                    elseif ($customOnly -eq 'Yes') { 'Not counted: the policy includes only custom roles, which Conditional Access does not support' }
+                    elseif ($customOnly -eq 'Yes') { 'Not counted: the policy includes only custom or deleted roles, so it applies to nobody' }
                     elseif ((Test-CAInvPolicyBlocks $policy) -and (Test-PolicyWhole $policy)) { 'By design: the policy blocks every app except the ones it allows' }
                     elseif ((Test-CAInvPolicyBlocks $policy) -and (Get-TransferMethod $policy) -contains 'deviceCodeFlow' -and $appKey -eq '01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9') { 'By design: Microsoft Learn asks for this exclusion when device code flow is blocked' }
                     elseif ($wholeBaseline.Count -gt 0) { "Covered: $($wholeBaseline[0].displayName) is an MFA baseline for all users without app exclusions" }

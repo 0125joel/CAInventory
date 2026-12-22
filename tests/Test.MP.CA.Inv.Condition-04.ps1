@@ -36,7 +36,7 @@ function Test-MpCAInvCondition04 {
         $rows = @($withTokenProtection | Sort-Object @{ Expression = { $_.state -ne 'enabled' } }, displayName | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_
             $names = @(Get-CoveredApp $_ | ForEach-Object { $_.Name })
-            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { $names -join ', ' } else { 'None of the three apps' }) }
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { $names -join ', ' } elseif ((Get-CAInvCustomRoleOnly -Policy $_) -eq 'Yes') { 'Nobody: the policy includes only custom or deleted roles' } else { 'None of the three apps' }) }
         })
         $expected = 'Policies that are on require token protection for Exchange Online, SharePoint Online and Teams, on Windows devices that are registered or joined to Entra ID. A pilot group is enough to start.'
         if ($enabled.Count -gt 0) {
@@ -44,7 +44,9 @@ function Test-MpCAInvCondition04 {
             $counting = @($enabled | Where-Object { $covered[[string]$_.id].Count -gt 0 })
             $missing = @($apps | Where-Object { $_.Id -notin @($coveredApps | ForEach-Object { $_.Id }) } | ForEach-Object { $_.Name })
             if ($missing.Count -gt 0) {
-                return Complete-CAInvTest -Passed $false -Summary "Token protection is on, but not for $(Join-Name $missing), so a stolen sign-in token for those apps can be replayed from another device." -Table $rows -Expected $expected -AffectedObjects $enabled -AffectedObjectType ConditionalAccess -Evidence $enabled
+                $nobody = @($enabled | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -eq 'Yes' }).Count
+                $nobodyText = if ($nobody -gt 0) { " $(Format-CAInvCount $nobody 'policy' 'policies') $(if ($nobody -eq 1) { 'includes' } else { 'include' }) only custom or deleted roles and $(if ($nobody -eq 1) { 'applies' } else { 'apply' }) to nobody." } else { '' }
+                return Complete-CAInvTest -Passed $false -Summary "Token protection is on, but not for $(Join-Name $missing), so a stolen sign-in token for those apps can be replayed from another device.$nobodyText" -Table $rows -Expected $expected -AffectedObjects $enabled -AffectedObjectType ConditionalAccess -Evidence $enabled
             }
             # Passed may not rest on a policy of which it is not known whether it targets anybody.
             $sure = @($counting | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -ne 'Unknown' })

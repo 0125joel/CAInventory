@@ -22,6 +22,11 @@ function Test-MpCAInvIdentity11 {
             if ($enabled.Count -eq 0) { return [pscustomobject]@{ Status = 'PolicyNotOn'; Excluded = @() } }
             $enforcing = @($enabled | Where-Object { Test-CAInvPolicyRequiresMfa -Policy $_ })
             if ($enforcing.Count -eq 0) { return [pscustomobject]@{ Status = 'NoStepUp'; Excluded = @() } }
+            # A policy that includes only custom or deleted roles applies to nobody (Microsoft Learn).
+            $reach = @($enforcing | ForEach-Object { [pscustomobject]@{ Policy = $_; Nobody = Get-CAInvCustomRoleOnly -Policy $_ } })
+            $inDoubt = @($reach | Where-Object Nobody -eq 'Unknown').Count -gt 0
+            $enforcing = @($reach | Where-Object Nobody -eq 'No' | ForEach-Object Policy)
+            if ($enforcing.Count -eq 0) { return [pscustomobject]@{ Status = $(if ($inDoubt) { 'ExclusionUnknown' } else { 'ReachesNobody' }); Excluded = @() } }
             $roleIds = @([string]$Target.id, [string](Get-CAInvProperty -InputObject $Target -Path 'templateId' -Default '') | Where-Object { $_ })
             $hasExclusion = @($enforcing | Where-Object {
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeUsers' -Default @()).Count -gt 0 -or
@@ -59,6 +64,8 @@ function Test-MpCAInvIdentity11 {
                     }).Count -eq $enforcing.Count
                 } | Sort-Object)
                 if ($excludedIds.Count -eq 0) { return [pscustomobject]@{ Status = 'Enforced'; Excluded = @() } }
+                # The policy in doubt may still apply to them.
+                if ($inDoubt) { return [pscustomobject]@{ Status = 'ExclusionUnknown'; Excluded = @() } }
                 $resolved = Resolve-CAInvName -Id @($excludedIds | Where-Object { -not $userNames[$_] })
                 $excluded = @($excludedIds | ForEach-Object { if ($userNames[$_]) { $userNames[$_] } else { $resolved[$_] } })
                 [pscustomobject]@{ Status = 'ExcludesEligible'; Excluded = $excluded }
@@ -136,8 +143,9 @@ function Test-MpCAInvIdentity11 {
                     'NoPolicy' { 'Set, but no Conditional Access policy targets it; Entra falls back to plain MFA as a safety net' }
                     'PolicyNotOn' { 'Set, but every policy that targets it is off or report-only; no MFA safety net' }
                     'NoStepUp' { 'Set, but no enabled policy that targets it requires MFA or an authentication strength; no MFA safety net' }
+                    'ReachesNobody' { 'Set, but every enabled policy that enforces it includes only custom or deleted roles, so it applies to nobody; no MFA safety net' }
                     'ExcludesEligible' { "Set, but the enforcing policy excludes eligible users: $($_.ExcludedEligibleUsers -join ', ')" }
-                    'ExclusionUnknown' { 'Enforced by a Conditional Access policy, but the eligible users could not be read to check exclusions' }
+                    'ExclusionUnknown' { 'Enforced by a Conditional Access policy, but it could not be read whether it applies to every eligible user' }
                     default { 'No' }
                 })
                 Justification = $_.Justification
@@ -152,7 +160,7 @@ function Test-MpCAInvIdentity11 {
         }) + $unreadableRows)
         $noStepUp = @($evidence | Where-Object { (-not $_.Mfa -and $_.ContextStatus -notin @('Enforced', 'ExclusionUnknown')) -or $_.ContextStatus -eq 'ExcludesEligible' })
         $unknown = @($evidence | Where-Object ContextStatus -eq 'ExclusionUnknown')
-        $unknownText = if ($unknown.Count -gt 0) { " For $(Format-CAInvCount $unknown.Count 'role') the eligible users could not be read to check the exclusions of the enforcing Conditional Access policy." } else { '' }
+        $unknownText = if ($unknown.Count -gt 0) { " For $(Format-CAInvCount $unknown.Count 'role') it could not be read whether the enforcing Conditional Access policy applies to every eligible user." } else { '' }
         $noJustification = @($evidence | Where-Object { -not $_.Justification })
         $gaJudged = @($evidence | Where-Object { $_.Approval -ne 'NotJudged' }).Count -gt 0
         $noApproval = @($evidence | Where-Object Approval -eq 'NotRequired')
@@ -168,6 +176,8 @@ function Test-MpCAInvIdentity11 {
             if ($nothing.Count -gt 0) { $parts += "$(Format-Roles $nothing 'requires' 'require') neither MFA nor an authentication context, so a compromised account can activate $(if ($nothing.Count -eq 1) { 'it' } else { 'them' }) without extra verification" }
             if ($fallback.Count -gt 0) { $parts += "$(Format-Roles $fallback 'uses' 'use') an authentication context that no Conditional Access policy targets, so no policy enforces the authentication context set in PIM; Entra falls back to plain MFA only as a safety net for that configuration mistake" }
             if ($notOn.Count -gt 0) { $parts += "$(Format-Roles $notOn 'uses' 'use') an authentication context whose Conditional Access policies are off, report-only or require no MFA or authentication strength, so the MFA safety net does not apply and activation needs no MFA" }
+            $nobody = @($noStepUp | Where-Object ContextStatus -eq 'ReachesNobody')
+            if ($nobody.Count -gt 0) { $parts += "$(Format-Roles $nobody 'uses' 'use') an authentication context whose enforcing Conditional Access policies include only custom or deleted roles, so they apply to nobody, the MFA safety net does not apply and activation needs no MFA" }
             if ($excludes.Count -gt 0) { $parts += "$(Format-Roles $excludes 'uses' 'use') an authentication context whose enforcing Conditional Access policy excludes eligible users ($(@($excludes | ForEach-Object { "$($_.Role): $($_.ExcludedEligibleUsers -join ', ')" }) -join '; ')), so they activate without that verification and without the MFA safety net" }
             if ($noJustification.Count -gt 0) { $parts += "$(Format-Roles $noJustification 'does' 'do') not require a justification" }
             if ($noApproval.Count -gt 0) { $parts += 'Global Administrator can be activated without approval' }
@@ -175,7 +185,7 @@ function Test-MpCAInvIdentity11 {
             return Complete-CAInvTest -Passed $false -Summary "When someone activates a privileged role in PIM: $($parts -join '. ').$unknownText$unreadableText" -Table $rows -Expected "Every recommended privileged role requires MFA, or an authentication context enforced by an enabled Conditional Access policy that excludes none of its eligible users, and a justification on activation.$(if ($gaJudged) { ' Global Administrator also requires approval, with at least one approver selected.' }) Change this under the role settings in PIM." -Evidence $rawData
         }
         if ($unknown.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "Every role policy we could read requires step-up verification and a justification, but for $(Format-CAInvCount $unknown.Count 'role') the eligible users could not be read to check the exclusions of the enforcing Conditional Access policy.$unreadableText" -Table $rows -Expected 'The eligible users of every role can be read and none is excluded from the Conditional Access policy that enforces the authentication context.' -Evidence $rawData
+            return Complete-CAInvTest -Skipped -Summary "Every role policy we could read requires step-up verification and a justification, but for $(Format-CAInvCount $unknown.Count 'role') it could not be read whether the enforcing Conditional Access policy applies to every eligible user.$unreadableText" -Table $rows -Expected 'The eligible users of every role can be read and none is excluded from the Conditional Access policy that enforces the authentication context.' -Evidence $rawData
         }
         if ($unreadable.Count -gt 0) {
             return Complete-CAInvTest -Skipped -Summary "Every role policy we could read requires step-up verification and a justification, but some could not be read.$unreadableText" -Table $rows -Expected 'Every recommended privileged role policy can be read and requires MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification on activation.' -Evidence $rawData

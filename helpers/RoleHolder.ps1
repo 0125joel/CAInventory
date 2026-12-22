@@ -80,13 +80,13 @@ function Get-CAInvRoleCatalog {
 function Get-CAInvPolicyRoleKind {
     <#
     .SYNOPSIS
-    Whether Conditional Access applies a policy to a directory role: BuiltIn, Custom or Unknown.
+    Whether Conditional Access applies a policy to a directory role: BuiltIn, Custom, Gone or Unknown.
     .DESCRIPTION
     Learn (concept-conditional-access-users-groups): only built-in directory roles are supported. A policy that includes or
     excludes a custom role reaches nobody through it. The roles of config/admin-roles.json and Directory Synchronization
     Accounts are known to be built in; for any other role the definitions are read (Get-CAInvRoleCatalog). Unknown means
-    that they, or the definition of this role, could not be read. A role the catalog does not know and nobody holds is BuiltIn:
-    it reaches nobody either way.
+    that they, or the definition of this role, could not be read. A role that the list leaves out (a deprecated one) is read
+    by its id, once per run; Gone means that Graph returns 404 for it. Custom and Gone include and exclude nobody.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -99,7 +99,20 @@ function Get-CAInvPolicyRoleKind {
             [pscustomobject]@{ Roles = @{}; Error = [string]$_.Exception.Message; Unlisted = @() }
         }
     if ($catalog.Roles.ContainsKey($RoleId)) { return $(if ($catalog.Roles[$RoleId].IsBuiltIn) { 'BuiltIn' } else { 'Custom' }) }
-    if ($catalog.Error -or $RoleId -in $catalog.Unlisted) { 'Unknown' } else { 'BuiltIn' }
+    if ($catalog.Error -or $RoleId -in $catalog.Unlisted) { return 'Unknown' }
+    $store = Get-CAInvRunStore -Name RoleHolders
+    $key = "__kind|$RoleId"
+    if (-not $store.ContainsKey($key)) {
+        $store[$key] = try {
+            $builtInFlag = Get-CAInvProperty -InputObject @(Read-CAInvGraph -Uri "roleManagement/directory/roleDefinitions/$RoleId" -ApiVersion beta)[0] -Path 'isBuiltIn' -Default $null
+            if ($builtInFlag -isnot [bool]) { 'Unknown' } elseif ($builtInFlag) { 'BuiltIn' } else { 'Custom' }
+        }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            if (Test-CAInvGraphNotFound $_) { 'Gone' } else { 'Unknown' }
+        }
+    }
+    $store[$key]
 }
 
 function Get-CAInvPolicyRoleHolder {
@@ -127,14 +140,14 @@ function Get-CAInvPolicyRoleHolder {
     }
     # A role that nobody holds reaches nobody, whatever its kind.
     $kind = if (-not $failure -and $holders.Count -eq 0) { 'BuiltIn' } else { Get-CAInvPolicyRoleKind -RoleId $RoleId }
-    if ($kind -eq 'Custom') { return @{ Set = $none; Error = ''; Doubt = $false; Ignored = $(if ($failure) { , $none } else { , $holders }) } }
+    if ($kind -in 'Custom', 'Gone') { return @{ Set = $none; Error = ''; Doubt = $false; Ignored = $(if ($failure) { , $none } else { , $holders }) } }
     @{ Set = $holders; Error = $failure; Doubt = $kind -eq 'Unknown'; Ignored = $none }
 }
 
 function Get-CAInvCustomRoleOnly {
     <#
     .SYNOPSIS
-    Whether a policy targets nobody because it includes only custom roles: Yes, No or Unknown.
+    Whether a policy targets nobody because it includes only custom roles or roles that no longer exist: Yes, No or Unknown.
     .DESCRIPTION
     Learn: custom roles are not supported in a Conditional Access policy (Get-CAInvPolicyRoleKind). Unknown means that a
     role definition that decides this could not be read.

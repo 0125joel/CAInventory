@@ -428,11 +428,21 @@ function Get-CAInvUserCoverage {
 
     # A policy that an uncovered user would fall under when Conditional Access did support custom roles.
     $customUsed = @(if ($uncoveredItems.Count -gt 0) {
-            foreach ($scope in @(@($scopes) + @($sliceScopes.Values) | Sort-Object Name -Unique)) {
+            foreach ($scope in @(@($scopes) + @($sliceScopes.Values))) {
                 $ignored = @($scope.IncludeRoles | ForEach-Object { $roleSets[$_] } | Where-Object { $_ -and $_['Ignored'] -and $_['Ignored'].Count -gt 0 })
-                if (@($uncoveredItems | Where-Object { $id = $_.Id; @($ignored | Where-Object { $_['Ignored'].Contains($id) }).Count -gt 0 }).Count -gt 0) { $scope.Name }
+                if ($ignored.Count -eq 0) { continue }
+                # A policy that excludes the user would not cover it either way, so ask as if it included everyone.
+                $wide = $scope.PSObject.Copy()
+                $wide.IncludeAll = $true
+                $wouldCover = @($uncoveredItems | Where-Object {
+                        $item = $_
+                        @($ignored | Where-Object { $_['Ignored'].Contains($item.Id) }).Count -gt 0 -and
+                            (Test-CAInvUserInScope -Scope $wide -UserId $item.Id -GuestType $item.GuestType -Groups $groups -Roles $roleSets).State -eq 'Covered'
+                    })
+                if ($wouldCover.Count -gt 0) { $scope.Name }
             }
-        })
+        }) | Select-Object -Unique
+    $customUsed = @($customUsed)
 
     $gone = @($groups.Keys | Where-Object { $groups[$_].Gone } | Sort-Object)
     $order = @{ Uncovered = 0; Unknown = 1; Emergency = 2; Sync = 3 }

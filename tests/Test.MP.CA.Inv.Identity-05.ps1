@@ -21,13 +21,22 @@ function Test-MpCAInvIdentity05 {
             foreach ($policy in $policies) {
                 if ($policy.state -ne 'enabled') { continue }
                 try {
+                    # An excluded sync role excludes every holder, also an eligible one that is not active now.
+                    if ($syncTemplate -in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @())) { continue }
+                    $excludedIds = $excludedBy[[string]$policy.id]
+                    if ($excludedIds.Ids.Contains([string]$holder.principalId)) { continue }
                     # A policy that does not include the account cannot block it, whatever it excludes.
                     $includeUsers = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeUsers' -Default @())
                     $included = $includeUsers -contains 'All' -or $includeUsers -contains $holder.principalId
                     $groupUnread = ''
-                    foreach ($roleId in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeRoles' -Default @() | Where-Object { $_ -and $_ -in $heldRoles })) {
+                    foreach ($roleId in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeRoles' -Default @() | Where-Object { $_ })) {
                         if ($included) { break }
                         # A custom role in a policy includes nobody (Microsoft Learn).
+                        $reach = Get-CAInvPolicyRoleHolder -RoleId ([string]$roleId)
+                        $direct = $roleId -in $heldRoles
+                        # The account can also hold the role through a group.
+                        if (-not $direct -and $reach.Error) { if (-not $groupUnread) { $groupUnread = $reach.Error }; continue }
+                        if (-not $direct -and -not $reach.Set.Contains([string]$holder.principalId)) { continue }
                         $kind = Get-CAInvPolicyRoleKind -RoleId ([string]$roleId)
                         if ($kind -eq 'BuiltIn') { $included = $true }
                         elseif ($kind -eq 'Unknown' -and -not $groupUnread) { $groupUnread = "The definition of role $roleId could not be read, so it is not known whether the policy applies to its holders." }
@@ -46,10 +55,6 @@ function Test-MpCAInvIdentity05 {
                     $stepUps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @()) +
                         @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeUserActions' -Default @())
                     if ($apps.Count -eq 0 -and $stepUps.Count -gt 0) { continue }
-                    # An excluded sync role excludes every holder, also an eligible one that is not active now.
-                    if ($syncTemplate -in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @())) { continue }
-                    $excludedIds = $excludedBy[[string]$policy.id]
-                    if ($excludedIds.Ids.Contains([string]$holder.principalId)) { continue }
                     $doubt = Get-CAInvExclusionDoubt -Excluded $excludedIds -UserId ([string]$holder.principalId)
                     if ($doubt) { throw $doubt }
                     [pscustomobject]@{

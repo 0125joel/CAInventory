@@ -159,22 +159,34 @@ function Test-CAInvAppProtectionAudience {
     $missingGroups = [System.Collections.Generic.List[string]]::new()
     $knownUsers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     # Conditional Access sees the users that actively hold a built-in role.
-    function Get-RoleUser($RoleId) {
+    function Get-RoleUser($RoleId, $Side) {
         $holders = Get-CAInvPolicyRoleHolder -RoleId $RoleId
         if ($holders.Error) { throw $holders.Error }
-        if ($holders.Doubt) { throw "The definition of role $RoleId could not be read, so it is not known whether the policy applies to its holders." }
+        # Whether the role is custom is not known: its holders are counted in the widest audience only.
+        if ($holders.Doubt) { $doubtRoles.Add($RoleId); if ($Side -eq 'Include') { $doubtIn.AddRange([string[]]@($holders.Set)) }; return }
         $holders.Set
     }
-    $roleUsersIn = @($rolesIn | Where-Object { $_ } | ForEach-Object { Get-RoleUser $_ })
-    $roleUsersOut = @($rolesOut | Where-Object { $_ } | ForEach-Object { Get-RoleUser $_ })
+    $doubtRoles = [System.Collections.Generic.List[string]]::new()
+    $doubtIn = [System.Collections.Generic.List[string]]::new()
+    $roleUsersIn = @($rolesIn | Where-Object { $_ } | ForEach-Object { Get-RoleUser $_ 'Include' })
+    $roleUsersOut = @($rolesOut | Where-Object { $_ } | ForEach-Object { Get-RoleUser $_ 'Exclude' })
     $userSet = @{
         TenantUsers = $TenantUsers; IncludeUsers = @($users | Where-Object { $_ }); IncludeGroups = $groups
         ExcludeUsers = @(Get-CAInvProperty $Policy 'conditions.users.excludeUsers' @()); ExcludeRoleUsers = @($roleUsersOut | Where-Object { $_ })
         ExcludeGroups = @(Get-CAInvProperty $Policy 'conditions.users.excludeGroups' @())
         MissingGroups = $missingGroups; KnownUserIds = $knownUsers
     }
-    if ($rolesIn.Count -gt 0) { $userSet.IncludeRoleUsers = @($roleUsersIn | Where-Object { $_ }) }
+    if ($rolesIn.Count -gt 0) { $userSet.IncludeRoleUsers = @(@($roleUsersIn) + @($doubtIn) | Where-Object { $_ }) }
     $target = Get-CAInvUserIdSet @userSet
+    # The users the policy certainly applies to, whatever the unread role definitions say.
+    $certain = $null
+    if ($doubtRoles.Count -gt 0) {
+        if ($rolesIn.Count -gt 0) { $userSet.IncludeRoleUsers = @($roleUsersIn | Where-Object { $_ }) }
+        $doubtOut = @($rolesOut | Where-Object { $_ -in $doubtRoles } | ForEach-Object { (Get-CAInvPolicyRoleHolder -RoleId $_).Set })
+        $userSet.ExcludeRoleUsers = @(@($roleUsersOut) + $doubtOut | Where-Object { $_ })
+        $userSet.MissingGroups = [System.Collections.Generic.List[string]]::new()
+        $certain = @(Get-CAInvUserIdSet @userSet)
+    }
     # A disabled account cannot sign in, so it is never blocked. Dropping it here also covers disabled members of a group and users that the policy names directly.
     # The set comes back from the function as a plain array, so it is filtered and not edited.
     $notBlockedIds = [System.Collections.Generic.HashSet[string]]::new([string[]]@($TenantUsers | Where-Object { (Get-CAInvProperty $_ 'accountEnabled') -eq $false } | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') }), [System.StringComparer]::OrdinalIgnoreCase)
@@ -240,6 +252,12 @@ function Test-CAInvAppProtectionAudience {
         }
         $guestAmbiguous = @($undecided)
         $uncovered = @($uncovered | Where-Object { $_ -notin $excluded -and $_ -notin $undecided })
+    }
+    if ($null -ne $certain -and $uncovered.Count -gt 0) {
+        # A gap that is proven without the unread definitions stays; without one they decide.
+        $uncovered = @($uncovered | Where-Object { $_ -in $certain })
+        if ($uncovered.Count -eq 0) { throw "The definition of role $($doubtRoles[0]) could not be read, so it is not known whether the policy applies to its holders." }
+        $target = @($target | Where-Object { $_ -in $certain })
     }
     [pscustomobject]@{
         Uncovered=$uncovered; TargetCount=$target.Count
