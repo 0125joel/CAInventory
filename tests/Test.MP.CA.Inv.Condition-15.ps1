@@ -120,6 +120,21 @@ function Test-MpCAInvCondition15 {
             }
         }
 
+        # Microsoft Learn does not say which one wins when another policy makes the browser session always persistent.
+        $always = @($policies | Where-Object {
+            (Test-CAInvPolicyEnabled $_) -and -not (Test-CAInvPolicyBlocks $_) -and (Test-BrowserClient $_) -and
+            (Get-CAInvProperty $_ 'sessionControls.persistentBrowser.isEnabled' $false) -and
+            [string](Get-CAInvProperty $_ 'sessionControls.persistentBrowser.mode' '') -eq 'always' -and
+            (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -ne 'None'
+        })
+        $browser = $controls[1]
+        if ($always.Count -gt 0 -and $browser.Own.Proven.Count + $browser.Own.Unclear.Count -gt 0 -and $browser.Verdict -in 'Passed', 'Investigate') {
+            $conflict = "$(Get-Names $always) $(if ($always.Count -eq 1) { 'makes' } else { 'make' }) the browser session always persistent, and Microsoft Learn does not say which policy wins."
+            $browser.Text = if ($browser.Verdict -eq 'Investigate') { "$($browser.Text) $conflict" } else { "$($browser.Name): $conflict" }
+            $browser.Verdict = 'Investigate'
+        }
+        else { $always = @() }
+
         $verdict = @('Failed', 'Skipped', 'Investigate', 'Passed' | Where-Object { $_ -in $controls.Verdict })[0]
         $counted = [System.Collections.Generic.List[object]]::new()
         foreach ($control in $controls) { Add-Missing $counted (@($control.Proven) + @($(if ($control.Verdict -eq 'Investigate') { $control.Unclear }))) }
@@ -183,18 +198,18 @@ function Test-MpCAInvCondition15 {
             return Complete-CAInvTest -Skipped -Summary "$text$offText$factText" -Table @(Get-CoverageRow @($controls | Where-Object Verdict -eq 'Skipped')) -MaxRows 100 -Evidence $slim
         }
         $rows = @(foreach ($control in @($controls | Where-Object Verdict -eq 'Investigate')) {
-            foreach ($policy in $control.Unclear) {
+            foreach ($policy in @($control.Unclear) + @($always | Where-Object { $control.Name -eq $browser.Name -and $_ -notin $control.Unclear })) {
                 $row = Get-CAInvPolicyRow -Policy $policy
                 $reach = Get-CAInvUnmanagedDeviceReach -Policy $policy
                 [pscustomobject]@{
                     Control = $control.Name; Policy = $row.Policy; State = $row.State
                     'Device filter' = "$($reach.Mode): $($reach.Rule)"
-                    'Unmanaged devices' = if ($reach.Reach -eq 'Part') { 'Unregistered ones, not every registered one' } else { 'Cannot be told from the rule' }
+                    'To judge' = if ($policy -in $always) { 'Always persistent: does it apply to users on unmanaged devices?' } elseif ($reach.Reach -eq 'Part') { 'Unregistered ones, not every registered one' } else { 'Cannot be told from the rule' }
                     'Proven covered' = "$($control.ProvenCovered) users"
                 }
             }
         })
-        Complete-CAInvTest -Investigate -Summary "Sessions on unmanaged devices need a judgement: check that the device filter leaves every unmanaged device in scope. $text$offText$factText" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $slim
+        Complete-CAInvTest -Investigate -Summary "Sessions on unmanaged devices need a judgement. $text$offText$factText" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $slim
     }
     catch { Complete-CAInvTest -Investigate -Summary "Sessions on unmanaged devices could not be read: $($_.Exception.Message)" }
 }

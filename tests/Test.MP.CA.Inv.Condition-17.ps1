@@ -16,9 +16,13 @@ function Test-MpCAInvCondition17 {
             ((Get-DefenderType $Policy) -in 'blockDownloads', 'mcasConfigured' -or (Get-CAInvProperty $Policy 'sessionControls.applicationEnforcedRestrictions.isEnabled' $false))
         }
         $access = Get-CAInvUnmanagedAccessPolicy -Policies $policies -Application $files
-        $restricting = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-Restriction $_) -and (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -ne 'None' })
+        $restrictingAny = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-Restriction $_) -and (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -ne 'None' })
+        $restricting = @($restrictingAny | Where-Object { Test-CAInvPolicyIncludesApplication -Policy $_ -Application $files })
+        # A restriction on other apps leaves these files open: named, not counted.
+        $elsewhere = @($restrictingAny | Where-Object { $_ -notin $restricting })
+        $elsewhereText = if ($elsewhere.Count -gt 0) { " $(Format-CAInvCount $elsewhere.Count 'policy restricts' 'policies restrict') other resources, not SharePoint and OneDrive." } else { '' }
         $blocking = @($restricting | Where-Object {
-            (Get-DefenderType $_) -eq 'blockDownloads' -and (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $files) -and
+            (Get-DefenderType $_) -eq 'blockDownloads' -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and
             (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -eq 'All' -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter, ClientApps).Count -eq 0
         })
         $proven = @($blocking) + @($access.Proven | Where-Object { $_ -notin $blocking })
@@ -36,7 +40,6 @@ function Test-MpCAInvCondition17 {
             $row = Get-CAInvPolicyRow -Policy $Policy
             $type = Get-DefenderType $Policy
             $enforced = [bool](Get-CAInvProperty $Policy 'sessionControls.applicationEnforcedRestrictions.isEnabled' $false)
-            $onFiles = Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $files
             $filter = Get-CAInvUnmanagedDeviceReach -Policy $Policy
             $routes = @(
                 if ($type -eq 'blockDownloads') { 'Block downloads (Defender for Cloud Apps)' }
@@ -48,7 +51,7 @@ function Test-MpCAInvCondition17 {
                 if ($Policy -notin $proven) {
                     if ($type -eq 'mcasConfigured') { 'the session policy in the Defender portal' }
                     if ($enforced) { 'the unmanaged device settings in the SharePoint and Exchange admin center' }
-                    if (-not $onFiles) { 'that SharePoint and OneDrive files are restricted elsewhere' }
+                    if (Test-CAInvPolicyFiltersAppsOut $Policy) { 'that the application filter does not exclude SharePoint and OneDrive' }
                     if ($filter.Reach -ne 'All') { 'which unmanaged devices the device filter leaves in scope' }
                     $labels = @(Get-CAInvPolicyNarrowing -Policy $Policy -Allow DeviceFilter, ClientApps | ForEach-Object Label)
                     if ($labels.Count -gt 0) { "the sign-ins left out by $($labels -join ', ')" }
@@ -58,7 +61,6 @@ function Test-MpCAInvCondition17 {
                 Policy = $row.Policy
                 State = $row.State
                 Route = $routes -join '; '
-                'SharePoint and OneDrive' = if ($onFiles) { 'Yes' } else { 'No, other resources' }
                 Confirm = if ($Policy -in $proven) { 'Nothing, proven from Graph' } else { $confirm -join '; ' }
             }
         }
@@ -72,7 +74,7 @@ function Test-MpCAInvCondition17 {
         }
         $expected = 'Every enabled user is covered by a policy that is on and blocks downloads from SharePoint and OneDrive in the browser on every unmanaged device, or keeps unmanaged devices away from them. A restriction that is set in Defender, SharePoint, Exchange or through a device filter is confirmed by a person.'
         if ($proven.Count -eq 0 -and $unclear.Count -eq 0) {
-            return Complete-CAInvTest -Passed $false -Summary "No policy that is on restricts downloads on unmanaged devices.$inactiveText$(Get-ActedText)" -Expected $expected -Table @($inactive | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
+            return Complete-CAInvTest -Passed $false -Summary "No policy that is on restricts downloads from SharePoint and OneDrive on unmanaged devices.$elsewhereText$inactiveText$(Get-ActedText)" -Expected $expected -Table @(@($elsewhere) + @($inactive) | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
         }
         $users = @(Get-CAInvCoverageUser)
         $provenCoverage = if ($proven.Count -gt 0) { Get-CAInvUserCoverage -Policies $proven -Users $users -Allow DeviceFilter, ClientApps }
@@ -85,13 +87,13 @@ function Test-MpCAInvCondition17 {
         if (@($coverage.Unknown).Count -gt 0 -and $coverage.Covered -gt 0) { $coverage.Verdict = 'Skipped' }
         if ($coverage.Verdict -eq 'Skipped' -or ($coverage.Covered -eq 0 -and $coverage.Verdict -eq 'Failed')) {
             $acted = if ($coverage.Verdict -eq 'Failed') { Get-ActedText } else { '' }
-            $coverage.Summary = "$($coverage.Summary)$inactiveText$acted"
+            $coverage.Summary = "$($coverage.Summary)$elsewhereText$inactiveText$acted"
             return Complete-CAInvUserCoverage -Coverage $coverage -Lead $(if ($coverage.Verdict -eq 'Failed') { 'No user has downloads restricted on unmanaged devices.' } else { 'Whether downloads are restricted for every user could not be fully measured.' }) -Expected $expected -AffectedObjects $all
         }
         $provenCount = if ($provenCoverage) { $provenCoverage.Covered } else { 0 }
         $open = @($coverage.Uncovered).Count
         $openText = if ($open -gt 0) { " $(Format-CAInvCount $open 'user') $(if ($open -eq 1) { 'has' } else { 'have' }) no restriction at all." } else { '' }
-        $found = "$provenCount of $(Format-CAInvCount $coverage.Total 'user') $(if ($provenCount -eq 1) { 'is' } else { 'are' }) proven covered.$openText$inactiveText"
+        $found = "$provenCount of $(Format-CAInvCount $coverage.Total 'user') $(if ($provenCount -eq 1) { 'is' } else { 'are' }) proven covered.$openText$elsewhereText$inactiveText"
         $rows = @($all | ForEach-Object { Get-RestrictionRow $_ })
         $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Condition-17'
         if ($confirmation.Valid) {

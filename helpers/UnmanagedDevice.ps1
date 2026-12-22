@@ -163,35 +163,50 @@ function Test-CAInvPolicyKeepsUnmanagedOut {
     $other -eq 0
 }
 
+function Test-CAInvPolicyFiltersAppsOut {
+    <#
+    .SYNOPSIS
+    True when an application filter excludes apps from the policy; the policy does not show which ones.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy)
+    [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.applicationFilter.mode' -Default '') -eq 'exclude'
+}
+
 function Get-CAInvUnmanagedAccessPolicy {
     <#
     .SYNOPSIS
     The enabled policies that keep unmanaged devices away from an application, by how sure that is.
     .DESCRIPTION
     A user covered by one of the Proven policies has no session on an unmanaged device, so a check about such sessions
-    counts the user as covered. -Application is 'All' or an appId (Test-CAInvPolicyIncludesApplication).
+    counts the user as covered. -Application holds 'All' or appIds (Test-CAInvPolicyIncludesApplication); the policy must
+    include each of them. An application filter that excludes apps can leave out a given appId, which the policy does
+    not show, so such a policy is Unclear.
     .OUTPUTS
-    Proven (applies to every unmanaged device), Unclear (Get-CAInvUnmanagedDeviceReach gives Part or Unknown) and
+    Proven (applies to every unmanaged device), Unclear (Get-CAInvUnmanagedDeviceReach gives Part or Unknown, or an
+    application filter excludes apps) and
     Narrowed (another condition limits it to part of the sign-ins).
     #>
     [CmdletBinding()]
     param(
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
-        [string] $Application = 'All'
+        [string[]] $Application = @('All')
     )
     Write-CAInvTrace 'helper Get-CAInvUnmanagedAccessPolicy'
     $matching = @($Policies | Where-Object {
             $_ -and (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) -and (Test-CAInvPolicyKeepsUnmanagedOut $_) -and
-            (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $Application)
+            @(foreach ($app in $Application) { Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app }) -notcontains $false
         } | ForEach-Object {
+            $hidden = @($Application | Where-Object { $_ -ne 'All' }).Count -gt 0 -and (Test-CAInvPolicyFiltersAppsOut $_)
             [pscustomobject]@{
-                Policy = $_; Reach = (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach
+                Policy = $_; Reach = (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach; Hidden = $hidden
                 Narrow = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter).Count -gt 0
             }
         } | Where-Object Reach -NE 'None')
     [pscustomobject]@{
-        Proven   = @($matching | Where-Object { -not $_.Narrow -and $_.Reach -eq 'All' } | ForEach-Object Policy)
-        Unclear  = @($matching | Where-Object { -not $_.Narrow -and $_.Reach -ne 'All' } | ForEach-Object Policy)
+        Proven   = @($matching | Where-Object { -not $_.Narrow -and $_.Reach -eq 'All' -and -not $_.Hidden } | ForEach-Object Policy)
+        Unclear  = @($matching | Where-Object { -not $_.Narrow -and ($_.Reach -ne 'All' -or $_.Hidden) } | ForEach-Object Policy)
         Narrowed = @($matching | Where-Object Narrow | ForEach-Object Policy)
     }
 }

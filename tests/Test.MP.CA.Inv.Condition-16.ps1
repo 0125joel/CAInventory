@@ -43,7 +43,9 @@ function Test-MpCAInvCondition16 {
 
         # A user who needs a managed device has no session on an unmanaged device, so only now are policies and users read.
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
-        $access = Get-CAInvUnmanagedAccessPolicy -Policies $policies
+        # All resources, without an exclusion of the services behind the web apps: Exchange, SharePoint and Teams.
+        $services = @('All', '00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe')
+        $access = Get-CAInvUnmanagedAccessPolicy -Policies $policies -Application $services
         $restrictions = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Get-CAInvProperty $_ 'sessionControls.applicationEnforcedRestrictions.isEnabled' $false) })
         $restrictionText = if ($restrictions.Count -eq 0) { ' No policy that is on uses app-enforced restrictions, so a timeout applies to every device.' }
             else { " $(Format-CAInvCount $restrictions.Count 'policy that is on uses' 'policies that are on use') app-enforced restrictions." }
@@ -53,7 +55,7 @@ function Test-MpCAInvCondition16 {
             @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter).Count -eq 0
         })
         $inactiveText = if ($inactive.Count -gt 0) { " Not counted because $(if ($inactive.Count -eq 1) { 'it is' } else { 'they are' }) off or report-only: $(@($inactive | ForEach-Object { "'$($_.displayName)'" }) -join ', ')." } else { '' }
-        if ($access.Proven.Count -eq 0) {
+        if ($access.Proven.Count -eq 0 -and $access.Unclear.Count -eq 0) {
             $summary = "$finding No policy that is on keeps every user away from all resources on unmanaged devices."
             $table = $rows
             if ($access.Narrowed.Count -gt 0) {
@@ -63,12 +65,32 @@ function Test-MpCAInvCondition16 {
             }
             return Complete-CAInvTest -Passed $false -Summary "$summary$inactiveText$restrictionText" -Table $table -Expected $expected -Evidence $timeouts
         }
-        $coverage = Get-CAInvUserCoverage -Policies $access.Proven -Users @(Get-CAInvCoverageUser) -Narrowed $access.Narrowed -Allow DeviceFilter
+        $users = @(Get-CAInvCoverageUser)
+        $counted = @($access.Proven)
+        $coverage = if ($counted.Count -gt 0) { Get-CAInvUserCoverage -Policies $counted -Users $users -Narrowed $access.Narrowed -Allow DeviceFilter }
+        if ($access.Unclear.Count -gt 0 -and (-not $coverage -or $coverage.Verdict -ne 'Passed')) {
+            $counted = @($access.Proven) + @($access.Unclear)
+            $coverage = Get-CAInvUserCoverage -Policies $counted -Users $users -Narrowed $access.Narrowed -Allow DeviceFilter
+            if ($coverage.Verdict -eq 'Passed') {
+                $judge = @($access.Unclear | ForEach-Object {
+                    $row = Get-CAInvPolicyRow -Policy $_
+                    $reach = Get-CAInvUnmanagedDeviceReach -Policy $_
+                    [pscustomobject]@{
+                        Policy = $row.Policy; State = $row.State
+                        Judge = @(
+                            if ($reach.Reach -ne 'All') { "whether the device filter keeps every unmanaged device in scope ($($reach.Mode): $($reach.Rule))" }
+                            if (Test-CAInvPolicyFiltersAppsOut $_) { 'whether the application filter excludes Exchange, SharePoint or Teams' }
+                        ) -join '; '
+                    }
+                })
+                return Complete-CAInvTest -Investigate -Summary "$finding Whether every user needs a managed device depends on a filter that a person must judge.$inactiveText$restrictionText" -Table $judge -Expected $expected -AffectedObjects $access.Unclear -AffectedObjectType ConditionalAccess -Evidence $timeouts
+            }
+        }
         if ($coverage.Verdict -ne 'Passed') {
             $coverage.Summary = "$($coverage.Summary)$inactiveText$restrictionText"
-            return Complete-CAInvUserCoverage -Coverage $coverage -Lead "$finding Not every user needs a managed device." -Expected $expected -AffectedObjects $access.Proven
+            return Complete-CAInvUserCoverage -Coverage $coverage -Lead "$finding Not every user needs a managed device." -Expected $expected -AffectedObjects $counted
         }
-        Complete-CAInvTest -Passed $true -Summary "$finding Every user needs a managed device for all resources, so nobody has a session on an unmanaged device.$($coverage.Note)$restrictionText" -Table $(if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { $rows }) -AffectedObjects $access.Proven -AffectedObjectType ConditionalAccess -Evidence $timeouts
+        Complete-CAInvTest -Passed $true -Summary "$finding Every user needs a managed device for all resources, so nobody has a session on an unmanaged device.$($coverage.Note)$(Get-CAInvExcludedApplicationNote -Policies $counted)$restrictionText" -Table $(if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { $rows }) -AffectedObjects $counted -AffectedObjectType ConditionalAccess -Evidence $timeouts
     }
     catch { Complete-CAInvTest -Investigate -Summary "The idle session timeout could not be checked: $($_.Exception.Message)" }
 }

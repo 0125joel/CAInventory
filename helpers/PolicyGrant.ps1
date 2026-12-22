@@ -183,6 +183,7 @@ function Get-CAInvExcludedApplicationNote {
     A closing sentence for a Passed summary when some of the counted policies exclude single applications, else ''.
     .DESCRIPTION
     'All resources' is not the whole truth for such a policy; MP.CA.Inv.Foundation-12 judges those exclusions.
+    An application filter in exclude mode counts too.
     -IgnoreApplication lists appIds whose exclusion is expected and does not count.
     #>
     [CmdletBinding()]
@@ -192,7 +193,8 @@ function Get-CAInvExcludedApplicationNote {
         [string[]] $IgnoreApplication = @()
     )
     $count = @($Policies | Where-Object {
-        @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ -and $_ -notin $IgnoreApplication }).Count -gt 0
+        @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ -and $_ -notin $IgnoreApplication }).Count -gt 0 -or
+        [string](Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.applicationFilter.mode' -Default '') -eq 'exclude'
     }).Count
     if ($count -eq 0) { return '' }
     " $count of these policies $(if ($count -eq 1) { 'excludes' } else { 'exclude' }) applications; MP.CA.Inv.Foundation-12 judges those."
