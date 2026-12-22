@@ -72,10 +72,10 @@ function Test-MpCAInvEvidence09 {
         foreach ($part in $parts) {
             if ($part.Counted.Count -eq 0) { $problems += "no policy that is on $($part.Need)"; continue }
             # A resource that a policy excludes has to be covered by another policy of the same part.
-            # Learn asks to exclude Subscription Activation from Conditional Access policies. A policy with risk remediation
-            # must cover all resources, so there it is no exception.
+            # The apps that Learn recommends to exclude may be left out. A policy with risk remediation or a password
+            # change is meant for all resources, so there they may not.
             $missing = @()
-            $ignore = @(if ($part -ne $userPart) { '45a330b1-b1ec-4cc1-9161-9f03992aa49f' })
+            $ignore = @(if ($part -ne $userPart) { Get-CAInvLearnAppExclusion })
             $part.Slices = @(Get-CAInvPolicySlice -Policies $part.Counted -Platform:($part.Limited.Count -gt 0) -Application -IgnoreApplication $ignore -Missing ([ref]$missing))
             $part.Missing = @($missing)
             if ($part.Missing.Count -gt 0) { $problems += "the policies for $($part.Label) together leave resources out: $($part.Missing -join ', ')" }

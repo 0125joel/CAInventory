@@ -216,6 +216,26 @@ function Get-CAInvPlatformSlice {
     $slices
 }
 
+function Get-CAInvLearnAppExclusion {
+    <#
+    .SYNOPSIS
+    The app ids that Microsoft Learn recommends to exclude from Conditional Access policies.
+    .DESCRIPTION
+    Windows Store for Business, for Subscription Activation (Learn, windows-subscription-activation). MicrosoftDefenderATP
+    XPlat and Microsoft Defender for Mobile TVM, so that Defender can report the state of a device (Learn,
+    mobile-resources-defender-endpoint). With -Guest also Azure AD Identity Governance - Entitlement Management, so that
+    guests can request access (Learn, entitlement-management-external-users).
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([switch] $Guest)
+    Write-CAInvTrace 'helper Get-CAInvLearnAppExclusion'
+    '45a330b1-b1ec-4cc1-9161-9f03992aa49f'
+    'a0e84e36-b067-4d5c-ab4a-3db38e598ae2'
+    'e724aa31-0f56-4018-b8be-f8cb82ca1196'
+    if ($Guest) { '810dcf14-1858-4bf2-8134-4c369fa3235b' }
+}
+
 function Get-CAInvPolicySlice {
     <#
     .SYNOPSIS

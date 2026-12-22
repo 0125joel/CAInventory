@@ -42,10 +42,10 @@ function Test-MpCAInvIdentity26 {
                 })
         }
         # An application that a policy excludes must be covered by another policy, and platforms count together.
-        # Subscription Activation is the exception: Learn asks to exclude it from Conditional Access policies.
+        # The apps that Learn recommends to exclude are the exception.
         $missing = @()
         $limited = @($countable | Where-Object ByPlatform).Count -gt 0
-        $slices = @(Get-CAInvPolicySlice -Policies @($countable | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication '45a330b1-b1ec-4cc1-9161-9f03992aa49f' -Missing ([ref]$missing))
+        $slices = @(Get-CAInvPolicySlice -Policies @($countable | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication @(Get-CAInvLearnAppExclusion -Guest) -Missing ([ref]$missing))
         $plain = @($countable | Where-Object Plain | ForEach-Object Policy)
         $proof = @(@($plain) + @($slices | ForEach-Object { $_.Policies }) | Sort-Object id -Unique)
         foreach ($item in @($countable | Where-Object { $_.Policy -notin $proof })) {

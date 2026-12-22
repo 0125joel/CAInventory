@@ -13,7 +13,7 @@ function Get-CAInvManagedDevicePolicy {
     [CmdletBinding()]
     param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
     Write-CAInvTrace 'helper Get-CAInvManagedDevicePolicy'
-    $subscriptionActivation = '45a330b1-b1ec-4cc1-9161-9f03992aa49f'
+    $allowed = @(Get-CAInvLearnAppExclusion)
     $candidates = [System.Collections.Generic.List[object]]::new()
     $alternative = [System.Collections.Generic.List[object]]::new()
     foreach ($policy in @($Policies | Where-Object { $_ } | Sort-Object { [string]$_.displayName })) {
@@ -33,7 +33,7 @@ function Get-CAInvManagedDevicePolicy {
             elseif ($narrowing.Count -gt 0) { "narrowed by $(@($narrowing | ForEach-Object Label) -join ', ')" }
             else { '' }
         $byPlatform = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow DeviceFilter | Where-Object Condition -eq 'Platforms').Count -gt 0
-        $excluded = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ -and $_ -ne $subscriptionActivation })
+        $excluded = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ -and $_ -notin $allowed })
         $candidates.Add([pscustomobject]@{
                 Policy = $policy; Reason = $reason; Proven = $reach -eq 'All'; AllResources = $all; ByPlatform = $byPlatform
                 # Plain policies count on their own; the others only as part of a set of slices.
@@ -73,7 +73,7 @@ function Get-CAInvManagedDeviceCoverage {
     function Get-Set($Items) {
         $limited = @($Items | Where-Object ByPlatform).Count -gt 0
         $missing = @()
-        $slices = @(Get-CAInvPolicySlice -Policies @($Items | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication '45a330b1-b1ec-4cc1-9161-9f03992aa49f' -Missing ([ref]$missing))
+        $slices = @(Get-CAInvPolicySlice -Policies @($Items | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication @(Get-CAInvLearnAppExclusion) -Missing ([ref]$missing))
         [pscustomobject]@{
             Policies = @($Items | Where-Object Plain | ForEach-Object Policy)
             Slices   = $slices
