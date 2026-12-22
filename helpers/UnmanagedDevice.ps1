@@ -1,3 +1,42 @@
+function Resolve-CAInvFilterTerm {
+    <#
+    .SYNOPSIS
+    Reduces a rule part without parentheses to 'True', 'False' or 'Unknown'; $null when it is not well formed.
+    .DESCRIPTION
+    -not first, then -and and -or, with three values. With -Unregistered a -not gives 'Unknown'.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [object[]] $Part,
+        [bool] $Unregistered
+    )
+    $items = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $Part.Count; $i++) {
+        if ($Part[$i] -ne '-not') { $items.Add($Part[$i]); continue }
+        $i++
+        if ($i -ge $Part.Count -or $Part[$i] -notin 'True', 'False', 'Unknown') { return $null }
+        $items.Add($(if ($Unregistered -or $Part[$i] -eq 'Unknown') { 'Unknown' } elseif ($Part[$i] -eq 'True') { 'False' } else { 'True' }))
+    }
+    if ($items.Count % 2 -eq 0) { return $null }
+    $alternatives = [System.Collections.Generic.List[string]]::new()
+    $current = $null
+    for ($i = 0; $i -lt $items.Count; $i++) {
+        if ($i % 2 -eq 1) {
+            if ($items[$i] -eq '-or') { $alternatives.Add($current); $current = $null }
+            elseif ($items[$i] -ne '-and') { return $null }
+            continue
+        }
+        if ($items[$i] -notin 'True', 'False', 'Unknown') { return $null }
+        $current = if ($null -eq $current) { $items[$i] }
+            elseif ('False' -in $current, $items[$i]) { 'False' }
+            elseif ('Unknown' -in $current, $items[$i]) { 'Unknown' }
+            else { 'True' }
+    }
+    $alternatives.Add($current)
+    if ($alternatives -contains 'True') { 'True' } elseif ($alternatives -contains 'Unknown') { 'Unknown' } else { 'False' }
+}
+
 function Test-CAInvDeviceFilterRule {
     <#
     .SYNOPSIS
@@ -48,45 +87,18 @@ function Test-CAInvDeviceFilterRule {
     }
     if ($tokens.Count -eq 0) { return 'Unknown' }
 
-    # Reduce the list: innermost parentheses first, then -not, -and and -or, with three values.
-    $reduce = {
-        param([object[]] $Part)
-        $items = [System.Collections.Generic.List[object]]::new()
-        for ($i = 0; $i -lt $Part.Count; $i++) {
-            if ($Part[$i] -ne '-not') { $items.Add($Part[$i]); continue }
-            $i++
-            if ($i -ge $Part.Count -or $Part[$i] -notin 'True', 'False', 'Unknown') { return $null }
-            $items.Add($(if ($null -eq $Device -or $Part[$i] -eq 'Unknown') { 'Unknown' } elseif ($Part[$i] -eq 'True') { 'False' } else { 'True' }))
-        }
-        if ($items.Count % 2 -eq 0) { return $null }
-        $alternatives = [System.Collections.Generic.List[string]]::new()
-        $current = $null
-        for ($i = 0; $i -lt $items.Count; $i++) {
-            if ($i % 2 -eq 1) {
-                if ($items[$i] -eq '-or') { $alternatives.Add($current); $current = $null }
-                elseif ($items[$i] -ne '-and') { return $null }
-                continue
-            }
-            if ($items[$i] -notin 'True', 'False', 'Unknown') { return $null }
-            $current = if ($null -eq $current) { $items[$i] }
-                elseif ('False' -in $current, $items[$i]) { 'False' }
-                elseif ('Unknown' -in $current, $items[$i]) { 'Unknown' }
-                else { 'True' }
-        }
-        $alternatives.Add($current)
-        if ($alternatives -contains 'True') { 'True' } elseif ($alternatives -contains 'Unknown') { 'Unknown' } else { 'False' }
-    }
+    # Reduce the list: innermost parentheses first.
     while ($tokens.Contains(')') -or $tokens.Contains('(')) {
         $close = $tokens.IndexOf(')')
         if ($close -lt 1) { return 'Unknown' }
         $open = $tokens.LastIndexOf('(', $close)
         if ($open -lt 0 -or $close - $open -lt 2) { return 'Unknown' }
-        $value = & $reduce $tokens.GetRange($open + 1, $close - $open - 1).ToArray()
+        $value = Resolve-CAInvFilterTerm -Part $tokens.GetRange($open + 1, $close - $open - 1).ToArray() -Unregistered ($null -eq $Device)
         if (-not $value) { return 'Unknown' }
         $tokens.RemoveRange($open, $close - $open + 1)
         $tokens.Insert($open, $value)
     }
-    $value = & $reduce $tokens.ToArray()
+    $value = Resolve-CAInvFilterTerm -Part $tokens.ToArray() -Unregistered ($null -eq $Device)
     if ($value) { $value } else { 'Unknown' }
 }
 
