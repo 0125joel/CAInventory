@@ -801,6 +801,8 @@ function Get-CAInvQuietRun {
     A run that was not asked (older than Graph keeps, or past the 40) counts as quiet when a proven quiet stretch was
     at least as long and was expected to hold at least as many sign-ins: this tenant is that silent at times.
     Otherwise it stays a gap. When Graph cannot be read, every run stays a gap.
+
+    -Confirmed, when given, receives the From of every run in which Graph does have a sign-in.
     #>
     [CmdletBinding()]
     [OutputType([int])]
@@ -808,7 +810,8 @@ function Get-CAInvQuietRun {
         [Parameter(Mandatory)] [object[]] $Run,
         [Parameter(Mandatory)] [datetimeoffset] $Start,
         [Parameter(Mandatory)] [datetimeoffset] $Now,
-        [Parameter(Mandatory)] [ValidateRange(1, 30)] [int] $GraphDays
+        [Parameter(Mandatory)] [ValidateRange(1, 30)] [int] $GraphDays,
+        [AllowNull()] [AllowEmptyCollection()] [System.Collections.Generic.List[int]] $Confirmed
     )
     Write-CAInvTrace 'helper Get-CAInvQuietRun'
     # One day less than Graph keeps: at the edge sign-ins are being removed, and an empty answer would prove nothing.
@@ -832,6 +835,9 @@ function Get-CAInvQuietRun {
     }
     $signIns = @{}
     foreach ($item in @($read.Stats.Ranges)) { $signIns[([datetimeoffset]$item.From).UtcTicks] = [long]$item.SignIns }
+    if ($null -ne $Confirmed) {
+        foreach ($item in $asked) { if ([long]$signIns[$Start.AddMinutes(5 * $item.From).UtcTicks] -gt 0) { $Confirmed.Add([int]$item.From) } }
+    }
     # A run without an answer is not proven quiet.
     $quiet = @($asked | Where-Object { $key = $Start.AddMinutes(5 * $_.From).UtcTicks; $signIns.ContainsKey($key) -and $signIns[$key] -eq 0 })
     $askedFrom = @($asked | ForEach-Object { $_.From })

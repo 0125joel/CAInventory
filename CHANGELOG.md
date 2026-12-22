@@ -4,7 +4,7 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ## 0.4.0 (unreleased)
 
-Five new checks on sessions, devices and authentication flows. **Expect different results after this update**: the pack now has 112 checks, and `Condition-07` no longer speaks about authentication transfer. No new permissions.
+Six new checks: five on sessions, devices and authentication flows, and one on gaps in the logs. **Expect different results after this update**: the pack now has 113 checks, and `Condition-07` no longer speaks about authentication transfer. No new permissions.
 
 ### Added
 
@@ -13,6 +13,7 @@ Five new checks on sessions, devices and authentication flows. **Expect differen
 - `Condition-15` Sessions on unmanaged devices: fails when a user has no sign-in frequency of 7 days or less, or no browser session that is never persistent, on unmanaged devices (Microsoft Learn template, CIS 5.2.2.13). Investigate when that depends on a device filter a person must judge, or when another policy makes the browser session always persistent.
 - `Condition-16` Idle session timeout for Microsoft 365 web apps: fails when the timeout is longer than 3 hours or absent and not every user needs a managed device (CIS 1.3.2, Microsoft Learn). Investigate when the managed device depends on a filter a person must judge.
 - `Condition-17` Downloads on unmanaged devices restricted: fails when no policy restricts them or covers no user (Zero Trust Assessment test 41080, Microsoft Learn). Investigate when the restriction is only partly proven; `CAInventory.ManualConfirmations` can confirm it.
+- `Evidence-10` No gaps in the sign-in logs: fails when the workspace reported that its daily cap or ingestion rate limit cost it data, or when it is silent in a period in which Graph does hold sign-ins (our own rule; Microsoft Learn describes the events). Skipped without a workspace.
 
 `Condition-15`, `Condition-16` and `Condition-17` count policies per device platform together when they leave no platform out, for example a managed device on Windows and iOS and a block on every other platform.
 
