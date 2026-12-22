@@ -60,7 +60,7 @@ function Get-CAInvRolloutDrilldown {
     }
     $matched = switch ($Key) {
         'adminsWithoutPhishingResistant' { @($Users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant }) }
-        'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered -and -not $_.IsGuest }) }
+        'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered -and -not $_.IsGuest -and -not $_.NoRegistrationRow }) }
     }
     $upns = [string[]]@($matched | ForEach-Object { if ($_.UserPrincipalName) { $_.UserPrincipalName } else { $_.Id } } | Where-Object { $_ } | Sort-Object -Unique)
     return [pscustomobject]@{ Key = $Key; Title = $title; Users = $upns; Error = $null }

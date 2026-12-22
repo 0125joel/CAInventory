@@ -69,7 +69,7 @@ function Test-MpCAInvEvidence04 {
                 $api = [string]$check[3]
                 $state = Test-Evidence04Destination -Id $id -Pattern $pattern -ApiVersion $api
                 if ($state -eq 'Exists') { $sent.Add($label) }
-                elseif ($state -eq 'Gone') { if (-not $gone.Contains($label)) { $gone.Add($label) } }
+                elseif ($state -eq 'Gone') { $gone.Add("Diagnostic setting '$name' sends logs to $label, which no longer exists.") }
                 else { $unsure.Add($label) }
             }
             $categories = @(@(Get-CAInvProperty $setting 'properties.logs' @()) | Where-Object { $_.enabled -eq $true } | ForEach-Object { if ([string](Get-CAInvProperty $_ 'categoryGroup' '') -eq 'allLogs') { $required } else { [string]$_.category } } | Where-Object { $_ } | Select-Object -Unique)
@@ -82,10 +82,9 @@ function Test-MpCAInvEvidence04 {
             [pscustomobject]@{ Category = $category; 'Sent to' = $(if ($to.Count -gt 0) { $to } elseif ($maybe.Count -gt 0) { "$($maybe -join ', ') (could not be checked)" } else { 'Nowhere' }) }
         })
         $missing = @($rows | Where-Object 'Sent to' -eq 'Nowhere' | ForEach-Object Category)
-        $goneText = if ($gone.Count -gt 0) { "$(Format-CAInvCount $gone.Count 'destination') that a diagnostic setting sends logs to no longer $(if ($gone.Count -eq 1) { 'exists' } else { 'exist' }): $($gone -join ', ')." } else { '' }
         if ($gone.Count -gt 0 -or $missing.Count -gt 0) {
             $parts = @(
-                if ($goneText) { $goneText }
+                $gone
                 if ($missing.Count -gt 0) { "$($missing.Count) of $($required.Count) Entra log categories $(if ($missing.Count -eq 1) { 'is' } else { 'are' }) sent nowhere: $($missing -join ', ')." }
             )
             return Complete-CAInvTest -Passed $false -Summary "$($parts -join ' ')$(Format-CAInvUnreadNote -Reasons $unread -Singular 'destination')" -Table $rows -Expected $expected -Evidence $evidence

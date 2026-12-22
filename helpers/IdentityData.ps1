@@ -65,27 +65,47 @@ function Get-CAInvGroupMemberSet {
 
 function Read-CAInvIdentityRole {
     [CmdletBinding()]
-    param([switch] $IncludeEligible)
+    param(
+        [switch] $IncludeEligible,
+        # Without PIM (no Entra ID P2 or Governance) there are no schedules: read the plain role assignments, all permanent.
+        [switch] $WithoutPim,
+        # Receives the reasons of the assignment reads (active, eligible) that failed. Without it the first read error is thrown.
+        # With it a failed read does not hide what the other read returns; when nothing could be read the error is thrown.
+        [ref] $ReadErrors
+    )
     Write-CAInvTrace 'helper Read-CAInvIdentityRole'
     $definitions = @{}
     foreach ($definition in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleDefinitions?$select=id,displayName,templateId' -ApiVersion v1.0)) {
         $definitions[[string]$definition.id] = $definition
     }
     $instances = [System.Collections.Generic.List[object]]::new()
-    foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
-        $instances.Add($instance)
-    }
-    if ($IncludeEligible) {
-        foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleEligibilityScheduleInstances?$expand=principal' -ApiVersion v1.0)) {
-            $instances.Add([pscustomobject]@{
-                principal = $instance.principal
-                principalId = $instance.principalId
-                roleDefinitionId = $instance.roleDefinitionId
-                assignmentType = 'Eligible'
-                endDateTime = $instance.endDateTime
-            })
+    $sources = @(
+        if ($WithoutPim) { [pscustomobject]@{ Uri = 'roleManagement/directory/roleAssignments?$expand=principal'; Type = 'Assigned' } }
+        else {
+            [pscustomobject]@{ Uri = 'roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal'; Type = '' }
+            if ($IncludeEligible) { [pscustomobject]@{ Uri = 'roleManagement/directory/roleEligibilityScheduleInstances?$expand=principal'; Type = 'Eligible' } }
+        }
+    )
+    $failed = [System.Collections.Generic.List[string]]::new()
+    foreach ($source in $sources) {
+        try {
+            foreach ($instance in @(Read-CAInvGraph -Uri $source.Uri -ApiVersion v1.0)) {
+                $instances.Add([pscustomobject]@{
+                    principal = $instance.principal
+                    principalId = $instance.principalId
+                    roleDefinitionId = $instance.roleDefinitionId
+                    assignmentType = $(if ($source.Type) { $source.Type } else { $instance.assignmentType })
+                    endDateTime = $instance.endDateTime
+                })
+            }
+        }
+        catch {
+            if ($null -eq $ReadErrors -or -not (Test-CAInvReadError $_)) { throw }
+            $failed.Add([string]$_.Exception.Message)
+            if ($failed.Count -eq $sources.Count) { throw }
         }
     }
+    if ($null -ne $ReadErrors) { $ReadErrors.Value = @($failed) }
     foreach ($instance in $instances) {
         $definition = $definitions[[string]$instance.roleDefinitionId]
         if (-not $definition) { throw "Role definition $($instance.roleDefinitionId) could not be resolved." }
@@ -96,6 +116,7 @@ function Read-CAInvIdentityRole {
             principalName = Get-CAInvProperty -InputObject $principal -Path 'displayName' -Default ''
             roleName = $definition.displayName
             roleTemplate = $definition.templateId
+            roleDefinitionId = [string]$instance.roleDefinitionId
             assignmentType = $instance.assignmentType
             endDateTime = $instance.endDateTime
         }

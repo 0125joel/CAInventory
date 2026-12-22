@@ -291,6 +291,7 @@ function Invoke-CAInvRolloutCheck {
         'Identity-22' { Test-MpCAInvIdentity22 }
         'Identity-23' { Test-MpCAInvIdentity23 }
         'Identity-24' { Test-MpCAInvIdentity24 }
+        'Identity-25' { Test-MpCAInvIdentity25 }
         default {
             throw [System.Management.Automation.ErrorRecord]::new(
                 [System.Exception]::new("No native test function for $CheckId."), 'CAInvNoCheckFunction', 'ObjectNotFound', $CheckId)

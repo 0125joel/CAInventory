@@ -17,27 +17,38 @@ function Test-MpCAInvAuth12 {
         $otherReview = @($users | Where-Object { $_.MfaCapable -and -not $_.MfaRegistered -and -not ($_.IsAdmin -and $false -eq $_.PhishingResistant) })
         $unknownOnly = @($adminUnknown | Where-Object { $_.Id -notin @($otherReview | ForEach-Object { $_.Id }) })
 
+        # An administrator from another organization cannot register a method here (Learn), so the trust in its home tenant is shown.
+        $externalGaps = @($adminGaps | Where-Object { $_.IsExternal })
+        $ownGaps = @($adminGaps | Where-Object { -not $_.IsExternal })
+        $trust = if ($externalGaps.Count -gt 0) { Get-CAInvHomeTenantMfaTrust -UserId @($externalGaps | ForEach-Object { $_.Id }) } else { @{} }
+
         $rows = @(@($adminGaps + $otherReview + $unknownOnly) | ForEach-Object {
             $gapText = @(@($_.PhishingResistance.TurnedOff) + @($_.PhishingResistance.Gaps) | ForEach-Object { "$($_.Label) ($($_.Reason))" })
             $issue = if ($_.IsAdmin -and $false -eq $_.PhishingResistant) {
-                if ($gapText.Count -gt 0 -and @($_.PhishingResistance.TurnedOff).Count -gt 0) { "Registered but cannot be used: $($gapText -join '; ')" }
+                if ($_.IsExternal) { 'Administrator from another organization, cannot register a phishing-resistant method here' }
+                elseif ($gapText.Count -gt 0 -and @($_.PhishingResistance.TurnedOff).Count -gt 0) { "Registered but cannot be used: $($gapText -join '; ')" }
                 elseif ($gapText.Count -gt 0) { "Registered but does not count: $($gapText -join '; ')" }
-                elseif ($_.IsGuest) { 'Guest administrator, no phishing-resistant method in this tenant' }
+                elseif ($_.GuestType -eq 'internalGuest') { 'Guest administrator with an account in this tenant, no phishing-resistant method' }
                 else { 'No phishing-resistant method' }
             }
             elseif ($_.IsAdmin -and $null -eq $_.PhishingResistant) { "Phishing-resistant method not established$(if ($_.MfaCapable -and -not $_.MfaRegistered) { '; can do MFA but has not registered' })" }
             else { 'Can do MFA but has not registered' }
-            [pscustomobject]@{
+            $row = [ordered]@{
                 User    = $_.UserPrincipalName
                 Admin   = [bool]$_.IsAdmin
                 Issue   = $issue
-                Methods = if (@($_.Methods).Count -gt 0) { @($_.Methods) } else { 'none' }
+                Methods = if (@($_.Methods).Count -gt 0) { @($_.Methods) } elseif ($_.NoRegistrationRow) { 'no registration row' } else { 'none' }
             }
+            if ($externalGaps.Count -gt 0) { $row['MFA trust in home tenant'] = if ($_.IsExternal) { [string]$trust[$_.Id] } else { '' } }
+            [pscustomobject]$row
         })
         $affected = @(@($adminGaps + $otherReview + $unknownOnly) | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })
 
         if ($adminGaps.Count -gt 0) {
-            $summary = "$(Format-CAInvCount $adminGaps.Count 'administrator') $(if ($adminGaps.Count -eq 1) { 'has' } else { 'have' }) no phishing-resistant method they can use (such as a passkey or Windows Hello), so a policy that requires one locks them out."
+            $summary = @(
+                if ($ownGaps.Count -gt 0) { "$(Format-CAInvCount $ownGaps.Count 'administrator') $(if ($ownGaps.Count -eq 1) { 'has' } else { 'have' }) no phishing-resistant method they can use (such as a passkey or Windows Hello), so a policy that requires one locks them out." }
+                if ($externalGaps.Count -gt 0) { "$(Format-CAInvCount $externalGaps.Count 'administrator') $(if ($externalGaps.Count -eq 1) { 'signs' } else { 'sign' }) in with an account of another organization and cannot register a phishing-resistant method here. A policy that requires one lets them in only with a method from their home tenant, and only when you trust the MFA of that tenant." }
+            ) -join ' '
             $unestablished = $adminNotRead.Count + $adminInvestigate.Count
             if ($unestablished -gt 0) {
                 $summary += " For $(Format-CAInvCount $unestablished 'other administrator') this could not be established."
@@ -48,7 +59,9 @@ function Test-MpCAInvAuth12 {
             if ($missing.Count -gt 0) {
                 $summary += " $(Format-CAInvCount $missing.Count 'other administrator') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no registration row and could not be checked."
             }
-            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every administrator has a phishing-resistant method registered before a policy requires it.' -AffectedObjects $affected -AffectedObjectType Users -Evidence @($adminGaps + $otherReview + $unknownOnly)
+            $expected = 'Every administrator has a phishing-resistant method registered before a policy requires it.'
+            if ($externalGaps.Count -gt 0) { $expected += ' For an administrator from another organization: remove the role, or give the person an administrator account in this tenant.' }
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence @($adminGaps + $otherReview + $unknownOnly)
         }
 
         # Package 5 (ZT 21782, rule 3): every administrator needs a registration row. A missing row is not a pass.
