@@ -63,11 +63,32 @@ function Get-CAInvGroupMemberSet {
     [pscustomobject]@{ Ids = $entry.Ids; Gone = [bool]$entry.Gone }
 }
 
+function Test-CAInvPimAvailable {
+    <#
+    .SYNOPSIS
+    False only when the licenses prove that the tenant has no PIM (no Entra ID P2 and no Governance).
+    .DESCRIPTION
+    Without PIM the role schedules are not a source; roleManagement/directory/roleAssignments holds the assignments.
+    Licenses that cannot be read prove nothing, so the schedules are read then.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+    Write-CAInvTrace 'helper Test-CAInvPimAvailable'
+    try { $license = Get-CAInvLicense }
+    catch {
+        if (-not (Test-CAInvReadError $_)) { throw }
+        return $true
+    }
+    [bool]($license.EntraIdP2 -or $license.EntraIdGovernance)
+}
+
 function Read-CAInvIdentityRole {
     [CmdletBinding()]
     param(
         [switch] $IncludeEligible,
         # Without PIM (no Entra ID P2 or Governance) there are no schedules: read the plain role assignments, all permanent.
+        # Chosen automatically when the licenses show that PIM is not available.
         [switch] $WithoutPim,
         # Receives the reasons of the assignment reads (active, eligible) that failed. Without it the first read error is thrown.
         # With it a failed read does not hide what the other read returns; when nothing could be read the error is thrown.
@@ -79,8 +100,9 @@ function Read-CAInvIdentityRole {
         $definitions[[string]$definition.id] = $definition
     }
     $instances = [System.Collections.Generic.List[object]]::new()
+    $plain = $WithoutPim -or -not (Test-CAInvPimAvailable)
     $sources = @(
-        if ($WithoutPim) { [pscustomobject]@{ Uri = 'roleManagement/directory/roleAssignments?$expand=principal'; Type = 'Assigned' } }
+        if ($plain) { [pscustomobject]@{ Uri = 'roleManagement/directory/roleAssignments?$expand=principal'; Type = 'Assigned' } }
         else {
             [pscustomobject]@{ Uri = 'roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal'; Type = '' }
             if ($IncludeEligible) { [pscustomobject]@{ Uri = 'roleManagement/directory/roleEligibilityScheduleInstances?$expand=principal'; Type = 'Eligible' } }

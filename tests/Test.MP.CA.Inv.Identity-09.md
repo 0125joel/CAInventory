@@ -7,7 +7,7 @@ Counts the people who hold the Global Administrator role: permanent, active time
 - **Failed:** Five or more distinct users hold the role. A group of which the members could not be read does not hide this; the summary says how many groups were not checked. Also one user: with one, nobody can step in when that account is locked out.
 - **Skipped:** The role or group data cannot be read. Also when no user with the role could be read (for example only service principals hold it). Also when a group could not be read and fewer than five users are counted, because that group may add people. Also when a principal has no type that Graph returned and fewer than five users are counted, because that principal may be a person (reason: Principal type not returned).
 
-**Needs:** Graph directory role definitions, active and eligible role schedule instances, and `groups/{id}/transitiveMembers` for role-assignable groups (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+**Needs:** Graph directory role definitions, active and eligible role schedule instances, and `groups/{id}/transitiveMembers` for role-assignable groups (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it). In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
 
 **Not proven:** Eligible group membership through PIM for Groups is not expanded; only current members of an assigned group are counted. Whether a user is a person or a shared account is not checked, and service principals are not counted.
 

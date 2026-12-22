@@ -5,7 +5,7 @@ Checks whether there is still a way in that does not depend on a PIM activation.
 - **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a Graph read fails. Also when an assignment has no principal type.
 - **Failed:** no user has a permanent active Global Administrator assignment, or at least one configured account has none. The finding names the accounts without one.
 
-**Needs:** Graph (directory role definitions and role assignment schedule instances; `users/{id}` for configured accounts). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+**Needs:** Graph (directory role definitions and role assignment schedule instances; `users/{id}` for configured accounts). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`. In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
 
 The result shows per configured account whether it has a permanent assignment.
 

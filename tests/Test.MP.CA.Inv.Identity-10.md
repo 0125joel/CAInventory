@@ -5,7 +5,7 @@ A user with an admin role is in a group excluded from CA. Sometimes deliberate, 
 - **Failed:** Any other directory role holder is in an exclusion group. A person who holds a role through a role-assignable group is named, not the group. An excluded group that could not be read does not hide this; the result says how many groups could not be checked.
 - **Skipped:** No enabled policy excludes groups, or every excluded group no longer exists. Also when no emergency accounts are configured and only permanent Global Administrators are left, because one of those may be an emergency account. Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. Also when data cannot be read and no gap is proven.
 
-**Needs:** Graph `identity/conditionalAccess/policies`, directory role definitions, active and eligible role schedule instances, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+**Needs:** Graph `identity/conditionalAccess/policies`, directory role definitions, active and eligible role schedule instances, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it). In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
 
 **Not proven:** Only successfully read transitive members are covered; groups that no longer exist are listed but not checked. Names of members found through a role-assignable group are looked up for the first 50 only.
 

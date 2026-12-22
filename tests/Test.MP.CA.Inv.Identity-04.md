@@ -9,7 +9,7 @@ To accept an account, add `MP.CA.Inv.Identity-04|user@domain=yyyy-MM-dd` to `CAI
 - **Investigate:** Accounts with such a name remain in scope and you did not accept them (the table shows their last sign-in over a 90-day window, and an Accepted column when you accepted some). Also when none remains but nobody has confirmed that none is in scope: a name does not prove it. Add `MP.CA.Inv.Identity-04=yyyy-MM-dd` to `CAInventory.ManualConfirmations` to record the confirmation; it is valid for 365 days.
 - **Skipped:** No enabled all-users policy exists. Also when data cannot be read, for example a group or role exclusion, and no account is proven to be in scope.
 
-**Needs:** Graph `identity/conditionalAccess/policies`, `users`, directory role definitions, active and eligible role schedule instances, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Settings `CAInventory.AcceptedFindings` and `CAInventory.ManualConfirmations` (`MP.CA.Inv.Identity-04=yyyy-MM-dd`). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+**Needs:** Graph `identity/conditionalAccess/policies`, `users`, directory role definitions, active and eligible role schedule instances, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Settings `CAInventory.AcceptedFindings` and `CAInventory.ManualConfirmations` (`MP.CA.Inv.Identity-04=yyyy-MM-dd`). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it). In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
 
 **Not proven:** This is not a complete service-account inventory.
 

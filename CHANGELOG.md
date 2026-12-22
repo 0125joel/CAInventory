@@ -2,6 +2,12 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
+## Unreleased
+
+### Fixed
+
+- Checks and report pages that need to know who holds a directory role read the plain role assignments in a tenant without Entra ID P2 or Governance. They asked the PIM schedules, which need one of those licenses. When the licenses cannot be read, the PIM schedules are still used. No new permissions.
+
 ## 0.3.5
 
 Emergency accounts and administrators are now judged by Microsoft's own list of phishing-resistant methods, and gaps in Log Analytics no longer hide sign-ins. **Expect different results after this update**, mainly for `Emergency-07`, `Auth-06`, `Auth-07`, `Auth-12`, `Condition-09` to `Condition-11`, `Evidence-09` and the Rollout waves page.
