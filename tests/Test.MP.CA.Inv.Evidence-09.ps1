@@ -43,7 +43,12 @@ function Test-MpCAInvEvidence09 {
         $userPart = New-Part 'user risk' 'User risk' 'high user risk' @($userRiskPolicies | Where-Object {
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.userRiskLevels' -Default @()) -contains 'high' -and (Test-Remediation $_)
             }) 'UserRisk' 'requires risk remediation or a password change at high user risk'
-        $stopping = @($signInRiskPolicies | Where-Object { (Test-CAInvPolicyRequiresMfa -Policy $_) -or (Test-CAInvPolicyBlocks -Policy $_) })
+        # With OR, a custom factor is a way in without MFA.
+        $stopping = @($signInRiskPolicies | Where-Object {
+                (Test-CAInvPolicyBlocks -Policy $_) -or ((Test-CAInvPolicyRequiresMfa -Policy $_) -and
+                    ([string](Get-CAInvProperty -InputObject $_ -Path 'grantControls.operator' -Default 'AND') -ne 'OR' -or
+                    @(Get-CAInvProperty -InputObject $_ -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ }).Count -eq 0))
+            })
         $signInParts = @(foreach ($level in 'high', 'medium') {
                 New-Part "$level sign-in risk" "Sign-in risk, $level" "$level sign-in risk" @($stopping | Where-Object {
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.signInRiskLevels' -Default @()) -contains $level
@@ -67,8 +72,11 @@ function Test-MpCAInvEvidence09 {
         foreach ($part in $parts) {
             if ($part.Counted.Count -eq 0) { $problems += "no policy that is on $($part.Need)"; continue }
             # A resource that a policy excludes has to be covered by another policy of the same part.
+            # Learn asks to exclude Subscription Activation from Conditional Access policies. A policy with risk remediation
+            # must cover all resources, so there it is no exception.
             $missing = @()
-            $part.Slices = @(Get-CAInvPolicySlice -Policies $part.Counted -Platform:($part.Limited.Count -gt 0) -Application -Missing ([ref]$missing))
+            $ignore = @(if ($part -ne $userPart) { '45a330b1-b1ec-4cc1-9161-9f03992aa49f' })
+            $part.Slices = @(Get-CAInvPolicySlice -Policies $part.Counted -Platform:($part.Limited.Count -gt 0) -Application -IgnoreApplication $ignore -Missing ([ref]$missing))
             $part.Missing = @($missing)
             if ($part.Missing.Count -gt 0) { $problems += "the policies for $($part.Label) together leave resources out: $($part.Missing -join ', ')" }
         }

@@ -265,7 +265,8 @@ function Get-CAInvUserCoverage {
     user they are named, using only groups already read for -Policies. -Roles maps user ids to their admin roles and
     adds a Roles column. -GuestTypeColumn adds a first column with the guest type of each user.
     -Slices (Get-CAInvPlatformSlice) are policies that each apply to some device platforms: a user is also covered when
-    every slice has a policy that covers the user.
+    every slice has a policy that covers the user. In a slice with Doubt (Get-CAInvPolicySlice) a user without a policy
+    is Unknown instead of uncovered.
     -IgnoreRoleId are roles that include and exclude nobody in these policies. Learn: Conditional Access policies are not
     enforced for administrative-unit scoped or custom roles.
     .OUTPUTS
@@ -323,7 +324,12 @@ function Get-CAInvUserCoverage {
                 $inSlice = @($slice.Policies | ForEach-Object { $states[[string]$_.id] })
                 if ($inSlice.State -contains 'Covered') { continue }
                 $unread = @($inSlice | Where-Object State -eq 'Unknown')
-                if ($unread.Count -eq 0) { $complete = $false; break }
+                if ($unread.Count -eq 0) {
+                    $app = [string](Get-CAInvProperty -InputObject $slice -Path 'Doubt' -Default '')
+                    if (-not $app) { $complete = $false; break }
+                    if (-not $doubt) { $doubt = [pscustomobject]@{ State = 'Unknown'; Via = 'application'; Id = $app } }
+                    continue
+                }
                 $doubt = $unread[0]
             }
             if ($complete -and -not $doubt) { $hit = $sliceScopes[[string]@($Slices)[0].Policies[0].id] }
@@ -413,6 +419,7 @@ function Get-CAInvUserCoverage {
                     'role' { "The active holders of role $name could not be read" }
                     'tenant' { "A policy includes or excludes $($typeNames[$u.Id]) only for specific external tenants, and the home tenant of a user cannot be read" }
                     'sync' { 'Could not read whether the user holds Directory Synchronization Accounts' }
+                    'application' { "Application $name is excluded by a policy. If it is part of Office 365, no policy that meets this check covers it for this user" }
                 }
             }
             default {
@@ -476,7 +483,7 @@ function Get-CAInvUserCoverage {
     }
     if ($unknownItems.Count -gt 0) {
         $reasons = @($unknownItems | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique | ForEach-Object {
-                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'tenant' { 'the home tenant of external users' } 'sync' { "Directory Synchronization Accounts holders$(if ($syncError) { " ($syncError)" })" } }
+                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'tenant' { 'the home tenant of external users' } 'application' { 'whether an excluded application is part of Office 365' } 'sync' { "Directory Synchronization Accounts holders$(if ($syncError) { " ($syncError)" })" } }
             })
         $parts.Add("For $(Format-CAInvCount $unknownItems.Count 'user') it is not known whether $(if ($unknownItems.Count -eq 1) { 'the user is' } else { 'they are' }) covered, because $($reasons -join ' and ') could not be read.")
     }

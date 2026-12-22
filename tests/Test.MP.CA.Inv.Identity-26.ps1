@@ -42,9 +42,10 @@ function Test-MpCAInvIdentity26 {
                 })
         }
         # An application that a policy excludes must be covered by another policy, and platforms count together.
+        # Subscription Activation is the exception: Learn asks to exclude it from Conditional Access policies.
         $missing = @()
         $limited = @($countable | Where-Object ByPlatform).Count -gt 0
-        $slices = @(Get-CAInvPolicySlice -Policies @($countable | ForEach-Object Policy) -Platform:$limited -Application -Missing ([ref]$missing))
+        $slices = @(Get-CAInvPolicySlice -Policies @($countable | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication '45a330b1-b1ec-4cc1-9161-9f03992aa49f' -Missing ([ref]$missing))
         $plain = @($countable | Where-Object Plain | ForEach-Object Policy)
         $proof = @(@($plain) + @($slices | ForEach-Object { $_.Policies }) | Sort-Object id -Unique)
         foreach ($item in @($countable | Where-Object { $_.Policy -notin $proof })) {
@@ -55,7 +56,13 @@ function Test-MpCAInvIdentity26 {
 
         # Policies on custom roles are not enforced (Microsoft Learn).
         $narrowed = @($other | Where-Object { $_.Reason -like 'No, narrowed by *' } | ForEach-Object Policy)
-        $custom = @(Get-CAInvCustomRoleId -Policies @(@($countable | ForEach-Object Policy) + $narrowed))
+        $custom = @(
+            try { Get-CAInvCustomRoleId -Policies @(@($countable | ForEach-Object Policy) + $narrowed) }
+            catch {
+                # Without a counted policy the result is Failed, whatever the roles are.
+                if ($proof.Count -gt 0 -or -not (Test-CAInvReadError $_)) { throw }
+            }
+        )
         $groups = @{}
         $roles = @{}
         foreach ($id in $custom) { $roles[$id] = @{ Set = [System.Collections.Generic.HashSet[string]]::new(); Error = '' } }

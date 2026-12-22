@@ -84,7 +84,8 @@ function Get-CAInvCustomRoleId {
     .DESCRIPTION
     The ids in includeRoles and excludeRoles that Get-CAInvRoleCatalog knows as not built in, for -IgnoreRoleId of
     Get-CAInvUserCoverage. The catalog is read only when a policy names a role. When it cannot be read, this throws a
-    read error if a named role is not one of the built-in roles of config/admin-roles.json.
+    read error if a named role is not one of the built-in roles of config/admin-roles.json or Directory Synchronization
+    Accounts. The same when only the definition of a named role cannot be read.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
@@ -96,10 +97,12 @@ function Get-CAInvCustomRoleId {
     if (@($named).Count -eq 0) { return }
     $catalog = Get-CAInvRoleCatalog
     if ($catalog.Error) {
-        $builtIn = @((Read-CAInvConfig -Name 'admin-roles').phishingResistantRoleTemplateIds.ids.PSObject.Properties.Value)
+        $builtIn = @((Read-CAInvConfig -Name 'admin-roles').phishingResistantRoleTemplateIds.ids.PSObject.Properties.Value) + 'd29b2b05-8046-44ba-8758-1e26182fcf32'
         if (@($named | Where-Object { $_ -notin $builtIn }).Count -gt 0) { throw "The role definitions could not be read ($($catalog.Error)), so it is not known whether a role that a policy names is a custom role." }
         return
     }
+    $unread = @($named | Where-Object { $_ -in $catalog.Unlisted })
+    if ($unread.Count -gt 0) { throw "The definition of role $($unread -join ', ') could not be read, so it is not known whether a role that a policy names is a custom role." }
     foreach ($id in $named) { if ($catalog.Roles.ContainsKey([string]$id) -and -not $catalog.Roles[[string]$id].IsBuiltIn) { [string]$id } }
 }
 

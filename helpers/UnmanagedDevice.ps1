@@ -226,14 +226,17 @@ function Get-CAInvPolicySlice {
     includes All), each resource that one of the policies excludes, except -IgnoreApplication, and, when a policy has an
     application filter that excludes apps, 'apps matched by an application filter' (a policy applies when it includes All
     and has no such filter). Without a switch that dimension is not looked at. Slices with the same policies come once.
-    A policy that excludes Office365 does not prove an application that another policy excludes, unless it names it:
-    Microsoft Learn lists the suite by name only and says that the list changes. Microsoft admin portals, Azure
-    management and -IgnoreApplication are not part of it.
+    Microsoft Learn lists the Office 365 suite by name only and says that the list changes, so whether an excluded
+    application is part of it is not known. When a policy that excludes Office365 covers such an application, it comes
+    twice: once as an application outside the suite, and once as part of it, where the policies for Office365 count and
+    that policy does not. The second slice has the application in Doubt and can have no policies: a user it leaves open is
+    not measured, instead of uncovered. Microsoft admin portals, Azure management and -IgnoreApplication are not part of
+    the suite.
     -Missing receives the labels of the slices without a policy. A platform that is open for every resource, and a
     resource that is open on several platforms, comes once.
     .OUTPUTS
-    Platform (a label such as 'windows, all other resources') and Policies per slice, for Get-CAInvUserCoverage -Slices.
-    Nothing when a slice has no policy.
+    Platform (a label such as 'windows, all other resources'), Policies and Doubt per slice, for Get-CAInvUserCoverage
+    -Slices. Nothing when a slice without Doubt has no policy.
     #>
     [CmdletBinding()]
     param(
@@ -247,7 +250,7 @@ function Get-CAInvPolicySlice {
     $Policies = @($Policies | Where-Object { $_ })
     $platforms = if ($Platform) { ConvertTo-CAInvPlatformMap -Policies $Policies } else { [ordered]@{ '' = $Policies } }
     $resources = [ordered]@{}
-    $maybeOffice = @{}
+    $asOffice = [ordered]@{}
     $notOffice = @('Office365', 'MicrosoftAdminPortals', '797f4846-ba00-4fd7-ba43-dac1f8f63013') + @($IgnoreApplication)
     if ($Application) {
         $all = @($Policies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' })
@@ -262,8 +265,13 @@ function Get-CAInvPolicySlice {
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()) -contains 'Office365' -and
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -notcontains $app
                     })
-                $maybeOffice[[string]$app] = $unsure
-                $proving = @($proving | Where-Object { $_ -notin $unsure })
+                if ($unsure.Count -gt 0) {
+                    $asOffice[[string]$app] = @($Policies | Where-Object {
+                            $_ -notin $unsure -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and
+                            ($_ -in $proving -or (@(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'Office365' -and
+                                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()) -notcontains $app))
+                        })
+                }
             }
             $resources[[string]$app] = $proving
         }
@@ -283,10 +291,17 @@ function Get-CAInvPolicySlice {
             $inResource = @($resources[$resource])
             $hits = @($platforms[$os] | Where-Object { $inResource -contains $_ })
             if ($hits.Count -eq 0) {
-                $note = if (@($platforms[$os] | Where-Object { @($maybeOffice[$resource]) -contains $_ }).Count -gt 0) { ' (may be part of Office 365, which another policy excludes)' } else { '' }
-                $open.Add([pscustomobject]@{ Platform = $os; Resource = $resource; Label = $label; Note = $note }); continue
+                $open.Add([pscustomobject]@{ Platform = $os; Resource = $resource; Label = $label }); continue
             }
-            if ($seen.Add(@($hits | ForEach-Object { [string]$_.id }) -join ',')) { $slices.Add([pscustomobject]@{ Platform = $label; Policies = $hits }) }
+            if ($seen.Add(@($hits | ForEach-Object { [string]$_.id }) -join ',')) { $slices.Add([pscustomobject]@{ Platform = $label; Policies = $hits; Doubt = '' }) }
+        }
+    }
+    foreach ($os in $platforms.Keys) {
+        foreach ($app in $asOffice.Keys) {
+            $inSuite = @($asOffice[$app])
+            $hits = @($platforms[$os] | Where-Object { $inSuite -contains $_ })
+            # The same policies as in a slice before this one ask nothing new of a user.
+            if ($seen.Add(@($hits | ForEach-Object { [string]$_.id }) -join ',')) { $slices.Add([pscustomobject]@{ Platform = (@($os, $app | Where-Object { $_ }) -join ', '); Policies = $hits; Doubt = $app }) }
         }
     }
     if ($Missing) {
@@ -294,12 +309,11 @@ function Get-CAInvPolicySlice {
         $whole = @($platforms.Keys | Where-Object { $os = $_; $os -and @($open | Where-Object Platform -eq $os).Count -eq $resources.Count })
         $Missing.Value = @(
             $whole
-            foreach ($group in @($open | Where-Object { $_.Platform -notin $whole } | Group-Object -Property Resource, Note)) {
+            foreach ($group in @($open | Where-Object { $_.Platform -notin $whole } | Group-Object -Property Resource)) {
                 $first = $group.Group[0]
-                $label = if ($group.Count -eq 1) { $first.Label }
+                if ($group.Count -eq 1) { $first.Label }
                     elseif ($group.Count -eq $platforms.Count) { $first.Resource }
                     else { "$($first.Resource) on $(@($group.Group | ForEach-Object Platform) -join ', ')" }
-                "$label$($first.Note)"
             }
         )
     }
