@@ -11,7 +11,8 @@ function Read-CAInvMethodGap {
     The non-interactive table is the signal for both tables: it is almost never silent, while interactive sign-ins
     stop on a quiet weekend. A daily cap on ingestion stops both. The last two hours are not judged, because
     ingestion runs behind. Before the first non-interactive record of the workspace there is no signal, so nothing
-    there is judged (a shorter retention of that table, for example). With no non-interactive record at all nothing
+    there is judged (a shorter retention of that table, for example). When that record shows that the export started
+    then, the time up to 24 hours after it is a gap (Get-CAInvExportStart). With no non-interactive record at all nothing
     shows that the export ran, so the whole window is one gap.
     #>
     [CmdletBinding()]
@@ -19,7 +20,10 @@ function Read-CAInvMethodGap {
     param(
         [Parameter(Mandatory)] [ValidateRange(1, 90)] [int] $Days,
         # The end of the window; a parameter so a test can pin it.
-        [datetimeoffset] $Now = [datetimeoffset]::UtcNow
+        [datetimeoffset] $Now = [datetimeoffset]::UtcNow,
+        # Days the workspace keeps, and days Graph keeps (to tell a quiet stretch from a gap). 0: not known, not asked.
+        [int] $Retention = 0,
+        [ValidateRange(0, 30)] [int] $GraphDays = 0
     )
     Write-CAInvTrace 'helper Read-CAInvMethodGap'
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
@@ -81,7 +85,7 @@ union
             $shifted = @{}
             foreach ($index in $bins.Keys) { $shifted[$index - $origin] = $bins[$index] }
             $firstBin = if ($first -lt 0) { [Math]::Max(-576, $first - $origin) } else { 0 }
-            $found = @(Get-CAInvImpactGap -Bins $shifted -BinCount ($tailBin - $origin) -FirstBin $firstBin)
+            $found = @(Get-CAInvImpactGap -Bins $shifted -BinCount ($tailBin - $origin) -FirstBin $firstBin -Start $start.AddMinutes(5 * $origin) -Now $end -GraphDays $GraphDays)
             foreach ($gap in $found) {
                 $gapFrom = $startUtc.AddMinutes(5 * ($gap.From + $origin))
                 $gapTo = $startUtc.AddMinutes(5 * ($gap.To + $origin))
@@ -90,10 +94,10 @@ union
                 $gaps.Add([pscustomobject]@{ From = $gapFrom; To = $gapTo })
             }
         }
-        # Data that starts more than a day after the window start: the time before it is a gap (no margin).
-        if ($null -ne $dataStart -and ($dataStart - $startUtc).TotalDays -gt 1) {
-            $dataBin = [int][Math]::Floor(($dataStart - $startUtc).TotalMinutes / 5)
-            $gaps.Add([pscustomobject]@{ From = $startUtc; To = $startUtc.AddMinutes(5 * $dataBin) })
+        # An export that started in or just before the window: the time before it and its first day are a gap.
+        $completeFrom = Get-CAInvExportStart -FirstRecord $dataStart -WindowStart $startUtc -Days $Days -Retention $Retention
+        if ($null -ne $completeFrom -and $completeFrom -gt $startUtc) {
+            $gaps.Add([pscustomobject]@{ From = $startUtc; To = $(if ($completeFrom -ge $tailUtc) { $endUtc } else { $completeFrom }) })
         }
     }
 

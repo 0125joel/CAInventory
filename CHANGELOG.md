@@ -2,7 +2,9 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
-## Unreleased
+## 0.3.5
+
+Emergency accounts and administrators are now judged by Microsoft's own list of phishing-resistant methods, and gaps in Log Analytics no longer hide sign-ins. **Expect different results after this update**, mainly for `Emergency-07`, `Auth-06`, `Auth-07`, `Auth-12`, `Condition-09` to `Condition-11` and `Evidence-09`. This version needs no new permissions.
 
 ### Added
 
@@ -11,22 +13,43 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ### Changed
 
-- **Log Analytics and method data are read once per run.** The sign-in window, the method usage and the method registration matrix are kept for the run and tenant, so `Auth-05` to `Auth-07` and the report share one read.
-- **`Auth-05` to `Auth-07` fill gaps in Log Analytics from Graph.** When the workspace misses sign-ins for some periods, the interactive sign-ins of those periods are read from Graph (the last 30 days with Entra ID P1, the last 7 days without it), and the workspace rows of those periods are left out so that no sign-in counts twice. The periods are named in the summary. `Auth-07` could give Passed while the workspace missed sign-ins. It now gives Skipped (`Log Analytics misses sign-ins`) when a recent period could not be read, and covers only the last 30 days when an older period is missing. `Auth-06` gives Skipped when a method looks unused and a period is missing.
-- **`Condition-11` reads from Graph, not Log Analytics.** It breaks down the successful legacy sign-ins of the interactive log and of the non-interactive log, as `Condition-09` reads them. It now also gives a breakdown when only the non-interactive log holds legacy sign-ins; before, it said there was nothing to break down. The table shows the first 200 rows, and the user and app counts cover all rows.
-- **Policy impact fills gaps in Log Analytics from Graph.** Log Analytics stays the base for the non-interactive sign-ins. A period in which the workspace misses sign-ins (for example while its daily cap stops ingestion), with the half hour before it and the three hours after it, and the last two hours are read from Graph, so each moment comes from one source. Before, one gap read the whole window from Graph, which could take more than an hour. The page names the periods read from Graph and the daily cap times the workspace reports, and it shows a read error instead of a partial count when a period cannot be read from Graph.
-- **`Condition-09` and `Condition-10` read only legacy clients from the non-interactive log.** They read every non-interactive sign-in to find the legacy ones, which could take more than an hour in a busy tenant. Graph now returns only the sign-ins with a legacy client. Both checks no longer use Log Analytics and no longer name the source, and the Passed text of `Condition-09` no longer gives the number of non-interactive sign-ins.
-- **An empty non-interactive log is not a pass.** When that log returns no sign-ins at all, `Condition-09` and `Condition-10` give Skipped with the reason "No non-interactive sign-ins returned", unless the interactive log already decides the verdict.
-- **A Log Analytics query that times out (504) is split at once** instead of repeated first.
-- **A failed read holds for the run.** A sign-in read, a Graph read (the policy list included) or a group membership read that failed gives the same read error to every later check of that run, without reading again. A temporary failure of the policy list therefore makes every check that reads it Skipped for that run. Run the pack again to read it again.
-- **A failed Log Analytics query no longer keeps the sign-in impact on Graph.** The next check asks the workspace again.
-- **Wildcard queries are read errors.** A Log Analytics query with a wildcard `union`, `table()`, `search` or `find` gives Skipped, because such a query can hide a table this account may not read.
-- **Group membership is read once per run and relationship**, for direct and transitive membership separately.
-- **The sign-in activity user read asks for pages of 500.**
-- **`Evidence-09` is Skipped without Entra ID P2.** It gave Failed in a tenant that cannot use risk-based policies, which lowered the pass rate. `Foundation-01` still fails when a policy uses risk without P2.
+#### Phishing-resistant methods
+
 - **`Emergency-07` follows Microsoft's own list of phishing-resistant methods**, the built-in Phishing-resistant MFA strength. A passkey in Authenticator, a passkey on Windows, a synced passkey, Windows Hello for Business and Platform Credential for macOS now count, next to a FIDO2 security key and a multifactor certificate. A passkey without attestation counts too. The explanation still names an own security key or a certificate as the safest choice.
 - **A phishing-resistant method counts only when the account can use it**, in `Emergency-07` and `Auth-12`. The method is turned on, the account is in its target groups and not excluded, and the passkey profiles and key restrictions (AAGUID) allow the passkey. The result names what stands in the way. `Auth-12` can therefore fail where it passed before, for example for an administrator with only a single-factor certificate.
 - **`Auth-11`, `Auth-12`, the registration page and the rollout page use the same rule.** A method that cannot be established is shown as unknown, not as a gap. The passkeys of an account are read only for emergency accounts and administrators, and only when key restrictions decide.
+
+#### Rollout waves
+
+- **The admin wave follows `Auth-12`.** The page could show Ready for the administrators while `Auth-12` gave Failed or Skipped, because its user list left out guest administrators and administrators without a registration row. The condition now takes the verdict of `Auth-12` and the list names guest administrators too, when their registration rows can be read. An administrator without a phishing-resistant method shows as Gap instead of Review required.
+- **An inventory check no longer keeps a wave closed.** `Auth-01` and `Auth-11` have given no verdict since 0.3.4, so the admin and end user waves could not open. They are shown for context and no longer count, unless they could not be read. A condition with only an inventory check asks for your confirmation.
+
+#### Legacy authentication
+
+- **`Condition-09` and `Condition-10` read only legacy clients from the non-interactive log.** They read every non-interactive sign-in to find the legacy ones, which could take more than an hour in a busy tenant. Graph now returns only the sign-ins with a legacy client. Both checks no longer use Log Analytics and no longer name the source, and the Passed text of `Condition-09` no longer gives the number of non-interactive sign-ins.
+- **An empty non-interactive log is not a pass.** When that log returns no sign-ins at all, `Condition-09` and `Condition-10` give Skipped with the reason "No non-interactive sign-ins returned", unless the interactive log already decides the verdict.
+- **`Condition-11` reads from Graph, not Log Analytics.** It breaks down the successful legacy sign-ins of the interactive log and of the non-interactive log, as `Condition-09` reads them. It now also gives a breakdown when only the non-interactive log holds legacy sign-ins; before, it said there was nothing to break down. The table shows the first 200 rows, and the user and app counts cover all rows.
+
+#### Gaps in Log Analytics
+
+- **`Auth-05` to `Auth-07` fill gaps in Log Analytics from Graph.** When the workspace misses sign-ins for some periods, the interactive sign-ins of those periods are read from Graph (the last 30 days with Entra ID P1, the last 7 days without it), and the workspace rows of those periods are left out so that no sign-in counts twice. The periods are named in the summary. `Auth-07` could give Passed while the workspace missed sign-ins. It now gives Skipped (`Log Analytics misses sign-ins`) when a recent period could not be read, and covers only the last 30 days when an older period is missing. `Auth-06` gives Skipped when a method looks unused and a period is missing.
+- **A quiet period is not a gap.** Before `Auth-05` to `Auth-07` and the Policy impact page call a silent period in Log Analytics a gap, Graph is asked whether it has a non-interactive sign-in there. When it has none, the period was quiet. When Graph cannot answer, it counts as a gap.
+- **The first 24 hours after the export to Log Analytics started count as incomplete**, in `Auth-05` to `Auth-07` and on the Policy impact page, because the workspace receives only part of the sign-ins at first. The sign-ins of that day are read from Graph.
+- **Policy impact fills gaps in Log Analytics from Graph.** Log Analytics stays the base for the non-interactive sign-ins. A period in which the workspace misses sign-ins (for example while its daily cap stops ingestion), with the half hour before it and the three hours after it, and the last two hours are read from Graph, so each moment comes from one source. Before, one gap read the whole window from Graph, which could take more than an hour. The page names the periods read from Graph and the daily cap times the workspace reports, and it shows a read error instead of a partial count when a period cannot be read from Graph.
+- **A failed Log Analytics query no longer keeps the sign-in impact on Graph.** The next check asks the workspace again.
+- **Wildcard queries are read errors.** A Log Analytics query with a wildcard `union`, `table()`, `search` or `find` gives Skipped, because such a query can hide a table this account may not read.
+
+#### Per check
+
+- **`Evidence-09` is Skipped without Entra ID P2.** It gave Failed in a tenant that cannot use risk-based policies, which lowered the pass rate. `Foundation-01` still fails when a policy uses risk without P2.
+
+#### Reading and speed
+
+- **Log Analytics and method data are read once per run.** The sign-in window, the method usage and the method registration matrix are kept for the run and tenant, so `Auth-05` to `Auth-07` and the report share one read.
+- **A failed read holds for the run.** A sign-in read, a Graph read (the policy list included) or a group membership read that failed gives the same read error to every later check of that run, without reading again. A temporary failure of the policy list therefore makes every check that reads it Skipped for that run. Run the pack again to read it again.
+- **Group membership is read once per run and relationship**, for direct and transitive membership separately.
+- **A Log Analytics query that times out (504) is split at once** instead of repeated first.
+- **The sign-in activity user read asks for pages of 500.**
 
 ## 0.3.4
 

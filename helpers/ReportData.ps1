@@ -73,8 +73,14 @@ function Get-CAInvRegistrationReport {
     Write-CAInvTrace 'helper Get-CAInvRegistrationReport'
     $readiness = $null
     $usersError = $null
-    try { $readiness = @(Read-CAInvRegistrationReadiness) }
-    catch { $usersError = $_.Exception.Message }
+    # The rollout page needs guest administrators too, as Auth-12 judges them. A guest row that cannot be read must not
+    # cost the page its members, so the members are then read on their own; Auth-12 still decides the wave.
+    try { $readiness = @(Read-CAInvRegistrationReadiness -IncludeGuestAdmin) }
+    catch {
+        Write-CAInvTrace "registration report without guest administrators: $($_.Exception.Message)"
+        try { $readiness = @(Read-CAInvRegistrationReadiness) }
+        catch { $usersError = $_.Exception.Message }
+    }
 
     $signInRead = $true
     $signInReason = $null
@@ -91,6 +97,8 @@ function Get-CAInvRegistrationReport {
     try { $map = Read-CAInvConfig 'method-strength-map' } catch { $map = $null }
 
     $users = @(foreach ($user in $(if ($null -ne $readiness) { $readiness } else { @() })) {
+        # This page lists members only.
+        if ($user.IsGuest) { continue }
         $id = [string]$user.Id
         $displayName = $null
         $lastSignIn = $null
