@@ -92,6 +92,9 @@ function Complete-CAInvTest {
         Kind    = $kind
         Passed  = if ($kind -eq 'Verdict') { $Passed } else { $null }
         Summary = $Summary
+        # An inventory records facts and gives no verdict, so a rollout wave does not wait for it. Any other skip still counts,
+        # also one that the target set put in its place (the summary then differs).
+        Inventory = $kind -eq 'Skipped' -and $SkipReason -eq 'Inventory, not a control.' -and $Summary -ceq $PSBoundParameters['Summary']
     }
 
     # Capture mode (Invoke-CAInvCheckVerdict): record the first verdict instead of writing a Maester result.
@@ -209,7 +212,7 @@ function Invoke-CAInvCheckVerdict {
         'Investigate' { 'Review required' }
         'Skipped' { 'Not assessed' }
     }
-    [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary }
+    [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary; Inventory = [bool]$verdict.Inventory }
 }
 
 function Invoke-CAInvRolloutCheck {

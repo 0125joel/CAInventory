@@ -19,6 +19,11 @@ Emergency accounts and administrators are now judged by Microsoft's own list of 
 - **A phishing-resistant method counts only when the account can use it**, in `Emergency-07` and `Auth-12`. The method is turned on, the account is in its target groups and not excluded, and the passkey profiles and key restrictions (AAGUID) allow the passkey. The result names what stands in the way. `Auth-12` can therefore fail where it passed before, for example for an administrator with only a single-factor certificate.
 - **`Auth-11`, `Auth-12`, the registration page and the rollout page use the same rule.** A method that cannot be established is shown as unknown, not as a gap. The passkeys of an account are read only for emergency accounts and administrators, and only when key restrictions decide.
 
+#### Rollout waves
+
+- **The admin wave follows `Auth-12`.** The page could show Ready for the administrators while `Auth-12` gave Failed or Skipped, because its user list left out guest administrators and administrators without a registration row. The condition now takes the verdict of `Auth-12` and the list names guest administrators too, when their registration rows can be read. An administrator without a phishing-resistant method shows as Gap instead of Review required.
+- **An inventory check no longer keeps a wave closed.** `Auth-01` and `Auth-11` have given no verdict since 0.3.4, so the admin and end user waves could not open. They are shown for context and no longer count, unless they could not be read. A condition with only an inventory check asks for your confirmation.
+
 #### Legacy authentication
 
 - **`Condition-09` and `Condition-10` read only legacy clients from the non-interactive log.** They read every non-interactive sign-in to find the legacy ones, which could take more than an hour in a busy tenant. Graph now returns only the sign-ins with a legacy client. Both checks no longer use Log Analytics and no longer name the source, and the Passed text of `Condition-09` no longer gives the number of non-interactive sign-ins.

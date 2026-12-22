@@ -414,7 +414,7 @@ function ConvertTo-CAInvRolloutTableHtml {
             $testId = [string](Get-CAInvReportValue $check 'TestId' ('MP.CA.Inv.' + $id))
             $term = Get-CAInvOutcomeTerm ([string](Get-CAInvReportValue $check 'Status' 'Not assessed'))
             [void]$ckHtml.Append('<div class="ck"><span class="mono">' + (ConvertTo-CAInvHtmlText $testId) + '</span><span class="pill r-' + $term + '">' + $term + '</span></div>')
-            if (Get-CAInvReportValue $check 'StatusReplaced' $false) {
+            if ((Get-CAInvReportValue $check 'StatusReplaced' $false) -or (Get-CAInvReportValue $check 'Inventory' $false)) {
                 $note = [string](Get-CAInvReportValue $check 'Note' 'Status of this condition comes from the user list')
                 [void]$ckHtml.Append('<div class="ckn">' + (ConvertTo-CAInvHtmlText $note) + '</div>')
             }
@@ -439,7 +439,9 @@ function ConvertTo-CAInvRolloutTableHtml {
             [void]$obs.Append('<span class="from">From the user list</span>')
         }
         if ($manual) {
-            [void]$obs.Append('<span class="hint">Not measurable from the tenant. Confirm it yourself before this wave opens; it does not block the gate on its own.</span>')
+            # The note is usually part of the observation already.
+            $manualNote = [string](Get-CAInvReportValue $cond 'ManualNote' 'Not measurable from the tenant. Confirm it yourself before this wave opens; it does not block the gate on its own.')
+            if (-not $detail.Contains($manualNote)) { [void]$obs.Append('<span class="hint">' + (ConvertTo-CAInvHtmlText $manualNote) + '</span>') }
         }
         $requires = [string](Get-CAInvReportValue $cond 'RequiresSetting' '')
         if ($requires) { [void]$obs.Append('<span class="req">' + (ConvertTo-CAInvHtmlText $requires) + '</span>') }
@@ -457,7 +459,7 @@ function ConvertTo-CAInvRolloutTableHtml {
                 $Drill[$dk] = [ordered]@{ title = $title; users = $users }
                 [void]$obs.Append('<details class="dd" data-key="' + (ConvertTo-CAInvHtmlText $dk) + '"><summary>' + $users.Count + ' ' + (ConvertTo-CAInvHtmlText $title) + '</summary><ul class="users"></ul><div class="more unk"></div><button type="button" class="btn">Export CSV</button></details>')
             }
-            elseif ($detail -notmatch '^0 ') {
+            elseif ($status -eq 'Ready' -and $detail -notmatch '^0 ') {
                 [void]$obs.Append('<span class="hint">0 ' + (ConvertTo-CAInvHtmlText $title) + '</span>')
             }
         }

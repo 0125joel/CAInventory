@@ -9,7 +9,8 @@ The pages list users. Treat the report as confidential. `CAInventory.AttachRepor
 Per wave (emergency accounts, admins, end users): the conditions, their status (`Ready`, `Gap`, `Review required`, `Not assessed`) and whether the wave may open. Each condition links to its test.
 
 - `Emergency-06` needs a manual confirmation and does not hold a wave back on its own.
-- For phishing-resistant admins and MFA registration, the user list decides. One unregistered end user does not hold back the admin wave. Key restrictions of passkeys are checked for administrators only; a phishing-resistant value that cannot be established is shown as unknown, not as a gap.
+- An inventory check (`Auth-01`, `Auth-11`) lists facts and gives no verdict, so it does not hold a wave back. When it could not be read, it does. A condition with only an inventory check needs a manual confirmation.
+- For phishing-resistant admins, `Auth-12` decides, guest administrators and administrators without a registration row included. For MFA registration, the user list decides. One unregistered end user does not hold back the admin wave. Key restrictions of passkeys are checked for administrators only; a phishing-resistant value that cannot be established is shown as unknown, not as a gap.
 - `Report-01` reuses the results of the checks that already ran. Run it on its own and it evaluates all 22 conditions again, which takes longer.
 
 ### Target policy set
