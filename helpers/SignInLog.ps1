@@ -169,17 +169,38 @@ function Read-CAInvNonInteractiveSignInRange {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [ValidateRange(1, 30)] [int] $Days,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [AllowNull()] [object[]] $Range
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [AllowNull()] [object[]] $Range,
+        # The same read, started earlier with Start-CAInvNonInteractiveSignInRange: wait for it instead of reading.
+        [AllowNull()] [object] $Started
     )
-    Assert-CAInvSignInTenant
-    Write-CAInvTrace "signin NonInteractiveRange read start ranges=$(@($Range).Count)"
-    try { $read = Read-CAInvSignInSlice -Kind NonInteractive -Days $Days -Range $Range }
+    try {
+        if ($null -eq $Started) { $Started = Start-CAInvNonInteractiveSignInRange -Days $Days -Range $Range }
+        $read = Complete-CAInvSignInSlice -Pending $Started
+    }
     catch {
         Write-CAInvTrace "signin NonInteractiveRange read failed error=$($_.Exception.Message)"
         throw
     }
     Write-CAInvTrace "signin NonInteractiveRange read done seconds=$([Math]::Round([double]$read.Stats.Seconds, 1)) pages=$($read.Stats.Pages) rows=$($read.Stats.Rows) retries=$($read.Stats.Retries)"
     $read
+}
+
+function Start-CAInvNonInteractiveSignInRange {
+    <#
+    .SYNOPSIS
+    Starts the Graph read of Read-CAInvNonInteractiveSignInRange as a job, so Log Analytics can be read meanwhile.
+    .DESCRIPTION
+    Job is $null in a session that cannot read in parallel; the read then runs when it is completed. The caller
+    completes it (Read-CAInvNonInteractiveSignInRange -Started) or stops it (Stop-CAInvSignInSlice).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [ValidateRange(1, 30)] [int] $Days,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [AllowNull()] [object[]] $Range
+    )
+    Assert-CAInvSignInTenant
+    Write-CAInvTrace "signin NonInteractiveRange read start ranges=$(@($Range).Count)"
+    Read-CAInvSignInSlice -Kind NonInteractive -Days $Days -Range $Range -Background
 }
 
 function Read-CAInvSignInLog {
@@ -236,11 +257,10 @@ function Read-CAInvSignInSlice {
     .SYNOPSIS
     Reads one kind of user sign-in from the beta sign-in log in one-day slices, up to five at a time.
     .DESCRIPTION
-    A page of the sign-in log takes 18 to 35 seconds however few rows it holds (measured), so the wait is in API
-    latency, not in data. Slices of one day are read in parallel to overlap that latency. The reporting API allows
-    5 requests per 10 seconds per app and tenant (Learn, throttling-limits, identity and access reports). Each slice
-    has at most one request in flight and a page takes far longer than 10 seconds, so five slices stay at or under
-    that budget; a 429 that still comes (another app reading the same tenant) is honoured, not fought. A page that
+    A page of the sign-in log takes about 8 seconds on average (measured), and up to 45, so slices of one day are read
+    in parallel. The reporting API allows 5 requests per 10 seconds per app and tenant (Learn, throttling-limits,
+    identity and access reports). Each slice has at most one request in flight, and with the time to handle a page five
+    slices come to just under that rate on average (measured); a 429 that still comes (another app reading the same tenant) is honoured, not fought. A page that
     gets 429, 500, 502, 503 or 504 is retried up to five times, after Retry-After or 5 seconds; a page that times out
     (300 s in the Graph SDK) is asked again up to twice. A slice that still fails stops
     the read with an error; no partial result is returned.
@@ -266,7 +286,9 @@ function Read-CAInvSignInSlice {
         [datetimeoffset] $Now = [datetimeoffset]::UtcNow,
         # Instead of the -Days slices: each item has From and To ([datetimeoffset]; $null To = open-ended, up to now).
         # A range is [From, To): the filter is ge From, plus le To only when To is set, as for a day slice.
-        [AllowNull()] [object[]] $Range
+        [AllowNull()] [object[]] $Range,
+        # Starts the read as a job and returns it for Complete-CAInvSignInSlice, instead of Rows and Stats.
+        [switch] $Background
     )
     Write-CAInvTrace 'helper Read-CAInvSignInSlice'
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -594,6 +616,45 @@ function Read-CAInvSignInSlice {
             }
         }
     }
+    $pending = [pscustomobject]@{
+        Items = $items; Reader = $reader; Mode = $mode; ThrottleLimit = $ThrottleLimit; Job = $null; Abort = $abort; Watch = $watch
+        Definition = $definition; Days = $Days; Start = $start; End = $end
+    }
+    if (-not $Background) { return Complete-CAInvSignInSlice -Pending $pending }
+    if ($mode -eq 'Parallel') { $pending.Job = $items | ForEach-Object -Parallel $reader -ThrottleLimit $ThrottleLimit -AsJob }
+    $pending
+}
+
+function Stop-CAInvSignInSlice {
+    <#
+    .SYNOPSIS
+    Stops a read of Read-CAInvSignInSlice -Background whose result is no longer needed. Nothing happens when it is done.
+    #>
+    [CmdletBinding()]
+    param([AllowNull()] [object] $Pending)
+    if ($null -eq $Pending -or $null -eq $Pending.Job) { return }
+    Write-CAInvTrace 'helper Stop-CAInvSignInSlice'
+    $Pending.Abort['Failed'] = $true
+    Remove-Job -Job $Pending.Job -Force -ErrorAction Ignore
+    $Pending.Job = $null
+}
+
+function Complete-CAInvSignInSlice {
+    <#
+    .SYNOPSIS
+    Reads or waits for the slices prepared by Read-CAInvSignInSlice, merges them and returns Rows and Stats.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [object] $Pending)
+    Write-CAInvTrace "helper Complete-CAInvSignInSlice background=$($null -ne $Pending.Job)"
+    $items = $Pending.Items
+    $reader = $Pending.Reader
+    $mode = $Pending.Mode
+    $ThrottleLimit = $Pending.ThrottleLimit
+    $definition = $Pending.Definition
+    $eventType = $definition.EventType
+    $format = 'yyyy-MM-ddTHH:mm:ssZ'
+    $culture = [cultureinfo]::InvariantCulture
     $merged = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
     $merge = {
         # Merged per slice and then let go, so at most one copy of a sign-in that comes back every day is held.
@@ -610,7 +671,15 @@ function Read-CAInvSignInSlice {
         $_.Rows = $null
         $_
     }
-    $results = @(if ($mode -eq 'Parallel') {
+    $seconds = $null
+    $results = @(if ($Pending.Job) {
+        Receive-Job -Job $Pending.Job -Wait | ForEach-Object -Process $merge
+        # The read itself, without the time its result waited for the caller.
+        if ($Pending.Job.PSBeginTime -and $Pending.Job.PSEndTime) { $seconds = ($Pending.Job.PSEndTime - $Pending.Job.PSBeginTime).TotalSeconds }
+        Remove-Job -Job $Pending.Job -Force -ErrorAction Ignore
+        $Pending.Job = $null
+    }
+    elseif ($mode -eq 'Parallel') {
         $items | ForEach-Object -Parallel $reader -ThrottleLimit $ThrottleLimit | ForEach-Object -Process $merge
     }
     else {
@@ -629,6 +698,7 @@ function Read-CAInvSignInSlice {
         if ($failed.Count -gt 0 -and $failed[0].Fault) { throw [System.InvalidOperationException]::new($text) }
         throw "$text$(Get-CAInvImpactReadHint $text)"
     }
+    if ($null -eq $seconds) { $seconds = $Pending.Watch.Elapsed.TotalSeconds }
     $rows = [System.Collections.Generic.List[object]]::new()
     foreach ($group in @($merged.Values | Sort-Object { $_.Index }, { $_.Position })) {
         $row = $group.Row
@@ -641,15 +711,15 @@ function Read-CAInvSignInSlice {
     $earliest = @($results | Where-Object { $null -ne $_.Earliest } | ForEach-Object { $_.Earliest } | Sort-Object | Select-Object -First 1)
     $stats = [pscustomobject]@{
         EventType     = $EventType
-        Days          = $Days
-        From          = $start
-        To            = $end
+        Days          = $Pending.Days
+        From          = $Pending.Start
+        To            = $Pending.End
         Earliest      = $(if ($earliest.Count -gt 0) { $earliest[0] } else { $null })
         Rows          = [int](($results | Measure-Object -Property SignIns -Sum).Sum)
         GroupedRows   = $rows.Count
         Pages         = [int](($results | Measure-Object -Property Pages -Sum).Sum)
         Slices        = $results.Count
-        Seconds       = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
+        Seconds       = [Math]::Round($seconds, 1)
         Throttled     = [int](($results | Measure-Object -Property Throttled -Sum).Sum)
         Retries       = [int](($results | Measure-Object -Property Retries -Sum).Sum)
         Duplicates    = [int](($results | Measure-Object -Property Duplicates -Sum).Sum)

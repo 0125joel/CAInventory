@@ -1,6 +1,25 @@
 function Read-CAInvLogAnalytics {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string] $Query)
+    Receive-CAInvLogAnalyticsQuery -Started (Start-CAInvLogAnalyticsQuery -Query $Query)
+}
+
+function Start-CAInvLogAnalyticsQuery {
+    <#
+    .SYNOPSIS
+    Sends one Log Analytics query and returns what Receive-CAInvLogAnalyticsQuery needs to check and convert the answer.
+    .DESCRIPTION
+    With -Background the request runs as a job (Job), so several queries can run at once; without it the answer is there
+    on return. The checks and the conversion are in Receive-CAInvLogAnalyticsQuery for both, because a job cannot call
+    pack helpers. The caller stops and removes a job it does not receive.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string] $Query,
+        [switch] $Background,
+        # A parameter so a test can use a local server.
+        [string] $Endpoint = 'https://api.loganalytics.io'
+    )
     # A wildcard union, table(), search or find reads tables that the denial check cannot name, so a denied table could
     # be missing without a trace. Such a query is a read error, never a partial result. Checked before any request.
     if ($Query -match '(?i)\bunion\b[^|]*\*' -or $Query -match '(?i)\btable\s*\(' -or $Query -match '(?i)\b(search|find)\b') {
@@ -18,29 +37,57 @@ function Read-CAInvLogAnalytics {
     $cacheKey = $null
     if ($script:CAInvReadCache) {
         $cacheKey = 'law|' + $state.WorkspaceId + '|' + $Query
-        if ($script:CAInvReadCache.ContainsKey($cacheKey)) { Write-CAInvTrace 'law cached'; return $script:CAInvReadCache[$cacheKey] }
+        if ($script:CAInvReadCache.ContainsKey($cacheKey)) { Write-CAInvTrace 'law cached'; return [pscustomobject]@{ Query = $Query; CacheKey = $cacheKey; Cached = $true; Job = $null; Answer = $null } }
     }
     $token = if ($state.Token -is [Security.SecureString]) {
         [System.Net.NetworkCredential]::new('', $state.Token).Password
     }
     else { [string]$state.Token }
-    $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $shortQuery = ($Query -replace '\s+', ' ').Trim()
     if ($shortQuery.Length -gt 200) { $shortQuery = $shortQuery.Substring(0, 200) + '...' }
     Write-CAInvTrace "law start query=$shortQuery"
-    try {
-        $response = Invoke-RestMethod -Method Post `
-            -Uri "https://api.loganalytics.io/v1/workspaces/$($state.WorkspaceId)/query" `
-            -Headers @{ Authorization = "Bearer $token"; Prefer = 'include-permissions=true' } -ContentType 'application/json' `
-            -Body (@{ query = $Query } | ConvertTo-Json -Compress) -ErrorAction Stop
+    $request = [pscustomobject]@{
+        Uri     = "$Endpoint/v1/workspaces/$($state.WorkspaceId)/query"
+        Headers = @{ Authorization = "Bearer $token"; Prefer = 'include-permissions=true' }
+        Body    = @{ query = $Query } | ConvertTo-Json -Compress
     }
-    catch {
-        Write-CAInvTrace "law failed seconds=$(Format-CAInvTraceSecond $watch) error=$($_.Exception.Message)"
-        throw (ConvertTo-CAInvReadError -ErrorRecord $_)
+    # One script block for both paths, so a test in this runspace runs the code the job runs.
+    $send = {
+        $request = $_
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $answer = [pscustomobject]@{ Response = $null; Record = $null; Seconds = 0.0 }
+        try { $answer.Response = Invoke-RestMethod -Method Post -Uri $request.Uri -Headers $request.Headers -ContentType 'application/json' -Body $request.Body -ErrorAction Stop }
+        catch { $answer.Record = $_ }
+        $answer.Seconds = $watch.Elapsed.TotalSeconds
+        $answer
     }
+    $started = [pscustomobject]@{ Query = $Query; CacheKey = $cacheKey; Cached = $false; Job = $null; Answer = $null }
+    if ($Background) { $started.Job = $request | ForEach-Object -Parallel $send -ThrottleLimit 1 -AsJob }
+    else { $started.Answer = $request | ForEach-Object -Process $send }
+    $started
+}
+
+function Receive-CAInvLogAnalyticsQuery {
+    <#
+    .SYNOPSIS
+    Waits for a query of Start-CAInvLogAnalyticsQuery and returns its rows; throws when the answer is not complete.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [object] $Started)
+    $cacheKey = $Started.CacheKey
+    if ($Started.Cached) { return $script:CAInvReadCache[$cacheKey] }
+    $Query = $Started.Query
+    $answer = if ($Started.Job) { Receive-Job -Job $Started.Job -Wait -AutoRemoveJob } else { $Started.Answer }
+    if ($null -eq $answer) { throw 'The Log Analytics query stopped without an answer.' }
+    $seconds = ([double]$answer.Seconds).ToString('0.000', [cultureinfo]::InvariantCulture)
+    if ($answer.Record) {
+        Write-CAInvTrace "law failed seconds=$seconds error=$($answer.Record.Exception.Message)"
+        throw (ConvertTo-CAInvReadError -ErrorRecord $answer.Record)
+    }
+    $response = $answer.Response
     $errorDetail = Get-CAInvProperty $response 'error'
     if ($null -eq $response -or $errorDetail) {
-        Write-CAInvTrace "law failed seconds=$(Format-CAInvTraceSecond $watch) error=incomplete answer"
+        Write-CAInvTrace "law failed seconds=$seconds error=incomplete answer"
         throw "Log Analytics did not return complete query evidence: $($errorDetail | ConvertTo-Json -Depth 10 -Compress)"
     }
     if ($null -eq (Get-CAInvProperty $response 'tables')) { throw 'Log Analytics response has no tables.' }
@@ -53,7 +100,7 @@ function Read-CAInvLogAnalytics {
     }) | Where-Object { $_ } | Select-Object -Unique
     $used = @($denied | Where-Object { $Query -match ('\b' + [regex]::Escape($_) + '\b') })
     if ($used.Count -gt 0) {
-        Write-CAInvTrace "law incomplete seconds=$(Format-CAInvTraceSecond $watch) denied=$($used -join ',')"
+        Write-CAInvTrace "law incomplete seconds=$seconds denied=$($used -join ',')"
         throw "Log Analytics does not let this account read the table(s) $($used -join ', '), so the query result is incomplete. Give the account read access to these tables (for example Log Analytics Reader on the workspace)."
     }
     $result = @(foreach ($table in $response.tables) {
@@ -66,8 +113,8 @@ function Read-CAInvLogAnalytics {
             [pscustomobject]$item
         }
     })
-    Write-CAInvTrace "law read rows=$($result.Count) seconds=$(Format-CAInvTraceSecond $watch)"
-    if ($cacheKey) { $script:CAInvReadCache[$cacheKey] = $result }
+    Write-CAInvTrace "law read rows=$($result.Count) seconds=$seconds"
+    if ($cacheKey -and $script:CAInvReadCache) { $script:CAInvReadCache[$cacheKey] = $result }
     $result
 }
 

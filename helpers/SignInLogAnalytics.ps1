@@ -146,6 +146,7 @@ function Read-CAInvImpactLogAnalytics {
     more; that is still detected. A slice that hits the size or time limit is split in two and read again, down
     to one hour. Every slice must return a total that equals the sum of its groups, computed from the same
     materialized data, so a dropped row anywhere in the query fails the read instead of shrinking a count.
+    Graph and the workspace are read at the same time, and up to -QueryLimit slices at once (Read-CAInvImpactSlice).
     #>
     [CmdletBinding()]
     param(
@@ -154,6 +155,9 @@ function Read-CAInvImpactLogAnalytics {
         [ValidateRange(1, 500000)] [int] $RowBudget = 450000,
         # Far below the 200 queries per 30 seconds of the query API; reaching it means the data is not what we think.
         [ValidateRange(1, 1000)] [int] $MaxQueries = 300,
+        # Slice queries at the same time. A user can run five (Learn, Azure Monitor service limits, log queries); one is
+        # left for anything else this account runs.
+        [ValidateRange(1, 5)] [int] $QueryLimit = 4,
         # The interactive sign-ins from Graph (complete by construction), used to prove the export ran every hour.
         # Read from the run's cache (Read-CAInvSignIn) when not given.
         [AllowNull()] [AllowEmptyCollection()] [object[]] $InteractiveRows
@@ -297,7 +301,6 @@ AADNonInteractiveUserSignInLogs
         for ($b = $h * 12; $b -lt ($h + 1) * 12; $b++) { if (-not $gapBin[$b]) { $hourSum += [long]$bins[$b] } }
         $hourSums[$h] = $hourSum
     }
-    $pending = [System.Collections.Generic.Stack[object]]::new()
     $slices = [System.Collections.Generic.List[object]]::new()
     $sliceFirst = 0; $sliceSum = 0L
     for ($h = 0; $h -le $lastHour; $h++) {
@@ -306,73 +309,8 @@ AADNonInteractiveUserSignInLogs
         $sliceSum += $n
     }
     $slices.Add(@($sliceFirst, $lastHour))
-    for ($i = $slices.Count - 1; $i -ge 0; $i--) { $pending.Push($slices[$i]) }
 
-    $notApplied = (@(Get-CAInvImpactNotAppliedResult) | ForEach-Object { '"' + $_ + '"' }) -join ', '
-    $groups = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
-    $separator = [string][char]0x1F
-    $total = 0L; $queryRows = 0L; $splits = 0; $read = 0
-    while ($pending.Count -gt 0) {
-        $slice = $pending.Pop()
-        # A slice without any sign-in outside the gaps has nothing to read.
-        $hourTotal = 0L
-        for ($h = $slice[0]; $h -le $slice[1]; $h++) { $hourTotal += [long]$hourSums[$h] }
-        if ($hourTotal -eq 0) { continue }
-        $sliceFrom = $start.AddHours($slice[0])
-        $sliceTo = $start.AddHours($slice[1] + 1)
-        # The gaps that overlap this slice are read from Graph, so the workspace query leaves them out.
-        $excluded = @($gaps | Where-Object { $_.From -lt ($slice[1] + 1) * 12 -and $_.To -gt $slice[0] * 12 } | ForEach-Object {
-                [pscustomobject]@{ From = $start.AddMinutes($_.From * 5); To = $start.AddMinutes($_.To * 5) }
-            })
-        $query = New-CAInvImpactSignInQuery -From $sliceFrom -To $sliceTo -NotApplied $notApplied -Exclude $excluded
-        $rows = $null
-        try { $rows = Invoke-CAInvImpactQuery -Query $query -Budget $budget }
-        catch {
-            $message = $_.Exception.Message
-            # Only the limits of a single query are worth a smaller slice; any other error would fail again.
-            $limit = $message -match 'E_QUERY_RESULT_SET_TOO_LARGE|PartialError|exceeded|too large|time ?out|timed out|E_RUNAWAY_QUERY|LowMemory|memory|\b504\b|Gateway ?Timeout'
-            if ($limit -and $slice[1] -gt $slice[0]) {
-                Write-CAInvTrace "law split hours=$($slice[0])-$($slice[1]) reason=$($message.Substring(0, [Math]::Min(160, $message.Length)))"
-                $middle = $slice[0] + [int][Math]::Floor(($slice[1] - $slice[0]) / 2)
-                $pending.Push(@(($middle + 1), $slice[1]))
-                $pending.Push(@($slice[0], $middle))
-                $splits++
-                continue
-            }
-            return New-CAInvImpactFallback Failed "the query for $($sliceFrom.ToString($format, $culture)) failed ($message)" $workspaceName
-        }
-        # The record limit truncates silently in some clients; an answer at the limit is never trusted.
-        if ($rows.Count -ge 500000) { return New-CAInvImpactFallback Failed "the query for $($sliceFrom.ToString($format, $culture)) returned $($rows.Count) rows, the query API limit" $workspaceName }
-        $read++
-        $queryRows += $rows.Count
-        $totalRows = @($rows | Where-Object { $_.RowKind -eq 'total' })
-        if ($totalRows.Count -ne 1) { return New-CAInvImpactFallback Failed 'a slice query returned no total row' $workspaceName }
-        $sliceTotal = [long]$totalRows[0].SignInCount
-        $sliceCount = 0L
-        foreach ($row in $rows) {
-            if ($row.RowKind -ne 'group') { continue }
-            $count = 0L
-            if (-not [long]::TryParse([string]$row.SignInCount, [ref]$count) -or $count -lt 1) { return New-CAInvImpactFallback Failed 'a group row has no valid SignInCount' $workspaceName }
-            $sliceCount += $count
-            # Every column the query grouped by, so groups from different slices merge only when truly identical.
-            $key = [string]::Join($separator, [string[]]@($row.UserId, $row.UserPrincipalName, $row.AppDisplayName, $row.ResourceDisplayName,
-                    $row.ClientAppUsed, $row.DeviceOS, $row.DeviceCompliant, $row.DeviceTrust, $row.Country, $row.FailureReason, $row.ErrorCode, $row.TokenCode, $row.Had, $row.Policies))
-            $seen = ConvertTo-CAInvUtcDate $row.LastSeen
-            $group = $null
-            if ($groups.TryGetValue($key, [ref]$group)) {
-                $group.Count += $count
-                if ($null -ne $seen -and ($null -eq $group.LastSeen -or $seen -gt $group.LastSeen)) { $group.LastSeen = $seen }
-            }
-            else { $groups[$key] = @{ Row = $row; Count = $count; LastSeen = $seen } }
-        }
-        if ($sliceCount -ne $sliceTotal) {
-            return New-CAInvImpactFallback Failed "a slice query grouped $sliceCount of $sliceTotal sign-ins" $workspaceName
-        }
-        $total += $sliceTotal
-    }
-    $converted = ConvertFrom-CAInvImpactSignInGroup -Group $groups.Values
-
-    # 5. Graph reads the gaps (each one split into pieces) and the tail, as ranges that do not overlap. Log Analytics
+    # 4c. Graph reads the gaps (each one split into pieces) and the tail, as ranges that do not overlap. Log Analytics
     # holds every moment outside them, so each moment comes from exactly one source.
     $tailFrom = $start.AddMinutes($tailBin * 5)
     $tailHeld = 0L
@@ -394,13 +332,31 @@ AADNonInteractiveUserSignInLogs
         $pieceTo = if ($piece.To -eq $Days * 288) { $null } else { $start.AddMinutes($piece.To * 5) }
         $ranges.Add([pscustomobject]@{ From = $start.AddMinutes($piece.From * 5); To = $pieceTo; Gap = -1 })
     }
+
+    # 5. Both sources are read at the same time: the ranges are known before the first slice is read, and the two have
+    # their own request limits. A session that cannot read in parallel reads Log Analytics first and then Graph.
+    $graphStarted = $null
     $graphRead = $null
-    try { $graphRead = Read-CAInvNonInteractiveSignInRange -Days $Days -Range $ranges.ToArray() }
-    catch {
-        # Not a reason to read the whole window from Graph: the caller gets the error and shows it.
-        $record = $_
-        return [pscustomobject]@{ Succeeded = $false; GraphRecord = $record; FallbackKind = $null; FallbackReason = $null; Workspace = $workspaceName }
+    $graphRecord = $null
+    try {
+        try { $graphStarted = Start-CAInvNonInteractiveSignInRange -Days $Days -Range $ranges.ToArray() }
+        catch { $graphRecord = $_ }
+        $notApplied = (@(Get-CAInvImpactNotAppliedResult) | ForEach-Object { '"' + $_ + '"' }) -join ', '
+        $limit = if ($null -ne $graphStarted -and $graphStarted.Job) { $QueryLimit } else { 1 }
+        $law = Read-CAInvImpactSlice -Slice $slices.ToArray() -HourSum $hourSums -Gap $gaps -Start $start -NotApplied $notApplied -Budget $budget -Limit $limit
+        if ($law.Failure) { return New-CAInvImpactFallback Failed $law.Failure $workspaceName }
+        if ($null -eq $graphRecord) {
+            try { $graphRead = Read-CAInvNonInteractiveSignInRange -Days $Days -Range $ranges.ToArray() -Started $graphStarted }
+            catch { $graphRecord = $_ }
+        }
     }
+    # Also when the workspace failed or the run is stopped: the whole window is then read from Graph, or nothing is.
+    finally { Stop-CAInvSignInSlice -Pending $graphStarted }
+    if ($null -ne $graphRecord) {
+        # Not a reason to read the whole window from Graph: the caller gets the error and shows it.
+        return [pscustomobject]@{ Succeeded = $false; GraphRecord = $graphRecord; FallbackKind = $null; FallbackReason = $null; Workspace = $workspaceName }
+    }
+    $converted = ConvertFrom-CAInvImpactSignInGroup -Group $law.Groups.Values
     $rangeSigns = @{}
     foreach ($item in @($graphRead.Stats.Ranges)) { $rangeSigns[([datetimeoffset]$item.From).UtcTicks] = [long]$item.SignIns }
     $gapSigns = @{}
@@ -445,12 +401,12 @@ AADNonInteractiveUserSignInLogs
         To              = $end
         Earliest        = $allEarliest
         Latest          = $allLatest
-        Rows            = $total + [long]$graphRead.Stats.Rows
+        Rows            = $law.Total + [long]$graphRead.Stats.Rows
         GroupedRows     = $allRows.Count
-        QueryRows       = $queryRows
+        QueryRows       = $law.QueryRows
         Queries         = $budget.Count
-        Slices          = $read
-        Splits          = $splits
+        Slices          = $law.Read
+        Splits          = $law.Splits
         Retention       = $table.Retention
         GraphRows       = [long]$graphRead.Stats.Rows
         GraphPages      = [int]$graphRead.Stats.Pages
@@ -464,6 +420,141 @@ AADNonInteractiveUserSignInLogs
         FallbackReason  = $null
     }
     [pscustomobject]@{ Succeeded = $true; Rows = $allRows; Stats = $stats }
+}
+
+function Read-CAInvImpactSlice {
+    <#
+    .SYNOPSIS
+    Reads the slices of the impact window from Log Analytics, up to -Limit at a time, and merges their groups.
+    .DESCRIPTION
+    Each -Slice is a pair of hour indexes (first and last, counted from -Start); together they cover the window without
+    holes. The answers are merged in the order of the hours, whatever order they arrive in, so the result does not
+    depend on -Limit. With -Limit 1 the queries run in this runspace. A slice that hits a limit of a single query is
+    split in two, down to one hour.
+    Returns Groups, Total (sign-ins), QueryRows, Read (slices), Splits and Failure: the reason when a slice cannot be
+    read completely, and the rest is then of no use.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)] [object[]] $Slice,
+        [Parameter(Mandatory)] [hashtable] $HourSum,
+        [AllowNull()] [AllowEmptyCollection()] [object[]] $Gap,
+        [Parameter(Mandatory)] [datetimeoffset] $Start,
+        [Parameter(Mandatory)] [string] $NotApplied,
+        [Parameter(Mandatory)] [hashtable] $Budget,
+        [ValidateRange(1, 5)] [int] $Limit = 1
+    )
+    Write-CAInvTrace "helper Read-CAInvImpactSlice slices=$($Slice.Count) limit=$Limit"
+    $format = 'yyyy-MM-ddTHH:mm:ssZ'
+    $culture = [cultureinfo]::InvariantCulture
+    $separator = [string][char]0x1F
+    $groups = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+    $out = [pscustomobject]@{ Groups = $groups; Total = 0L; QueryRows = 0L; Read = 0; Splits = 0; Failure = $null }
+    # By first hour, so the earliest slice always goes first, also after a split.
+    $pending = [System.Collections.Generic.SortedList[int, object]]::new()
+    foreach ($item in $Slice) { $pending.Add([int]$item[0], $item) }
+    $running = [System.Collections.Generic.List[object]]::new()
+    $ready = @{}
+    $next = $pending.Keys[0]
+    try {
+        while ($pending.Count -gt 0 -or $running.Count -gt 0 -or $ready.Count -gt 0) {
+            # Answers that wait for an earlier slice are held in memory, so their number is limited as well.
+            while ($pending.Count -gt 0 -and $running.Count -lt $Limit -and ($ready.Count -lt $Limit -or $pending.Keys[0] -eq $next)) {
+                $hours = $pending.Values[0]
+                $pending.RemoveAt(0)
+                # A slice without any sign-in outside the gaps has nothing to read.
+                $expected = 0L
+                for ($h = $hours[0]; $h -le $hours[1]; $h++) { $expected += [long]$HourSum[$h] }
+                if ($expected -eq 0) { $ready[$hours[0]] = @{ Hours = $hours; Rows = $null }; continue }
+                # The gaps that overlap this slice are read from Graph, so the workspace query leaves them out.
+                $excluded = @($Gap | Where-Object { $_.From -lt ($hours[1] + 1) * 12 -and $_.To -gt $hours[0] * 12 } | ForEach-Object {
+                        [pscustomobject]@{ From = $Start.AddMinutes($_.From * 5); To = $Start.AddMinutes($_.To * 5) }
+                    })
+                $query = New-CAInvImpactSignInQuery -From $Start.AddHours($hours[0]) -To $Start.AddHours($hours[1] + 1) -NotApplied $NotApplied -Exclude $excluded
+                $entry = @{ Hours = $hours; Query = $query; Started = $null; Record = $null }
+                if ($Limit -gt 1) {
+                    try {
+                        Wait-CAInvImpactQueryBudget -Budget $Budget
+                        $entry.Started = Start-CAInvLogAnalyticsQuery -Query $query -Background
+                    }
+                    catch { $entry.Record = $_ }
+                }
+                $running.Add($entry)
+            }
+            if ($running.Count -gt 0) {
+                # One that needs no waiting first; otherwise whichever finishes first.
+                $entry = $running | Where-Object { -not $_.Started -or -not $_.Started.Job } | Select-Object -First 1
+                if (-not $entry) {
+                    $done = Wait-Job -Job @($running | ForEach-Object { $_.Started.Job }) -Any
+                    $entry = $running | Where-Object { $_.Started.Job.Id -eq $done.Id } | Select-Object -First 1
+                }
+                $hours = $entry.Hours
+                try {
+                    if ($entry.Record) { throw $entry.Record }
+                    $rows = Invoke-CAInvImpactQuery -Query $entry.Query -Budget $Budget -Started $entry.Started
+                    $ready[$hours[0]] = @{ Hours = $hours; Rows = $rows }
+                    $rows = $null
+                }
+                catch {
+                    $message = $_.Exception.Message
+                    # Only the limits of a single query are worth a smaller slice; any other error would fail again.
+                    $tooLarge = $message -match 'E_QUERY_RESULT_SET_TOO_LARGE|PartialError|exceeded|too large|time ?out|timed out|E_RUNAWAY_QUERY|LowMemory|memory|\b504\b|Gateway ?Timeout'
+                    if (-not $tooLarge -or $hours[1] -le $hours[0]) {
+                        $out.Failure = "the query for $($Start.AddHours($hours[0]).ToString($format, $culture)) failed ($message)"
+                        return $out
+                    }
+                    Write-CAInvTrace "law split hours=$($hours[0])-$($hours[1]) reason=$($message.Substring(0, [Math]::Min(160, $message.Length)))"
+                    $middle = $hours[0] + [int][Math]::Floor(($hours[1] - $hours[0]) / 2)
+                    $pending.Add($hours[0], @($hours[0], $middle))
+                    $pending.Add($middle + 1, @(($middle + 1), $hours[1]))
+                    $out.Splits++
+                }
+                [void]$running.Remove($entry)
+            }
+            while ($ready.ContainsKey($next)) {
+                $hours = $ready[$next].Hours
+                $rows = $ready[$next].Rows
+                $ready.Remove($next)
+                $next = $hours[1] + 1
+                if ($null -eq $rows) { continue }
+                # The record limit truncates silently in some clients; an answer at the limit is never trusted.
+                if ($rows.Count -ge 500000) {
+                    $out.Failure = "the query for $($Start.AddHours($hours[0]).ToString($format, $culture)) returned $($rows.Count) rows, the query API limit"
+                    return $out
+                }
+                $out.Read++
+                $out.QueryRows += $rows.Count
+                $totalRows = @($rows | Where-Object { $_.RowKind -eq 'total' })
+                if ($totalRows.Count -ne 1) { $out.Failure = 'a slice query returned no total row'; return $out }
+                $sliceTotal = [long]$totalRows[0].SignInCount
+                $sliceCount = 0L
+                foreach ($row in $rows) {
+                    if ($row.RowKind -ne 'group') { continue }
+                    $count = 0L
+                    if (-not [long]::TryParse([string]$row.SignInCount, [ref]$count) -or $count -lt 1) { $out.Failure = 'a group row has no valid SignInCount'; return $out }
+                    $sliceCount += $count
+                    # Every column the query grouped by, so groups from different slices merge only when truly identical.
+                    $key = [string]::Join($separator, [string[]]@($row.UserId, $row.UserPrincipalName, $row.AppDisplayName, $row.ResourceDisplayName,
+                            $row.ClientAppUsed, $row.DeviceOS, $row.DeviceCompliant, $row.DeviceTrust, $row.Country, $row.FailureReason, $row.ErrorCode, $row.TokenCode, $row.Had, $row.Policies))
+                    $seen = ConvertTo-CAInvUtcDate $row.LastSeen
+                    $group = $null
+                    if ($groups.TryGetValue($key, [ref]$group)) {
+                        $group.Count += $count
+                        if ($null -ne $seen -and ($null -eq $group.LastSeen -or $seen -gt $group.LastSeen)) { $group.LastSeen = $seen }
+                    }
+                    else { $groups[$key] = @{ Row = $row; Count = $count; LastSeen = $seen } }
+                }
+                if ($sliceCount -ne $sliceTotal) { $out.Failure = "a slice query grouped $sliceCount of $sliceTotal sign-ins"; return $out }
+                $out.Total += $sliceTotal
+            }
+        }
+        $out
+    }
+    finally {
+        # Queries that nobody waits for any more: after a failure, or when the run is stopped.
+        foreach ($entry in $running) { if ($entry.Started -and $entry.Started.Job) { Remove-Job -Job $entry.Started.Job -Force -ErrorAction Ignore } }
+    }
 }
 
 function New-CAInvImpactFallback {
@@ -484,27 +575,23 @@ function Invoke-CAInvImpactQuery {
     .DESCRIPTION
     The query API allows 200 queries per 30 seconds per user; this keeps at most 150 in any 30 seconds, so a burst
     of split slices never earns a 429 that would end the read. Max caps the whole read.
+    With -Started (Start-CAInvLogAnalyticsQuery -Background, after Wait-CAInvImpactQueryBudget) the first attempt is
+    that query.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [string] $Query, [Parameter(Mandatory)] [hashtable] $Budget)
-    if ($Budget.Count -ge $Budget.Max) { throw "more than $($Budget.Max) Log Analytics queries would be needed" }
-    $sent = $Budget.Sent
-    $limit = if ($Budget.ContainsKey('PerWindow')) { $Budget.PerWindow } else { 150 }
-    $seconds = if ($Budget.ContainsKey('WindowSeconds')) { $Budget.WindowSeconds } else { 30 }
-    while ($sent.Count -ge $limit) {
-        $age = [datetime]::UtcNow - $sent.Peek()
-        if ($age.TotalSeconds -ge $seconds) { [void]$sent.Dequeue() }
-        else { Start-Sleep -Seconds ([Math]::Max(1, [int][Math]::Ceiling($seconds - $age.TotalSeconds))) }
-    }
-    $sent.Enqueue([datetime]::UtcNow)
-    $Budget.Count++
+    param(
+        [Parameter(Mandatory)] [string] $Query,
+        [Parameter(Mandatory)] [hashtable] $Budget,
+        [AllowNull()] [object] $Started
+    )
+    if ($null -eq $Started) { Wait-CAInvImpactQueryBudget -Budget $Budget }
     # A throttled or briefly unavailable service is asked again: giving up would read the whole window from
     # Graph, which takes most of an hour in a busy tenant. Size and time limits are not retried here; the caller
     # splits the slice for those.
     $retries = if ($Budget.ContainsKey('Retries')) { [int]$Budget.Retries } else { 3 }
     for ($attempt = 0; ; $attempt++) {
         $queryStart = [datetime]::UtcNow
-        try { $rowsOut = @(Read-CAInvLogAnalytics -Query $Query); Write-CAInvTrace "law query ok rows=$($rowsOut.Count) attempt=$attempt seconds=$([Math]::Round(([datetime]::UtcNow - $queryStart).TotalSeconds, 1))"; return , $rowsOut }
+        try { $rowsOut = @(if ($attempt -eq 0 -and $null -ne $Started) { Receive-CAInvLogAnalyticsQuery -Started $Started } else { Read-CAInvLogAnalytics -Query $Query }); Write-CAInvTrace "law query ok rows=$($rowsOut.Count) attempt=$attempt seconds=$([Math]::Round(([datetime]::UtcNow - $queryStart).TotalSeconds, 1))"; return , $rowsOut }
         catch {
             $message = [string]$_.Exception.Message
             $status = 0
@@ -522,6 +609,29 @@ function Invoke-CAInvImpactQuery {
             Start-Sleep -Seconds ([int][Math]::Min([Math]::Max($delay, 1), 60))
         }
     }
+}
+
+function Wait-CAInvImpactQueryBudget {
+    <#
+    .SYNOPSIS
+    Counts one Log Analytics query in -Budget, and waits first when the last 30 seconds are full. Throws past Max.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [hashtable] $Budget)
+    if ($Budget.Count -ge $Budget.Max) { throw "more than $($Budget.Max) Log Analytics queries would be needed" }
+    $sent = $Budget.Sent
+    $limit = if ($Budget.ContainsKey('PerWindow')) { $Budget.PerWindow } else { 150 }
+    $seconds = if ($Budget.ContainsKey('WindowSeconds')) { $Budget.WindowSeconds } else { 30 }
+    while ($sent.Count -ge $limit) {
+        $age = [datetime]::UtcNow - $sent.Peek()
+        if ($age.TotalSeconds -ge $seconds) { [void]$sent.Dequeue() }
+        else {
+            Write-CAInvTrace "law wait queries=$($sent.Count) window=$seconds"
+            Start-Sleep -Seconds ([Math]::Max(1, [int][Math]::Ceiling($seconds - $age.TotalSeconds)))
+        }
+    }
+    $sent.Enqueue([datetime]::UtcNow)
+    $Budget.Count++
 }
 
 function New-CAInvImpactSignInQuery {
