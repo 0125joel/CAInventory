@@ -90,6 +90,8 @@ function Test-MpCAInvIdentity20 {
         function Get-ReachedCount($Entries) { @($Entries | ForEach-Object { $_.Reached } | ForEach-Object { [string]$_.id } | Select-Object -Unique).Count }
         if ($none.Count -gt 0) {
             $noneRules = @($none | ForEach-Object { $_.Policy })
+            $limitNote = Get-CAInvPolicyLimitNote $noneRules
+            if ($limitNote) { $facts['Applies to part of the sign-ins'] = $limitNote }
             $fix = Format-CAInvFix -Goal "stop asking external users for a managed device in $(Format-CAInvFixName @($noneRules | ForEach-Object displayName))." -Steps @(
                 'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
                 'Under **Users** > **Exclude**, select **Guest or external users** with the values below, then save.'

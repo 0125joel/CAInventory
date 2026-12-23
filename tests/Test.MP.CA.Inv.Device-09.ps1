@@ -17,9 +17,9 @@ function Test-MpCAInvDevice09 {
                 @(Get-CAInvProperty $Policy 'grantControls.customAuthenticationFactors' @() | Where-Object { $_ }).Count
             return $others -eq 0 -or [string](Get-CAInvProperty $Policy 'grantControls.operator' '') -eq 'AND'
         }
-        # A policy that applies to nobody blocks nobody.
+        # A policy that applies to nobody blocks nobody. One for only other platforms than iOS and Android needs other app protection than this check reads.
         $nobody = @{}
-        $mam = @($policies | Where-Object { $_.state -ne 'disabled' -and (Test-RequiresAppProtection $_) -and -not (Test-CAInvPolicyOnlyStepUp $_) } | Where-Object { ($nobody[[string]$_.id] = Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Yes' })
+        $mam = @($policies | Where-Object { $_.state -ne 'disabled' -and (Test-RequiresAppProtection $_) -and -not (Test-CAInvPolicyOnlyStepUp $_) -and @(Get-CAInvCaMobilePlatforms -Policy $_).Count -gt 0 } | Where-Object { ($nobody[[string]$_.id] = Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Yes' })
         # First where the policy applies, then what it asks: one for only an authentication context never meets a normal sign-in.
         $stepUpNote = Get-CAInvStepUpNote @($policies | Where-Object { $_.state -ne 'disabled' -and (Test-RequiresAppProtection $_) })
         $ios = @(Read-CAInvGraph 'deviceAppManagement/iosManagedAppProtections')
@@ -34,7 +34,7 @@ function Test-MpCAInvDevice09 {
         $policyRows = @($mam | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = 'Yes, requires app protection' } })
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $mam); appProtectionPolicies = @($evidence) })
         if ($protections.Count -eq 0 -and $mam.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -Summary 'No app protection policy exists and no Conditional Access policy that is on or in report-only and applies to anybody requires one.' -Fact ([ordered]@{ 'Not counted' = $stepUpNote }) -Evidence $raw -Fix 'Nothing to fix: no policy requires app protection.'
+            return Complete-CAInvTest -Skipped -Summary 'No app protection policy exists and no Conditional Access policy that is on or in report-only and applies to anybody requires one for iOS or Android.' -Fact ([ordered]@{ 'Not counted' = $stepUpNote }) -Evidence $raw -Fix 'Nothing to fix: no policy requires app protection.'
         }
         $link = [ordered]@{ 'Create app protection policies' = 'https://learn.microsoft.com/en-us/intune/app-management/protection/create-policy' }
         $assigned = @($protections | Where-Object { (Get-CAInvProperty $_ 'isAssigned') -eq $true })
@@ -51,8 +51,10 @@ function Test-MpCAInvDevice09 {
             # A report-only policy of the target set counts as On, but stops nobody yet.
             $on = @($mam | Where-Object { $_.state -eq 'enabled' -and -not (Get-CAInvProperty $_ 'caiInvPromoted' $false) }).Count -gt 0
             $effect = if ($on) { 'are blocked' } else { "will be blocked once $(if ($mam.Count -eq 1) { 'it is' } else { 'they are' }) on" }
+            $limitNote = Get-CAInvPolicyLimitNote $mam -Allow Platforms
+            if ($limitNote) { $effect = $effect -replace 'blocked', 'blocked where the policy applies' }
             $summary = "$(Format-CAInvCount $mam.Count 'policy' 'policies') $(if ($mam.Count -eq 1) { 'requires' } else { 'require' }) app protection, but $(if ($assigned.Count -eq 0) { 'no app protection policy is assigned' } else { 'no assigned app protection policy has deployed apps' }), so users cannot meet the grant and $effect."
-            $facts = [ordered]@{ 'Not counted' = $stepUpNote }
+            $facts = [ordered]@{ 'Not counted' = $stepUpNote; 'Applies to part of the sign-ins' = $limitNote }
             if ($protections.Count -eq 0) { $facts['App protection policies'] = 'None exists for iOS or Android.' }
             # Only what is missing: apps, an assignment or both.
             $withApps = @($protections | Where-Object { $null -ne (Get-CAInvProperty $_ 'deployedAppCount' $null) -and [int](Get-CAInvProperty $_ 'deployedAppCount' 0) -gt 0 })

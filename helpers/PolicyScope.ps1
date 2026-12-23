@@ -279,3 +279,28 @@ function Get-CAInvStepUpNote {
     if ($names.Count -eq 0) { return '' }
     "$(Format-CAInvFixName $names) $(if ($names.Count -eq 1) { 'applies' } else { 'apply' }) only when an app or action asks for the authentication context, such as a SharePoint site or a role activation. A normal sign-in is not affected."
 }
+
+function Get-CAInvPolicyLimitNote {
+    <#
+    .SYNOPSIS
+    The line that says which of these policies apply to only part of the sign-ins, and to which part; empty when there is none.
+    .DESCRIPTION
+    A result that says that a policy stops someone uses it: with a condition, a user action or chosen apps, it does so only there.
+    -Allow names the conditions that the result already shows, as in Get-CAInvPolicyNarrowing.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policy, [string[]] $Allow = @())
+    Write-CAInvTrace 'helper Get-CAInvPolicyLimitNote'
+    $parts = @(foreach ($item in @($Policy | Where-Object { $_ })) {
+            $limits = @(
+                $apps = @(Get-CAInvProperty -InputObject $item -Path 'conditions.applications.includeApplications' -Default @() | Where-Object { $_ -and $_ -ne 'None' })
+                if (@(Get-CAInvProperty -InputObject $item -Path 'conditions.applications.includeUserActions' -Default @() | Where-Object { $_ }).Count -gt 0) { 'a user action' }
+                elseif ($apps.Count -gt 0 -and $apps -notcontains 'All') { 'chosen apps' }
+                Get-CAInvPolicyNarrowing -Policy $item -Allow $Allow | ForEach-Object Label
+            )
+            if ($limits.Count -gt 0) { [pscustomobject]@{ Name = [string]$item.displayName; Limits = $limits -join ', ' } }
+        })
+    # Policies with the same limits share a line.
+    @($parts | Group-Object Limits | ForEach-Object { "$(Format-CAInvFixName @($_.Group.Name)) (limited by $($_.Name))" }) -join '; '
+}

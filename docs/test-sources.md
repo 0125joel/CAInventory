@@ -29,6 +29,7 @@ This rule holds for every check. A control is the last step of a policy, not the
 - **Purpose:** a check never says that a policy stops someone at a moment when the policy does not apply.
 - **Source:** Microsoft Learn, [Target resources](https://learn.microsoft.com/entra/identity/conditional-access/concept-conditional-access-cloud-apps#authentication-context) and the [developer guide to authentication context](https://learn.microsoft.com/entra/identity-platform/developer-guide-conditional-access-authentication-context): an app or action asks for the context, and when no policy applies to it, the context is granted.
 - **Result:** a policy for only an authentication context does not count in `Device-04`, `Device-09`, `Device-11`, `Identity-03`, `Identity-04`, `Identity-20` and `Identity-24`. The coverage checks already left it out, because it is not for all resources. `Identity-11`, `Identity-13` and `Foundation-15` judge the context itself.
+- **Conditions:** a policy with a condition, a user action or chosen apps still counts in these checks, because people cannot meet it there. The result says that it applies only there. `Device-09` and `Device-11` leave out a policy that does not reach iOS or Android, because they read only app protection for those platforms.
 - **Limit:** whether people can meet such a policy at the step that asks for it is not judged.
 
 ## A policy that applies to nobody

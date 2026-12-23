@@ -63,6 +63,8 @@ function Test-MpCAInvIdentity24 {
         if ($hits.Count -gt 0) {
             $hitRules = @($hits | ForEach-Object { $_.Policy })
             $blocked = @($hits | ForEach-Object { $_.Reached } | ForEach-Object { [string]$_.id } | Select-Object -Unique).Count
+            $limitNote = Get-CAInvPolicyLimitNote $hitRules
+            if ($limitNote) { $facts['Applies to part of the sign-ins'] = $limitNote }
             $facts['Why'] = 'Microsoft does not support these controls for external users: only their home tenant can manage their device.'
             $fix = Format-CAInvFix -Goal "keep external users out of $(Format-CAInvFixName @($hitRules | ForEach-Object displayName))." -Steps @(
                 'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
@@ -71,7 +73,7 @@ function Test-MpCAInvIdentity24 {
             ) -Settings ([ordered]@{ 'Guest or external user types' = 'B2B collaboration guest users and B2B collaboration member users'; 'External organizations' = 'All' }) `
                 -WatchOut 'Do not add MFA as an alternative in the same policy. Your own users could then skip app protection too.' `
                 -Link ([ordered]@{ 'Conditional Access for external users' = 'https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access#mobile-application-management-policies' })
-            return Complete-CAInvTest -Passed $false -Summary "$blocked of $($external.Count) external users are blocked: $(Format-CAInvCount $hits.Count 'policy' 'policies') that $(if ($hits.Count -eq 1) { 'is' } else { 'are' }) on $(if ($hits.Count -eq 1) { 'asks' } else { 'ask' }) them for an approved app or app protection." -UserTable @(Get-CAInvGuestReachUserRow -Reach $hits) -Expected $expected -AffectedObjects $hitRules -AffectedObjectType ConditionalAccess -Fix $fix @common
+            return Complete-CAInvTest -Passed $false -Summary "$blocked of $($external.Count) external users are blocked$(if ($limitNote) { ' where the policy applies' }): $(Format-CAInvCount $hits.Count 'policy' 'policies') that $(if ($hits.Count -eq 1) { 'is' } else { 'are' }) on $(if ($hits.Count -eq 1) { 'asks' } else { 'ask' }) them for an approved app or app protection." -UserTable @(Get-CAInvGuestReachUserRow -Reach $hits) -Expected $expected -AffectedObjects $hitRules -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($unknownCount -gt 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'Guest scope not read' -Summary "Not measured: for $unknownCount of $($external.Count) external users it is not known whether an app protection requirement applies." -Fix (Get-CAInvGuestUnknownFix -Reason $unknownReasons) @common

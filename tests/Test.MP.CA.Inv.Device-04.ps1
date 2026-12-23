@@ -79,10 +79,11 @@ function Test-MpCAInvDevice04 {
                 $policy = @($gapPolicies | Where-Object { [string]$_.id -eq [string]$gap.PolicyId })[0]
                 [pscustomobject]@{ Policy = $gap.PolicyName; State = (Get-CAInvPolicyRow -Policy $policy).State; Platform = $gap.Platform; 'Assigned compliance policy' = 'None' }
             })
-            # A report-only policy of the target set counts as On, but stops nobody yet. A policy for a user action stops only that action.
+            # A report-only policy of the target set counts as On, but stops nobody yet. With a condition, a policy stops people only there.
             $now = @($gapPolicies | Where-Object { -not (Get-CAInvProperty $_ 'caiInvPromoted' $false) }).Count -gt 0
-            $action = @($gapPolicies | Where-Object { @(Get-CAInvProperty $_ 'conditions.applications.includeUserActions' @() | Where-Object { $_ }).Count -eq 0 }).Count -eq 0
-            $effect = "$(if ($now) { 'Users there are blocked' } else { 'Once on, users there are blocked' })$(if ($action) { ' at the user action it is for' })."
+            $limitNote = Get-CAInvPolicyLimitNote $gapPolicies -Allow Platforms
+            if ($limitNote) { $facts['Applies to part of the sign-ins'] = $limitNote }
+            $effect = "$(if ($now) { 'Users there are blocked' } else { 'Once on, users there are blocked' })$(if ($limitNote) { ' where the policy applies' })."
             $affected = @($gaps | Group-Object PolicyId | ForEach-Object { [pscustomobject]@{ id = $_.Name; displayName = $_.Group[0].PolicyName } })
             $summary = "$(Format-CAInvCount $affected.Count 'policy' 'policies') $(if ($affected.Count -eq 1) { 'requires' } else { 'require' }) a compliant device on a platform without a compliance policy. $effect"
             if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'policy' -Plural 'policies').Trim() }

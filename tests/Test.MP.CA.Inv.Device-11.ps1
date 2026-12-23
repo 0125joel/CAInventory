@@ -152,9 +152,10 @@ function Test-MpCAInvDevice11 {
             $blockedCount = @($findings | Where-Object Result -eq 'Users blocked' | ForEach-Object { $_.Policy } | Select-Object -Unique).Count
             $notCoveredCount = @($findings | Where-Object Result -eq 'Not covered' | ForEach-Object { $_.Policy } | Select-Object -Unique).Count
             $parts = [System.Collections.Generic.List[string]]::new()
-            if ($blockedCount -gt 0) { $parts.Add("$(Format-CAInvCount $blockedCount 'policy') $(if ($blockedCount -eq 1) { 'blocks' } else { 'block' }) users on iOS or Android who have no app protection policy.") }
+            $limitNote = Get-CAInvPolicyLimitNote $blockingPolicies -Allow Platforms
+            if ($blockedCount -gt 0) { $parts.Add("$(Format-CAInvCount $blockedCount 'policy') $(if ($blockedCount -eq 1) { 'blocks' } else { 'block' }) users on iOS or Android who have no app protection policy$(if ($limitNote) { ', where the policy applies' }).") }
             if ($notCoveredCount -gt 0) { $parts.Add("$(Format-CAInvCount $notCoveredCount 'policy') $(if ($notCoveredCount -eq 1) { 'requires' } else { 'require' }) app protection or an approved client app, and users there have no app protection policy.") }
-            $facts = [ordered]@{ 'Not counted' = $stepUpNote }
+            $facts = [ordered]@{ 'Not counted' = $stepUpNote; 'Applies to part of the sign-ins' = $limitNote }
             if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'policy and platform' -Plural 'policies and platforms').Trim() }
             if ($partly.Count -gt 0) { $facts['Partly checked'] = "For $(Format-CAInvCount $partly.Count 'policy and platform' 'policies and platforms') not every user could be checked: $($partly[0])" }
             $open = @($reviewRows | Where-Object Result -eq 'Needs review').Count

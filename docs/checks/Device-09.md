@@ -17,6 +17,8 @@ The role definitions (Graph `roleManagement/directory/roleDefinitions`, permissi
 
 Whether a group in the policy is empty is not judged here.
 
+**Platforms:** a policy that does not reach iOS or Android does not count, because the check reads only the app protection policies for those two.
+
 **Authentication context:** a policy for only an authentication context does not count. It applies when an app or action asks for that context, such as a SharePoint site or a role activation in PIM, so a normal sign-in never meets it. The result names it. Do not exclude users or platforms from such a policy without another policy for the same context: when no policy applies, the context is granted without a control ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity-platform/developer-guide-conditional-access-authentication-context)).
 
 **Accounts of agents:** a policy for users never applies to the user account of an agent, and the other way round (Microsoft Learn). A policy that targets only accounts of agents blocks no person, so it does not count here.
