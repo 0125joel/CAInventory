@@ -156,11 +156,18 @@ function Complete-CAInvTest {
     if ($Expected -and ($kind -eq 'Investigate' -or ($kind -eq 'Verdict' -and -not $Passed))) {
         $detail += "`n`n**Expected:** $Expected"
     }
-    $graphObjects = @($AffectedObjects | Where-Object { $_ } | Select-Object -First $MaxRows)
+    $allObjects = @($AffectedObjects | Where-Object { $_ })
+    $graphObjects = @($allObjects | Select-Object -First $MaxRows)
     $linkType = if ($graphObjects.Count -gt 0 -and $AffectedObjectType) { $AffectedObjectType } else { $null }
     # Links help where there is something to fix; a passed result only names its proof in the table.
     if ($linkType -and $kind -ne 'Skipped' -and -not ($kind -eq 'Verdict' -and $Passed)) {
-        $detail += "`n`n**Open in the portal:**`n`n%TestResult%"
+        # Maester lists every object. A long list of policies stops at ten; Maester still records the first MaxRows of them.
+        $entra = if ($linkType -eq 'ConditionalAccess' -and $graphObjects.Count -gt 10) { [string](Get-CAInvProperty -InputObject (Get-MtSession) -Path 'AdminPortalUrl.Entra' -Default '') }
+        $links = if ($entra) {
+            (@($graphObjects | Select-Object -First 10 | ForEach-Object { "  - [$(ConvertTo-CAInvMarkdownCell ([string]$_.displayName))](${entra}#view/Microsoft_AAD_ConditionalAccess/PolicyBlade/policyId/$($_.id))" }) -join "`n") + "`n`nAnd $($allObjects.Count - 10) more, under **Entra ID** > **Conditional Access** > **Policies**."
+        }
+        else { '%TestResult%' }
+        $detail += "`n`n**Open in the portal:**`n`n$links"
     }
     if ($null -ne $Evidence -and $Evidence.Count -gt 0) {
         $json = ConvertTo-Json -InputObject @($Evidence) -Depth 30

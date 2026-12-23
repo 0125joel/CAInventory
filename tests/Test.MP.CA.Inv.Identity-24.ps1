@@ -21,6 +21,9 @@ function Test-MpCAInvIdentity24 {
             if ($operator -eq 'OR' -and ($strength -or $controls.Count -ne $mam.Count)) { continue }
             [pscustomobject]@{ Policy = $policy; Claims = $mam; Operator = $operator }
         })
+        # Learn: a policy for an authentication context does not touch the sign-in of a guest. Excluding guests from it would grant them the context without a control.
+        $stepUp = @($mamPolicies | Where-Object { Test-CAInvPolicyOnlyStepUp $_.Policy })
+        $mamPolicies = @($mamPolicies | Where-Object { $_ -notin $stepUp })
         # Reach: the external users each app policy applies to. Unknown means a group or role could not be read,
         # or the policy is limited to specific external tenants. No cross-tenant read: trust cannot make these controls work.
         $groups = @{}
@@ -53,8 +56,9 @@ function Test-MpCAInvIdentity24 {
         $unknownReasons = @($reach | ForEach-Object { $_.Unknown } | ForEach-Object { $_.Reason } | Sort-Object -Unique)
         $unknownCount = @($reach | ForEach-Object { $_.Unknown } | ForEach-Object { [string]$_.User.id } | Select-Object -Unique).Count
         $facts = [ordered]@{}
+        if ($stepUp.Count -gt 0) { $facts['Not counted'] = "$(Get-CAInvStepUpNote @($stepUp | ForEach-Object Policy)) An external user it applies to needs an approved app or app protection for that step." }
         if ($unknownCount -gt 0) { $facts['Not known'] = "For $(Format-CAInvCount $unknownCount 'external user') a group, role or specific external tenant could not be resolved." }
-        $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence @($mamPolicies | ForEach-Object Policy)); externalUsers = @(Get-CAInvGuestEvidenceUser $external) })
+        $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence @(@($mamPolicies) + $stepUp | ForEach-Object Policy)); externalUsers = @(Get-CAInvGuestEvidenceUser $external) })
         $common = @{ Table = $rows; Fact = $facts; Evidence = $evidence }
         if ($hits.Count -gt 0) {
             $hitRules = @($hits | ForEach-Object { $_.Policy })
@@ -72,9 +76,9 @@ function Test-MpCAInvIdentity24 {
         if ($unknownCount -gt 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'Guest scope not read' -Summary "Not measured: for $unknownCount of $($external.Count) external users it is not known whether an app protection requirement applies." -Fix (Get-CAInvGuestUnknownFix -Reason $unknownReasons) @common
         }
-        $facts['Policies'] = if ($mamPolicies.Count -eq 0) { 'No policy that is on requires an approved client app or app protection.' }
+        $facts['Policies'] = if ($mamPolicies.Count -eq 0) { "No policy that is on requires an approved client app or app protection$(if ($stepUp.Count -gt 0) { ' at sign-in' })." }
             else { "$(Format-CAInvCount $mamPolicies.Count 'policy' 'policies') that $(if ($mamPolicies.Count -eq 1) { 'is' } else { 'are' }) on $(if ($mamPolicies.Count -eq 1) { 'requires' } else { 'require' }) it; none applies to an external user." }
-        Complete-CAInvTest -Passed $true -Summary "None of your $(Format-CAInvCount $external.Count 'external user') is asked for an approved client app or app protection." -Fix 'Nothing to fix.' @common
+        Complete-CAInvTest -Passed $true -Summary "None of your $(Format-CAInvCount $external.Count 'external user') is asked for an approved client app or app protection at sign-in." -Fix 'Nothing to fix.' @common
     }
     catch { Complete-CAInvTest -Investigate -Summary "Whether external users need app protection or an approved client app could not be checked: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

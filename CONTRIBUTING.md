@@ -32,6 +32,18 @@ Thanks for looking at CAInventory. Bug reports, questions and pull requests are 
 Match the code around your change: comment density, naming and structure. Comments explain the why,
 not the what.
 
+## Read a policy in the order of Conditional Access
+
+A grant or session control is the last step of a policy, not the first. Peel a policy off in this order, and stop at the first step where it does not apply:
+
+1. **State:** on, report-only or off.
+2. **Who:** the users, groups, roles and guest types it includes and excludes.
+3. **Where:** apps, a user action or an authentication context (**Target resources**). A policy for only an authentication context applies when an app or action asks for that context, not at a normal sign-in (`Test-CAInvPolicyOnlyStepUp`).
+4. **When:** the conditions, such as platform, location, client app and risk.
+5. **What it asks:** the grant and session controls.
+
+Only then say what it does to someone. So a check that looks for a control, such as a compliant device, first decides where the policy applies. The same goes for a step in **How to fix**: when no policy applies to a requested authentication context, Microsoft Entra ID grants it without a control, so never advise to exclude someone from such a policy without another policy for the same context.
+
 ## What a result shows
 
 The report must tell a reader what is wrong and what to do, at a glance.

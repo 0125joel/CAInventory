@@ -22,6 +22,8 @@ A user whose guest type the policy excludes (internal guest, B2B collaboration g
 
 **Accounts of agents:** a policy for users never applies to the user account of an agent, and the other way round (Microsoft Learn). A policy that targets only accounts of agents blocks no person, so it does not count here.
 
+**Authentication context:** a policy for only an authentication context does not count. It applies when an app or action asks for that context, such as a SharePoint site or a role activation in PIM, so a normal sign-in never meets it. The result names it. Do not exclude users or platforms from such a policy without another policy for the same context: when no policy applies, the context is granted without a control ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity-platform/developer-guide-conditional-access-authentication-context)).
+
 **Custom roles:**
 
 - Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody.

@@ -246,3 +246,36 @@ function Test-CAInvPolicyOnlyGuests {
     $types = Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeGuestsOrExternalUsers.guestOrExternalUserTypes' -Default ''
     $others.Count -eq 0 -and ($users.Count -gt 0 -or -not [string]::IsNullOrEmpty([string]$types))
 }
+
+function Test-CAInvPolicyOnlyStepUp {
+    <#
+    .SYNOPSIS
+    True when the policy targets only an authentication context, so a normal sign-in never meets it.
+    .DESCRIPTION
+    Learn (developer guide to authentication context): such a policy applies when an app or action asks for the context,
+    for example a SharePoint site, a role activation in PIM or a protected action. When no policy applies to the user, the
+    context is granted without a control. So excluding a user or platform from it opens the step instead of closing it.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy)
+    $target = 'conditions.applications'
+    $contexts = @(Get-CAInvProperty -InputObject $Policy -Path "$target.includeAuthenticationContextClassReferences" -Default @() | Where-Object { $_ })
+    $others = @(Get-CAInvProperty -InputObject $Policy -Path "$target.includeApplications" -Default @() | Where-Object { $_ -and $_ -ne 'None' }) +
+        @(Get-CAInvProperty -InputObject $Policy -Path "$target.includeUserActions" -Default @() | Where-Object { $_ })
+    $contexts.Count -gt 0 -and $others.Count -eq 0
+}
+
+function Get-CAInvStepUpNote {
+    <#
+    .SYNOPSIS
+    The line that says which of these policies do not affect a normal sign-in; empty when there is none.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policy)
+    Write-CAInvTrace 'helper Get-CAInvStepUpNote'
+    $names = @($Policy | Where-Object { $_ -and (Test-CAInvPolicyOnlyStepUp $_) } | ForEach-Object { [string]$_.displayName } | Sort-Object -Unique)
+    if ($names.Count -eq 0) { return '' }
+    "$(Format-CAInvFixName $names) $(if ($names.Count -eq 1) { 'applies' } else { 'apply' }) only when an app or action asks for the authentication context, such as a SharePoint site or a role activation. A normal sign-in is not affected."
+}

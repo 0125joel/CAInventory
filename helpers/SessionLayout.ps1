@@ -85,6 +85,9 @@ function Get-CAInvSessionLimitFix {
         if ($create.Count -gt 0) { "create a policy that limits sessions on unmanaged devices: $(@($create | ForEach-Object Need) -join ' and ')" }
     )
     $steps = [System.Collections.Generic.List[string]]::new()
+    # The emergency accounts come first: a new policy for all users has to leave them out.
+    foreach ($step in @($userSteps | Where-Object { $_ -like 'First set your emergency accounts*' })) { $steps.Add($step) }
+    $userSteps = @($userSteps | Where-Object { $_ -notlike 'First set your emergency accounts*' })
     $steps.Add('Go to **Entra ID** > **Conditional Access** > **Policies**.')
     if ($ready.Count -gt 0) { $steps.Add("Open $(Format-CAInvFixName $ready), check that it includes everyone, use **Policy impact** while it is in **Report-only**, and set it to **On**.") }
     if ($wrong.Count -gt 0) { $steps.Add("Open $(Format-CAInvFixName @($wrong | ForEach-Object { $_.Policy.displayName })) and under **Session** set $(@($wrong.Reason | Select-Object -Unique | ForEach-Object { $values[$_] }) -join ' and ').") }

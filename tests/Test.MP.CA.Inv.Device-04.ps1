@@ -17,6 +17,7 @@ function Test-MpCAInvDevice04 {
         # An item that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
         $relevant = 0
+        $stepUp = [System.Collections.Generic.List[object]]::new()
         $gaps = @(foreach ($policy in $policies) {
             try {
                 $state = [string](Get-CAInvProperty $policy 'state' '')
@@ -31,6 +32,8 @@ function Test-MpCAInvDevice04 {
                 $nobody = Get-CAInvPolicyReachesNobody -Policy $policy
                 # A policy that applies to nobody blocks nobody.
                 if ($nobody -eq 'Yes') { continue }
+                # First where the policy applies, then what it asks: one for only an authentication context never meets a normal sign-in.
+                if (Test-CAInvPolicyOnlyStepUp $policy) { $stepUp.Add($policy); continue }
                 $relevant++
                 $include = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
                 $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
@@ -68,11 +71,20 @@ function Test-MpCAInvDevice04 {
         })
         $platformRows = @($allPlatforms | ForEach-Object { [pscustomobject]@{ Platform = $_; 'Assigned compliance policy' = $(if ($coverage[$_]) { 'Yes' } else { 'None' }) } })
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies); compliancePolicies = @($compliancePolicies); gaps = @($gaps) })
+        $facts = [ordered]@{}
+        if ($stepUp.Count -gt 0) { $facts['Not counted'] = Get-CAInvStepUpNote $stepUp.ToArray() }
         if ($gaps.Count -gt 0) {
-            $rows = @($gaps | ForEach-Object { [pscustomobject]@{ Policy = $_.PolicyName; State = 'On'; Platform = $_.Platform; 'Assigned compliance policy' = 'None' } })
+            $gapPolicies = @($policies | Where-Object { [string]$_.id -in @($gaps | ForEach-Object { [string]$_.PolicyId }) })
+            $rows = @(foreach ($gap in $gaps) {
+                $policy = @($gapPolicies | Where-Object { [string]$_.id -eq [string]$gap.PolicyId })[0]
+                [pscustomobject]@{ Policy = $gap.PolicyName; State = (Get-CAInvPolicyRow -Policy $policy).State; Platform = $gap.Platform; 'Assigned compliance policy' = 'None' }
+            })
+            # A report-only policy of the target set counts as On, but stops nobody yet. A policy for a user action stops only that action.
+            $now = @($gapPolicies | Where-Object { -not (Get-CAInvProperty $_ 'caiInvPromoted' $false) }).Count -gt 0
+            $action = @($gapPolicies | Where-Object { @(Get-CAInvProperty $_ 'conditions.applications.includeUserActions' @() | Where-Object { $_ }).Count -eq 0 }).Count -eq 0
+            $effect = "$(if ($now) { 'Users there are blocked' } else { 'Once on, users there are blocked' })$(if ($action) { ' at the user action it is for' })."
             $affected = @($gaps | Group-Object PolicyId | ForEach-Object { [pscustomobject]@{ id = $_.Name; displayName = $_.Group[0].PolicyName } })
-            $summary = "$(Format-CAInvCount $affected.Count 'policy' 'policies') that $(if ($affected.Count -eq 1) { 'is' } else { 'are' }) on $(if ($affected.Count -eq 1) { 'requires' } else { 'require' }) a compliant device on a platform without a compliance policy. Users there are blocked."
-            $facts = [ordered]@{}
+            $summary = "$(Format-CAInvCount $affected.Count 'policy' 'policies') $(if ($affected.Count -eq 1) { 'requires' } else { 'require' }) a compliant device on a platform without a compliance policy. $effect"
             if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'policy' -Plural 'policies').Trim() }
             $platforms = @($gaps | ForEach-Object Platform | Sort-Object -Unique) -join ', '
             $names = @($affected | ForEach-Object displayName)
@@ -84,8 +96,8 @@ function Test-MpCAInvDevice04 {
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact $facts -Expected 'Every platform that a compliant-device policy covers has an assigned compliance policy. Assign one, or exclude the platform from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
-        if ($relevant -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a compliant device' -Summary 'No policy that is on and applies to anybody requires a compliant device, so there is no coverage to compare.' -Evidence $raw -Fix 'Nothing to fix: no policy requires a compliant device.' }
-        Complete-CAInvTest -Passed $true -Summary 'Every platform that a compliant-device policy covers has an assigned compliance policy.' -Table $platformRows -Evidence $raw -Fix 'Nothing to fix.'
+        if ($relevant -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a compliant device' -Summary "No policy that is on and applies to anybody requires a compliant device$(if ($stepUp.Count -gt 0) { ' at sign-in' }), so there is no coverage to compare." -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no policy requires a compliant device.' }
+        Complete-CAInvTest -Passed $true -Summary 'Every platform that a compliant-device policy covers has an assigned compliance policy.' -Table $platformRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
     }
     catch {
         $message = $_.Exception.Message

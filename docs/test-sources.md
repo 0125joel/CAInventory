@@ -22,6 +22,15 @@ This rule holds for every check that reads which users a policy includes or excl
 - **Result:** a custom role, or a role that no longer exists, includes and excludes nobody. A role assignment on a smaller scope does not bring its holder under the policy. When a definition that decides the result cannot be read, the check is Skipped; a gap that is proven without it stays Failed.
 - **Other checks:** all these checks share one rule, so they agree with each other. `Identity-11` uses it to test whether a policy applies to every user who is eligible for a role.
 
+## The order in which a policy is read
+
+This rule holds for every check. A control is the last step of a policy, not the first: state, who, where (apps, a user action or an authentication context), when (the conditions), and only then what it asks (`CONTRIBUTING.md`).
+
+- **Purpose:** a check never says that a policy stops someone at a moment when the policy does not apply.
+- **Source:** Microsoft Learn, [Target resources](https://learn.microsoft.com/entra/identity/conditional-access/concept-conditional-access-cloud-apps#authentication-context) and the [developer guide to authentication context](https://learn.microsoft.com/entra/identity-platform/developer-guide-conditional-access-authentication-context): an app or action asks for the context, and when no policy applies to it, the context is granted.
+- **Result:** a policy for only an authentication context does not count in `Device-04`, `Device-09`, `Device-11`, `Identity-03`, `Identity-04`, `Identity-20` and `Identity-24`. The coverage checks already left it out, because it is not for all resources. `Identity-11`, `Identity-13` and `Foundation-15` judge the context itself.
+- **Limit:** whether people can meet such a policy at the step that asks for it is not judged.
+
 ## A policy that applies to nobody
 
 This rule holds for the checks that say what a policy as a whole does for users: `Condition-04`, `Condition-06`, `Device-03`, `Device-04`, `Device-09`, `Device-11`, `Foundation-12` and `Identity-11`.

@@ -9,6 +9,7 @@ function Test-MpCAInvDevice11 {
         if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' -Fix (Get-CAInvLicenseFix -License 'Microsoft Intune Plan 1') }
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $relevant = [System.Collections.Generic.List[object]]::new()
+        $stepUp = [System.Collections.Generic.List[object]]::new()
         foreach ($policy in $policies) {
             $state = [string](Get-CAInvProperty $policy 'state' '')
             if ($state -notin @('enabled', 'disabled', 'enabledForReportingButNotEnforced')) {
@@ -29,10 +30,13 @@ function Test-MpCAInvDevice11 {
                 $mode = 'migration'
             }
             else { $mode = 'enforced' }
+            # First where the policy applies, then what it asks: one for only an authentication context never meets a normal sign-in.
+            if (Test-CAInvPolicyOnlyStepUp $policy) { $stepUp.Add($policy); continue }
             $relevant.Add([pscustomobject]@{ Policy=$policy; Mode=$mode; Nobody=Get-CAInvPolicyReachesNobody -Policy $policy -People })
         }
+        $stepUpNote = Get-CAInvStepUpNote $stepUp.ToArray()
         if ($relevant.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No policy requires app protection' -Summary 'No policy that is on or in report-only requires app protection, so there is no audience to compare.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy requires app protection.'
+            return Complete-CAInvTest -Skipped -SkipReason 'No policy requires app protection' -Summary "No policy that is on or in report-only requires app protection$(if ($stepUpNote) { ' at sign-in' }), so there is no audience to compare." -Fact ([ordered]@{ 'Not counted' = $stepUpNote }) -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy requires app protection.'
         }
 
         $tenantUsers = @(Read-CAInvGraph 'users?$select=id,userPrincipalName,userType,assignedLicenses,accountEnabled,externalUserState,creationType')
@@ -150,7 +154,7 @@ function Test-MpCAInvDevice11 {
             $parts = [System.Collections.Generic.List[string]]::new()
             if ($blockedCount -gt 0) { $parts.Add("$(Format-CAInvCount $blockedCount 'policy') $(if ($blockedCount -eq 1) { 'blocks' } else { 'block' }) users on iOS or Android who have no app protection policy.") }
             if ($notCoveredCount -gt 0) { $parts.Add("$(Format-CAInvCount $notCoveredCount 'policy') $(if ($notCoveredCount -eq 1) { 'requires' } else { 'require' }) app protection or an approved client app, and users there have no app protection policy.") }
-            $facts = [ordered]@{}
+            $facts = [ordered]@{ 'Not counted' = $stepUpNote }
             if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'policy and platform' -Plural 'policies and platforms').Trim() }
             if ($partly.Count -gt 0) { $facts['Partly checked'] = "For $(Format-CAInvCount $partly.Count 'policy and platform' 'policies and platforms') not every user could be checked: $($partly[0])" }
             $open = @($reviewRows | Where-Object Result -eq 'Needs review').Count
@@ -192,7 +196,7 @@ function Test-MpCAInvDevice11 {
             }
             return Complete-CAInvTest -Skipped -SkipReason 'No iOS or Android policy in scope.' -Summary 'Policies requiring app protection only target platforms other than iOS and Android; this check does not assess Windows app protection.' -PolicyTable $policyRows -Table @($reviewRows) -Evidence (Get-Device11Raw) -Fix 'Nothing to fix: no policy targets iOS or Android.'
         }
-        Complete-CAInvTest -Passed $true -Summary 'Every user that a policy requires app protection for on iOS or Android has an assigned app protection policy.' -PolicyTable $policyRows -Table @(@($checked | ForEach-Object { [pscustomobject]@{ Covered = $_ } })) -Evidence (Get-Device11Raw) -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary 'Every user that a policy requires app protection for on iOS or Android has an assigned app protection policy.' -PolicyTable $policyRows -Table @(@($checked | ForEach-Object { [pscustomobject]@{ Covered = $_ } })) -Fact ([ordered]@{ 'Not counted' = $stepUpNote }) -Evidence (Get-Device11Raw) -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "App protection audience coverage could not be completely assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

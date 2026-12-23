@@ -15,6 +15,8 @@ The role definitions (Graph `roleManagement/directory/roleDefinitions`, permissi
 
 Whether a group in the policy is empty is not judged here.
 
+**Authentication context:** a policy for only an authentication context does not count. It applies when an app or action asks for that context, such as a SharePoint site or a role activation in PIM, so a normal sign-in never meets it. The result names it. Do not exclude users or platforms from such a policy without another policy for the same context: when no policy applies, the context is granted without a control ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity-platform/developer-guide-conditional-access-authentication-context)).
+
 **Accounts of agents:** a policy for users never applies to the user account of an agent, and the other way round (Microsoft Learn). Microsoft Learn: an agent can only use a compliant device through a Windows 365 Cloud PC for Agents. So a policy that targets only accounts of agents is judged for Windows only.
 
 **Not proven:** full audience coverage. The test checks that a compliance policy is assigned per platform, not that it reaches every user or device the CA policy applies to. Linux is not judged: a policy that includes the Linux platform gives Skipped.
