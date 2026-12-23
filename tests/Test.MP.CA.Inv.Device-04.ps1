@@ -3,10 +3,14 @@ function Test-MpCAInvDevice04 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'Organization.Read.All', 'DeviceManagementConfiguration.Read.All', 'Policy.Read.All', 'RoleManagement.Read.Directory'
+    # Policies that a person has to judge, so no permission helps: the reason per policy.
+    $byHand = [System.Collections.Generic.List[object]]::new()
     try {
         $license = Get-CAInvLicense
-        if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' }
-        $coverage = Read-CAInvComplianceByPlatform
+        if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' -Fix (Get-CAInvLicenseFix -License 'Microsoft Intune Plan 1') }
+        $compliancePolicies = @()
+        $coverage = Read-CAInvComplianceByPlatform -Policy ([ref]$compliancePolicies)
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $allPlatforms = @('Windows', 'iOS', 'Android', 'macOS')
         $names = @{ windows='Windows'; windowsPhone='Windows'; iOS='iOS'; android='Android'; macOS='macOS' }
@@ -32,6 +36,7 @@ function Test-MpCAInvDevice04 {
                 $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
                 $target = if ($include.Count -eq 0 -or 'all' -in $include) { @($allPlatforms) } else {
                     @(foreach ($item in $include) {
+                        if ([string]$item -eq 'linux') { $byHand.Add([pscustomobject]@{ Policy = [string]$policy.displayName; Reason = "Unknown included platform '$item'."; Step = 'This check does not judge Linux; check' }) }
                         if (-not $names.ContainsKey([string]$item)) { throw "Unknown included platform '$item'." }
                         $names[[string]$item]
                     })
@@ -47,7 +52,11 @@ function Test-MpCAInvDevice04 {
                 })
                 $open = @($target | Sort-Object -Unique | Where-Object { $_ -notin $excluded -and -not $coverage[$_] })
                 $proven = @($open | Where-Object { $people -eq 'No' -or ($nobody -eq 'No' -and $_ -eq 'Windows') })
-                if ($proven.Count -eq 0 -and $open.Count -gt 0) { throw 'It is not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be judged.' }
+                if ($proven.Count -eq 0 -and $open.Count -gt 0) {
+                    $reason = 'It is not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be judged.'
+                    $byHand.Add([pscustomobject]@{ Policy = [string]$policy.displayName; Reason = $reason; Step = "Check who it applies to, and whether $($open -join ', ') needs a compliance policy, in" })
+                    throw $reason
+                }
                 foreach ($platform in $proven) {
                     [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
                 }
@@ -57,15 +66,36 @@ function Test-MpCAInvDevice04 {
                 $unread.Add($_.Exception.Message)
             }
         })
+        $platformRows = @($allPlatforms | ForEach-Object { [pscustomobject]@{ Platform = $_; 'Assigned compliance policy' = $(if ($coverage[$_]) { 'Yes' } else { 'None' }) } })
+        $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies); compliancePolicies = @($compliancePolicies); gaps = @($gaps) })
         if ($gaps.Count -gt 0) {
-            $rows = @($gaps | ForEach-Object { [pscustomobject]@{ Policy = $_.PolicyName; Platform = $_.Platform; Problem = 'No compliance policy is assigned for this platform' } })
+            $rows = @($gaps | ForEach-Object { [pscustomobject]@{ Policy = $_.PolicyName; State = 'On'; Platform = $_.Platform; 'Assigned compliance policy' = 'None' } })
             $affected = @($gaps | Group-Object PolicyId | ForEach-Object { [pscustomobject]@{ id = $_.Name; displayName = $_.Group[0].PolicyName } })
-            $summary = "$(Format-CAInvCount $affected.Count 'enabled policy' 'enabled policies') $(if ($affected.Count -eq 1) { 'requires' } else { 'require' }) a compliant device on a platform that has no assigned compliance policy, so no device there can be compliant and users on it are blocked."
-            return Complete-CAInvTest -Passed $false -Summary "$summary$(Format-CAInvUnreadNote -Reasons $unread -Singular 'policy' -Plural 'policies')" -Table $rows -Expected 'Every platform that a compliant-device policy covers has an assigned compliance policy. Assign one, or exclude the platform from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
+            $summary = "$(Format-CAInvCount $affected.Count 'policy' 'policies') that $(if ($affected.Count -eq 1) { 'is' } else { 'are' }) on $(if ($affected.Count -eq 1) { 'requires' } else { 'require' }) a compliant device on a platform without a compliance policy. Users there are blocked."
+            $facts = [ordered]@{}
+            if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'policy' -Plural 'policies').Trim() }
+            $platforms = @($gaps | ForEach-Object Platform | Sort-Object -Unique) -join ', '
+            $names = @($affected | ForEach-Object displayName)
+            $fix = Format-CAInvFix -Goal "give $platforms a compliance policy, or block it." -Steps @(
+                "For a platform you support: in the Microsoft Intune admin center, go to **Devices** > **Compliance**. Assign the policy you have, or create one and assign it to the users of $(Format-CAInvFixName $names)."
+                'For a platform you do not support: first block it in another Conditional Access policy.'
+                "Then in $(Format-CAInvFixName $names), go to **Conditions** > **Device platforms** and exclude it."
+            ) -WatchOut 'Without the block, an excluded platform gets in without a compliant device. `MP.CA.Inv.Device-12` does not check a platform you excluded here.'
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact $facts -Expected 'Every platform that a compliant-device policy covers has an assigned compliance policy. Assign one, or exclude the platform from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
-        if ($relevant -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a compliant device' -Summary 'No enabled policy that applies to anybody requires a compliant device, so there is no coverage to compare.' }
-        Complete-CAInvTest -Passed $true -Summary 'Every platform that an enabled compliant-device policy covers has an assigned compliance policy.'
+        if ($relevant -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a compliant device' -Summary 'No policy that is on and applies to anybody requires a compliant device, so there is no coverage to compare.' -Evidence $raw -Fix 'Nothing to fix: no policy requires a compliant device.' }
+        Complete-CAInvTest -Passed $true -Summary 'Every platform that a compliant-device policy covers has an assigned compliance policy.' -Table $platformRows -Evidence $raw -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Device-compliance policy dependencies could not be assessed: $($_.Exception.Message)" }
+    catch {
+        $message = $_.Exception.Message
+        $fix = if ($byHand.Count -gt 0 -and @($unread | Where-Object { $_ -notin $byHand.Reason }).Count -eq 0) {
+            Format-CAInvFix -Goal 'judge by hand what the check cannot.' -Steps @(
+                $byHand | Group-Object Step | ForEach-Object { "$($_.Name) $(Format-CAInvFixName @($_.Group.Policy)) by hand." }
+                if (@($byHand | Where-Object Reason -like 'It is not known*').Count -gt 0) { 'If a role definition could not be read, grant `RoleManagement.Read.Directory` and run the test again.' }
+            )
+        }
+        else { Get-CAInvReadFix -Permission $permission }
+        Complete-CAInvTest -Investigate -Summary "Device-compliance policy dependencies could not be assessed: $message" -Fix $fix
+    }
 }

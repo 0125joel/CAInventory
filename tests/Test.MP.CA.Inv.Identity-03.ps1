@@ -4,10 +4,11 @@ function Test-MpCAInvIdentity03 {
     [OutputType([bool])]
     param()
     try {
-        $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0 | Where-Object {
+        $allPolicies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        $policies = @($allPolicies | Where-Object {
             $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeUsers' -Default @()) -contains 'All'
         })
-        if ($policies.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled all-users CA policies apply to this cross-check.' }
+        if ($policies.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on targets all users, so there is nothing to cross-check.' -Evidence @(Get-CAInvPolicyEvidence $allPolicies) -Fix 'Nothing to fix: no policy that is on targets all users.' }
         # Learn: a policy for all users does not apply to the user account of an agent.
         $agentUsers = Get-CAInvAgentUserId
         $users = @(Read-CAInvIdentityUser | Where-Object { $_.userType -eq 'Member' -and $_.accountEnabled -and -not $agentUsers.Contains([string]$_.id) -and
@@ -56,13 +57,14 @@ function Test-MpCAInvIdentity03 {
                 ActivityClassification=(Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn)
             }
         })
+        $policyRows = @($policies | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
         if ($evidence.Count -gt 0 -or $missingRegistration.Count -gt 0) {
-            $parts = @()
-            if ($evidence.Count -gt 0) {
-                $parts += "$(Format-CAInvCount $evidence.Count 'member') cannot do MFA yet, so $(if ($evidence.Count -eq 1) { 'that member gets' } else { 'they get' }) stuck once an all-users policy requires MFA."
-                if ($activity.HasActivityData) { $parts += "$(@($evidence | Where-Object ActivityClassification -eq 'active').Count) of them signed in during the last 90 days." }
-            }
-            if ($missingRegistration.Count -gt 0) { $parts += "$(Format-CAInvCount $missingRegistration.Count 'member') $(if ($missingRegistration.Count -eq 1) { 'has' } else { 'have' }) no registration data, so MFA readiness is unknown." }
+            $facts = [ordered]@{}
+            $missingUsers = @($users | Where-Object { $missingRegistration.Contains([string]$_.id) })
+            if ($missingRegistration.Count -gt 0) { $facts['No registration data'] = "$(Format-CAInvCount $missingRegistration.Count 'member') $(if ($missingRegistration.Count -eq 1) { 'has' } else { 'have' }) no registration data, so MFA readiness is unknown." }
+            $unreadNote = Format-CAInvUnreadNote -Reasons $unread -Singular 'member'
+            if ($unreadNote) { $facts['Not checked'] = $unreadNote.Trim() }
+            $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies); cannotDoMfa = $evidence; noRegistrationData = @($missingRegistration) })
             # Every member counts (CIS 5.2.3.4); the ones in use come first, because they get stuck first.
             $rows = @(foreach ($row in @($activity.Rows | Sort-Object @{ Expression = { if ($_.LastSignIn) { $_.LastSignIn } else { [datetimeoffset]::MinValue } }; Descending = $true }, @{ Expression = { $_.User.userPrincipalName } })) {
                 $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
@@ -72,10 +74,33 @@ function Test-MpCAInvIdentity03 {
                     Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
                 }
             })
-            if ($evidence.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary ($parts -join ' ') }
-            return Complete-CAInvTest -Passed $false -Summary (($parts -join ' ') + (Format-CAInvUnreadNote -Reasons $unread -Singular 'member')) -Table $rows -Expected 'Every enabled member in scope of an all-users policy can do MFA. Ask these members to register a method, or clean up the accounts that are no longer used, before a policy requires MFA.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $evidence
+            if ($evidence.Count -eq 0) {
+                $missingRows = @($missingUsers | Sort-Object userPrincipalName | ForEach-Object { [pscustomobject]@{ Member = $_.userPrincipalName; 'MFA registration' = 'No data' } })
+                $fix = Format-CAInvFix -Goal 'get registration data for the members in the table.' -Steps @(
+                    'Give the account or app that runs Maester the Microsoft Graph permission `AuditLog.Read.All`.'
+                    'The registration report runs behind: for new accounts, wait and run the test again.'
+                )
+                return Complete-CAInvTest -Skipped -Summary "Not measured: $(Format-CAInvCount $missingRegistration.Count 'member') $(if ($missingRegistration.Count -eq 1) { 'has' } else { 'have' }) no registration data, and nobody is proven unable to do MFA." -PolicyTable $policyRows -Table $missingRows -Fact $facts -Evidence $raw -Fix $fix
+            }
+            $active = @($evidence | Where-Object ActivityClassification -eq 'active')
+            $activeText = if (-not $activity.HasActivityData) { '' }
+                elseif ($evidence.Count -eq 1) { " That member $(if ($active.Count) { 'signed in' } else { 'did not sign in' }) during the last 90 days." }
+                else { " $($active.Count) of them signed in during the last 90 days." }
+            $inUse = @($evidence | Where-Object ActivityClassification -ne 'dormant/cleanup')
+            $dormant = @($evidence | Where-Object ActivityClassification -eq 'dormant/cleanup')
+            $steps = @(
+                if ($inUse.Count -gt 0) {
+                    "Ask $(Format-CAInvFixName @($inUse | ForEach-Object User)) to register a method at [aka.ms/mysecurityinfo](https://aka.ms/mysecurityinfo)."
+                    'Give a member without any method a Temporary Access Pass to start with (`MP.CA.Inv.Auth-03`).'
+                }
+                if ($dormant.Count -gt 0) { "Disable accounts that are no longer used, such as $(Format-CAInvFixName @($dormant | ForEach-Object User)). The check counts only enabled members." }
+                'For a service account, see `MP.CA.Inv.Identity-04`.'
+                'Run the test again. The registration report runs behind, so a new registration can take a while to show.'
+            )
+            $fix = Format-CAInvFix -Goal 'every member in scope of the policies for all users can do MFA.' -Steps $steps -WatchOut 'A member who cannot do MFA is locked out as soon as a policy requires it.' -Link ([ordered]@{ 'Combined security information registration' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/concept-registration-mfa-sspr-combined' })
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $evidence.Count 'member') cannot do MFA yet.$activeText" -PolicyTable $policyRows -Table $rows -Fact $facts -Expected 'Every enabled member in scope of an all-users policy can do MFA.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
-        Complete-CAInvTest -Passed $true -Summary 'Every enabled member who falls in scope of an all-users policy can do MFA.' -Evidence ([pscustomobject]@{ Members=$users.Count; Policies=$policies.Count })
+        Complete-CAInvTest -Passed $true -Summary 'Every enabled member who falls in scope of an all-users policy can do MFA.' -PolicyTable $policyRows -Evidence ([pscustomobject]@{ Members=$users.Count; PolicyCount=$policies.Count; policies=@(Get-CAInvPolicyEvidence $policies); first500Members=@($users | Select-Object -First 500) }) -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "MFA capability cross-check incomplete: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "MFA capability cross-check incomplete: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'AuditLog.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') }
 }

@@ -4,18 +4,21 @@ function Test-MpCAInvDevice13 {
     [OutputType([bool])]
     param()
     $openSlices = @()
+    $permission = 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory'
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies')
-        $expected = 'Every enabled user who actively holds an administrator role (the 14 roles in config/admin-roles.json and every role Microsoft Graph labels as privileged) can only get in from a compliant or hybrid joined device, or not at all, through enabled policies for all resources. Only configured emergency accounts and Directory Synchronization Accounts may be left out.'
+        $expected = 'Every enabled administrator is covered by policies that are on and require a compliant or hybrid joined device, or block, for all resources. Only emergency accounts and Directory Synchronization Accounts may be left out.'
         $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Device-13'
         $sorted = Get-CAInvManagedDevicePolicy -Policies $policies
         $none = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted
         $openSlices = @($none.OpenSlices)
         if (@($sorted.Candidates | Where-Object { -not $_.Reason -and $_.AllResources }).Count -eq 0) {
             $affected = @($none.NotCounted | ForEach-Object Policy)
-            $lead = if ($none.HasCounted) { "Not every administrator needs a managed device. No counted policy covers: $($none.MissingSlices -join '; ')." }
-                else { 'No enabled policy requires a managed device for all resources, so an administrator account can be used from any device.' }
-            return Complete-CAInvTest -Passed $false -Summary "$lead$(Get-CAInvManagedDeviceText -Result $none)" -Table @(Get-CAInvManagedDeviceRow -Result $none) -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess
+            $summary = if ($none.HasCounted) { "Not every administrator needs a managed device. Open to any device: $($none.MissingSlices -join '; ')." }
+                else { 'No policy that is on requires a managed device for all resources. An administrator account can be used from any device.' }
+            $facts = Get-CAInvManagedDeviceFact -Result $none
+            if (@($none.Counted).Count + @($none.Judge).Count + @($none.NotCounted).Count + @($none.Alternative).Count -eq 0) { $facts['Policies'] = 'None requires a managed device.' }
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table @(Get-CAInvManagedDeviceRow -Result $none) -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $(if (@($affected).Count + @($none.Counted).Count + @($none.Alternative).Count -gt 0) { @($affected) + @($none.Counted) + @($none.Alternative) } else { $policies })) -Fix (Get-CAInvManagedDeviceFix -Result $none -Administrator)
         }
 
         $administrators = Get-CAInvAdministrator
@@ -25,24 +28,25 @@ function Test-MpCAInvDevice13 {
         if ($users.Count -eq 0 -and $administrators.Unread.Count -gt 0 -and $openSlices.Count -gt 0) { throw "$($administrators.Unread -join ', ') could not be read." }
         $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users -Roles $administrators.Roles
         $coverage = $result.Coverage
+        Set-CAInvManagedDeviceReason -Result $result
+        $facts = Get-CAInvManagedDeviceFact -Result $result
 
-        $externalText = if ($external.Count -gt 0) { " $(Format-CAInvCount $external.Count 'external user') with such a role $(if ($external.Count -eq 1) { 'is' } else { 'are' }) not judged here (see MP.CA.Inv.Identity-25 and MP.CA.Inv.Identity-20)." } else { '' }
-        $unreadText = if ($administrators.Unread.Count -gt 0) { " Part of the role information could not be read, so it is not known whether every administrator is covered: $($administrators.Unread -join ', ')." } else { '' }
+        if ($external.Count -gt 0) { $facts['External users'] = "$(Format-CAInvCount $external.Count 'external user') with such a role $(if ($external.Count -eq 1) { 'is' } else { 'are' }) not judged here (see MP.CA.Inv.Identity-25 and MP.CA.Inv.Identity-20)." }
+        if ($administrators.Unread.Count -gt 0) { $facts['Not read'] = "Part of the role information could not be read, so it is not known whether every administrator is covered: $($administrators.Unread -join ', ')." }
 
         # Holders of other roles are shown and never decide.
         $otherRows = @()
-        $otherText = ''
         $others = @($administrators.Other.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -notin $externalTypes })
         if ($others.Count -gt 0) {
             $other = (Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $others -Roles $administrators.Other.Roles).Coverage
-            $otherRows = @($other.Rows | Where-Object Result -eq 'Not covered')
+            $otherRows = @($other.ShortRows | Where-Object Result -eq 'Not covered')
             foreach ($row in $otherRows) { $row.Result = 'Not judged' }
             $count = @($other.Uncovered).Count
-            if ($count -gt 0) { $otherText = " $(Format-CAInvCount $count 'holder') of other roles $(if ($count -eq 1) { 'is' } else { 'are' }) not covered either; $(if ($count -eq 1) { 'this user is' } else { 'they are' }) shown as Not judged and $(if ($count -eq 1) { 'does' } else { 'do' }) not decide." }
+            if ($count -gt 0) { $facts['Other roles'] = "$(Format-CAInvCount $count 'holder') of other roles $(if ($count -eq 1) { 'is' } else { 'are' }) not covered either; shown as Not judged, and $(if ($count -eq 1) { 'does' } else { 'do' }) not decide." }
         }
 
         # A policy on directory roles applies only to built-in roles on the whole tenant (Microsoft Learn).
-        $scopeText = ''
+        $scopeNote = ''
         if (@($coverage.Uncovered).Count -gt 0) {
             try {
                 $catalog = Get-CAInvRoleCatalog
@@ -52,7 +56,10 @@ function Test-MpCAInvDevice13 {
                     foreach ($id in @(Get-CAInvRoleHolderIds -RoleId $roleId)) { [void]$targetable.Add([string]$id) }
                 }
                 $count = @($coverage.Uncovered | Where-Object { -not $targetable.Contains([string]$_.Id) }).Count
-                if ($count -gt 0) { $scopeText = " $(Format-CAInvCount $count 'uncovered user') $(if ($count -eq 1) { 'holds' } else { 'hold' }) only a custom role or a role on a smaller scope. A policy on directory roles does not apply to those, so include the user, a group or all users." }
+                if ($count -gt 0) {
+                    $scopeNote = "$(Format-CAInvCount $count 'uncovered user') $(if ($count -eq 1) { 'holds' } else { 'hold' }) only a custom role or a role on a smaller scope."
+                    $facts['Role scope'] = "$scopeNote A policy on directory roles does not apply to those, so include the user, a group or all users."
+                }
             }
             catch {
                 if (-not (Test-CAInvReadError $_)) { throw }
@@ -64,7 +71,7 @@ function Test-MpCAInvDevice13 {
         if ($verdict -in 'Passed', 'Investigate' -and $administrators.Unread.Count -gt 0) { $verdict = 'Skipped' }
 
         # Extra fact, after the verdict is known; it never changes it.
-        $factText = ''
+        $impact = ''
         $ids = @($users | ForEach-Object { [string]$_.id } | Where-Object { $_ -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' })
         if ($ids.Count -eq $users.Count -and $ids.Count -gt 0 -and $ids.Count -le 500) {
             $list = @($ids | ForEach-Object { "`"$_`"" }) -join ', '
@@ -72,43 +79,54 @@ function Test-MpCAInvDevice13 {
             # Without any successful sign-in in scope the log says nothing.
             if ($fact.Read -and $fact.Rows.Count -gt 0 -and [long](Get-CAInvProperty $fact.Rows[0] 'Total' 0) -gt 0) {
                 $signIns = [long]$fact.Rows[0].SignIns
-                $factText = if ($signIns -gt 0) { " In the last $($fact.Days) days there were $signIns successful interactive sign-ins by $([long]$fact.Rows[0].Users) of these administrators from a device that is not managed." }
-                else { " The logs of the last $($fact.Days) days show no successful interactive sign-in of these administrators from a device that is not managed." }
+                $facts['Sign-ins from unmanaged devices'] = if ($signIns -gt 0) { "In the last $($fact.Days) days there were $signIns successful interactive sign-ins by $([long]$fact.Rows[0].Users) of these administrators from a device that is not managed." }
+                    else { "The logs of the last $($fact.Days) days show no successful interactive sign-in of these administrators from a device that is not managed." }
+                if ($signIns -gt 0) { $impact = "Administrators signed in from an unmanaged device in the last $($fact.Days) days. They lose access until they have a managed one." }
             }
         }
 
-        $tail = "$externalText$(Get-CAInvManagedDeviceText -Result $result)$factText"
         $affected = @($result.Counted) + @($result.Judge)
         if ($affected.Count -eq 0) { $affected = @($result.NotCounted | ForEach-Object Policy) }
+        $policyRows = @(Get-CAInvManagedDeviceRow -Result $result)
+        if ($policyRows.Count -eq 0) { $facts['Policies'] = 'None requires a managed device.' }
+        $rows = @(@($coverage.ShortRows) + $otherRows | Where-Object { $_ })
+        $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence (@($result.Counted) + @($result.Judge) + @($result.NotCounted | ForEach-Object Policy) + @($result.Alternative))); users = @($coverage.Evidence) })
+        $common = @{ PolicyTable = $policyRows; Fact = $facts; Evidence = $evidence; MaxRows = 60 }
 
         if ($verdict -eq 'Failed') {
             $roles = @($coverage.Uncovered | ForEach-Object { $administrators.Roles[$_.Id] -split ', ' } | Where-Object { $_ } | Sort-Object -Unique)
-            $roleText = if ($roles.Count -gt 0) { " Roles with uncovered holders: $($roles -join ', ')." } else { '' }
-            $missingText = if ($result.MissingSlices.Count -gt 0) { " No counted policy covers: $($result.MissingSlices -join '; ')." } else { '' }
-            $coverage.Summary = "$($coverage.Summary)$roleText$scopeText$unreadText$otherText$tail"
-            $coverage.Rows = @($coverage.Rows) + $otherRows
-            return Complete-CAInvUserCoverage -Coverage $coverage -Lead "Not every administrator needs a managed device.$missingText" -Expected $expected -AffectedObjects $affected
+            if ($roles.Count -gt 0) { $facts['Roles with uncovered holders'] = "$($roles -join ', ')." }
+            $openText = if ($result.MissingSlices.Count -gt 0) { " Open to any device: $($result.MissingSlices -join '; ')." } else { '' }
+            $watch = @($impact, $(if ($scopeNote) { "$scopeNote A policy on directory roles does not reach them: include the user or a group." })) | Where-Object { $_ }
+            return Complete-CAInvTest -Passed $false -Summary "Not every administrator needs a managed device. $($coverage.Covered) of $($coverage.Total) are covered.$openText" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix (Get-CAInvManagedDeviceFix -Result $result -WatchOut $watch -Administrator) @common
         }
-        $rows = @(@($coverage.Rows) + $otherRows | Where-Object { $_ })
-        if ($rows.Count -eq 0) { $rows = @(Get-CAInvManagedDeviceRow -Result $result) }
         if ($verdict -eq 'Skipped') {
-            $lead = if ($coverage.Total -eq 0) { $coverage.Summary }
-                elseif ($result.Verdict -eq 'Skipped') { "Coverage could not be fully measured. $($coverage.Summary)" }
+            $lead = if ($coverage.Total -eq 0) { 'There is no enabled internal user with an administrator role to judge.' }
+                elseif ($result.Verdict -eq 'Skipped') { "Coverage could not be fully measured. $($coverage.Count)" }
                 elseif ($result.Verdict -eq 'Passed') { 'Every administrator that could be read needs a managed device.' }
                 else { "$($result.ProvenCovered) administrators are proven to need a managed device, the others depend on a device filter." }
-            return Complete-CAInvTest -Skipped -Summary "$lead$unreadText$otherText$tail" -Table $rows -MaxRows 60 -Expected 'The users, role assignments and role definitions can be read (permission RoleManagement.Read.Directory).' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $coverage.Evidence
+            if ($administrators.Unread.Count -gt 0) { $lead += ' Part of the role information could not be read.' }
+            $fix = if ($administrators.Unread.Count -gt 0) { Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory', 'User.Read.All', 'Group.Read.All' }
+                elseif ($coverage.Total -eq 0) { 'Nothing to fix: there is no user to judge.' }
+                else { Get-CAInvCoverageSkipFix -Coverage $coverage -Permission $permission }
+            return Complete-CAInvTest -Skipped -Summary $lead -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($verdict -eq 'Investigate') {
-            $names = @($result.Judge | ForEach-Object { "'$($_.displayName)'" }) -join ', '
-            return Complete-CAInvTest -Investigate -Summary "Managed devices for administrators need a judgement: $($result.ProvenCovered) administrators are proven covered, the others depend on the device filter of $names.$otherText$tail" -Table @(Get-CAInvManagedDeviceJudgeRow -Result $result) -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $coverage.Evidence
+            $names = @($result.Judge | ForEach-Object { [string]$_.displayName })
+            $fix = Format-CAInvFix -Goal "check the device filter of $(Format-CAInvFixName $names)." -Steps @(
+                'Does the rule in the table leave out a device that is not managed? Then it is a gap.'
+                'Remove the filter, or set it to **Include filtered devices in policy** with rule `device.isCompliant -ne True -and device.trustType -ne "ServerAD"`.'
+                'Is every device that the filter leaves out one you trust? Then there is nothing to fix.'
+            ) -Link ([ordered]@{ 'Filter for devices' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-condition-filters-for-devices' })
+            return Complete-CAInvTest -Investigate -Summary "$($result.ProvenCovered) $(if ($result.ProvenCovered -eq 1) { 'administrator is' } else { 'administrators are' }) certain to need a managed device. For the others it depends on a device filter that a person must judge." -Table @(Get-CAInvManagedDeviceJudgeRow -Result $result) -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
-        Complete-CAInvTest -Passed $true -Summary "Every enabled user who actively holds an administrator role can only get in from a compliant or hybrid joined device, or not at all.$($coverage.Note)$otherText$tail" -Table $rows -MaxRows 60 -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence @($affected | ForEach-Object { [pscustomobject]@{ Id = $_.id; Name = $_.displayName } })
+        Complete-CAInvTest -Passed $true -Summary "Every enabled administrator needs a managed device, or is blocked. $($coverage.Count)" -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common
     }
     catch {
         # What no policy covers is open for everyone, whoever the users are.
         if ($openSlices.Count -gt 0 -and (Test-CAInvReadError $_)) {
-            return Complete-CAInvTest -Passed $false -Summary "Not every administrator needs a managed device. No counted policy covers: $($openSlices -join '; '). Not everything could be read: $($_.Exception.Message)" -Table @(Get-CAInvManagedDeviceRow -Result $none) -Expected $expected -AffectedObjects @(@($none.Counted) + @($none.Judge)) -AffectedObjectType ConditionalAccess
+            return Complete-CAInvTest -Passed $false -Summary "Not every administrator needs a managed device. Open to any device: $($openSlices -join '; ')." -Table @(Get-CAInvManagedDeviceRow -Result $none) -Fact ([ordered]@{ 'Not read' = $_.Exception.Message }) -Expected $expected -AffectedObjects @(@($none.Counted) + @($none.Judge)) -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence (@($none.Counted) + @($none.Judge) + @($none.NotCounted | ForEach-Object Policy))) -Fix (Get-CAInvManagedDeviceFix -Result $none -Administrator)
         }
-        Complete-CAInvTest -Investigate -Summary "Managed devices for administrators could not be checked: $($_.Exception.Message)" -Expected 'The Conditional Access policies, users and role assignments can be read.'
+        Complete-CAInvTest -Investigate -Summary "Managed devices for administrators could not be checked: $($_.Exception.Message)" -Expected 'The Conditional Access policies, users and role assignments can be read.' -Fix (Get-CAInvReadFix -Permission $permission)
     }
 }

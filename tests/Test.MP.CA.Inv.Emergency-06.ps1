@@ -5,21 +5,29 @@ function Test-MpCAInvEmergency06 {
     param()
     $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Emergency-06' -ValidDays 90
     if ($confirmation.Valid) {
-        return Complete-CAInvTest -Passed $true -Summary "The emergency access procedure was confirmed on $($confirmation.Date). The confirmation expires on $($confirmation.Expires)."
+        return Complete-CAInvTest -Passed $true -Summary "The emergency access procedure was confirmed on $($confirmation.Date). The confirmation expires on $($confirmation.Expires)." -Evidence ([pscustomobject]@{ Setting = 'CAInventory.ManualConfirmations'; Confirmation = $confirmation }) -Fix 'Nothing to fix.'
     }
     $checklist = @(
-        [pscustomobject]@{ Item = 'Credentials'; 'What to confirm' = 'Emergency account credentials are stored in a vault, and no single person can open it alone (four-eyes).' }
-        [pscustomobject]@{ Item = 'Workstation'; 'What to confirm' = 'Emergency accounts are only used from a privileged access workstation.' }
-        [pscustomobject]@{ Item = 'Physical access'; 'What to confirm' = 'Keys, tokens and printouts are kept in a physically secured place with a known list of who may get them.' }
-        [pscustomobject]@{ Item = 'Runbook'; 'What to confirm' = 'A written emergency procedure exists and has been tested, with a report of the test.' }
-        [pscustomobject]@{ Item = 'Assignment'; 'What to confirm' = 'The Global Administrator role of the emergency accounts is permanently active, not eligible through PIM.' }
-        [pscustomobject]@{ Item = 'Test cadence'; 'What to confirm' = 'The accounts are tested at least every 90 days, and again after changes to IT staff or subscriptions.' }
+        [pscustomobject]@{ Item = 'Credentials'; 'What to confirm' = 'Stored in a vault that no single person can open alone.' }
+        [pscustomobject]@{ Item = 'Workstation'; 'What to confirm' = 'Only used from a privileged access workstation.' }
+        [pscustomobject]@{ Item = 'Physical access'; 'What to confirm' = 'Keys, tokens and printouts are locked away; you know who may get them.' }
+        [pscustomobject]@{ Item = 'Runbook'; 'What to confirm' = 'A written emergency procedure exists and was tested, with a report.' }
+        [pscustomobject]@{ Item = 'Assignment'; 'What to confirm' = 'Global Administrator is permanently active, not PIM-eligible.' }
+        [pscustomobject]@{ Item = 'Test cadence'; 'What to confirm' = 'Tested at least every 90 days, and after IT staff or subscription changes.' }
     )
-    $summary = "The emergency access procedure cannot be read from the tenant and needs a manual check.$($confirmation.Note)"
+    $summary = 'The emergency access procedure cannot be read from the tenant and needs a manual check.'
     $expected = 'Every item is confirmed by a person, and the date is recorded in CAInventory.ManualConfirmations.'
+    $facts = [ordered]@{ Confirmation = ($confirmation.Note -replace ' To record a completed review.*$').Trim() }
+    $fix = Format-CAInvFix -Goal 'confirm the emergency access procedure and record it.' -Steps @(
+        'Check each item in the table with the people who would use the procedure in an emergency.'
+        'Test each emergency account: sign in with its key or certificate (`MP.CA.Inv.Emergency-05`).'
+        'Is an item not right? Fix it first, such as a vault that no single person can open, and steps you can read when the tenant is unreachable.'
+        'When all of it is right, add `MP.CA.Inv.Emergency-06=yyyy-MM-dd`, with today''s date, to `CAInventory.ManualConfirmations` under **GlobalSettings** in `maester-config.json`. It is valid for 90 days.'
+    ) -Link ([ordered]@{ 'Manage emergency access accounts' = 'https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access' })
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
-        Complete-CAInvTest -Investigate -Summary $summary -Table $checklist -Expected $expected -Evidence $accounts
+        $users = @($accounts | ForEach-Object { [pscustomobject]@{ 'Emergency account' = $_.userPrincipalName } })
+        Complete-CAInvTest -Investigate -Summary $summary -Table $checklist -UserTable $users -Fact $facts -Expected $expected -Evidence $accounts -Fix $fix
     }
-    catch { Complete-CAInvTest -Investigate -KeepOnError -Summary "$summary Account context was not available: $($_.Exception.Message)" -Table $checklist -Expected $expected }
+    catch { Complete-CAInvTest -Investigate -KeepOnError -Summary "$summary Account context was not available: $($_.Exception.Message)" -Table $checklist -Fact $facts -Expected $expected -Fix $fix }
 }

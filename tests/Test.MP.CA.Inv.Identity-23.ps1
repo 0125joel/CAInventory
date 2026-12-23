@@ -3,6 +3,7 @@ function Test-MpCAInvIdentity23 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory'
     try {
         # These four types sign in with a Microsoft Entra account, so an authentication strength applies to them.
         # Identity-21 covers B2B collaboration guests and other external users, for whom only 'Require MFA' works.
@@ -93,25 +94,77 @@ function Test-MpCAInvIdentity23 {
             }
         }
 
-        $rows = @(Get-CAInvGuestTypeRow -Types $types -PolicyTypes $policyTypes -Coverage $coverage -UserCoverage $userCoverage -Users $externals -Notes $(if ($notes.Count -gt 0) { $notes } else { @{} })) + @($userCoverage.Rows)
+        $typeRows = @(Get-CAInvGuestTypeRow -Types $types -PolicyTypes $policyTypes -Coverage $coverage -UserCoverage $userCoverage -Users $externals)
+        $rows = $typeRows + @(Get-CAInvGuestCoverageRow -Coverage $userCoverage)
         $used = @(@($coverage.Used) + @($userCoverage.FirstCover.Values) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
         $missing = @($policyTypes | Where-Object { $coverage.Full[$_].Count -eq 0 })
-        $noteText = if ($notes.Count -gt 0) { " $(Format-CAInvGuestTypeList @($notes.Keys | Sort-Object { $types.IndexOf($_) })) may be blocked instead: see the note." } else { '' }
-        $expected = 'Every enabled B2B collaboration member and local guest user is included, and not excluded, by an enabled policy that requires an authentication strength without SMS or voice (for example Phishing-resistant MFA, Passwordless MFA or a custom strength), or blocks, on all resources without a condition that narrows it, and B2B direct connect and service provider users are covered the same way for all tenants. ''Require multifactor authentication'' and the built-in Multifactor authentication strength still accept SMS and voice. Only configured emergency accounts and Directory Synchronization Accounts may be left out.'
+        $expected = 'Every enabled B2B collaboration member and local guest, and all B2B direct connect and service provider users, need an authentication strength without SMS or voice, or are blocked, on all resources at every sign-in.'
+        $view = Get-CAInvGuestMfaPolicyRow -Policies $policies -Used $used -PhoneFree -StrengthIds $phoneFreeIds
+        $facts = Get-CAInvGuestCoverageFact -Coverage $userCoverage
+        if ($view.Rows.Count -eq 0) { $facts['Policies'] = 'No policy requires MFA for these external users.' }
+        foreach ($type in @($notes.Keys | Sort-Object { $types.IndexOf($_) })) { $facts["May be blocked, $((Get-CAInvGuestTypeNames)[$type])"] = $notes[$type] }
+        $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $view.Policies); authenticationStrengths = $strengths; users = @(Get-CAInvGuestEvidenceUser $externals); coverage = @($userCoverage.Evidence) })
+        $common = @{ PolicyTable = $view.Rows; Table = $rows; MaxRows = 60; Fact = $facts; Evidence = $evidence }
+        $gone = if ($userCoverage.Gone.Count -gt 0) { " $(Format-CAInvCount $userCoverage.Gone.Count 'group') in a policy no longer $(if ($userCoverage.Gone.Count -eq 1) { 'exists' } else { 'exist' })." } else { '' }
+        $noteText = if ($notes.Count -gt 0) { ' Some may be blocked instead: see below.' } else { '' }
         if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Passed') {
-            return Complete-CAInvTest -Passed $true -Summary "B2B collaboration member, B2B direct connect, local guest and service provider users need an authentication strength without SMS or voice, or are blocked, on all resources, through $(Format-CAInvCount $used.Count 'policy' 'policies').$noteText$($userCoverage.Note)" -Table $rows -MaxRows 60 -AffectedObjects $used -AffectedObjectType ConditionalAccess -Evidence $used
+            return Complete-CAInvTest -Passed $true -Summary "All four external user types need MFA without SMS or voice, through $(Format-CAInvCount $used.Count 'policy' 'policies').$noteText$gone" -AffectedObjects $used -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common
         }
-        $parts = @(
-            if ($missing.Count -gt 0) { "$(Format-CAInvGuestTypeList $missing) $(if ($missing.Count -eq 1) { 'is' } else { 'are' }) not fully required to use an authentication strength without SMS or voice, so those users can reach at least some resources with SMS, voice or no MFA at all." }
-            if ($userCoverage.Verdict -ne 'Passed') { "B2B collaboration members and local guests: $($userCoverage.Summary)" }
-        )
-        $summary = "Not every B2B collaboration member, B2B direct connect, local guest and service provider user has to use an authentication strength without SMS or voice. $($parts -join ' ')$noteText"
         $affected = @(@($used) + @($qualifying) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
-        $evidence = if ($userCoverage.Evidence.Count -gt 0) { $userCoverage.Evidence } else { $affected }
+        if ($affected.Count -eq 0) { $affected = @($view.Policies) }
         if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Skipped') {
-            return Complete-CAInvTest -Skipped -Summary "Coverage could not be fully measured. $($parts -join ' ')" -Table $rows -MaxRows 60 -Evidence $evidence
+            $summary = if ($userCoverage.Total -eq 0) { 'Not measured: there is no B2B collaboration member or local guest to judge.' }
+                elseif ($userCoverage.Unknown.Count -gt 0) {
+                    $what = @($userCoverage.Unknown | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique | ForEach-Object { switch ($_) { 'group' { 'group members' } 'tenant' { 'the home tenant' } 'application' { 'part of an excluded application' } default { 'role data' } } }) -join ' and '
+                    "Not measured: for $(Format-CAInvCount $userCoverage.Unknown.Count 'user') $what could not be read."
+                }
+                else { "Not measured: $(Format-CAInvCount $userCoverage.Uncovered.Count 'user') without a policy may be an emergency account." }
+            return Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $userCoverage -Permission $permission) @common
         }
-        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -MaxRows 60 -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence
+        $guestText = if ($userCoverage.Verdict -eq 'Failed') { "$($userCoverage.Uncovered.Count) of $(Format-CAInvCount $userCoverage.Total 'member or local guest' 'members and local guests') can use SMS, voice or no MFA." }
+            elseif ($userCoverage.Verdict -eq 'Skipped' -and $userCoverage.Total -gt 0) { 'Coverage of members and local guests is not fully measured.' } else { '' }
+        $typeText = if ($missing.Count -gt 0) { "$(Format-CAInvGuestTypeList $missing) $(if ($missing.Count -eq 1) { 'is' } else { 'are' }) not fully covered." } else { '' }
+
+        $link = [ordered]@{ 'Require authentication strength for external users' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-guests-mfa-strength' }
+        # Learn (authentication strength for external users): passkeys, Windows Hello, certificates and phone sign-in count only in the home tenant.
+        $trustNote = 'Without MFA trust, **Passwordless MFA** and **Phishing-resistant MFA** block external users. A custom strength (**Authentication methods** > **Authentication strengths**) with password and Authenticator push or software OATH works without trust, except for B2B direct connect.'
+        $trustStep = 'Set MFA trust first: under **Entra ID** > **External Identities** > **Cross-tenant access settings**, accept MFA from the tenants you trust.'
+        # External users are never added to a policy that blocks, also not to one that only needs to be switched on.
+        $writable = @($qualifying | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) })
+        $blocking = @($view.Policies | Where-Object { Test-CAInvPolicyBlocks -Policy $_ } | ForEach-Object displayName)
+        $ready = @($view.Ready | Where-Object { $_ -notin $blocking })
+        $watch = @($trustNote) + @(Get-CAInvCoverageWatchOut -Coverage $userCoverage)
+        if ($writable.Count -eq 0) {
+            $fix = Get-CAInvPolicyFix -Goal 'create a policy that requires MFA without SMS or voice for these external users.' -Narrowed $view.Narrowed -Ready $ready -First $trustStep -WatchOut $watch -Link $link -Settings ([ordered]@{
+                    'Users, include'   = 'Guest or external users: B2B collaboration member users, B2B direct connect users, Local guest users and Service provider users, all external organizations'
+                    'Target resources' = 'All resources, without exclusions'
+                    'Conditions'       = 'None'
+                    'Grant'            = 'Require authentication strength: a custom strength with password and Authenticator push or software OATH, or Passwordless MFA or Phishing-resistant MFA with MFA trust'
+                })
+        }
+        else {
+            $steps = @(if ($userCoverage.Verdict -eq 'Failed') { Get-CAInvCoverageStep -Coverage $userCoverage -Policies $qualifying -Guest -Permission $permission -Ready $(if ($missing.Count -eq 0) { $ready }) })
+            if ($missing.Count -gt 0) {
+                # A narrowed policy stays as it is, a block is never widened, and a policy that also holds employees is not changed for guests.
+                # MP.CA.Inv.Identity-21 needs plain MFA for these types: a strength does not reach a guest without an Entra account.
+                function Test-HoldsOtherGuest($Policy) {
+                    @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeUsers' -Default @()) -contains 'GuestsOrExternalUsers' -or
+                    [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeGuestsOrExternalUsers.guestOrExternalUserTypes' -Default '') -match 'b2bCollaborationGuest|otherExternalUser'
+                }
+                $forGuests = @($writable | Where-Object { Test-CAInvPolicyOnlyGuests $_ })
+                $partial = @($entries | Where-Object { $_.Type -in $missing -and (Test-CAInvPolicyOnlyGuests $_.Policy) -and -not (Test-HoldsOtherGuest $_.Policy) -and @($_.Gaps).Count -gt 0 -and -not (Test-CAInvPolicyBlocks -Policy $_.Policy) -and @(Get-CAInvPolicyNarrowing -Policy $_.Policy).Count -eq 0 } | ForEach-Object { [string]$_.Policy.displayName })
+                $typeStep = if ($partial.Count -gt 0) { "Open $(Format-CAInvFixName $partial) and fix what the column Why names: all resources, all external organizations, a strength without SMS or voice." }
+                elseif ($forGuests.Count -gt 0) { "Open $(Format-CAInvFixName @($forGuests | ForEach-Object displayName | Select-Object -First 1)). Under **Users** > **Include** > **Guest or external users**, add **$(Format-CAInvGuestTypeList $missing)** for all external organizations." }
+                else { "Create a separate policy for **$(Format-CAInvGuestTypeList $missing)**, all external organizations: all resources, a strength without SMS or voice. Start in **Report-only**, then set it to **On**." }
+                if ($ready.Count -gt 0) { $typeStep = "Does $(Format-CAInvFixName $ready) cover the open users and **$(Format-CAInvGuestTypeList $missing)**? Check its impact in **Report-only** and set it to **On**. If not: $($typeStep.Substring(0, 1).ToLower())$($typeStep.Substring(1))" }
+                $steps += $typeStep
+            }
+            $homeOnly = @($writable | Where-Object { $info = $strengthInfo[[string](Get-CAInvProperty -InputObject $_ -Path 'grantControls.authenticationStrength.id' -Default '')]; $info -and -not $info.ResourceReach })
+            if ($homeOnly.Count -gt 0 -or 'b2bDirectConnectUser' -in $missing) { $steps = @($trustStep) + @($steps) }
+            if ($userCoverage.Verdict -ne 'Failed') { $steps += 'Check with **What If** for one of these users that the policy applies.' }
+            $fix = Format-CAInvFix -Goal 'bring the external users in the table under a policy with a strength without SMS or voice.' -Steps $steps -WatchOut @($watch | Where-Object { $userCoverage.Verdict -ne 'Failed' -or $_ -notlike '*may be*emergency account*' }) -Link $link
+        }
+        Complete-CAInvTest -Passed $false -Summary "$guestText $typeText$noteText$gone".Trim() -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
     }
-    catch { Complete-CAInvTest -Investigate -Summary "External user authentication strength could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "External user authentication strength could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

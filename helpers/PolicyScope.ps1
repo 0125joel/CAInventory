@@ -229,3 +229,20 @@ function Format-CAInvNameList {
     if ($Names.Count -gt 3) { $text = "$(@($shown) -join ', ') and $($Names.Count - 3) more" }
     $text
 }
+
+function Test-CAInvPolicyOnlyGuests {
+    <#
+    .SYNOPSIS
+    True when the policy includes guests or external users and nobody else, so a change to it does not reach employees.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy)
+    Write-CAInvTrace 'helper Test-CAInvPolicyOnlyGuests'
+    $users = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeUsers' -Default @() | Where-Object { $_ -and $_ -ne 'None' })
+    $others = @($users | Where-Object { $_ -ne 'GuestsOrExternalUsers' }) +
+        @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeGroups' -Default @() | Where-Object { $_ }) +
+        @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeRoles' -Default @() | Where-Object { $_ })
+    $types = Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeGuestsOrExternalUsers.guestOrExternalUserTypes' -Default ''
+    $others.Count -eq 0 -and ($users.Count -gt 0 -or -not [string]::IsNullOrEmpty([string]$types))
+}

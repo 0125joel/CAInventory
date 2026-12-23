@@ -3,11 +3,12 @@ function Test-MpCAInvIdentity26 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory'
     try {
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         # External members have user type Member, so they are not guests here.
         $guests = @(Get-CAInvCoverageUser -GuestType 'b2bCollaborationGuest', 'internalGuest')
-        if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No guests' -Summary 'No enabled guest was read (B2B collaboration guests and local guests), so there is no guest session to judge.' }
+        if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No guests' -Summary 'No enabled guest was read (B2B collaboration guests and local guests), so there is no guest session to judge.' -Evidence @([pscustomobject]@{ guests = @() }) -Fix 'Nothing to fix: there is no enabled guest to judge.' }
 
         function Get-LimitText($Policy) {
             if (Test-CAInvPolicyBlocks -Policy $Policy) { return 'Block' }
@@ -73,23 +74,91 @@ function Test-MpCAInvIdentity26 {
             $row = Get-CAInvPolicyRow -Policy $Policy
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Sign-in frequency' = Get-LimitText $Policy; Counted = $Reason }
         }
-        $expected = 'Every enabled guest is included, and not excluded, by a policy that is on, sets no narrowing condition and requires a sign-in frequency of 24 hours or less (or every time), or blocks, for all resources. Only configured emergency accounts and Directory Synchronization Accounts may be left out.'
+        $expected = 'Every enabled guest must sign in again within 24 hours, or is blocked, by policies that are on, on all resources, at every sign-in.'
+        $link = [ordered]@{ 'Conditional Access adaptive session lifetime policies' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/howto-conditional-access-session-lifetime' }
+        $settings = [ordered]@{
+            'Users, include'   = 'Guest or external users: B2B collaboration guest users and Local guest users'
+            'Target resources' = 'All resources'
+            'Session'          = 'Sign-in frequency: Periodic reauthentication, 1 day'
+        }
         if ($proof.Count -eq 0) {
             # Name only the policies that reach a guest, or that may because a group or role cannot be read.
             $reaching = @($other | Where-Object { Test-ReachesGuest $_.Policy 'Covered', 'Unknown' })
-            $reachText = if ($reaching.Count -gt 0) { " Not counted: $(@($reaching | ForEach-Object { "'$($_.Policy.displayName)' ($($_.Reason -replace '^No, '))" }) -join ', ')." } else { '' }
+            $policyRows = @($reaching | ForEach-Object { Get-LimitRow $_.Policy $_.Reason })
+            $facts = [ordered]@{}
+            $facts['Guests'] = "$(Format-CAInvCount $guests.Count 'enabled guest') judged."
+            if ($reaching.Count -eq 0) { $facts['Policies'] = 'No policy that reaches a guest sets a sign-in frequency or blocks all resources.' }
+            # An app id gets its name for display only.
+            function Get-OpenName([string] $Label) {
+                foreach ($id in @([regex]::Matches($Label, '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}') | ForEach-Object Value)) {
+                    try {
+                        $name = [string](Get-CAInvProperty -InputObject @(Read-CAInvGraph -Uri 'servicePrincipals' -QueryParameters @{ '$filter' = "appId eq '$id'"; '$select' = 'displayName' })[0] -Path 'displayName' -Default '')
+                        if ($name) { $Label = $Label.Replace($id, "$name ($id)") }
+                    }
+                    catch { Write-Verbose "Name of app $id not read: $($_.Exception.Message)" }
+                }
+                $Label
+            }
+            if ($countable.Count -gt 0) { $facts['Open'] = "No counted policy covers: $(@($missing | ForEach-Object { Get-OpenName $_ }) -join '; ')." }
+            if ($acceptedText) { $facts['Accepted'] = $acceptedText.Trim() }
             $lead = if ($countable.Count -eq 0) { 'No policy that is on makes guests sign in again within 24 hours on all resources.' }
-                else { "Not every guest has to sign in again within 24 hours. No counted policy covers: $($missing -join '; ')." }
-            return Complete-CAInvTest -Passed $false -Summary "$lead$reachText$acceptedText" -Table @($reaching | ForEach-Object { Get-LimitRow $_.Policy $_.Reason }) -Expected $expected -AffectedObjects @($reaching | ForEach-Object Policy) -AffectedObjectType ConditionalAccess
+                else { "Not every guest has to sign in again within 24 hours: $(Format-CAInvCount $missing.Count 'resource or platform' 'resources or platforms') $(if ($missing.Count -eq 1) { 'stays' } else { 'stay' }) open." }
+            $link2 = 'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
+            $longer = @($reaching | Where-Object Reason -eq 'No, longer than 24 hours' | ForEach-Object { [string]$_.Policy.displayName })
+            $narrow = @($reaching | Where-Object { $_.Reason -like 'No, narrowed by *' -and @(Get-CAInvPolicyNarrowing -Policy $_.Policy | Where-Object { $_.Condition -like '*Risk' }).Count -eq 0 } | ForEach-Object { [string]$_.Policy.displayName })
+            $ready = @($reaching | Where-Object { $_.Reason -eq 'No, report-only or off' -and -not (Test-CAInvPolicyBlocks -Policy $_.Policy) -and @(Get-CAInvPolicyNarrowing -Policy $_.Policy).Count -eq 0 } | ForEach-Object { [string]$_.Policy.displayName })
+            # A limit on a policy for more than guests would reach employees too, so such a policy is not changed or switched on.
+            $wide = @($reaching | Where-Object { $_.Reason -in 'No, longer than 24 hours', 'No, report-only or off' -and -not (Test-CAInvPolicyBlocks -Policy $_.Policy) -and -not (Test-CAInvPolicyOnlyGuests $_.Policy) } | ForEach-Object { [string]$_.Policy.displayName })
+            $ready = @($ready | Where-Object { $_ -notin $wide })
+            $notOn = @($reaching | Where-Object { $_.Reason -eq 'No, longer than 24 hours' -and -not (Test-CAInvPolicyEnabled $_.Policy) }).Count -gt 0
+            $longer = @($longer | Where-Object { $_ -notin $wide })
+            $fix = if ($countable.Count -gt 0) {
+                $platforms = @((ConvertTo-CAInvPlatformMap -Policies @($countable | ForEach-Object Policy)).Keys)
+                $openApps = @($missing | Where-Object { $_ -notin $platforms -and $_ -notmatch 'all other resources' })
+                $openPlatforms = @($missing | Where-Object { $_ -match ' on ' -or ($_ -split ', ')[0] -in $platforms })
+                $blockedApps = @($countable | Where-Object { $_.Blocks -and @(Get-CAInvProperty -InputObject $_.Policy -Path 'conditions.applications.excludeApplications' -Default @()).Count -gt 0 })
+                $steps = @(
+                    if ($openApps.Count -gt 0) { "For each app under Open: $(if ($blockedApps.Count -eq 0 -and @($countable | Where-Object { -not (Test-CAInvPolicyOnlyGuests $_.Policy) }).Count -eq 0) { 'remove its exclusion, or ' })create a policy for guests with a sign-in frequency of 1 day for that app." }
+                    if (@($missing | Where-Object { $_ -match 'all other resources' }).Count -gt 0) { 'Create a policy for guests on **All resources** with a sign-in frequency of 1 day.' }
+                    if ($openPlatforms.Count -gt 0) { 'For each platform under Open: create a policy for guests with a sign-in frequency of 1 day for that platform. Leave the policies that are on as they are.' }
+                    if ($openApps.Count -gt 0) { 'To accept an app on purpose, add `MP.CA.Inv.Identity-26|<app id>=yyyy-MM-dd` to `CAInventory.AcceptedFindings`.' }
+                )
+                Format-CAInvFix -Goal "close what stays open next to $(Format-CAInvFixName @($countable | ForEach-Object { [string]$_.Policy.displayName }))." -Steps (@($link2) + $steps) -Link $link
+            }
+            elseif ($longer.Count -gt 0) {
+                Format-CAInvFix -Goal "shorten the sign-in frequency of $(Format-CAInvFixName $longer)." -Steps @(
+                    $link2
+                    'Under **Session** > **Sign-in frequency**, select **Periodic reauthentication** of 1 day or less.'
+                    'Check that the policy includes all guests and targets all resources.'
+                    if ($notOn) { 'If it is not on: check **Policy impact** in **Report-only**, then set it to **On**.' }
+                ) -Link $link
+            }
+            else {
+                $leave = if ($wide.Count -gt 0) { "Leave $(Format-CAInvFixName $wide) unchanged: a 24-hour limit there also reaches employees." }
+                Get-CAInvPolicyFix -Goal 'create a policy that makes guests sign in again within 24 hours.' -Settings $settings -First $leave -Narrowed $narrow -Ready $ready -Link $link
+            }
+            $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence @($other | ForEach-Object Policy)); guests = @(Get-CAInvGuestEvidenceUser $guests) })
+            return Complete-CAInvTest -Passed $false -Summary $lead -PolicyTable $policyRows -Fact $facts -Expected $expected -AffectedObjects @($reaching | ForEach-Object Policy) -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix
         }
         $coverage = Get-CAInvUserCoverage -Policies $plain -Users $guests -Slices $slices -Narrowed $narrowed -GuestTypeColumn
+        $facts = [ordered]@{}
+        if ($acceptedText) { $facts['Accepted'] = $acceptedText.Trim() }
+        $policyRows = @(
+            foreach ($policy in $proof) { Get-LimitRow $policy $(if ($policy -in $plain) { 'Yes' } else { 'Yes, together with the other policies' }) }
+            foreach ($item in $other) { Get-LimitRow $item.Policy $item.Reason }
+        )
+        $judged = @($proof) + @($other | ForEach-Object Policy)
         if ($coverage.Verdict -ne 'Passed') {
-            $coverage.Summary = "$($coverage.Summary)$acceptedText"
-            return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every guest has to sign in again within 24 hours.' -Expected $expected -AffectedObjects $proof
+            # Guests are never added to a policy that blocks.
+            $blockFix = if (@($proof | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) }).Count -eq 0) {
+                Get-CAInvPolicyFix -Goal 'create a policy that makes guests sign in again within 24 hours.' -Settings $settings -WatchOut @(Get-CAInvCoverageWatchOut -Coverage $coverage) -Link $link
+            }
+            return Complete-CAInvUserCoverage -Guest -Fix $blockFix -Coverage $coverage -Lead 'Not every guest has to sign in again within 24 hours.' -Expected $expected -AffectedObjects $proof -PolicyTable $policyRows -Fact $facts -EvidencePolicy $judged -Goal 'bring the guests in the table under a policy that already limits the session to 24 hours.' -Link $link -Permission $permission
         }
         $covering = @($proof | Where-Object { Test-ReachesGuest $_ 'Covered' })
-        $rows = if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($covering | ForEach-Object { Get-LimitRow $_ $(if ($_ -in $plain) { 'Yes' } else { 'Yes, together with the other policies' }) }) }
-        Complete-CAInvTest -Passed $true -Summary "Every enabled guest has to sign in again within 24 hours, through $(Format-CAInvCount $covering.Count 'policy' 'policies').$($coverage.Note)$acceptedText" -Table $rows -AffectedObjects $covering -AffectedObjectType ConditionalAccess -Evidence $covering
+        if ($coverage.Note) { $facts['Guests'] = $coverage.Note.Trim() }
+        $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $judged); guests = @(Get-CAInvGuestEvidenceUser $guests); coverage = @($coverage.Evidence) })
+        Complete-CAInvTest -Passed $true -Summary "Every enabled guest has to sign in again within 24 hours, through $(Format-CAInvCount $covering.Count 'policy' 'policies')." -PolicyTable $policyRows -Table $coverage.ShortRows -Fact $facts -AffectedObjects $covering -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The session lifetime of guests could not be checked: $($_.Exception.Message)" -Expected 'The Conditional Access policies and users can be read.' }
+    catch { Complete-CAInvTest -Investigate -Summary "The session lifetime of guests could not be checked: $($_.Exception.Message)" -Expected 'The Conditional Access policies and users can be read.' -Fix (Get-CAInvReadFix -Permission $permission) }
 }

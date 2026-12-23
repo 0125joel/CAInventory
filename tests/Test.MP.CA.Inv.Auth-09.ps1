@@ -5,9 +5,9 @@ function Test-MpCAInvAuth09 {
     param()
     try {
         $campaign = Read-CAInvRegistrationCampaign
-        if ($campaign.State -eq 'disabled') { return Complete-CAInvTest -Skipped -Summary 'The registration campaign is disabled.' }
+        if ($campaign.State -eq 'disabled') { return Complete-CAInvTest -Skipped -Summary 'The registration campaign is disabled.' -Evidence $campaign.Raw -Fix 'Nothing to fix: the campaign is off, so no account is asked to register.' }
         $users = @(Read-CAInvIdentityUser)
-        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No users were returned; service-account candidates cannot be assessed.' }
+        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No users were returned; service-account candidates cannot be assessed.' -Evidence $campaign.Raw -Fix (Get-CAInvReadFix -Permission 'User.Read.All') }
         $candidates = @($users | Where-Object {
             $_.userType -eq 'Member' -and
                 "$($_.userPrincipalName) $($_.displayName)" -match '(?i)\b(svc|service|sa-|admin-svc|shared|room|equip|test|automation|noreply|no-reply)\b'
@@ -63,36 +63,63 @@ function Test-MpCAInvAuth09 {
                 [pscustomobject]@{ Item = $label; Issue = 'Targeted group no longer exists and adds nobody' }
             }
         })
-        $deletedNote = if ($deletedRows.Count -gt 0) { " $(Format-CAInvCount $deletedRows.Count 'targeted group') no longer exist$(if ($deletedRows.Count -eq 1) { 's' }) and add$(if ($deletedRows.Count -eq 1) { 's' }) nobody to the campaign." } else { '' }
+        $raw = [pscustomobject]@{ campaign = $campaign.Raw; accountsWithAServiceLikeName = $candidates; inScope = $inScope }
+        $link = [ordered]@{ 'Run a registration campaign' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-mfa-registration-campaign' }
+        $where = 'Go to **Entra ID** > **Authentication methods** > **Registration campaign**, select **Edit** and exclude it as a user, or as a direct member of an excluded group.'
+        $today = 'yyyy-MM-dd'
         if ($inScope.Count -gt 0) {
             $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Auth-09'
             function Test-Accepted($item) { $accepted.Names.Contains([string]$item.Id) -or $accepted.Names.Contains([string]$item.Name) }
             $open = @($inScope | Where-Object { -not (Test-Accepted $_) })
             $acceptedCount = $inScope.Count - $open.Count
-            $rows = @(@($inScope | ForEach-Object {
+            $rows = @($inScope | ForEach-Object {
                 $row = [ordered]@{
-                    Item  = $_.Name
-                    Issue = $(if ($_.NestedIncludeOnly) { 'In scope through a nested group' } else { 'In scope of the campaign' }) + $(if ($_.ExcludedNestedOnly) { '; excluded only through a nested group, which Microsoft does not document as honored' } else { '' })
+                    Account                   = $_.Name
+                    'In the campaign'         = $(if ($_.NestedIncludeOnly) { 'Through a nested group' } else { 'Yes' })
+                    'Excluded only by nesting' = $(if ($_.ExcludedNestedOnly) { 'Yes' } else { 'No' })
                 }
                 if ($acceptedCount -gt 0) { $row['Accepted'] = if (Test-Accepted $_) { 'Yes' } else { 'No' } }
                 [pscustomobject]$row
-            }) + $deletedRows)
+            })
+            $facts = [ordered]@{}
+            if (@($inScope | Where-Object { $_.ExcludedNestedOnly }).Count -gt 0) { $facts['Nested exclusions'] = 'Microsoft does not document that an exclusion through a nested group is honored.' }
+            $invalid = ([string]$accepted.Note).Trim()
             if ($open.Count -eq 0) {
-                return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $inScope.Count 'account') with a name that looks like a service or shared account $(if ($inScope.Count -eq 1) { 'is' } else { 'are' }) in the registration campaign, and you accepted $(if ($inScope.Count -eq 1) { 'it' } else { 'each of them' }) in CAInventory.AcceptedFindings.$deletedNote$($accepted.Note)" -Table $rows -Evidence $inScope
+                $facts['Accepted'] = "You accepted $(if ($inScope.Count -eq 1) { 'it' } else { 'each of them' }) in CAInventory.AcceptedFindings."
+                $facts['Accepted entries'] = $invalid
+                return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $inScope.Count 'account') that $(if ($inScope.Count -eq 1) { 'looks like a service or shared account is' } else { 'look like service or shared accounts are' }) in the registration campaign, $(if ($inScope.Count -eq 1) { 'and accepted' } else { 'all accepted' })." -Table $rows -UserTable $deletedRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
             }
             $affected = @($open | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } })
-            $acceptedNote = if ($acceptedCount -gt 0) { " $(Format-CAInvCount $acceptedCount 'other account') that you accepted in CAInventory.AcceptedFindings $(if ($acceptedCount -eq 1) { 'is' } else { 'are' }) not counted." } else { '' }
-            $summary = "$(Format-CAInvCount $open.Count 'account') with a name that looks like a service or shared account $(if ($open.Count -eq 1) { 'is' } else { 'are' }) in the registration campaign, or may be through nested groups. When such an account signs in interactively, it is asked to register a method it may not be able to keep.$acceptedNote$deletedNote$($accepted.Note)"
-            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Service and shared accounts are excluded from the campaign, as an excluded user or a direct member of an excluded group.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $inScope
+            if ($acceptedCount -gt 0) { $facts['Accepted'] = "$(Format-CAInvCount $acceptedCount 'other account') that you accepted in CAInventory.AcceptedFindings $(if ($acceptedCount -eq 1) { 'is' } else { 'are' }) not counted." }
+            $facts['Accepted entries'] = $invalid
+            $summary = "$(Format-CAInvCount $open.Count 'account') that $(if ($open.Count -eq 1) { 'looks like a service or shared account is' } else { 'look like service or shared accounts are' }), or may be, in the registration campaign."
+            $fix = Format-CAInvFix -Goal "exclude $(Format-CAInvFixName @($open | ForEach-Object Name)) from the campaign, or accept it as a person's own account." -Steps @(
+                'Decide for each account in the table whether a person can answer a request to register a method.'
+                "**Service or shared account:** $where"
+                "**Account of one person:** add ``MP.CA.Inv.Auth-09|<user principal name>=$today`` to ``CAInventory.AcceptedFindings``."
+                "When no such account is left in the campaign, add ``MP.CA.Inv.Auth-09=$today`` to ``CAInventory.ManualConfirmations``."
+            ) -WatchOut 'A nested member of an excluded group may not be excluded.' -Link $link
+            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -UserTable $deletedRows -Fact $facts -Expected 'Service and shared accounts are excluded from the campaign, as an excluded user or a direct member of an excluded group.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
         # Package 5 (decision 2026-12-19): a name pattern never proves that no such account is in the campaign; a person must confirm it.
         $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Auth-09'
         $found = if ($candidates.Count -eq 0) { 'No account has a name that looks like a service or shared account.' }
-            else { "No account with a name that looks like a service or shared account is in the registration campaign ($(Format-CAInvCount $candidates.Count 'account') checked)." }
+            else { "None of $(Format-CAInvCount $candidates.Count 'account') with a service-like name is in the campaign." }
+        $checked = @($candidates | ForEach-Object { [pscustomobject]@{ Account = $_.userPrincipalName; 'In the campaign' = 'No' } })
+        $facts = [ordered]@{ 'Accounts found by name' = "$($candidates.Count) of $(Format-CAInvCount $users.Count 'user')." }
         if ($confirmation.Valid) {
-            return Complete-CAInvTest -Passed $true -Summary "$found A person confirmed on $($confirmation.Date) that no service or shared account is in the campaign. The confirmation is valid until $($confirmation.Expires).$deletedNote" -Table $deletedRows
+            $facts['Confirmation'] = "Valid until $($confirmation.Expires)."
+            return Complete-CAInvTest -Passed $true -Summary "$found A person confirmed on $($confirmation.Date) that no service or shared account is in it." -Table $checked -UserTable $deletedRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
         }
-        Complete-CAInvTest -Investigate -Summary "$found A name does not prove that there is no service or shared account in the campaign. Confirm it.$deletedNote$($confirmation.Note)" -Table $deletedRows -Expected 'A person confirmed that no service or shared account is in the registration campaign, recorded in CAInventory.ManualConfirmations.'
+        # The hint how to record a review is in the fix; here only why an entry does not count.
+        $facts['Confirmation'] = (([string]$confirmation.Note) -replace ' To record a completed review.*$', '').Trim()
+        $fix = Format-CAInvFix -Goal 'confirm that no service or shared account is in the campaign.' -Steps @(
+            'Think of the service and shared accounts that you know. A name check can miss them.'
+            "**One is in the campaign:** $where"
+            "**None is:** add ``MP.CA.Inv.Auth-09=$today``, with the date of your check, to ``CAInventory.ManualConfirmations``. It is valid for 365 days."
+            'Run the test again.'
+        ) -Link $link
+        Complete-CAInvTest -Investigate -Summary "$found A name does not prove that there is none. Confirm it." -Table $checked -UserTable $deletedRows -Fact $facts -Expected 'A person confirmed that no service or shared account is in the registration campaign.' -Evidence $raw -Fix $fix
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The registration campaign scope for service accounts could not be checked: $($_.Exception.Message)" -Expected 'The campaign, its targeted groups and the users can all be read.' }
+    catch { Complete-CAInvTest -Investigate -Summary "The registration campaign scope for service accounts could not be checked: $($_.Exception.Message)" -Expected 'The campaign, its targeted groups and the users can all be read.' -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All') }
 }

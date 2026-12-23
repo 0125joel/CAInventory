@@ -21,6 +21,14 @@ function Test-MpCAInvGovern04 {
             $stale = "The catalogue was last reviewed on $rawReviewed, more than $maxAgeDays days ago, so newer Microsoft dates may be missing."
         }
         $staleExpected = 'config/lifecycle-dates.json is checked against Microsoft Learn at least every 180 days, and reviewedOn records the date.'
+        $staleSteps = @(
+            'Update the pack to the newest version.'
+            'No newer version? Look on Microsoft Learn for new retirement and change dates yourself.'
+            'Report the outdated catalog to the maintainers of the pack at https://github.com/0125joel/CAInventory/issues.'
+            'Do you maintain your own copy of the pack? After your check, set `reviewedOn` in `config/lifecycle-dates.json` to that day, as `yyyy-MM-dd`.'
+        )
+        $staleGoal = 'check the Microsoft dates and record the review.'
+        $staleFix = Format-CAInvFix -Goal $staleGoal -Steps $staleSteps
         $catalog = @(Read-CAInvConfig 'checkids' | ForEach-Object { $_.checks })
         $knownIds = @($catalog | ForEach-Object { [string]$_.checkId })
         $now = [datetime]::UtcNow.Date
@@ -67,19 +75,40 @@ function Test-MpCAInvGovern04 {
                     Days = $(if ($item.DaysFromToday -lt 0) { "Passed $(Format-CAInvCount (-$item.DaysFromToday) 'day') ago" } elseif ($item.DaysFromToday -eq 0) { 'Today' } else { "In $(Format-CAInvCount $item.DaysFromToday 'day')" })
                 }
             })
+            $evidence = @([pscustomobject]@{ changes = $review.ToArray(); relatedCheckVerdicts = @($verdicts.Values); catalogReviewedOn = $rawReviewed })
+            $facts = [ordered]@{}
+            if ($stale) { $facts['Date catalog'] = $stale }
             $lead = "$(Format-CAInvCount $review.Count 'Microsoft change') $(if ($review.Count -eq 1) { 'has' } else { 'have' }) happened or happen within $warnDays days"
             $hit = @($rows | Where-Object 'Related check failed' -like 'Yes*').Count
             $open = @($rows | Where-Object 'Related check failed' -like 'Not known*').Count
             $openNote = if ($open -gt 0) { " For $open it is not known, because a related check gave no verdict." } else { '' }
             if ($hit -gt 0) {
-                return Complete-CAInvTest -Passed $false -Summary "$lead, and for $hit of them a related check failed in this tenant.$openNote" -Table $rows -Expected 'No check that is related to a past or coming Microsoft change fails.' -Evidence $review
+                $steps = @(
+                    foreach ($item in @($review | Sort-Object Date)) {
+                        $gaps = @($item.RelatedCheckIds | Where-Object { $verdicts[$_].Status -eq 'Gap' })
+                        if ($gaps.Count -gt 0) { "For $(Format-CAInvFixName $item.Label) ($($item.Date)), open $(Format-CAInvFixName $gaps) in this report and follow its How to fix." }
+                    }
+                )
+                if ($steps.Count -gt 6) { $steps = @($steps | Select-Object -First 5) + 'Do the same for the other changes marked **Yes** in the table.' }
+                $fix = Format-CAInvFix -Goal 'make the related checks that failed pass.' -Steps $steps
+                return Complete-CAInvTest -Passed $false -Summary "$lead, and for $hit of them a related check failed.$openNote" -Table $rows -Fact $facts -Expected 'No check that is related to a past or coming Microsoft change fails.' -Evidence $evidence -Fix $fix
             }
-            if ($stale) { return Complete-CAInvTest -Investigate -Summary "$lead. $stale$openNote" -Table $rows -Expected $staleExpected -Evidence $review }
-            if ($open -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'Related checks gave no verdict' -Summary "$lead.$openNote No related check failed for the others." -Table $rows -Evidence $review }
-            return Complete-CAInvTest -Passed $true -Summary "$lead, and no related check failed in this tenant." -Table $rows -Evidence $review
+            $unjudged = @($review | ForEach-Object { $_.RelatedCheckIds } | Where-Object { $verdicts[$_].Status -notin @('Gap', 'Ready') } | Select-Object -Unique)
+            if ($stale -and $open -gt 0) { $staleFix = Format-CAInvFix -Goal $staleGoal -Steps @($staleSteps + "Open $(Format-CAInvFixName $unjudged) in this report and solve why there is no verdict.") }
+            if ($stale) { return Complete-CAInvTest -Investigate -Summary "$lead. The date catalog needs a review.$openNote" -Table $rows -Fact $facts -Expected $staleExpected -Evidence $evidence -Fix $staleFix }
+            if ($open -gt 0) {
+                $fix = Format-CAInvFix -Goal 'let the related checks give a verdict.' -Steps @(
+                    "Open $(Format-CAInvFixName $unjudged) in this report and solve why there is no verdict."
+                    'Run the tests again.'
+                )
+                return Complete-CAInvTest -Skipped -SkipReason 'Related checks gave no verdict' -Summary "$lead.$openNote No related check failed for the others." -Table $rows -Evidence $evidence -Fix $fix
+            }
+            return Complete-CAInvTest -Passed $true -Summary "$lead, and no related check failed." -Table $rows -Evidence $evidence -Fix 'Nothing to fix.'
         }
-        if ($stale) { return Complete-CAInvTest -Investigate -Summary "No Microsoft change date in the catalog has passed or falls within the next $warnDays days. $stale" -Expected $staleExpected }
-        Complete-CAInvTest -Passed $true -Summary "No Microsoft change date in the catalog has passed or falls within the next $warnDays days."
+        $catalogEvidence = @([pscustomobject]@{ catalogReviewedOn = $rawReviewed; warnWithinDays = $warnDays; changes = $items })
+        $none = "No Microsoft change date in the catalog has passed or falls within the next $warnDays days."
+        if ($stale) { return Complete-CAInvTest -Investigate -Summary $none -Fact ([ordered]@{ 'Date catalog' = $stale }) -Expected $staleExpected -Evidence $catalogEvidence -Fix $staleFix }
+        Complete-CAInvTest -Passed $true -Summary $none -Evidence $catalogEvidence -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -KeepOnError -Summary "Microsoft functionality lifecycle dates could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -KeepOnError -Summary "Microsoft functionality lifecycle dates could not be assessed: $($_.Exception.Message)" -Fix (Format-CAInvFix -Goal 'let the check read its date catalog.' -Steps @('Install the pack again, or update it to the latest version.', 'If the result stays, report it at https://github.com/0125joel/CAInventory/issues.')) }
 }

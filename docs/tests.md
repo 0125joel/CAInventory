@@ -1,6 +1,12 @@
 # Tests
 
-Each test has a `.md` file next to it (`tests/Test.MP.CA.Inv.<ID>.md`) with what it measures, why, and how to fix it.
+Each test has its own page in [`checks/`](checks/) with what it measures, which policies or settings count, how to read the result, which permissions it needs and what it does not prove.
+
+## What a result shows
+
+- **Finding:** the conclusion in one or two sentences, then tables that show which policies count and why, and which users, methods or devices it is about. Under that: what was expected, links to the portal and the raw data.
+- **Why it matters:** the risk, what the result does not prove, and a link to the page of the check.
+- **How to fix:** only the steps for the cause that was found, with the names from your tenant. When a check could not measure, it says what is missing and how to arrange it.
 
 ## Results
 

@@ -6,34 +6,47 @@ function Test-MpCAInvFoundation07 {
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $doubt = [System.Collections.Generic.List[string]]::new()
+        # Why a policy that is on does not count, shown when nothing is exposed.
+        $why = @{}
         $exposed = @(foreach ($policy in $policies) {
             if ($policy.state -ne 'enabled') { continue }
             $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
             $stepUps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @()) +
                 @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeUserActions' -Default @())
-            if ($apps.Count -eq 0 -and $stepUps.Count -gt 0) { continue }
+            if ($apps.Count -eq 0 -and $stepUps.Count -gt 0) { $why[[string]$policy.id] = 'Only a user action or authentication context'; continue }
             $clientAppTypes = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.clientAppTypes' -Default @())
             if ($clientAppTypes.Count -gt 0) {
                 $legacyOnly = @('exchangeActiveSync','other')
                 $modern = @($clientAppTypes | Where-Object { $_ -notin $legacyOnly })
-                if ($modern.Count -eq 0) { continue }
+                if ($modern.Count -eq 0) { $why[[string]$policy.id] = 'Only legacy authentication clients'; continue }
             }
             $include = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeUsers' -Default @())
             $exclusions = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @()) +
                 @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())
-            if ($include -notcontains 'All' -or $exclusions.Count -gt 0) { continue }
+            if ($include -notcontains 'All') { $why[[string]$policy.id] = 'Does not include all users'; continue }
+            if ($exclusions.Count -gt 0) { $why[[string]$policy.id] = 'Excludes users or groups'; continue }
             # An excluded custom role excludes nobody (Microsoft Learn).
             $kinds = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ } | ForEach-Object { Get-CAInvPolicyRoleKind -RoleId ([string]$_) })
-            if ($kinds -contains 'BuiltIn') { continue }
+            if ($kinds -contains 'BuiltIn') { $why[[string]$policy.id] = 'Excludes a built-in role'; continue }
             if ($kinds -contains 'Unknown') { $doubt.Add([string]$policy.displayName); continue }
             $policy
         })
+        $on = @($policies | Where-Object { $_.state -eq 'enabled' })
         if ($exposed.Count -gt 0) {
             $rows = @($exposed | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $exposed.Count 'enabled policy' 'enabled policies') $(if ($exposed.Count -eq 1) { 'includes' } else { 'include' }) all users without any exclusion, so every account, including any emergency account, is in scope." -Table $rows -Expected 'Every enabled policy that includes all users excludes at least your emergency accounts, directly or through a group.' -AffectedObjects $exposed -AffectedObjectType ConditionalAccess -Evidence $exposed
+            $fix = Format-CAInvFix -Goal "exclude your emergency accounts from $(Format-CAInvFixName @($exposed | Sort-Object displayName | ForEach-Object displayName))." -Steps @(
+                'Put your emergency accounts in a group.'
+                'Go to **Entra ID** > **Conditional Access** > **Policies** and open each policy in the table.'
+                'Under **Users** > **Exclude** > **Users and groups**, select that group and save.'
+            ) -WatchOut 'Is it deliberate that a policy excludes nobody? Then an emergency account must be able to meet it, or a mistake in the policy locks everyone out.' -Link ([ordered]@{ 'Manage emergency access accounts' = 'https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access' })
+            $facts = [ordered]@{}
+            if (@($exposed | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ }).Count -gt 0 }).Count -gt 0) {
+                $facts['Excluded roles'] = 'An excluded custom or deleted role leaves nobody out: exclude users or a group.'
+            }
+            return Complete-CAInvTest -Passed $false -Fact $facts -Summary "$(Format-CAInvCount $exposed.Count 'policy that is on' 'policies that are on') $(if ($exposed.Count -eq 1) { 'includes' } else { 'include' }) all users and $(if ($exposed.Count -eq 1) { 'excludes' } else { 'exclude' }) nobody. One mistake there locks out every account." -Table $rows -Expected 'Every policy that is on for all users excludes at least your emergency accounts, directly or through a group.' -AffectedObjects $exposed -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $exposed) -Fix $fix
         }
-        if ($doubt.Count -gt 0) { throw "The role definitions could not be read, so it is not known whether the excluded roles of these policies are custom roles, which exclude nobody: $($doubt -join ', ')." }
-        Complete-CAInvTest -Passed $true -Summary 'No enabled policy that restricts sign-in includes all users without exclusions.'
+        if ($doubt.Count -gt 0) { throw "The role definitions could not be read, so it is not known whether these policies exclude a role that counts: $($doubt -join ', ')." }
+        Complete-CAInvTest -Passed $true -Summary 'No policy that is on and restricts normal sign-in includes all users without an exclusion.' -Table @($on | Sort-Object displayName | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Why it does not count' = $why[[string]$_.id] } }) -Evidence @(Get-CAInvPolicyEvidence $on) -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Exclusion data unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The policies could not be checked: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'RoleManagement.Read.Directory') }
 }

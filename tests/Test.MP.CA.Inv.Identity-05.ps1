@@ -7,10 +7,11 @@ function Test-MpCAInvIdentity05 {
         $roles = @(Read-CAInvIdentityRole -IncludeEligible)
         $syncTemplate = 'd29b2b05-8046-44ba-8758-1e26182fcf32'
         $holders = @($roles | Where-Object { $_.roleTemplate -eq $syncTemplate -or $_.roleName -eq 'Directory Synchronization Accounts' })
-        if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No account holds the Directory Synchronization Accounts role. That is normal for tenants without Entra Connect or Cloud Sync.' }
+        if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No account holds the Directory Synchronization Accounts role. That is normal without Entra Connect or Cloud Sync.' -Evidence ([pscustomobject]@{ roleAssignmentsRead = $roles.Count; syncRoleHolders = @() }) -Fix 'Nothing to fix: there is no synchronization account to judge.' }
+        $allHolders = $holders
         # Learn: Conditional Access policies scoped to users do not apply to service principals or to agents.
         $holders = @($holders | Where-Object { $_.principalType -notin '#microsoft.graph.servicePrincipal', '#microsoft.graph.agentIdentity', '#microsoft.graph.agentIdentityBlueprintPrincipal', '#microsoft.graph.agentUser' })
-        if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Only applications hold the Directory Synchronization Accounts role. Conditional Access policies for users do not apply to them, so there is no account to exclude.' }
+        if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Only applications hold the Directory Synchronization Accounts role. Policies for users do not apply to them, so there is no account to exclude.' -Evidence $allHolders -Fix 'Nothing to fix: there is no synchronization account to judge.' }
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $excludedBy = @{}
         foreach ($policy in @($policies | Where-Object { $_.state -eq 'enabled' })) { $excludedBy[[string]$policy.id] = Get-CAInvPolicyExcludedId -Policy $policy }
@@ -80,12 +81,26 @@ function Test-MpCAInvIdentity05 {
         $accountCount = @($evidence | ForEach-Object { [string]$_.Principal } | Select-Object -Unique).Count
         $policyCount = @($evidence | ForEach-Object { [string]$_.Policy } | Select-Object -Unique).Count
         $accountText = "$(Format-CAInvCount $accountCount 'synchronization account') $(if ($accountCount -eq 1) { 'is' } else { 'are' })"
-        $expected = 'Every account with the Directory Synchronization Accounts role is excluded from every enabled policy that includes it and targets apps. Exclude the role itself, not the replaceable account.'
+        $expected = 'Every account with the Directory Synchronization Accounts role is excluded from every policy that is on, includes it and targets apps.'
         if ($evidence.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary "$accountText not excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') that $(if ($policyCount -eq 1) { 'applies' } else { 'apply' }) to all users, the account or its role or group, so directory synchronization can be blocked.$(Format-CAInvUnreadNote -Reasons $unread -Singular 'policy check')" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            $facts = [ordered]@{}
+            $unreadNote = Format-CAInvUnreadNote -Reasons $unread -Singular 'policy check'
+            if ($unreadNote) { $facts['Not checked'] = $unreadNote.Trim() }
+            $policyNames = Format-CAInvFixName @($evidence | Sort-Object Policy | ForEach-Object Policy)
+            $fix = Format-CAInvFix -Goal "exclude the synchronization role from $policyNames." -Steps @(
+                "Go to **Entra ID** > **Conditional Access** > **Policies** and open $policyNames."
+                'Under **Users** > **Exclude** > **Directory roles**, select **Directory Synchronization Accounts** and save.'
+                'Check that the next synchronization succeeds.'
+            ) -WatchOut @(
+                'Exclude the role, not the account: a reinstall of Entra Connect can replace the account.'
+                'Does a person hold this role? Remove it from that person: the exclusion would let them skip the policy.'
+            ) -Link ([ordered]@{ 'Plan a Conditional Access deployment' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/plan-conditional-access' })
+            $affectedPolicies = @($policies | Where-Object { $_.displayName -in @($evidence.Policy) })
+            return Complete-CAInvTest -Passed $false -Summary "$accountText not excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') that $(if ($policyCount -eq 1) { 'applies' } else { 'apply' }) to them, so directory synchronization can be blocked." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence ([pscustomobject]@{ notExcluded = $evidence; policies = @(Get-CAInvPolicyEvidence $affectedPolicies) }) -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $holders.Count 'synchronization account') $(if ($holders.Count -eq 1) { 'is' } else { 'are' }) excluded from, or not included in, every enabled policy that targets apps." -Evidence $holders
+        $holderRows = @($holders | Sort-Object principalName | ForEach-Object { [pscustomobject]@{ Account = $(if ($_.principalName) { $_.principalName } else { $_.principalId }); Result = 'Excluded or not included' } } | Sort-Object Account -Unique)
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $holderRows.Count 'synchronization account') $(if ($holderRows.Count -eq 1) { 'is' } else { 'are' }) excluded from, or not included in, every policy that is on and targets apps." -Table $holderRows -Evidence ([pscustomobject]@{ holders = $holders; policies = @(Get-CAInvPolicyEvidence @($policies | Where-Object { $_.state -eq 'enabled' })) }) -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Sync-account exclusion data unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Sync-account exclusion data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'RoleManagement.Read.Directory', 'Group.Read.All') }
 }

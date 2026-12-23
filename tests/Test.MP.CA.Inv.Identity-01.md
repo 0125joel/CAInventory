@@ -1,20 +1,14 @@
-Counts members, guests, synced and cloud-only accounts, plus the number of groups. This determines the size and nature of your target audience for CA scoping.
+The numbers of members, guests, synced accounts and groups show which people your policies have to cover.
 
-**How to read the result**
-- **Skipped (Inventory, not a control):** The users and groups could be read. The finding shows an overview table of members, guests, synced and cloud-only accounts, and groups.
-- **Skipped:** Either list cannot be read.
+**Not proven:** anything about security or what an account is used for.
 
-**Needs:** Graph `users` (including `signInActivity`) and `groups` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
-
-**Not proven:** Any security or account-purpose assurance.
+[What is counted, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Identity-01.md).
 
 ## How to fix
 
-Nothing to fix: this check only counts or lists, it does not judge.
+Nothing to fix: this check only lists.
 
-Use the numbers to decide which groups of people your policies have to cover: members, guests and synced accounts.
-
-**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+See [Plan a Conditional Access deployment](https://learn.microsoft.com/en-us/entra/identity/conditional-access/plan-conditional-access).
 
 <!--- Results --->
 %TestResult%

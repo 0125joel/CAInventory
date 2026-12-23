@@ -7,29 +7,43 @@ function Test-MpCAInvFoundation16 {
         # Windows Azure Service Management API: the same appId in every tenant (Azure portal, Entra admin center, ARM, Azure PowerShell and CLI).
         $azureManagement = '797f4846-ba00-4fd7-ba43-dac1f8f63013'
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
-        $requiring = @($policies | Where-Object {
-            (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
+        $matching = @($policies | Where-Object {
+            (Test-CAInvPolicyModernClients -Policy $_) -and
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $azureManagement) -and
             (Test-CAInvPolicyRequiresMfa -Policy $_)
         })
+        $requiring = @($matching | Where-Object { Test-CAInvPolicyEnabled -Policy $_ })
         # A policy that applies to only part of the sign-ins (risk, location, platform and so on) does not count.
         # Which users a policy targets does not matter here: every enabled user must end up covered.
         $qualifying = @($requiring | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
         $narrowed = @($requiring | Where-Object { $_ -notin $qualifying })
-        $expected = 'Every enabled user is included, and not excluded, by an enabled policy that targets Windows Azure Service Management API (directly or through All resources), sets no risk, location, platform, client app, device filter or authentication flow condition, and requires MFA or an authentication strength as its only grant control. Only configured emergency accounts and Directory Synchronization Accounts may be left out.'
+        # Report-only and off policies that would count once on: only shown, never counted.
+        $ready = @($matching | Where-Object { $_ -notin $requiring -and @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
+        $policyRows = @(Get-CAInvCountedPolicyRow -Counted $qualifying -Narrowed $narrowed -Ready $ready)
+        $expected = 'Every enabled user falls under a policy that is on, applies to every sign-in and requires MFA or a strength for Azure management. Emergency and Directory Synchronization Accounts may be left out.'
+        $settings = [ordered]@{
+            'Users' = 'All users; exclude your emergency accounts and the role **Directory Synchronization Accounts**'
+            'Target resources' = '**Windows Azure Service Management API**'
+            'Conditions' = 'None'
+            'Grant' = '**Require multifactor authentication** or an authentication strength'
+        }
+        $link = [ordered]@{ 'Require MFA for Azure management' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-old-require-mfa-azure-mgmt' }
+        $goal = 'create a policy that requires MFA for Azure management, for all users.'
         if ($qualifying.Count -eq 0 -and $narrowed.Count -gt 0) {
             $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Singular 'requires MFA for Azure management' -Plural 'require MFA for Azure management'
-            return Complete-CAInvTest -Passed $false -Summary "No enabled policy requires MFA for Azure management at every sign-in. $($finding.Summary)" -Table $finding.Rows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence $narrowed
+            $fix = Get-CAInvPolicyFix -Goal $goal -Settings $settings -Narrowed @($narrowed.displayName) -WatchOut 'Exclude your emergency accounts first.' -Link $link
+            return Complete-CAInvTest -Passed $false -Summary 'No policy that is on requires MFA for Azure management at every sign-in.' -Table $finding.Rows -Fact ([ordered]@{ 'Why not counted' = $finding.Summary }) -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $narrowed) -Fix $fix
         }
         if ($qualifying.Count -eq 0) {
-            return Complete-CAInvTest -Passed $false -Summary 'No enabled policy requires MFA or an authentication strength for Azure management (the Azure portal, Azure CLI, PowerShell and Resource Manager).' -Expected $expected
+            $fix = Get-CAInvPolicyFix -Goal $goal -Settings $settings -Ready @($ready.displayName) -WatchOut 'Exclude your emergency accounts first.' -Link $link
+            return Complete-CAInvTest -Passed $false -Summary 'No policy that is on requires MFA or an authentication strength for Azure management.' -PolicyTable $policyRows -Fact ([ordered]@{ 'Policies' = 'None that is on requires MFA for Azure management (the Azure portal, Azure CLI, PowerShell and Resource Manager).' }) -Expected $expected -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix $fix
         }
         $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed
         if ($coverage.Verdict -ne 'Passed') {
-            return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every user has to use MFA for Azure management.' -Expected $expected -AffectedObjects $qualifying
+            return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every user has to use MFA for Azure management.' -Expected $expected -AffectedObjects $qualifying -PolicyTable $policyRows -Link $link
         }
-        $rows = if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ }) }
-        Complete-CAInvTest -Passed $true -Summary "Every user has to use MFA or an authentication strength for Azure management, through $(Format-CAInvCount $qualifying.Count 'enabled policy' 'enabled policies').$($coverage.Note)" -Table $rows -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
+        $left = if ($coverage.Allowed.Count -gt 0) { "; $($coverage.Allowed.Count) $(if ($coverage.Allowed.Count -eq 1) { 'is' } else { 'are' }) left out as allowed" } else { '' }
+        Complete-CAInvTest -Passed $true -Summary "Every user needs MFA or an authentication strength for Azure management$left." -PolicyTable $policyRows -Table $coverage.ShortRows -Fact ([ordered]@{ 'Counted' = $coverage.Count; 'Left out' = $coverage.Note.Replace(" $($coverage.Count)", '').Trim() }) -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $qualifying); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Azure management MFA could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Azure management MFA could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') }
 }

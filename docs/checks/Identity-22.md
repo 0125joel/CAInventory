@@ -1,0 +1,29 @@
+# Identity-22: Security info registration protected
+
+Checks whether every enabled user is covered by a CA policy that is on and targets the user action **Register security information** (`urn:user:registersecurityinfo`) with a meaningful control. Without it, anyone with a stolen password can register their own MFA method on the account.
+
+**How to read the result**
+- **Passed:** Every enabled user, member or guest, is covered. When the protection rests only on a device control, the finding says so.
+- **Failed:** No policy that is on protects the action, or at least one user is not covered. The tables show the policies and why each counts or not, and the users that are not covered (the first 50, the raw data up to 500).
+- **Skipped:** The policies cannot be read. Also when a read that decides whether a user is covered fails (users, group members, role holders), unless another user is proven not covered. Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant is not on the user object. Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment: set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+
+**What counts**
+- The control is MFA or an authentication strength, a block, or a compliant or hybrid joined device. A device control does not count as one alternative of an OR grant.
+- A location condition is allowed, because [Microsoft's policy to secure registration](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-security-info-registration) excludes trusted locations.
+- Any other condition (device platform, client apps other than all modern clients, risk, device filter or authentication flow) applies the policy to only part of the sign-ins, so it does not count.
+- A user is covered when at least one counted policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the guest type) and does not exclude the user in one of those ways. The exclude action overrides the include action (Microsoft Learn).
+- The design does not matter: one all-users policy, a policy per persona or numbered schemes all pass when every user ends up covered.
+- A user without a policy is allowed only as a configured emergency account or as a holder of Directory Synchronization Accounts, which Microsoft's templates exclude. The table lists them as Allowed.
+- A group that no longer exists includes and excludes nobody (`MP.CA.Inv.Foundation-05`).
+- Custom roles: Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role, or a role that no longer exists, includes and excludes nobody. When a role definition that decides cannot be read, the check is Skipped.
+
+A Temporary Access Pass (`MP.CA.Inv.Auth-03`) satisfies an MFA requirement, so users without a method can start. A block, or a design with only trusted locations, stops a pass from being used elsewhere. A pass does not work for guests. Registration of Windows Hello for Business and macOS Platform SSO credentials falls under this policy since 6 July 2026.
+
+**Needs:** Graph `identity/conditionalAccess/policies` (`Policy.Read.All`). `users` with id, userPrincipalName, displayName, userType, accountEnabled, externalUserState and creationType (`User.Read.All`). `groups/{id}/transitiveMembers` (`Group.Read.All`) for the groups that the policies use. `roleManagement/directory/roleAssignmentScheduleInstances`, or `roleAssignments` without Entra ID P2 or Governance (`RoleManagement.Read.Directory`), for the roles that the policies use. When a user is not covered also the emergency accounts in the settings, and `directoryObjects` and `roleDefinitions` for names. Setting `CAInventory.TenantId` (optional).
+
+**Not proven:**
+- The result is a point-in-time view. Dynamic groups update with a delay.
+- Locations are not evaluated, so a trusted-location exemption that is too broad is not found.
+- Disabled accounts, user accounts of agents and workload identities are not counted.
+- Combined registration must be enabled for the user action to apply.
+- Users who register before any policy applies, and the legacy registration paths, are not covered.

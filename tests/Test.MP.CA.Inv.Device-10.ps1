@@ -3,9 +3,10 @@ function Test-MpCAInvDevice10 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'Organization.Read.All', 'DeviceManagementServiceConfig.Read.All', 'DeviceManagementConfiguration.Read.All'
     try {
         $license = Get-CAInvLicense
-        if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' }
+        if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' -Fix (Get-CAInvLicenseFix -License 'Microsoft Intune Plan 1') }
         # Beta: v1.0 has no macEnabled and no partnerDisplayName.
         $connectors = @(Read-CAInvGraph 'deviceManagement/mobileThreatDefenseConnectors' -ApiVersion beta)
         $number = 0
@@ -45,8 +46,9 @@ function Test-MpCAInvDevice10 {
         $requiring = @($policies | Where-Object { Get-CAInvProperty $_ 'deviceThreatProtectionEnabled' $false })
         $usesThreatProtection = @($requiring | Where-Object { @(Get-CAInvProperty $_ 'assignments' @()).Count -gt 0 })
         $unassigned = @($requiring | Where-Object { @(Get-CAInvProperty $_ 'assignments' @()).Count -eq 0 })
-        $unassignedNote = if ($unassigned.Count -gt 0) { " $(Format-CAInvCount $unassigned.Count 'compliance policy' 'compliance policies') $(if ($unassigned.Count -eq 1) { 'requires' } else { 'require' }) a threat level but $(if ($unassigned.Count -eq 1) { 'is' } else { 'are' }) not assigned, so $(if ($unassigned.Count -eq 1) { 'it is' } else { 'they are' }) not counted: $(@($unassigned | ForEach-Object { [string]$_.displayName }) -join ', ')." } else { '' }
-        $connectorText = if ($described.Count -gt 0) { (@($described | ForEach-Object { "$($_.Name): $($_.StateText), last heartbeat $($_.Heartbeat)" }) -join '; ') } else { 'None' }
+        $facts = [ordered]@{}
+        if ($unassigned.Count -gt 0) { $facts['Not counted'] = "$(@($unassigned | ForEach-Object { [string]$_.displayName }) -join ', '): $(if ($unassigned.Count -eq 1) { 'requires' } else { 'require' }) a threat level but $(if ($unassigned.Count -eq 1) { 'is' } else { 'are' }) not assigned." }
+        if ($described.Count -eq 0) { $facts['Connectors'] = 'None.' }
         $evidence = @($connectors | ForEach-Object { [pscustomobject]@{
             id = $_.id; partnerDisplayName = Get-CAInvProperty $_ 'partnerDisplayName'; partnerState = $_.partnerState; lastHeartbeatDateTime = Get-CAInvProperty $_ 'lastHeartbeatDateTime'
             androidEnabled = Get-CAInvProperty $_ 'androidEnabled'; iosEnabled = Get-CAInvProperty $_ 'iosEnabled'; windowsEnabled = Get-CAInvProperty $_ 'windowsEnabled'; macEnabled = Get-CAInvProperty $_ 'macEnabled'
@@ -54,7 +56,9 @@ function Test-MpCAInvDevice10 {
         } })
         $connectorRows = @($described | ForEach-Object { [pscustomobject]@{ Connector = $_.Name; State = $_.StateText; 'Last heartbeat' = $_.Heartbeat } })
 
-        if ($usesThreatProtection.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a threat level' -Summary "No assigned compliance policy requires a device threat level, so no mobile threat defense connector is tested here. A connector can also feed app protection policies, which this check does not read. Connectors: $connectorText.$unassignedNote" -Table $connectorRows -Evidence $evidence }
+        $raw = @([pscustomobject]@{ connectors = @($evidence); compliancePolicies = @($requiring) })
+
+        if ($usesThreatProtection.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a threat level' -Summary 'No assigned compliance policy requires a device threat level, so no mobile threat defense connector is tested here.' -Table $connectorRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no assigned compliance policy requires a device threat level.' }
 
         $rows = @(foreach ($policy in $usesThreatProtection) {
             $platform = Get-Device10Platform $policy
@@ -67,14 +71,26 @@ function Test-MpCAInvDevice10 {
             }
         })
         $gaps = @($rows | Where-Object { -not $_.Covered })
-        $table = @($rows | ForEach-Object { [pscustomobject]@{ 'Compliance policy' = $_.'Compliance policy'; Platform = $_.Platform; 'Threat data from' = $_.'Threat data from' } }) +
-            @([pscustomobject]@{ 'Compliance policy' = 'Connectors in this tenant'; Platform = ''; 'Threat data from' = $connectorText })
+        $table = @($rows | ForEach-Object { [pscustomobject]@{ 'Compliance policy' = $_.'Compliance policy'; Platform = $_.Platform; 'Threat data from' = $_.'Threat data from' } })
         if ($gaps.Count -gt 0) {
             $list = @($gaps.Platform | Select-Object -Unique)
             $platforms = if ($list.Count -gt 1) { ($list[0..($list.Count - 2)] -join ', ') + ' and ' + $list[-1] } else { $list[0] }
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'compliance policy' 'compliance policies') $(if ($gaps.Count -eq 1) { 'requires' } else { 'require' }) a device threat level on $platforms, but no enabled mobile threat defense connector sends threat data for that platform. The threat level is then not enforced, or devices cannot become compliant when the connector requires partner data.$unassignedNote" -Table $table -Expected 'For every platform whose assigned compliance policy requires a device threat level, a mobile threat defense connector is Enabled with that platform turned on, and it keeps sending heartbeats.' -Evidence $evidence
+            $facts['Effect'] = 'The threat level is not enforced, or devices cannot become compliant when the connector requires partner data.'
+            $names = @($gaps | ForEach-Object 'Compliance policy')
+            $known = @($list | Where-Object { $_ -ne 'Other' })
+            $steps = @(
+                if ($known.Count -gt 0) {
+                    'In the Microsoft Intune admin center, go to **Tenant administration** > **Connectors and tokens** > **Mobile Threat Defense**.'
+                    'Add the connector, or open it. For Microsoft Defender for Endpoint, also turn on the connection with Intune in the Defender portal.'
+                    "Turn on the connection for $($known -join ', ')."
+                    'Check that the status is **Enabled** and has a recent synchronization.'
+                }
+                "Do you not use threat levels$(if ($known.Count -lt $list.Count) { ', or is the platform not supported' })? Remove the threat level from $(Format-CAInvFixName $names)."
+            )
+            $fix = Format-CAInvFix -Goal $(if ($known.Count -eq 0) { 'remove the threat level that no connector can supply.' } else { "send threat data to the compliance policies for $platforms." }) -Steps $steps -Link ([ordered]@{ 'Enable the Mobile Threat Defense connector' = 'https://learn.microsoft.com/en-us/intune/device-security/mobile-threat-defense/enable-connector' })
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'compliance policy' 'compliance policies') $(if ($gaps.Count -eq 1) { 'requires' } else { 'require' }) a device threat level on $platforms, but no enabled connector sends threat data for that platform." -Table $table -UserTable $connectorRows -Fact $facts -Expected 'For every platform whose assigned compliance policy requires a device threat level, a mobile threat defense connector is Enabled with that platform turned on, and it keeps sending heartbeats.' -Evidence $raw -Fix $fix
         }
-        Complete-CAInvTest -Passed $true -Summary "Every assigned compliance policy that requires a device threat level gets threat data from an enabled connector for its platform.$unassignedNote" -Table $table -Evidence $evidence
+        Complete-CAInvTest -Passed $true -Summary 'Every assigned compliance policy that requires a device threat level gets threat data from an enabled connector for its platform.' -Table $table -UserTable $connectorRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Mobile threat defense connectors could not be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Mobile threat defense connectors could not be read: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

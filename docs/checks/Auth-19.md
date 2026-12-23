@@ -1,0 +1,20 @@
+# Auth-19: Phishing-resistant MFA enforced for administrators
+
+Judges every enabled user who actively holds one of the 14 directory roles that Microsoft recommends for phishing-resistant MFA (`config/admin-roles.json`). Members of a group that holds a role count too.
+
+**How to read the result**
+- **Passed:** Every administrator is covered by a policy that counts.
+- **Failed:** No policy counts, or at least one administrator is not covered.
+- **Skipped:** The policies, strengths, role list, users, group members or role holders could not be read, and nothing proves a gap. Also when nobody holds one of the roles, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
+
+**What counts**
+- The policy is on, targets all resources without an exclusion, and requires an authentication strength with only phishing-resistant methods: FIDO2, Windows Hello for Business or certificate-based multifactor. The built-in strength and a custom one both count. A policy that accepts another control instead does not count.
+- A policy with a platform, location, client app, risk, device filter or authentication flow condition applies to only part of the sign-ins and does not count.
+- It does not matter which users a policy targets, as long as every administrator ends up covered. An exclusion wins from an inclusion within one policy.
+- Only configured emergency accounts and holders of Directory Synchronization Accounts may be left out; the table lists them as Allowed.
+- A policy that includes or excludes external users only for specific tenants never proves that a user is covered, because Graph does not give the home tenant of a user.
+- Conditional Access does not support custom roles or roles on an administrative unit (Microsoft Learn), so such a role in a policy includes and excludes nobody. A deleted group includes and excludes nobody either.
+
+**Needs:** Graph `identity/conditionalAccess/policies` and `identity/conditionalAccess/authenticationStrength/policies` (`Policy.Read.All`), `roleManagement/directory/roleAssignmentScheduleInstances`, or `roleAssignments` without Entra ID P2, and `roleDefinitions` (`RoleManagement.Read.Directory`), `users` (`User.Read.All`) and `groups/{id}/transitiveMembers` (`Group.Read.All`). Optional settings: `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn` and `CAInventory.TenantId`.
+
+**Not proven:** The result is a view at the moment of the run. Eligible assignments count only once activated. Administrators with only a role outside the 14, workload identities and user accounts of agents are not judged. `MP.CA.Inv.Auth-12` checks whether the administrators have registered a phishing-resistant method.

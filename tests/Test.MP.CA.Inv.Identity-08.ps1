@@ -3,6 +3,8 @@ function Test-MpCAInvIdentity08 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'Policy.Read.All', 'Group.Read.All'
+    $link = [ordered]@{ 'Restricted management administrative units' = 'https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/admin-units-restricted-management'; 'Role-assignable groups' = 'https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/groups-concept' }
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $ids = @(@(foreach ($policy in $policies) {
@@ -10,11 +12,12 @@ function Test-MpCAInvIdentity08 {
             Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @()
             Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @()
         }) | Where-Object { $_ } | Select-Object -Unique)
-        if ($ids.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled CA policies reference user-scope groups.' }
+        $enabledPolicies = @($policies | Where-Object { $_.state -eq 'enabled' })
+        if ($ids.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on includes or excludes a group.' -Evidence @(Get-CAInvPolicyEvidence $enabledPolicies) -Fix 'Nothing to fix: no policy that is on uses a group.' }
         $missing = [System.Collections.Generic.List[string]]::new()
         # A group that could not be read never hides one that is proven to be open.
         $unread = [System.Collections.Generic.List[string]]::new()
-        $evidence = @(foreach ($id in $ids) {
+        $groups = @(foreach ($id in $ids) {
             try {
                 $group = @(Read-CAInvGraph -Uri "groups/$id`?`$select=id,displayName,isAssignableToRole,isManagementRestricted,visibility,membershipRule,onPremisesSyncEnabled" -ApiVersion v1.0)
             }
@@ -34,28 +37,65 @@ function Test-MpCAInvIdentity08 {
             $names = Resolve-CAInvName -Id @($missing) -Max 50
             $deletedRows = @($missing | ForEach-Object { [pscustomobject]@{ Group = ([string]$names[[string]$_]) -replace ' \(deleted\)$', ''; Protection = 'Group no longer exists'; 'Dynamic rule' = ''; 'Synced from on-premises' = '' } })
         }
-        $deletedNote = if ($missing.Count -gt 0) { " $(Format-CAInvCount $missing.Count 'other referenced group') no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }) (see MP.CA.Inv.Foundation-05)." } else { '' }
-        if ($evidence.Count -eq 0 -and $unread.Count -gt 0) { throw $unread[0] }
-        if ($evidence.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') used by enabled policies no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }), so their protection cannot be checked. MP.CA.Inv.Foundation-05 reports them." -Table $deletedRows
+        $facts = [ordered]@{}
+        if ($missing.Count -gt 0) { $facts['Deleted groups'] = "$(Format-CAInvCount $missing.Count 'referenced group') no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }) (see MP.CA.Inv.Foundation-05)." }
+        if ($unread.Count -gt 0) { $facts['Not read'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'group').Trim() }
+        $evidence = @([pscustomobject]@{ groups = $groups; policies = @(Get-CAInvPolicyEvidence $enabledPolicies) })
+        if ($groups.Count -eq 0 -and $unread.Count -gt 0) {
+            return Complete-CAInvTest -Skipped -Summary "CA group protection data unavailable: $($unread[0])" -Evidence $evidence -Fix (Get-CAInvReadFix -Permission $permission)
+        }
+        if ($groups.Count -eq 0) {
+            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') in policies that are on no longer exist, so there is no group to judge." -Table $deletedRows -Evidence $evidence -Fix 'Nothing to fix here: there is no group to judge. `MP.CA.Inv.Foundation-05` reports the deleted groups.'
         }
         # In a restricted management administrative unit an owner cannot manage the group, but users can still join a public one.
-        $open = @($evidence | Where-Object { $_.isAssignableToRole -ne $true -and -not ((Get-CAInvProperty $_ 'isManagementRestricted') -eq $true -and (Get-CAInvProperty $_ 'visibility' '') -ne 'Public') })
+        $open = @($groups | Where-Object { $_.isAssignableToRole -ne $true -and -not ((Get-CAInvProperty $_ 'isManagementRestricted') -eq $true -and (Get-CAInvProperty $_ 'visibility' '') -ne 'Public') })
         if ($open.Count -gt 0) {
             $public = @($open | Where-Object { (Get-CAInvProperty $_ 'isManagementRestricted') -eq $true })
             $bare = @($open | Where-Object { $_ -notin $public })
             $rows = @(@($open | Sort-Object displayName | ForEach-Object {
                 [pscustomobject]@{ Group = $_.displayName; Protection = $(if ($_ -in $public) { 'Restricted unit, but public' } else { 'None' }); 'Dynamic rule' = [bool]$_.membershipRule; 'Synced from on-premises' = ($_.onPremisesSyncEnabled -eq $true) }
             }) + $deletedRows)
-            $reasons = @(
-                if ($bare.Count -gt 0) { "$($bare.Count) of $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($bare.Count -eq 1) { 'is' } else { 'are' }) not role-assignable and not in a restricted management administrative unit, so people without a privileged role can change who the policy applies to or excludes." }
-                if ($public.Count -gt 0) { "$($public.Count) of $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($public.Count -eq 1) { 'is' } else { 'are' }) in a restricted management administrative unit but public, so users can still join $(if ($public.Count -eq 1) { 'it' } else { 'them' }) themselves." }
+            $openIds = @($open | ForEach-Object { [string]$_.id })
+            $nameOf = @{}
+            foreach ($group in $open) { $nameOf[[string]$group.id] = [string]$group.displayName }
+            $using = [System.Collections.Generic.List[object]]::new()
+            $policyRows = @(foreach ($policy in $enabledPolicies) {
+                $uses = @(foreach ($side in @{ Path = 'includeGroups'; Text = 'Included' }, @{ Path = 'excludeGroups'; Text = 'Excluded' }) {
+                    $hit = @(Get-CAInvProperty -InputObject $policy -Path "conditions.users.$($side.Path)" -Default @() | Where-Object { [string]$_ -in $openIds } | ForEach-Object { $nameOf[[string]$_] })
+                    if ($hit.Count -gt 0) { [pscustomobject]@{ Side = $side.Text; Names = $hit -join ', ' } }
+                })
+                if ($uses.Count -eq 0) { continue }
+                $using.Add($policy)
+                $row = Get-CAInvPolicyRow -Policy $policy
+                [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Includes open group' = [string](($uses | Where-Object Side -eq 'Included').Names); 'Excludes open group' = [string](($uses | Where-Object Side -eq 'Excluded').Names) }
+            })
+            $count = "of $(Format-CAInvCount $groups.Count 'group') in policies that are on"
+            $summary = if ($bare.Count -eq 0) { "$($public.Count) $count $(if ($public.Count -eq 1) { 'is' } else { 'are' }) in a restricted management administrative unit but public, so users can still join $(if ($public.Count -eq 1) { 'it' } else { 'them' }) themselves." }
+                else { "$($open.Count) $count $(if ($open.Count -eq 1) { 'is' } else { 'are' }) not protected, so people without a privileged role can change who the policy applies to or excludes." }
+            if ($bare.Count -gt 0 -and $public.Count -gt 0) { $facts['Public groups'] = "$($public.Count) of them $(if ($public.Count -eq 1) { 'is' } else { 'are' }) in a restricted management administrative unit but public, so users can still join $(if ($public.Count -eq 1) { 'it' } else { 'them' }) themselves." }
+            $steps = [System.Collections.Generic.List[string]]::new()
+            if ($bare.Count -gt 0) {
+                $steps.Add('Go to **Entra ID** > **Roles & admins** > **Admin units** and create a unit with **Restricted management administrative unit** set to **Yes**. You can set this only while creating the unit.')
+                $steps.Add("Give a few administrators a role on the unit, then add $(Format-CAInvFixName @($bare | ForEach-Object displayName)) to it.")
+                $steps.Add('Is a group a Microsoft 365, mail-enabled security or distribution group? A unit cannot hold it: make a new security group with the members and replace the old one in the policies.')
+                $steps.Add('Is a group role-based or in PIM for Groups? Then make a new role-assignable security group instead, add the members, and replace the old group in the policies in the table.')
+            }
+            if ($public.Count -gt 0) { $steps.Add("Set the privacy of $(Format-CAInvFixName @($public | ForEach-Object displayName)) to **Private**, so users cannot join by themselves.") }
+            $steps.Add('Run the test again.')
+            $watch = @(
+                if ($bare.Count -gt 0) { 'After the move only the administrators of the unit can change the members. Give that role first. Groups in such a unit cannot be used in PIM for Groups or access reviews.' }
+                if (@($bare | Where-Object { $_.membershipRule -or $_.onPremisesSyncEnabled -eq $true }).Count -gt 0) { 'A role-assignable group cannot be dynamic, synced from on-premises or nested. Use an administrative unit for such a group.' }
             )
-            $summary = "$($reasons -join ' ')$deletedNote$(Format-CAInvUnreadNote -Reasons $unread -Singular 'group')"
-            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'Every group that decides who a policy applies to is role-assignable, or in a restricted management administrative unit and not public.' -AffectedObjects $open -AffectedObjectType Groups -Evidence $evidence
+            $fix = Format-CAInvFix -Goal 'protect every group that decides who a policy applies to.' -Steps $steps -WatchOut $watch -Link $link
+            return Complete-CAInvTest -Passed $false -Summary $summary -PolicyTable $policyRows -Table $rows -Fact $facts -MaxRows 40 -Expected 'Every group that decides who a policy applies to is role-assignable, or in a restricted management administrative unit and not public.' -AffectedObjects $open -AffectedObjectType Groups -Evidence $evidence -Fix $fix
         }
-        if ($unread.Count -gt 0) { throw $unread[0] }
-        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'group') used by enabled policies $(if ($evidence.Count -eq 1) { 'is' } else { 'are' }) role-assignable or in a restricted management administrative unit.$deletedNote" -Table $deletedRows -Evidence $evidence
+        $rows = @(@($groups | Sort-Object displayName | ForEach-Object {
+            [pscustomobject]@{ Group = $_.displayName; Protection = $(if ($_.isAssignableToRole -eq $true) { 'Role-assignable' } else { 'Restricted management unit' }); 'Dynamic rule' = [bool](Get-CAInvProperty $_ 'membershipRule' ''); 'Synced from on-premises' = ((Get-CAInvProperty $_ 'onPremisesSyncEnabled') -eq $true) }
+        }) + $deletedRows)
+        if ($unread.Count -gt 0) {
+            return Complete-CAInvTest -Skipped -Summary "CA group protection data unavailable: $($unread[0])" -Table $rows -Fact $facts -Evidence $evidence -Fix (Get-CAInvReadFix -Permission $permission)
+        }
+        Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $groups.Count 'group') in policies that are on $(if ($groups.Count -eq 1) { 'is' } else { 'are' }) role-assignable or in a restricted management administrative unit." -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "CA group protection data unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "CA group protection data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

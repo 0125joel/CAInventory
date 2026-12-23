@@ -95,7 +95,9 @@ function Test-MpCAInvFoundation12 {
                 [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; State=$policy.state; Promoted=[bool](Get-CAInvProperty $policy 'caiInvPromoted' $false); AppId=$appKey; Application=$name; Gap=$gap; Unread=$unread; Judgement=$judgement }
             }
         })
-        if ($exclusions.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary "No policy excludes an application.$($accepted.Note)" }
+        $facts = [ordered]@{}
+        if ($accepted.Note) { $facts['Accepted findings'] = $accepted.Note.Trim() }
+        if ($exclusions.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No policy excludes an application.' -Fact $facts -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix.' }
         $rows = @($exclusions | Sort-Object @{ Expression = { -not $_.Gap } }, Application, Policy | ForEach-Object {
             [pscustomobject]@{
                 Application = if ($_.Application) { $_.Application } else { "Name not found ($($_.AppId))" }
@@ -108,10 +110,31 @@ function Test-MpCAInvFoundation12 {
         if ($gaps.Count -gt 0) {
             $affected = @($policies | Where-Object { $_.id -in @($gaps.PolicyId) })
             $appCount = @($gaps.AppId | Select-Object -Unique).Count
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $affected.Count 'policy' 'policies') that $(if ($affected.Count -eq 1) { 'is' } else { 'are' }) on $(if ($affected.Count -eq 1) { 'excludes' } else { 'exclude' }) $(Format-CAInvCount $appCount 'application') without another policy that asks the same, so sign-ins to $(if ($appCount -eq 1) { 'it' } else { 'them' }) skip that requirement.$($accepted.Note)" -Table $rows -Expected "No MFA baseline for all users excludes an app unless another policy is itself a complete baseline (Microsoft Learn: a baseline MFA policy targeting all users and all resources without any app exclusions; CIS Microsoft 365 Foundations Benchmark v7.0.0, 5.2.2.2), and every other excluded app is covered by another policy. To accept an exclusion outside the MFA baseline that you made on purpose, add 'MP.CA.Inv.Foundation-12|<app id or name>=yyyy-MM-dd' to CAInventory.AcceptedFindings." -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $exclusions
+            function Get-GapName($Gap) { if ($Gap.Application) { $Gap.Application } else { $Gap.AppId } }
+            $baselineGaps = @($gaps | Where-Object { $_.Judgement -like 'Gap: the MFA baseline*' })
+            $otherGaps = @($gaps | Where-Object { $_.Judgement -notlike 'Gap: the MFA baseline*' })
+            $steps = @(
+                'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
+                if ($baselineGaps.Count -gt 0) {
+                    "In the MFA baseline $(Format-CAInvFixName @($baselineGaps.Policy)), remove $(Format-CAInvFixName @($baselineGaps | ForEach-Object { Get-GapName $_ })) under **Target resources** > **Exclude**."
+                }
+                if ($otherGaps.Count -gt 0) {
+                    "In $(Format-CAInvFixName @($otherGaps.Policy)), remove $(Format-CAInvFixName @($otherGaps | ForEach-Object { Get-GapName $_ })) under **Target resources** > **Exclude** if the exclusion is not needed."
+                    'If the app cannot meet the requirement, create a second policy for that app and the same users that asks at least as much.'
+                    # A name with '=' or a backtick would break the entry, so the id stands in for it.
+                    $entries = @($otherGaps | ForEach-Object { if ($_.Application -and $_.Application -notmatch '[=`]') { $_.Application } else { $_.AppId } } | Select-Object -Unique)
+                    "Kept on purpose? Add $(@($entries | Select-Object -First 3 | ForEach-Object { '`MP.CA.Inv.Foundation-12|{0}=yyyy-MM-dd`' -f $_ }) -join ', ')$(if ($entries.Count -gt 3) { ', and one such entry for each other app,' }) to ``CAInventory.AcceptedFindings``. An entry is valid for 365 days."
+                }
+            )
+            $watch = @(
+                'An app is often excluded because sign-ins failed. Before you remove the exclusion, test a copy of the policy without it in **Report-only** and check **Policy impact**.'
+                if ($baselineGaps.Count -gt 0) { 'An exclusion in the MFA baseline cannot be accepted. The only other way is another policy that is a complete baseline: all users, all resources, no app exclusion, no condition.' }
+            )
+            $fix = Format-CAInvFix -Goal 'no application skips a requirement.' -Steps $steps -WatchOut $watch -Link ([ordered]@{ 'Conditional Access service dependencies' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/service-dependencies' })
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $affected.Count 'policy' 'policies') that $(if ($affected.Count -eq 1) { 'is' } else { 'are' }) on $(if ($affected.Count -eq 1) { 'excludes' } else { 'exclude' }) $(Format-CAInvCount $appCount 'application') that no other policy covers." -Table $rows -Fact $facts -Expected 'No MFA baseline for all users excludes an app (Microsoft Learn; CIS 5.2.2.2). Every other excluded app is covered by another policy that asks at least as much.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence ([pscustomobject]@{ exclusions = $exclusions; policies = @(Get-CAInvPolicyEvidence $affected) }) -Fix $fix
         }
         if (@($exclusions | Where-Object Unread).Count -gt 0) { throw 'Whom a policy applies to could not be read (its user conditions, a role definition or the accounts of agents), so it is not known whether each excluded app is covered.' }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $exclusions.Count 'app exclusion') $(if ($exclusions.Count -eq 1) { 'exists' } else { 'exist' }), and none of them is a gap; the table says why.$($accepted.Note)" -Table $rows -Evidence $exclusions
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $exclusions.Count 'app exclusion') $(if ($exclusions.Count -eq 1) { 'exists' } else { 'exist' }), and none of them is a gap." -Table $rows -Fact $facts -Evidence ([pscustomobject]@{ exclusions = $exclusions; policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Application exclusion data unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Application exclusion data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'Application.Read.All', 'RoleManagement.Read.Directory') }
 }

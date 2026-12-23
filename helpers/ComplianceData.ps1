@@ -1,8 +1,10 @@
 function Read-CAInvComplianceByPlatform {
     [CmdletBinding()]
-    param()
+    # Receives the compliance policies as Graph returned them, for the raw data of a check.
+    param([ref] $Policy)
     Write-CAInvTrace 'helper Read-CAInvComplianceByPlatform'
     $policies = @(Read-CAInvGraph 'deviceManagement/deviceCompliancePolicies?$expand=assignments')
+    if ($Policy) { $Policy.Value = $policies }
     $coverage = @{ Windows=$false; iOS=$false; Android=$false; macOS=$false }
     foreach ($policy in $policies) {
         $type = [string](Get-CAInvProperty $policy '@odata.type' '')

@@ -7,15 +7,42 @@ function Test-MpCAInvEvidence05 {
         $window = Read-CAInvLogWindow
         $retentionText = if ($window.Source -eq 'Graph') { "Without a diagnostic workspace, Entra keeps sign-in logs for $($window.Retention) days" } else { "The Log Analytics workspace keeps sign-in logs for $($window.Retention) days" }
         $goneNote = Format-CAInvGoneWorkspaceNote -Window $window
-        if ($goneNote) { $goneNote = " $goneNote" }
+        $facts = [ordered]@{}
+        if ($goneNote) { $facts['Workspace'] = $goneNote }
         $rows = @(
             [pscustomobject]@{ Setting = 'Log source'; Value = if ($window.Source -eq 'Graph') { 'Entra (no diagnostic workspace)' } else { 'Log Analytics workspace' }; Wanted = '' }
             [pscustomobject]@{ Setting = 'Retention'; Value = "$($window.Retention) days"; Wanted = "At least $($window.Desired) days (your lookback)" }
         )
         if ($window.Effective -lt $window.Desired) {
-            return Complete-CAInvTest -Passed $false -Summary "$retentionText, shorter than the $($window.Desired) days you asked for, so older sign-ins cannot be analyzed.$goneNote" -Table $rows -Expected "Sign-in logs are kept for at least $($window.Desired) days. Raise the retention or lower CAInventory.LookbackDays." -Evidence $window
+            $lower = "Do you need less? Set ``CAInventory.LookbackDays`` to $($window.Retention) instead."
+            $settingsTable = $null
+            if ($window.Source -eq 'Graph') {
+                $steps = @(
+                    'Go to **Entra ID** > **Monitoring & health** > **Diagnostic settings** and send the sign-in and audit logs to a Log Analytics workspace (`MP.CA.Inv.Evidence-04`).'
+                    "Set the retention of its sign-in and audit tables to at least $($window.Desired) days."
+                    $lower
+                )
+            }
+            else {
+                $workspace = ([string]$window.Workspace -split '/')[-1]
+                $steps = @(
+                    "In the Azure portal, go to **Log Analytics workspaces** > $(Format-CAInvFixName $workspace) > **Tables**."
+                    'For `SigninLogs`, `AADNonInteractiveUserSignInLogs` and `AuditLogs`: select **Manage table** and set the retention below.'
+                    $lower
+                )
+                $settingsTable = [ordered]@{ 'Analytics retention' = "At least $($window.Desired) days" }
+            }
+            $fix = Format-CAInvFix -Goal "keep sign-in logs for at least $($window.Desired) days." -Steps $steps -Settings $settingsTable -WatchOut 'Older logs do not come back: the window grows from now on. Longer retention costs money.' -Link ([ordered]@{ 'Manage data retention' = 'https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure' })
+            return Complete-CAInvTest -Passed $false -Summary "$retentionText, shorter than the $($window.Desired) days you asked for." -Table $rows -Fact $facts -Expected "Sign-in logs are kept for at least $($window.Desired) days, your lookback." -Evidence $window -Fix $fix
         }
-        Complete-CAInvTest -Passed $true -Summary "$retentionText, which covers the $($window.Desired) days you asked for.$goneNote" -Table $rows -Evidence $window
+        Complete-CAInvTest -Passed $true -Summary "$retentionText, which covers the $($window.Desired) days you asked for." -Table $rows -Fact $facts -Evidence $window -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The log window could not be determined: $($_.Exception.Message)" }
+    catch {
+        $fix = Get-CAInvLogWindowFix -Message $_.Exception.Message -Fallback (Format-CAInvFix -Goal 'let the check read the log window.' -Steps @(
+                'Connect to Azure with `Connect-AzAccount` in the tenant of this run.'
+                'Give the account **Reader** on the subscription or resource group of the workspace, and access to the Entra diagnostic settings.'
+                'Run the test again.'
+            ))
+        Complete-CAInvTest -Investigate -Summary "The log window could not be determined: $($_.Exception.Message)" -Fix $fix
+    }
 }

@@ -3,9 +3,11 @@ function Test-MpCAInvIdentity12 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'AccessReview.Read.All', 'Organization.Read.All'
+    $link = [ordered]@{ 'Create an access review of Microsoft Entra roles in PIM' = 'https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-create-roles-and-resource-roles-review' }
     try {
         $license = Get-CAInvLicense
-        if (-not $license.EntraIdP2 -and -not $license.EntraIdGovernance) { return Complete-CAInvTest -Skipped -Summary 'Access reviews need Entra ID P2 or Entra ID Governance, and your tenant has neither.' }
+        if (-not $license.EntraIdP2 -and -not $license.EntraIdGovernance) { return Complete-CAInvTest -Skipped -Summary 'Access reviews need Entra ID P2 or Entra ID Governance, and your tenant has neither.' -Fix (Get-CAInvLicenseFix -License 'Microsoft Entra ID P2 or Entra ID Governance') }
         $definitions = @(Read-CAInvGraph -Uri 'identityGovernance/accessReviews/definitions' -ApiVersion v1.0)
         # CIS 5.3.3 (Maester Test-MtCisPrivilegedRoleAccessReviews): these six roles.
         $roleList = [ordered]@{
@@ -37,10 +39,24 @@ function Test-MpCAInvIdentity12 {
         })
         $missing = @($rows | Where-Object { -not $_.Covered })
         $table = @($rows | Select-Object Role, 'Access review', Result)
+        $evidence = [pscustomobject]@{ definitions = $definitions; roles = $rows }
         if ($missing.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "Each of the $($roleList.Count) privileged roles has an access review that repeats at least monthly and has no end date." -Table $table -Evidence $definitions
+            return Complete-CAInvTest -Passed $true -Summary "Each of the $($roleList.Count) privileged roles has an access review that repeats at least monthly and has no end date." -Table $table -Evidence $evidence -Fix 'Nothing to fix.'
         }
-        return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $missing.Count 'privileged role') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no access review that repeats at least monthly without an end date: $(@($missing | ForEach-Object { $_.Role }) -join ', '). Nobody regularly confirms who still needs these roles." -Table $table -Expected 'Global, Exchange, SharePoint, Teams, Security and Privileged Role Administrator each have an access review that repeats weekly (every 1 to 4 weeks) or monthly, with no end date (CIS 5.3.3).' -Evidence $definitions
+        $none = @($missing | Where-Object { $_.'Access review' -eq 'None' })
+        $weak = @($missing | Where-Object { $_.'Access review' -ne 'None' })
+        $steps = @(
+            if ($weak.Count -gt 0) { "Replace the review of $(Format-CAInvFixName @($weak.Role)): the current one, $(Format-CAInvFixName @($weak.'Access review')), ends or repeats less than monthly." }
+            'Go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Access reviews** and select **New**.'
+            "Choose the role and set the values in the table. Do this for $(Format-CAInvFixName @($missing.Role) -Max 6)."
+            'Choose reviewers who know who needs the role, and decide what happens when a reviewer does not answer.'
+            'Run the test again.'
+        )
+        $fix = Format-CAInvFix -Goal "give $(Format-CAInvCount $missing.Count 'role') a review that keeps coming back." -Steps $steps -Settings ([ordered]@{ 'Frequency' = 'Weekly or Monthly'; 'End' = 'Never' }) -WatchOut @(
+            'Do not let a review remove your emergency accounts.'
+            'Do not let administrators approve only themselves.'
+        ) -Link $link
+        return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $missing.Count 'privileged role') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no access review that repeats at least monthly without an end date." -Table $table -Expected 'Global, Exchange, SharePoint, Teams, Security and Privileged Role Administrator each have an access review that repeats weekly or monthly, with no end date (CIS 5.3.3).' -Evidence $evidence -Fix $fix
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Privileged access-review data unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Privileged access-review data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

@@ -32,6 +32,19 @@ Thanks for looking at CAInventory. Bug reports, questions and pull requests are 
 Match the code around your change: comment density, naming and structure. Comments explain the why,
 not the what.
 
+## What a result shows
+
+The report must tell a reader what is wrong and what to do, at a glance.
+
+- **Summary:** the conclusion in one or two short sentences. No lists of names, no setting names and no rules.
+- **Tables:** which policies count and why not, then who or what the result is about. Short cells, each fact once.
+- **Raw data:** `-Evidence` on every verdict that read something, as the API returned it.
+- **How to fix:** `-Fix` on every result, only for the cause that was found, with names from the tenant and at most six steps. Settings go in a table. A `Skipped` result says what is missing and how to arrange it.
+- **`tests/Test.MP.CA.Inv.<ID>.md`:** the risk, "Not proven" in one sentence, a link to the page of the check, and a short general fix.
+- **`docs/checks/<ID>.md`:** the rules: how to read the result, what counts, "Needs" and "Not proven" in full.
+
+`helpers/Fix.ps1` has the building blocks.
+
 ## Layout
 
 ```text
@@ -39,6 +52,7 @@ maester-pack.json         manifest: tests, scopes, settings, connector
 maester-pack.guide.json   install, connect, run and settings card on the pack page
 README.md                 shown on the pack page under the guide
 docs/                     configuration, report pages, tests, troubleshooting
+docs/checks/              one page per test with its rules
 config/                   method, strength, KQL and lifecycle maps, rollout waves
 connector/                optional CA.Inv.LogAnalytics connector
 helpers/                  Graph, ARM and KQL reads, evaluation, report pages

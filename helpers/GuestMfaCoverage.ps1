@@ -157,7 +157,7 @@ function Get-CAInvGuestTypeRow {
             $row['User'] = if ($ids.Count -eq 0) { 'No users of this type' } else { "$coveredCount of $(Format-CAInvCount $ids.Count 'user') covered$(if ($allowed -gt 0) { ", $allowed allowed" })" }
             $row['Result'] = if (@($UserCoverage.Uncovered | Where-Object GuestType -eq $type).Count -gt 0) { 'Not covered' }
                 elseif (@($UserCoverage.Unknown | Where-Object GuestType -eq $type).Count -gt 0) { 'Unknown' } else { 'Covered' }
-            $row['Why'] = if ($by.Count -gt 0) { 'Covered by ' + ($by -join ', ') } elseif ($ids.Count -eq 0) { 'Nothing to cover' } else { 'No policy covers these users' }
+            $row['Why'] = if ($by.Count -gt 0) { 'Covered by ' + ($by -join ', ') } elseif ($ids.Count -eq 0) { 'Nothing to cover' } elseif ($row['Result'] -eq 'Unknown') { 'See the users below' } else { 'No policy covers these users' }
         }
         if ($Notes.Count -gt 0) { $row['Note'] = [string]$Notes[$type] }
         [pscustomobject]$row

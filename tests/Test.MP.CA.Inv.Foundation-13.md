@@ -1,20 +1,14 @@
-Counts the service principals and app registrations. Baseline context for the size of the app landscape that falls under, or is excluded from, Conditional Access.
+The number of service principals and app registrations shows how large the app landscape is that your policies cover or exclude.
 
-**How to read the result**
-- **Skipped (Inventory, not a control):** Both the service principals and the app registrations could be read; the test only counts them.
-- **Skipped:** Either list cannot be read.
+**Not proven:** that any of these applications is covered by Conditional Access.
 
-**Needs:** Graph `servicePrincipals` and `applications` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
-
-**Not proven:** The counts do not establish CA coverage.
+[What is counted, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Foundation-13.md).
 
 ## How to fix
 
-Nothing to fix: this check only counts or lists, it does not judge.
+Nothing to fix: this check only lists.
 
-To see which apps are left out of a policy, look at `MP.CA.Inv.Foundation-12`. To see which service principals Conditional Access can reach, look at `MP.CA.Inv.Identity-17`.
-
-**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+See [Conditional Access target resources](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-cloud-apps).
 
 <!--- Results --->
 %TestResult%

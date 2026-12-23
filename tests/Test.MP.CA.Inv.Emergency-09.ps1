@@ -5,16 +5,22 @@ function Test-MpCAInvEmergency09 {
     param()
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.' }
+        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured.' -Fix (Get-CAInvEmergencyNoneFix) }
         $gaps = @($accounts | Where-Object { [string]$_.userPrincipalName -notmatch '(?i)@[^@]+\.onmicrosoft\.com$' })
         $rows = @($accounts | ForEach-Object {
             [pscustomobject]@{ User = $_.userPrincipalName; 'UPN domain' = ([string]$_.userPrincipalName -replace '^.*@', ''); 'Uses onmicrosoft.com' = ([string]$_.userPrincipalName -match '(?i)@[^@]+\.onmicrosoft\.com$') }
         })
         if ($gaps.Count -gt 0) {
             $affected = @($gaps | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
-            return Complete-CAInvTest -Passed $false -Summary "$($gaps.Count) of $(Format-CAInvCount $accounts.Count 'emergency account') $(if ($gaps.Count -eq 1) { 'does' } else { 'do' }) not use an onmicrosoft.com address, so $(if ($gaps.Count -eq 1) { 'its' } else { 'their' }) sign-in depends on your custom domain, its federation and DNS." -Table $rows -Expected 'Every emergency account has a user principal name that ends in .onmicrosoft.com.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $accounts
+            $names = @($gaps | ForEach-Object userPrincipalName)
+            $fix = Format-CAInvFix -Goal "move $(Format-CAInvFixName $names) to your .onmicrosoft.com domain." -Steps @(
+                "Go to **Entra ID** > **Users**, open $(Format-CAInvFixName $names) and change the user principal name to your .onmicrosoft.com domain."
+                'Update `CAInventory.EmergencyAccountUpn` if you use it. With `CAInventory.EmergencyAccountId` nothing changes.'
+                'Update the written procedure, and sign in once to test the account and its key.'
+            ) -WatchOut 'A passkey can still show the old name. If signing in fails, register the key again.' -Link ([ordered]@{ 'Manage emergency access accounts' = 'https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access' })
+            return Complete-CAInvTest -Passed $false -Summary "$($gaps.Count) of $(Format-CAInvCount $accounts.Count 'emergency account') $(if ($gaps.Count -eq 1) { 'does' } else { 'do' }) not use an onmicrosoft.com address." -Table $rows -Fact ([ordered]@{ Risk = 'Their sign-in depends on your custom domain, its federation and DNS.' }) -Expected 'Every emergency account has a user principal name that ends in .onmicrosoft.com.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $accounts -Fix $fix
         }
-        Complete-CAInvTest -Passed $true -Summary "Every emergency account uses an onmicrosoft.com address, which does not depend on custom-domain federation or DNS." -Table $rows -Evidence $accounts
+        Complete-CAInvTest -Passed $true -Summary 'Every emergency account uses an onmicrosoft.com address.' -Table $rows -Evidence $accounts -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Emergency-account UPN data unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Emergency-account UPN data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvEmergencyCatchFix -Message $_.Exception.Message -Permission 'User.Read.All') }
 }

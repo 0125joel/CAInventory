@@ -3,12 +3,13 @@ function Test-MpCAInvAuth14 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'User.Read.All', 'UserAuthenticationMethod.Read.All'
     try {
         $optIn = Get-MtSetting -Name 'CAInventory.IncludeSensitiveMethodDetails' -Default $false
         if ($optIn -isnot [bool]) { throw 'CAInventory.IncludeSensitiveMethodDetails must be a boolean.' }
-        if (-not $optIn) { return Complete-CAInvTest -Skipped -Summary 'Reading each user''s methods is off. Set CAInventory.IncludeSensitiveMethodDetails to true to list the method types per user.' }
+        if (-not $optIn) { return Complete-CAInvTest -Skipped -Summary 'Reading each user''s methods is off, so no method types were listed.' -Fix (Get-CAInvSettingFix -Name 'CAInventory.IncludeSensitiveMethodDetails' -Example 'true' -Goal 'turn the list on only if you want method types per user, and treat the report as confidential.') }
         $users = @(Read-CAInvIdentityUser | Where-Object { $_.userType -eq 'Member' })
-        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No member users were returned.' }
+        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No member users were returned.' -Fix 'Nothing to fix: there is no user to list.' }
         $inventory = @(foreach ($user in $users) {
             $id = [string](Get-CAInvProperty $user 'id' '')
             if (-not $id) { throw 'A member user has no object ID.' }
@@ -29,7 +30,7 @@ function Test-MpCAInvAuth14 {
             [pscustomobject]@{ User = [string]$_.UserPrincipalName; Methods = $(if ($readable.Count -gt 0) { $readable } else { 'none' }) }
         })
         $affected = @($inventory | ForEach-Object { [pscustomobject]@{ id = $_.UserId; displayName = $_.UserPrincipalName } })
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Listed the method types of $(Format-CAInvCount $inventory.Count 'member user'). Phone numbers and other method details are not collected." -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $inventory
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Listed the method types of $(Format-CAInvCount $inventory.Count 'member user'). Phone numbers and other method details are not collected." -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $inventory -Fix 'Nothing to fix: this check only lists. `MP.CA.Inv.Auth-12` and `MP.CA.Inv.Auth-13` judge the methods.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The methods of individual users could not be listed: $($_.Exception.Message)" -Expected 'The setting is true or false, and each member user''s authentication methods can be read.' }
+    catch { Complete-CAInvTest -Investigate -Summary "The methods of individual users could not be listed: $($_.Exception.Message)" -Expected 'The setting is true or false, and each member user''s authentication methods can be read.' -Fix $(if ($_.Exception.Message -like 'CAInventory.IncludeSensitiveMethodDetails*') { Get-CAInvSettingFix -Name 'CAInventory.IncludeSensitiveMethodDetails' -Example 'true' -Goal 'set the value to true or false, without quotes.' } else { Get-CAInvReadFix -Permission $permission }) }
 }

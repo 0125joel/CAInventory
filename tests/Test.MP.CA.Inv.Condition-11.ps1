@@ -6,7 +6,7 @@ function Test-MpCAInvCondition11 {
     try {
         # Read from Graph like Condition-09, not from Log Analytics: the same rows, the same settings and the same reads.
         $signins = @(Read-CAInvSignIn)
-        if ($signins.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No sign-ins were returned, so there is no legacy use to break down.' }
+        if ($signins.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No sign-ins were returned, so there is no legacy use to break down.' -Fix 'Nothing to fix: there is nothing to list. If you expect sign-ins, give the account that runs Maester `AuditLog.Read.All`; the sign-in logs need Microsoft Entra ID P1.' }
         $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
         if ($days -lt 1 -or $days -gt 90) { throw 'CAInventory.LookbackDays must be between 1 and 90.' }
         $impactDays = [int](Get-MtSetting -Name 'CAInventory.ImpactLookbackDays' -Default 14)
@@ -27,13 +27,14 @@ function Test-MpCAInvCondition11 {
         }
         $legacyNon = @(Get-CAInvSuccessfulLegacySignIn -SignIn $nonInteractive)
         if ($legacy.Count -eq 0 -and $legacyNon.Count -eq 0) {
+            $counts = @([pscustomobject]@{ interactiveDays = $days; interactiveRowsRead = $signins.Count; nonInteractiveDays = $impactDays; nonInteractiveLegacyRowsRead = $nonInteractive.Count; successfulLegacySignIns = 0 })
             if ($nonInteractiveError) {
-                return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "No successful legacy sign-in was found in the interactive log of the last $days days, and the non-interactive sign-ins could not be read ($nonInteractiveError), so there is nothing to break down from the interactive log."
+                return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "The interactive log of the last $days days holds no successful legacy sign-in. The non-interactive sign-ins could not be read." -Fact ([ordered]@{ 'Read error' = $nonInteractiveError }) -Evidence $counts -Fix (Get-CAInvLegacyFix -Permission 'AuditLog.Read.All')
             }
             if ($nonInteractiveEmpty) {
-                return Complete-CAInvTest -Skipped -SkipReason 'No non-interactive sign-ins returned' -Summary "No successful legacy sign-in was found in the interactive log of the last $days days, and the non-interactive log returned no sign-ins for the last $impactDays days, so there is nothing to break down from the interactive log."
+                return Complete-CAInvTest -Skipped -SkipReason 'No non-interactive sign-ins returned' -Summary "The interactive log of the last $days days holds no successful legacy sign-in. The non-interactive log returned no sign-ins for $impactDays days." -Evidence $counts -Fix "Nothing to fix: there is nothing to list. Check that the non-interactive sign-in log in Entra ID holds sign-ins of the last $impactDays days."
             }
-            return Complete-CAInvTest -Skipped -Summary 'No successful legacy sign-ins were found, so there is nothing to break down.'
+            return Complete-CAInvTest -Skipped -Summary 'No successful legacy sign-ins were found, so there is nothing to break down.' -Evidence $counts -Fix 'Nothing to fix: there is no legacy use to list.'
         }
 
         # One group per user, app, client app, operating system and log, with the sign-ins of the group counted.
@@ -69,13 +70,12 @@ function Test-MpCAInvCondition11 {
                 'Last seen' = $(if ($null -ne $_.Last) { $_.Last.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) } else { '' })
             }
         })
-        $windows = "(interactive log: last $days days; non-interactive log: last $impactDays days)"
-        $notes = ''
-        if ($nonInteractiveError) { $notes += " The non-interactive sign-ins could not be read ($nonInteractiveError), so they are not in this breakdown." }
-        elseif ($nonInteractiveEmpty) { $notes += " The non-interactive log returned no sign-ins for the last $impactDays days." }
-        if ($sorted.Count -gt 200) { $notes += " The table shows the first 200 of $(Format-CAInvCount $sorted.Count 'group' 'groups')." }
-        $summary = "$(Format-CAInvCount $userCount 'user') signed in with legacy authentication through $(Format-CAInvCount $appCount 'app') $windows. These are the ones to migrate before you block it.$notes"
-        Complete-CAInvTest -Skipped -SkipReason 'Breakdown only, verdict in Condition-09.' -Summary $summary -Table $table -Evidence $sorted
+        $facts = [ordered]@{}
+        if ($nonInteractiveError) { $facts['Not included'] = "The non-interactive sign-ins, which could not be read: $nonInteractiveError" }
+        elseif ($nonInteractiveEmpty) { $facts['Not included'] = "The non-interactive log returned no sign-ins for the last $impactDays days." }
+        if ($sorted.Count -gt 200) { $facts['Shown'] = "The first 200 of $(Format-CAInvCount $sorted.Count 'group' 'groups')." }
+        $summary = "$(Format-CAInvCount $userCount 'user') signed in with legacy authentication through $(Format-CAInvCount $appCount 'app') (interactive log: last $days days; non-interactive log: last $impactDays days)."
+        Complete-CAInvTest -Skipped -SkipReason 'Breakdown only, verdict in Condition-09.' -Summary $summary -Table $table -Fact $facts -Evidence $sorted -Fix 'Migrate these users first, starting with the most sign-ins (`MP.CA.Inv.Condition-09`). Then block legacy authentication (`MP.CA.Inv.Condition-10`).'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Legacy authentication drilldown could not be collected: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Legacy authentication drilldown could not be collected: $($_.Exception.Message)" -Fix (Get-CAInvLegacyFix -Message $_.Exception.Message -Permission 'AuditLog.Read.All') }
 }

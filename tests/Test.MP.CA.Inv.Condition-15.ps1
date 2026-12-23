@@ -31,10 +31,10 @@ function Test-MpCAInvCondition15 {
                 $reach = (Get-CAInvUnmanagedDeviceReach -Policy $policy).Reach
                 $reason = if (Test-CAInvPolicyBlocks $policy) { 'No, the policy blocks' }
                 elseif (-not (Test-CAInvPolicyIncludesApplication -Policy $policy -Application 'All')) { 'No, not all resources' }
+                elseif ($reach -eq 'None') { 'No, the device filter does not apply to unregistered devices' }
                 elseif ($definition.Path -eq 'signInFrequency' -and ($null -eq (Get-CAInvSignInFrequencyHour -Policy $policy) -or (Get-CAInvSignInFrequencyHour -Policy $policy) -gt 168)) { 'No, not 7 days or less' }
                 elseif ($definition.Path -eq 'persistentBrowser' -and [string](Get-CAInvProperty $policy 'sessionControls.persistentBrowser.mode' '') -ne 'never') { 'No, not never persistent' }
                 elseif ($definition.Path -eq 'persistentBrowser' -and -not (Test-BrowserClient $policy)) { 'No, not for the browser' }
-                elseif ($reach -eq 'None') { 'No, the device filter does not apply to unregistered devices' }
                 elseif (-not (Test-CAInvPolicyEnabled $policy)) { 'No, report-only or off' }
                 elseif (@(Get-CAInvPolicyNarrowing -Policy $policy -Allow $definition.Allow).Count -gt 0) { "No, narrowed by $(@(Get-CAInvPolicyNarrowing -Policy $policy -Allow $definition.Allow | ForEach-Object Label) -join ', ')" }
                 elseif ($reach -ne 'All') { 'To judge, the device filter' }
@@ -83,6 +83,7 @@ function Test-MpCAInvCondition15 {
                 $control.Verdict = 'Failed'
                 $narrowedText = if ($control.Narrowed.Count -gt 0) { " $((Get-CAInvNarrowedFinding -Policies $control.Narrowed -Allow $control.Allow -Singular 'would count' -Plural 'would count').Summary)" } else { '' }
                 $control.Text = "$($control.Name): no policy that is on gives $($control.Need) for all resources on unmanaged devices.$narrowedText$(Get-NotCountedText $notCounted)"
+                # No policy counts, so there is no user coverage.
                 continue
             }
             try {
@@ -110,12 +111,12 @@ function Test-MpCAInvCondition15 {
                 $judgeText = if ($control.Verdict -eq 'Failed' -and $control.Coverage -ne $first -and $first.Covered -lt $control.Coverage.Covered) {
                     $reached = @($users | Where-Object { $control.Coverage.FirstCover.ContainsKey([string]$_.id) -and -not $first.FirstCover.ContainsKey([string]$_.id) })
                     $deciding = (Get-CAInvUserOverlap -First $control.Judge -Second $control.Judge -Users $reached).FirstPolicies
-                    " The coverage depends on the device filter of $(Get-Names @($control.Judge | Where-Object { $_ -in $deciding })), which a person must judge; without it $($control.ProvenCovered) users are proven covered."
+                    " The coverage depends on the device filter of $(Get-Names @($control.Judge | Where-Object { $_ -in $deciding })), which a person must judge; without it $($control.ProvenCovered) are proven covered."
                 } else { '' }
                 $control.Text = switch ($control.Verdict) {
-                    'Failed' { "$($control.Name): not every user has $($control.Need) on unmanaged devices. $($control.Coverage.Summary)$judgeText$(Get-NotCountedText @($notCounted | Where-Object Reason -NotLike 'No, narrowed by *'))" }
-                    'Skipped' { "$($control.Name): coverage could not be fully measured. $($control.Coverage.Summary)" }
-                    'Investigate' { "$($control.Name): $($control.ProvenCovered) users are proven covered. The others depend on the device filter of $(Get-Names $control.Judge), which a person must judge." }
+                    'Failed' { "$($control.Name): $($control.Coverage.Count)$judgeText$(Get-NotCountedText @($notCounted | Where-Object Reason -NotLike 'No, narrowed by *'))" }
+                    'Skipped' { "$($control.Name): coverage could not be fully measured. $($control.Coverage.Count)" }
+                    'Investigate' { "$($control.Name): $($control.ProvenCovered) are proven covered. The others depend on the device filter of $(Get-Names $control.Judge), which a person must judge." }
                     default { '' }
                 }
             }
@@ -144,14 +145,19 @@ function Test-MpCAInvCondition15 {
         $verdict = @('Failed', 'Skipped', 'Investigate', 'Passed' | Where-Object { $_ -in $controls.Verdict })[0]
         $counted = [System.Collections.Generic.List[object]]::new()
         foreach ($control in $controls) { Add-Missing $counted (@($control.Proven) + $control.Together + @($(if ($control.Verdict -eq 'Investigate') { $control.Judge }))) }
-        $text = @($controls | Where-Object Verdict -ne 'Passed' | ForEach-Object Text) -join ' '
+        # One fact per control that does not pass; the label is the control, so its name is cut from the text.
+        $facts = [ordered]@{}
+        foreach ($control in @($controls | Where-Object Verdict -ne 'Passed')) {
+            if ($control.Verdict -eq 'Skipped') { $facts['Not measured'] = @(@($facts['Not measured']) + $control.Text | Where-Object { $_ }) -join ' ' }
+            else { $facts[$control.Name] = $control.Text.Substring($control.Name.Length + 2) }
+        }
 
         $longText = ''
         if ($verdict -in 'Passed', 'Failed') {
             $long = @(@($controls[0].Own.Proven) + @($controls[0].Own.Unclear) + @($controls[0].Together) | Where-Object { (Get-CAInvSignInFrequencyHour -Policy $_) -gt 1 })
-            if ($long.Count -gt 0) { $longText = " The Microsoft template uses a sign-in frequency of 1 hour; $(Format-CAInvCount $long.Count 'counted policy' 'counted policies') $(if ($long.Count -eq 1) { 'allows' } else { 'allow' }) longer." }
+            if ($long.Count -gt 0) { $longText = "The Microsoft template uses a sign-in frequency of 1 hour; $(Format-CAInvCount $long.Count 'counted policy' 'counted policies') $(if ($long.Count -eq 1) { 'allows' } else { 'allow' }) longer." }
         }
-        $offText = if ($keptOutOff.Count -gt 0 -and $verdict -ne 'Passed') { " $(Format-CAInvCount $keptOutOff.Count 'policy' 'policies') would keep unmanaged devices out but $(if ($keptOutOff.Count -eq 1) { 'is' } else { 'are' }) report-only or off, so not counted." } else { '' }
+        $offText = if ($keptOutOff.Count -gt 0 -and $verdict -ne 'Passed') { "$(Format-CAInvCount $keptOutOff.Count 'policy' 'policies') would keep unmanaged devices out but $(if ($keptOutOff.Count -eq 1) { 'is' } else { 'are' }) report-only or off, so not counted." } else { '' }
 
         # Extra fact, after the verdict is known; it never changes it.
         $factText = ''
@@ -159,21 +165,26 @@ function Test-MpCAInvCondition15 {
         # Without any successful sign-in in scope the log says nothing.
         if ($fact.Read -and $fact.Rows.Count -gt 0 -and [long](Get-CAInvProperty $fact.Rows[0] 'Total' 0) -gt 0) {
             $signIns = [long]$fact.Rows[0].SignIns
-            $factText = if ($signIns -gt 0) { " In the last $($fact.Days) days there were $signIns successful interactive sign-ins by $([long]$fact.Rows[0].Users) users from a device that is not managed." }
-            else { " The logs of the last $($fact.Days) days show no successful interactive sign-in from a device that is not managed." }
+            $factText = if ($signIns -gt 0) { "In the last $($fact.Days) days there were $signIns successful interactive sign-ins by $([long]$fact.Rows[0].Users) users from a device that is not managed." }
+            else { "The logs of the last $($fact.Days) days show no successful interactive sign-in from a device that is not managed." }
         }
 
-        $expected = 'Every enabled user gets a sign-in frequency of 7 days or less and a browser session that is never persistent on unmanaged devices, from policies that are on for all resources, or can only get in from a compliant or hybrid joined device. Only configured emergency accounts and Directory Synchronization Accounts may be left out.'
+        $expected = 'Every enabled user has a sign-in frequency of 7 days or less and a never persistent browser session on unmanaged devices, or can only get in from a managed device.'
+        if ($longText) { $facts['Longer than the template'] = $longText }
+        if ($offText) { $facts['Not switched on'] = $offText }
+        if ($factText) { $facts['Unmanaged sign-ins'] = $factText }
         $slim = @($policies | Where-Object { $_ -in $counted -or (Get-CAInvProperty $_ 'sessionControls.signInFrequency.isEnabled' $false) -or (Get-CAInvProperty $_ 'sessionControls.persistentBrowser.isEnabled' $false) } |
             ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName; state = $_.state; deviceFilter = Get-CAInvProperty $_ 'conditions.devices.deviceFilter' $null; sessionControls = Get-CAInvProperty $_ 'sessionControls' $null; grantControls = Get-CAInvProperty $_ 'grantControls' $null } })
         $affected = @(if ($counted.Count -gt 0) { $counted } else { $controls | ForEach-Object { $_.Listed } | ForEach-Object { $_.Policy } | Sort-Object id -Unique })
 
         function Get-CoverageRow($Items) {
+            # The table takes its columns from the first row, so every row gets every column.
+            $columns = @($Items | ForEach-Object { $_.Coverage.ShortRows } | Where-Object { $_ } | ForEach-Object { $_.PSObject.Properties.Name } | Select-Object -Unique)
             foreach ($control in $Items) {
-                foreach ($row in @($control.Coverage.Rows)) {
+                foreach ($row in @($control.Coverage.ShortRows)) {
                     if (-not $row) { continue }
                     $out = [ordered]@{ Control = $control.Name }
-                    foreach ($property in $row.PSObject.Properties) { $out[$property.Name] = $property.Value }
+                    foreach ($column in $columns) { $out[$column] = Get-CAInvProperty $row $column '' }
                     [pscustomobject]$out
                 }
             }
@@ -195,18 +206,26 @@ function Test-MpCAInvCondition15 {
             }
         }
 
+        $policyRows = @(Get-PolicyRow $controls)
+        if ($policyRows.Count -eq 0) { $facts['Policies'] = 'None sets a sign-in frequency or persistent browser session, or keeps unmanaged devices out.' }
+        $covered = @($controls | ForEach-Object { if ($_.Coverage) { $_.Coverage.Evidence } })
+        $raw = @([pscustomobject]@{ policiesRead = $policies.Count; policies = $slim; users = @($covered | Group-Object Id | ForEach-Object { $_.Group[0] }) })
         if ($verdict -eq 'Passed') {
-            $notes = @($controls | ForEach-Object { $_.Coverage.Note } | Select-Object -Unique) -join ''
-            return Complete-CAInvTest -Passed $true -Summary "Every enabled user has a sign-in frequency of 7 days or less and a browser session that is never persistent on unmanaged devices, or can only get in from a managed device.$notes$(Get-CAInvExcludedApplicationNote -Policies @($counted))$longText$factText" -Table @(Get-PolicyRow $controls) -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $slim
+            $facts['Coverage'] = @($controls | ForEach-Object { "$($_.Name): $($_.Coverage.Count)" }) -join ' '
+            $excluded = Get-CAInvExcludedApplicationNote -Policies @($counted)
+            if ($excluded) { $facts['Excluded applications'] = $excluded.Trim() }
+            return Complete-CAInvTest -Passed $true -Summary 'Every enabled user has both session limits on unmanaged devices, or can only get in from a managed device.' -PolicyTable $policyRows -Table @(Get-CoverageRow $controls) -MaxRows 100 -Fact $facts -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix 'Nothing to fix.'
         }
         if ($verdict -eq 'Failed') {
             $failed = @($controls | Where-Object Verdict -eq 'Failed')
-            $table = @(Get-CoverageRow $failed)
-            if ($table.Count -eq 0) { $table = @(Get-PolicyRow $failed) }
-            return Complete-CAInvTest -Passed $false -Summary "Sessions on unmanaged devices are not limited for every user: missing is $(@($failed | ForEach-Object Need) -join ' and '). $text$offText$longText$factText" -Table $table -MaxRows 100 -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $(if ($failed[0].Coverage) { $failed[0].Coverage.Evidence } else { $slim })
+            return Complete-CAInvTest -Passed $false -Summary "Sessions on unmanaged devices are not limited for every user: missing is $(@($failed | ForEach-Object Need) -join ' and ')." -PolicyTable $policyRows -Table @(Get-CoverageRow $failed) -MaxRows 100 -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix (Get-CAInvSessionLimitFix -Control $failed -KeptOutOff $keptOutOff)
         }
         if ($verdict -eq 'Skipped') {
-            return Complete-CAInvTest -Skipped -Summary "$text$offText$factText" -Table @(Get-CoverageRow @($controls | Where-Object Verdict -eq 'Skipped')) -MaxRows 100 -Evidence $slim
+            $unread = @($controls | Where-Object Verdict -eq 'Skipped')
+            $measured = @($unread | ForEach-Object { $_.Coverage } | Where-Object { $_ })
+            $skipFix = if ($measured.Count -gt 0) { Get-CAInvCoverageSkipFix -Coverage $measured[0] -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory' }
+                else { Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory' }
+            return Complete-CAInvTest -Skipped -Summary 'The session limits on unmanaged devices could not be fully measured.' -PolicyTable $policyRows -Table @(Get-CoverageRow $unread) -MaxRows 100 -Fact $facts -Evidence $raw -Fix $skipFix
         }
         $rows = @(foreach ($control in @($controls | Where-Object Verdict -eq 'Investigate')) {
             foreach ($policy in @($control.Judge) + @($always | Where-Object { $control.Name -eq $browser.Name -and $_ -notin $control.Judge })) {
@@ -216,11 +235,22 @@ function Test-MpCAInvCondition15 {
                     Control = $control.Name; Policy = $row.Policy; State = $row.State
                     'Device filter' = "$($reach.Mode): $($reach.Rule)"
                     'To judge' = if ($policy -in $always) { 'Always persistent: does it apply to users on unmanaged devices?' } elseif ($reach.Reach -eq 'Part') { 'Unregistered ones, not every registered one' } else { 'Cannot be told from the rule' }
-                    'Proven covered' = "$($control.ProvenCovered) users"
+                    'Proven covered' = $control.ProvenCovered
                 }
             }
         })
-        Complete-CAInvTest -Investigate -Summary "Sessions on unmanaged devices need a judgement. $text$offText$factText" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $slim
+        $filtered = @($controls | Where-Object Verdict -eq 'Investigate' | ForEach-Object { $_.Judge } | Where-Object { $_ -notin $always -and (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -ne 'All' })
+        $fix = Format-CAInvFix -Goal 'make sure no session limit depends on a judgement.' -Steps @(
+            if ($filtered.Count -gt 0) {
+                "Open $(Format-CAInvFixName @($filtered | ForEach-Object displayName | Select-Object -Unique)) and check under **Conditions** > **Filter for devices** that every unmanaged device stays in scope."
+                'It is fine when it does. The check cannot record that judgement, so to pass, set **Include filtered devices** with the rule `device.trustType -ne "ServerAD" -or device.isCompliant -ne True`.'
+            }
+            if ($always.Count -gt 0) {
+                "Open $(Format-CAInvFixName @($always | ForEach-Object displayName)) and remove **Persistent browser session: Always persistent**, or make sure it cannot apply on an unmanaged device."
+            }
+            'Run the test again.'
+        ) -Link ([ordered]@{ 'Require reauthentication and disable browser persistence' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-persistent-browser' })
+        Complete-CAInvTest -Investigate -Summary 'Sessions on unmanaged devices need a judgement about the policies in the table.' -PolicyTable $policyRows -Table $rows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix $fix
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Whether sessions on unmanaged devices are limited could not be checked: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Whether sessions on unmanaged devices are limited could not be checked: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') }
 }

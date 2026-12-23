@@ -5,12 +5,12 @@ function Test-MpCAInvEmergency07 {
     param()
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.' }
+        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured.' -Fix (Get-CAInvEmergencyNoneFix) }
         # Microsoft's built-in Phishing-resistant MFA strength, the method map and the methods policy decide what counts.
         try { $rule = Read-CAInvPhishingResistantRule }
         catch {
             if (-not (Test-CAInvReadError $_)) { throw }
-            return Complete-CAInvTest -Skipped -SkipReason 'Phishing-resistant strength not read' -Summary "The built-in Phishing-resistant MFA strength could not be read, so no method is established: $($_.Exception.Message)"
+            return Complete-CAInvTest -Skipped -SkipReason 'Phishing-resistant strength not read' -Summary "The built-in Phishing-resistant MFA strength could not be read, so no method is established: $($_.Exception.Message)" -Evidence $accounts -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All')
         }
         function Format-Emergency07Method($list) {
             if (@($list).Count -eq 0) { return 'none' }
@@ -43,7 +43,7 @@ function Test-MpCAInvEmergency07 {
         $rows = @($evidence | ForEach-Object {
             $r = $_.Result
             $set = @($r.Strong) -join '|'
-            $issue = if ($r.State -eq 'Yes') { if ($set -in $sharedSets) { 'Same phishing-resistant methods as another emergency account' } else { 'No issue' } }
+            $issue = if ($r.State -eq 'Yes') { if ($set -in $sharedSets) { 'Same methods as another account' } else { 'No issue' } }
                 elseif ($r.State -eq 'NotRead') { "Not read: $($r.Reason)" }
                 elseif (@($r.UnknownValues).Count -gt 0) { "Unknown registration value: $(@($r.UnknownValues | Sort-Object -Unique) -join ', ')" }
                 elseif (@($r.Rules).Count -gt 0) { 'Only a certificate method; confirm it is multifactor' }
@@ -52,31 +52,58 @@ function Test-MpCAInvEmergency07 {
                 else { 'No phishing-resistant method' }
             [pscustomobject]@{ User = $_.User; 'Registered methods' = (Format-Emergency07Method $_.Methods); 'Phishing-resistant' = (Format-Emergency07Method $r.Strong); Issue = $issue }
         })
-        $affected = @($accounts | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
-        $expected = 'Every emergency account has a phishing-resistant method that is turned on for it. Its own FIDO2 security key or a multifactor certificate is the safest choice.'
+        $expected = 'Every emergency account has a phishing-resistant method that is turned on for it.'
+        $raw = [pscustomobject]@{ Accounts = $accounts; Assessment = $evidence }
+        $link = [ordered]@{ 'Manage emergency access accounts' = 'https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access' }
+        function Get-Emergency07Affected($items) {
+            $names = @($items.User)
+            @($accounts | Where-Object { $_.userPrincipalName -in $names } | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
+        }
+        $advice = 'The safest choice for an emergency account is its own FIDO2 security key or a certificate.'
         $missing = @($evidence | Where-Object { $_.Result.State -eq 'No' })
         if ($missing.Count -gt 0) {
             $one = $missing.Count -eq 1
-            $summary = "$($missing.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($one) { 'has' } else { 'have' }) no phishing-resistant method that $(if ($one) { 'it' } else { 'they' }) can use, so a policy that requires one blocks $(if ($one) { 'it' } else { 'them' })."
-            return Complete-CAInvTest -Passed $false -Summary "$summary$(Format-CAInvUnreadNote -Reasons $unread -Singular 'emergency account' -Plural 'emergency accounts')" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            $facts = [ordered]@{ Risk = 'A policy that requires a phishing-resistant method blocks such an account.'; Advice = $advice }
+            if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'emergency account' -Plural 'emergency accounts').Trim() }
+            $steps = @(
+                Get-CAInvEmergencyMethodStep -Assessment $missing
+            )
+            $steps = @($steps | Select-Object -First 5) + 'Sign in once with the new method to test it.'
+            $fix = Format-CAInvFix -Goal "give $(Format-CAInvFixName @($missing.User)) a phishing-resistant method it can use." -Steps $steps -WatchOut 'Give each account its own key. Do not use the phone or laptop of an employee.' -Link $link
+            return Complete-CAInvTest -Passed $false -Summary "$($missing.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($one) { 'has' } else { 'have' }) no phishing-resistant method that $(if ($one) { 'it' } else { 'they' }) can use." -Table $rows -Fact $facts -Expected $expected -AffectedObjects (Get-Emergency07Affected $missing) -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
         $notRead = @($evidence | Where-Object { $_.Result.State -eq 'NotRead' })
         if ($notRead.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Phishing-resistant methods not read' -Summary "For $(Format-CAInvCount $notRead.Count 'emergency account') the phishing-resistant methods could not be read, so one is not established: $($notRead[0].Result.Reason)" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            $fix = Format-CAInvFix -Goal 'let the check read what the table names under Issue.' -Steps @(
+                'Is it a refused read? Give the account or app that runs Maester `AuditLog.Read.All`, `Policy.Read.All`, `Group.Read.All` and `UserAuthMethod-Passkey.Read.All`.'
+                'Run the test again. If the permissions were already there, try again later.'
+            )
+            return Complete-CAInvTest -Skipped -SkipReason 'Phishing-resistant methods not read' -Summary "For $(Format-CAInvCount $notRead.Count 'emergency account') the phishing-resistant methods could not be read." -Table $rows -Expected $expected -AffectedObjects (Get-Emergency07Affected $notRead) -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
         $unknownValueAccounts = @($evidence | Where-Object { @($_.Result.UnknownValues).Count -gt 0 })
         if ($unknownValueAccounts.Count -gt 0) {
             # Decision 2026-12-19: a person judges a value Microsoft added after this pack; the detected values are named.
-            $detected = @($unknownValueAccounts | ForEach-Object { "$($_.User): $(@($_.Result.UnknownValues | Sort-Object -Unique) -join ', ')" }) -join '; '
-            return Complete-CAInvTest -Investigate -Summary "Unknown registration values. The registration report has authentication method values this pack does not know, so it is not known whether they are a phishing-resistant method. Detected: $detected. Check in the Entra admin center which method each value is." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            $names = @($unknownValueAccounts.User)
+            $fix = Format-CAInvFix -Goal "find out which method each unknown value is for $(Format-CAInvFixName $names)." -Steps @(
+                'Go to **Entra ID** > **Users**, open each account in the table and select **Authentication methods**.'
+                'Is one of them phishing-resistant, such as a passkey or a certificate that counts as multifactor? Then this account is fine.'
+                'If not, sign in as the account and register a FIDO2 security key.'
+            ) -Link $link
+            return Complete-CAInvTest -Investigate -Summary "Unknown registration values: $(Format-CAInvCount $unknownValueAccounts.Count 'emergency account') may or may not have a phishing-resistant method." -Table $rows -Expected $expected -AffectedObjects (Get-Emergency07Affected $unknownValueAccounts) -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
         $ruleAccounts = @($evidence | Where-Object { $_.Result.State -eq 'Investigate' })
         if ($ruleAccounts.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $ruleAccounts.Count 'emergency account') only $(if ($ruleAccounts.Count -eq 1) { 'has' } else { 'have' }) a certificate method that may or may not be multifactor." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            $names = @($ruleAccounts.User)
+            $fix = Format-CAInvFix -Goal "confirm that the certificate of $(Format-CAInvFixName $names) is multifactor." -Steps @(
+                'Go to **Entra ID** > **Authentication methods** > **Policies** > **Certificate-based authentication** and read the authentication binding rules.'
+                'Find the rule that applies to the certificate of this account. If it gives multifactor, the account is fine.'
+                'If not, or if you are not sure, register a FIDO2 security key for the account.'
+            ) -Link $link
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $ruleAccounts.Count 'emergency account') only $(if ($ruleAccounts.Count -eq 1) { 'has' } else { 'have' }) a certificate method that may or may not be multifactor." -Table $rows -Expected $expected -AffectedObjects (Get-Emergency07Affected $ruleAccounts) -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
         $sharedText = if ($sameMethods.Count -gt 0) { 'Some accounts rely on the same methods, so one failing method affects them all.' } else { 'No two accounts rely on the same set.' }
-        Complete-CAInvTest -Passed $true -Summary "Every emergency account has a phishing-resistant method. $sharedText The safest choice for an emergency account is its own FIDO2 security key or a certificate." -Table $rows -Evidence $evidence
+        Complete-CAInvTest -Passed $true -Summary 'Every emergency account has a phishing-resistant method.' -Table $rows -Fact ([ordered]@{ Methods = $sharedText; Advice = $advice }) -Evidence $raw -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Emergency method assessment incomplete: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Emergency method assessment incomplete: $($_.Exception.Message)" -Fix (Get-CAInvEmergencyCatchFix -Message $_.Exception.Message -Permission 'AuditLog.Read.All', 'Policy.Read.All', 'User.Read.All', 'Group.Read.All') }
 }

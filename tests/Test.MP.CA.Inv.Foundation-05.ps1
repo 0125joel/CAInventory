@@ -14,12 +14,14 @@ function Test-MpCAInvFoundation05 {
             $ids = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @()) +
                 @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @())
             foreach ($id in @($ids | Where-Object { $_ } | Select-Object -Unique)) {
-                [pscustomobject]@{ Policy=$policy.displayName; GroupId=$id }
+                $as = @(if (@(Get-CAInvProperty $policy 'conditions.users.includeGroups' @()) -contains $id) { 'Include' }; if (@(Get-CAInvProperty $policy 'conditions.users.excludeGroups' @()) -contains $id) { 'Exclude' }) -join ', '
+                [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; GroupId=$id; UsedAs=$as }
             }
         })
+        $used = @($policies | Where-Object { @($references | ForEach-Object PolicyId) -contains $_.id })
         $missing = @($references | Where-Object { -not $activeIds.Contains([string]$_.GroupId) })
         if ($missing.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $references.Count 'group reference') in your Conditional Access policies point to a group that exists." -Evidence $references
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $references.Count 'group reference') in your Conditional Access policies point to a group that exists." -Evidence ([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $used); references = $references }) -Fix 'Nothing to fix.'
         }
         $deletedIds = $null
         $deletedRead = $false
@@ -55,11 +57,11 @@ function Test-MpCAInvFoundation05 {
                     $deletedError = $_.Exception.Message
                 }
             }
-            [pscustomobject]@{ Policy=$reference.Policy; GroupId=$reference.GroupId; SoftDeleted=$(if ($null -ne $deletedIds) { $deletedIds.Contains([string]$reference.GroupId) } else { $null }) }
+            [pscustomobject]@{ Policy=$reference.Policy; PolicyId=$reference.PolicyId; GroupId=$reference.GroupId; UsedAs=$reference.UsedAs; SoftDeleted=$(if ($null -ne $deletedIds) { $deletedIds.Contains([string]$reference.GroupId) } else { $null }) }
         })
         if ($evidence.Count -eq 0 -and $unread.Count -gt 0) { throw $unread[0] }
         if ($evidence.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $references.Count 'group reference') in your Conditional Access policies point to a group that exists." -Evidence $references
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $references.Count 'group reference') in your Conditional Access policies point to a group that exists." -Evidence ([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $used); references = $references }) -Fix 'Nothing to fix.'
         }
         # A deleted group keeps its name in the recycle bin for 30 days; after that only the id is left.
         $names = Resolve-CAInvName -Id @($evidence | ForEach-Object { [string]$_.GroupId }) -Max 50
@@ -67,12 +69,34 @@ function Test-MpCAInvFoundation05 {
             [pscustomobject]@{
                 Policy = $_.Policy
                 Group  = ([string]$names[[string]$_.GroupId]) -replace ' \(deleted\)$', ''
+                'Used as' = $_.UsedAs
                 Status = if ($null -eq $_.SoftDeleted) { 'Deleted; not known whether it can be restored' } elseif ($_.SoftDeleted) { 'Deleted, can still be restored' } else { 'Gone for good' }
             }
         })
-        $policyCount = @($evidence | ForEach-Object { $_.Policy } | Select-Object -Unique).Count
+        $policyCount = @($evidence | ForEach-Object { [string]$_.PolicyId } | Select-Object -Unique).Count
         $groupCount = @($evidence | ForEach-Object { [string]$_.GroupId } | Select-Object -Unique).Count
-        Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $policyCount 'policy' 'policies') still $(if ($policyCount -eq 1) { 'refers' } else { 'refer' }) to $(Format-CAInvCount $groupCount 'group') that no longer $(if ($groupCount -eq 1) { 'exists' } else { 'exist' }). A deleted group includes or excludes nobody, so the policy does not reach the people you intended.$(if ($deletedError) { " The recycle bin could not be read: $deletedError" })$(Format-CAInvUnreadNote -Reasons $unread -Singular 'group reference')" -Table $rows -Expected 'Every group a policy includes or excludes exists. Restore the group or remove the reference.' -Evidence $evidence
+        $affected = @($policies | Where-Object { @($evidence | ForEach-Object PolicyId) -contains $_.id })
+
+        $restorable = @($evidence | Where-Object { $_.SoftDeleted -eq $true })
+        $gone = @($evidence | Where-Object { $null -ne $_.SoftDeleted -and -not $_.SoftDeleted })
+        $unknown = @($evidence | Where-Object { $null -eq $_.SoftDeleted })
+        function Get-GroupName($Items) { Format-CAInvFixName @($Items | ForEach-Object { ([string]$names[[string]$_.GroupId]) -replace ' \(deleted\)$', '' }) }
+        $steps = @(
+            if ($restorable.Count) { "Still needed: go to **Entra ID** > **Groups** > **Deleted groups**, select $(Get-GroupName $restorable) and restore." }
+            if ($gone.Count) { "$(Get-GroupName $gone) cannot be restored: create a new group with the right members and select it instead of the deleted one in $(Format-CAInvFixName @($gone | ForEach-Object Policy))." }
+            if ($unknown.Count) { "Look for $(Get-GroupName $unknown) in **Entra ID** > **Groups** > **Deleted groups**. Restore it if listed, otherwise select a new group." }
+            "Not needed any more: remove the group from $(Format-CAInvFixName @($evidence | ForEach-Object Policy)) in **Entra ID** > **Conditional Access** > **Policies**."
+        )
+        $watch = @(
+            if (@($evidence | Where-Object { $_.UsedAs -match 'Include' }).Count) { 'If the deleted group was the only one a policy includes, that policy protects nobody.' }
+            if (@($evidence | Where-Object { $_.UsedAs -match 'Exclude' }).Count) { 'A deleted exclusion leaves nobody out, which can block emergency or service accounts.' }
+        )
+        $fix = Format-CAInvFix -Goal 'make every group that a policy uses exist, or remove it from the policy.' -Steps $steps -WatchOut $watch -Link ([ordered]@{ 'Restore a deleted group' = 'https://learn.microsoft.com/en-us/entra/identity/users/groups-restore-deleted' })
+        $fact = [ordered]@{
+            'Recycle bin' = if ($deletedError) { "The recycle bin could not be read: $deletedError" }
+            'Not checked' = ([string](Format-CAInvUnreadNote -Reasons $unread -Singular 'group reference')).Trim()
+        }
+        Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $policyCount 'policy' 'policies') still $(if ($policyCount -eq 1) { 'refers' } else { 'refer' }) to $(Format-CAInvCount $groupCount 'group') that no longer $(if ($groupCount -eq 1) { 'exists' } else { 'exist' })." -Table $rows -Fact $fact -Expected 'Every group a policy includes or excludes exists. Restore the group or remove the reference.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence ([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $affected); references = $evidence }) -Fix $fix
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Could not authoritatively resolve CA group references: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Could not authoritatively resolve CA group references: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'Group.Read.All') }
 }

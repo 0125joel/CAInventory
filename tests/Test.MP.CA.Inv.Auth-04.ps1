@@ -6,7 +6,7 @@ function Test-MpCAInvAuth04 {
     try {
         $strengths = @(Read-CAInvGraph 'identity/conditionalAccess/authenticationStrength/policies')
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
-        if ($strengths.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No authentication strengths were returned.' }
+        if ($strengths.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No authentication strengths were returned.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
         $references = @($policies | ForEach-Object { Get-CAInvProperty $_ 'grantControls.authenticationStrength.id' '' })
         $words = @{
             password = 'Password'; fido2 = 'Passkey (FIDO2)'; windowshelloforbusiness = 'Windows Hello for Business'
@@ -16,15 +16,6 @@ function Test-MpCAInvAuth04 {
             x509certificatesinglefactor = 'Certificate (single-factor)'; x509certificatemultifactor = 'Certificate (multifactor)'
             federatedsinglefactor = 'Federated (single-factor)'; federatedmultifactor = 'Federated (multifactor)'
         }
-        $evidence = @(foreach ($strength in $strengths) {
-            [pscustomobject]@{
-                Id = $strength.id
-                Name = $strength.displayName
-                PolicyType = $strength.policyType
-                AllowedCombinations = @(Get-CAInvProperty $strength 'allowedCombinations' @())
-                Referenced = $strength.id -in $references
-            }
-        })
         $rows = @(foreach ($strength in $strengths) {
             $combinations = @(foreach ($combination in @(Get-CAInvProperty $strength 'allowedCombinations' @())) {
                 $parts = @(([string]$combination -split ',') | ForEach-Object {
@@ -43,8 +34,12 @@ function Test-MpCAInvAuth04 {
             }
         })
         $custom = @($strengths | Where-Object { (Get-CAInvProperty $_ 'policyType' '') -ne 'builtIn' }).Count
-        $used = @($evidence | Where-Object { $_.Referenced }).Count
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount $strengths.Count 'authentication strength') ($($strengths.Count - $custom) built-in, $custom custom); $used of them used by a Conditional Access policy." -Table $rows -Evidence $evidence
+        $used = @($strengths | Where-Object { $_.id -in $references }).Count
+        $raw = [pscustomobject]@{
+            authenticationStrengths = $strengths
+            policiesWithAStrength   = @(Get-CAInvPolicyEvidence @($policies | Where-Object { Get-CAInvProperty $_ 'grantControls.authenticationStrength.id' '' }))
+        }
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$used of $(Format-CAInvCount $strengths.Count 'authentication strength') $(if ($used -eq 1) { 'is' } else { 'are' }) used by a Conditional Access policy. $($strengths.Count - $custom) built-in, $custom custom." -Table $rows -Evidence $raw -Fix 'Nothing to fix: this check only lists. `MP.CA.Inv.Auth-07` shows which methods in use fit no strength.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Authentication strengths could not be read: $($_.Exception.Message)" -Expected 'The authentication strengths and Conditional Access policies can be read.' }
+    catch { Complete-CAInvTest -Investigate -Summary "Authentication strengths could not be read: $($_.Exception.Message)" -Expected 'The authentication strengths and Conditional Access policies can be read.' -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
 }

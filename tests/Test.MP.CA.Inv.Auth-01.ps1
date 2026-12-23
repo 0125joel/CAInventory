@@ -8,7 +8,7 @@ function Test-MpCAInvAuth01 {
         if ($policy.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
         $configs = @(Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @())
         if ($configs.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No method settings returned' -Summary 'The authentication methods policy returned no method settings, so the legacy MFA and SSPR policies may still decide.'
+            return Complete-CAInvTest -Skipped -SkipReason 'No method settings returned' -Summary 'The authentication methods policy returned no method settings, so the legacy MFA and SSPR policies may still decide.' -Evidence $policy -Fix 'Nothing to fix: there is no method setting to list. `MP.CA.Inv.Auth-02` shows whether the legacy MFA and SSPR policies still decide.'
         }
         $migration = [string](Get-CAInvProperty $policy[0] 'policyMigrationState' '')
         $migrationText = switch ($migration.ToLowerInvariant()) {
@@ -39,8 +39,8 @@ function Test-MpCAInvAuth01 {
                 if ($names[$targetId] -and $names[$targetId] -ne $targetId) { $names[$targetId] } else { 'a group' }
             })
             $targets = if (-not $on) { '-' } elseif ($include.Count -eq 0) { 'No one' } else { $include -join ', ' }
-            if ($on -and $exclude.Count -gt 0) { $targets += "; excluding $($exclude -join ', ')" }
-            [pscustomobject]@{ Method = $method; Status = $(if ($on) { 'On' } else { 'Off' }); Targets = $targets }
+            $excluded = if ($on -and $exclude.Count -gt 0) { $exclude -join ', ' } else { '-' }
+            [pscustomobject]@{ Method = $method; Status = $(if ($on) { 'On' } else { 'Off' }); Targets = $targets; Excluded = $excluded }
         })
         $evidence = @(foreach ($config in $configs) {
             $copy = [ordered]@{}
@@ -55,9 +55,11 @@ function Test-MpCAInvAuth01 {
         # Password is the first factor, not a method an admin chooses to offer, so it is listed but not counted.
         $countable = @($rows | Where-Object { $_.Method -ne 'Password' })
         $onCount = @($countable | Where-Object { $_.Status -eq 'On' }).Count
-        $passwordNote = if ($countable.Count -lt $rows.Count) { ' Password is listed too, but not counted.' } else { '' }
-        $summary = "$(Format-CAInvCount $countable.Count 'authentication method') in the policy: $onCount on, $($countable.Count - $onCount) off.$passwordNote Migration from the legacy MFA and SSPR policies is $migrationText."
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary $summary -Table $rows -Evidence $evidence
+        $facts = [ordered]@{ 'Legacy policies' = "Migration from the legacy MFA and SSPR policies is $migrationText." }
+        if ($countable.Count -lt $rows.Count) { $facts['Not counted'] = 'Password is listed in the table, but not counted.' }
+        $raw = [pscustomobject]@{ policyMigrationState = $migration; authenticationMethodConfigurations = $evidence }
+        $summary = "$onCount of $(Format-CAInvCount $countable.Count 'authentication method') $(if ($onCount -eq 1) { 'is' } else { 'are' }) on, $($countable.Count - $onCount) off."
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary $summary -Table $rows -MaxRows 30 -Fact $facts -Evidence $raw -Fix 'Nothing to fix: this check only lists. `MP.CA.Inv.Auth-05` shows per method how many people registered and used it.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The authentication methods policy could not be read: $($_.Exception.Message)" -Expected 'The authentication methods policy can be read, so each method and its targeting can be listed.' }
+    catch { Complete-CAInvTest -Investigate -Summary "The authentication methods policy could not be read: $($_.Exception.Message)" -Expected 'The authentication methods policy can be read, so each method and its targeting can be listed.' -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
 }

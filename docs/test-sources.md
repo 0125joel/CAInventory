@@ -52,7 +52,7 @@ This rule holds for the checks that say what a policy as a whole does for users:
 | Judgement | A person decides. The check says so, and the result can be accepted with `CAInventory.AcceptedFindings` where that applies. |
 | Open | Not settled yet. The check is kept as it is until the question is answered. |
 
-Sources were read on 2026-12-17 and again on 2026-12-19 and 2026-12-22 for the checks decided on those days. Decisions after 2026-12-17 are included. The check text in `tests/Test.MP.CA.Inv.<ID>.md` gives the detailed wording and the "Not proven" part of each check. This page is a summary and does not replace that text.
+Sources were read on 2026-12-17 and again on 2026-12-19 and 2026-12-22 for the checks decided on those days. Decisions after 2026-12-17 are included. The page of the check in `docs/checks/<ID>.md` gives the detailed wording and the "Not proven" part of each check. This page is a summary and does not replace that text.
 
 ## Foundation
 

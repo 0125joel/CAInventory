@@ -3,6 +3,7 @@ function Test-MpCAInvIdentity15 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'Policy.Read.All', 'IdentityProvider.Read.All', 'User.Read.All'
     try {
         $default = @(Read-CAInvGraph -Uri 'policies/crossTenantAccessPolicy/default' -ApiVersion v1.0)
         if ($default.Count -ne 1) { throw 'Expected one cross-tenant default policy.' }
@@ -22,11 +23,11 @@ function Test-MpCAInvIdentity15 {
             [pscustomobject]@{ Item = 'Trust compliant devices from other tenants by default'; Value = ((Get-CAInvProperty -InputObject $default[0] -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $false) -eq $true) }
             [pscustomobject]@{ Item = 'Trust hybrid joined devices from other tenants by default'; Value = ((Get-CAInvProperty -InputObject $default[0] -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $false) -eq $true) }
         )
-        $providerText = if ($providerError) { "its external identity providers could not be read ($providerError)" } else { Format-CAInvCount $providers.Count 'external identity provider' }
+        $providerText = if ($providerError) { 'its external identity providers could not be read' } else { Format-CAInvCount $providers.Count 'external identity provider' }
         Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Your tenant has $(Format-CAInvCount $guests.Count 'guest') and $providerText. Other tenants are $(if ($default[0].inboundTrust.isMfaAccepted -eq $true) { 'trusted' } else { 'not trusted' }) for MFA by default." -Table $rows -Evidence ([pscustomobject]@{
             GuestCount=$guests.Count; IdentityProviders=$providers; DefaultInboundTrust=$default[0].inboundTrust
-        })
+        }) -Fix $(if ($providerError) { 'Nothing to fix: this check only lists. To see the identity providers, give the account that runs Maester `IdentityProvider.Read.All`.' } else { 'Nothing to fix: this check only lists. `MP.CA.Inv.Identity-14` judges the trust in partner tenants.' })
     }
     # Investigate lets Complete-CAInvTest pass the inventory skip through and turn a read error into Skipped.
-    catch { Complete-CAInvTest -Investigate -Summary "External identity inventory incomplete: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "External identity inventory incomplete: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

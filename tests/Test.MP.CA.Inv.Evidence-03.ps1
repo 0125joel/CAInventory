@@ -19,8 +19,9 @@ function Test-MpCAInvEvidence03 {
                     (Get-CAInvProperty $_ 'type' '') -match '(?i)conditionalAccess|policy'
                 }).Count -gt 0)
         })
+        $next = 'Nothing to fix: this check only lists. Check that each change went through your change process.'
         if ($changes.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "No Conditional Access changes were made in the last $window days."
+            return Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "No Conditional Access changes were made in the last $window days." -Evidence ([pscustomobject]@{ Since = $since; PolicyCategoryEntries = $audits.Count; ConditionalAccessChanges = @() }) -Fix 'Nothing to fix: this check only lists.'
         }
         $rows = @($changes | Sort-Object { [string](Get-CAInvProperty $_ 'activityDateTime' '') } -Descending | ForEach-Object {
             $by = [string](Get-CAInvProperty $_ 'initiatedBy.user.userPrincipalName' '')
@@ -33,7 +34,7 @@ function Test-MpCAInvEvidence03 {
                 By     = $by
             }
         })
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount $changes.Count 'Conditional Access change') in the last $window days. Check that each one went through your change process." -Table $rows -Evidence $changes
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount $changes.Count 'Conditional Access change') in the last $window days." -Table $rows -Evidence $changes -Fix $next
     }
-    catch { Complete-CAInvTest -Investigate -Summary "CA audit history could not be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "CA audit history could not be read: $($_.Exception.Message)" -Fix (Get-CAInvEmergencyCatchFix -Message $_.Exception.Message -Permission 'AuditLog.Read.All', 'Organization.Read.All') }
 }

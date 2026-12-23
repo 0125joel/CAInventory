@@ -6,11 +6,16 @@ function Test-MpCAInvEvidence01 {
     try {
         $signins = @(Read-CAInvSignIn)
         if ($signins.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No sign-ins returned' -Summary 'No interactive sign-ins were returned, so there is nothing to summarize.'
+            $fix = Format-CAInvFix -Goal 'get interactive sign-ins to summarize.' -Steps @(
+                'Check that the tenant has Entra ID P1 and that `CAInventory.LookbackDays` is right.'
+                'Run the test again.'
+            )
+            return Complete-CAInvTest -Skipped -SkipReason 'No sign-ins returned' -Summary 'No interactive sign-ins were returned, so there is nothing to summarize.' -Fix $fix
         }
         $missing = @($signins | Where-Object { $null -eq (Get-CAInvProperty $_ 'status.errorCode') })
         if ($missing.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Status codes missing' -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $missing) 'sign-in') $(if ((Measure-CAInvSignIn $missing) -eq 1) { 'has' } else { 'have' }) no status code, so failed sign-ins cannot be counted reliably."
+            $sample = @(ConvertTo-CAInvSignInEvidence -Rows @($missing | Select-Object -First 5))
+            return Complete-CAInvTest -Skipped -SkipReason 'Status codes missing' -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $missing) 'sign-in') $(if ((Measure-CAInvSignIn $missing) -eq 1) { 'has' } else { 'have' }) no status code, so failed sign-ins cannot be counted reliably." -Evidence $sample -Fix (Format-CAInvFix -Goal 'get a status code for every sign-in.' -Steps 'Look up such a sign-in under **Entra ID** > **Monitoring & health** > **Sign-in logs** and check whether it shows a status.', 'Run the test again.')
         }
         $failed = @($signins | Where-Object { (Get-CAInvProperty $_ 'status.errorCode') -ne 0 })
         $applied = @($signins | Where-Object {
@@ -21,7 +26,12 @@ function Test-MpCAInvEvidence01 {
             [pscustomobject]@{ Measure = 'Failed'; Count = (Measure-CAInvSignIn $failed) }
             [pscustomobject]@{ Measure = 'With a Conditional Access decision'; Count = (Measure-CAInvSignIn $applied) }
         )
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "The sign-in log holds $(Format-CAInvCount (Measure-CAInvSignIn $signins) 'interactive sign-in'). $(Measure-CAInvSignIn $failed) failed and $(Measure-CAInvSignIn $applied) had a Conditional Access decision." -Table $rows
+        # The log can hold thousands of rows: the raw data keeps the failures per error code and a few of them.
+        $codes = @($failed | Group-Object { [string](Get-CAInvProperty $_ 'status.errorCode') } | ForEach-Object {
+            [pscustomobject]@{ errorCode = $_.Name; signIns = (Measure-CAInvSignIn @($_.Group)) }
+        } | Sort-Object signIns -Descending)
+        $raw = [pscustomobject]@{ FailedByErrorCode = $codes; FailedSample = @(ConvertTo-CAInvSignInEvidence -Rows @($failed | Select-Object -First 10)) }
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $signins) 'interactive sign-in') in the log, $(Measure-CAInvSignIn $failed) failed." -Table $rows -Evidence $raw -Fix 'Nothing to fix: this check only lists. For sign-ins without Conditional Access, see `MP.CA.Inv.Evidence-02`.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Sign-in logs could not be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Sign-in logs could not be read: $($_.Exception.Message)" -Fix (Get-CAInvEmergencyCatchFix -Message $_.Exception.Message -Permission 'AuditLog.Read.All') }
 }

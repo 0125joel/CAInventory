@@ -34,7 +34,18 @@ function Complete-CAInvTest {
         [int] $MaxRows = 20,
         # Raw data, shown below the finding for whoever wants every field.
         [AllowNull()]
-        [object[]] $Evidence
+        [object[]] $Evidence,
+        # Rows about the policies behind the finding, in a table of their own above -Table.
+        [AllowNull()]
+        [object[]] $PolicyTable,
+        # Rows about the users, in a table of their own below -Table, for a check whose -Table is about something else.
+        [AllowNull()]
+        [object[]] $UserTable,
+        # Label -> one short sentence, for a fact that fits no table. Shown below the tables.
+        [AllowNull()]
+        [System.Collections.IDictionary] $Fact,
+        # The How to fix tab for this result (Format-CAInvFix). Without it the tab shows the text of the test's .md.
+        [string] $Fix
     )
 
     # Skipping throws. When a test skips from inside its try block, its catch must not turn that skip into an
@@ -51,20 +62,21 @@ function Complete-CAInvTest {
             }
             # A missing connection or data source means the check did not run: Skipped, not Investigate.
             if ($skipId -like 'CAInvNotConnectedAzure*') {
-                return Complete-CAInvTest -Skipped -SkippedBecause NotConnectedAzure -Summary $Summary
+                return Complete-CAInvTest -Skipped -SkippedBecause NotConnectedAzure -Summary $Summary -Fix $Fix
             }
             if ($skipId -like 'CAInvNotConnectedLogAnalytics*') {
-                return Complete-CAInvTest -Skipped -SkipReason 'Log Analytics not reachable: connect Azure (or CA.Inv.LogAnalytics).' -Summary $Summary
+                return Complete-CAInvTest -Skipped -SkipReason 'Log Analytics not reachable: connect Azure (or CA.Inv.LogAnalytics).' -Summary $Summary -Fix $Fix
             }
             if ($skipId -like 'CAInvNoUsageSource*') {
-                return Complete-CAInvTest -Skipped -SkipReason 'No Log Analytics usage source is available.' -Summary $Summary
+                return Complete-CAInvTest -Skipped -SkipReason 'No Log Analytics usage source is available.' -Summary $Summary -Fix $Fix
             }
             # So does data that could not be read or is incomplete. Any other error is a fault in the check: that
             # must stay visible, so it stays Investigate.
             if (-not $KeepOnError) {
-                if (Test-CAInvReadError -ErrorRecord $caught) { return Complete-CAInvTest -Skipped -Summary $Summary }
+                if (Test-CAInvReadError -ErrorRecord $caught) { return Complete-CAInvTest -Skipped -Summary $Summary -Fix $Fix }
                 Write-CAInvTrace "check error $($caught.Exception.Message) at $([System.IO.Path]::GetFileName([string]$caught.InvocationInfo.ScriptName)):$($caught.InvocationInfo.ScriptLineNumber)"
                 $Summary += ' This is an error in the check itself, not a finding about your tenant.'
+                if ($Fix) { $Fix = 'Nothing to fix in your tenant: the check itself failed. Report the error in the finding at https://github.com/0125joel/CAInventory/issues.' }
             }
         }
     }
@@ -80,6 +92,12 @@ function Complete-CAInvTest {
             -not ($use.CheckId -eq 'Report-01' -and $kind -eq 'Skipped')) {
             $outcome = Resolve-CAInvTargetSetOutcome -Use $use -Kind $kind -Passed $Passed -Summary $Summary -AffectedObjects $AffectedObjects -NoRealState:([bool]$script:CAInvCapture)
             $script:CAInvPolicyUse = $null
+            # The target set can change the outcome; then the fix of the check itself no longer fits.
+            if ($Fix -and ($outcome.Kind -ne $kind -or $outcome.Passed -ne $Passed)) { $Fix = $outcome.Summary }
+            elseif ($Fix -and $outcome.Passed -and $outcome.Summary -cne $Summary) {
+                $Fix = Format-CAInvFix -Goal $(if ($use.CheckId -eq 'Foundation-10') { 'decide for each policy that the finding names: switch it on, leave it in report-only or turn it off. Microsoft can switch it on by itself.' }
+                    else { 'switch on the report-only policies that the finding names, after you checked their impact.' })
+            }
             $kind = $outcome.Kind
             $Passed = $outcome.Passed
             $Summary = $outcome.Summary
@@ -121,10 +139,20 @@ function Complete-CAInvTest {
     $outcome = if ($kind -eq 'Verdict') { if ($Passed) { 'Passed' } else { 'Failed' } } else { $kind }
     Complete-CAInvCheckTrace -Outcome $outcome -Reason $(if ($kind -eq 'Skipped') { if ($SkipReason) { "$SkipReason | $Summary" } else { $Summary } })
 
+    # What a refused read needs is the second half of a long sentence: a line of its own keeps the conclusion short.
+    $needs = ''
+    if ($Summary -match "^(?s)(.*refused to return '[^']+' \(Forbidden\)\.) It needs (.+? with the license for it)\.(.*)$") {
+        $Summary = "$($Matches[1])$($Matches[3])"
+        $needs = $Matches[2]
+    }
     $detail = $Summary
     if ($note) { $detail += "`n`n$note" }
-    $table = ConvertTo-CAInvMarkdownTable -Rows $Table -MaxRows $MaxRows
-    if ($table) { $detail += "`n`n$table" }
+    foreach ($rows in $PolicyTable, $Table, $UserTable) {
+        $text = ConvertTo-CAInvMarkdownTable -Rows $rows -MaxRows $MaxRows
+        if ($text) { $detail += "`n`n$text" }
+    }
+    if ($Fact) { foreach ($label in @($Fact.Keys | Where-Object { $Fact[$_] })) { $detail += "`n`n**${label}:** $($Fact[$label])" } }
+    if ($needs) { $detail += "`n`n**The read needs:** $needs." }
     if ($Expected -and ($kind -eq 'Investigate' -or ($kind -eq 'Verdict' -and -not $Passed))) {
         $detail += "`n`n**Expected:** $Expected"
     }
@@ -141,6 +169,10 @@ function Complete-CAInvTest {
     }
     $graph = @{}
     if ($linkType) { $graph = @{ GraphObjects = $graphObjects; GraphObjectType = $linkType } }
+    if ($Fix) {
+        $about = Get-CAInvTestAbout -CheckId $checkId
+        if ($about) { $graph['Description'] = "$about`n`n## How to fix`n`n$Fix" }
+    }
     switch ($kind) {
         'Investigate' {
             Add-MtTestResultDetail -Result $detail -Investigate @graph

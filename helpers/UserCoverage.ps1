@@ -141,6 +141,7 @@ function ConvertTo-CAInvUserScope {
         IncludeUsers      = [System.Collections.Generic.HashSet[string]]::new([string[]]@($includeUsers | Where-Object { $_ -notin $keywords }), [System.StringComparer]::OrdinalIgnoreCase)
         IncludeGroups     = $includeGroups
         IncludeRoles      = $includeRoles
+        OnlyRoles         = $includeRoles.Count -gt 0 -and $includeGroups.Count -eq 0 -and $guestPath['include'].Types.Count -eq 0 -and @($includeUsers | Where-Object { $_ -ne 'None' }).Count -eq 0
         IncludeTypes      = $guestPath['include'].Types
         IncludeAllTenants = $guestPath['include'].AllTenants
         ExcludeAllGuests  = $excludeUsers -contains 'GuestsOrExternalUsers'
@@ -310,7 +311,10 @@ function Get-CAInvUserCoverage {
     .OUTPUTS
     Verdict (Passed, Failed or Skipped), Total, Covered, Rows (uncovered, unknown, allowed users and deleted groups),
     Evidence, Summary (for Failed and Skipped), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
-    Uncovered, Unknown, Allowed and Gone (the deleted group ids).
+    Uncovered, Unknown, Allowed and Gone (the deleted group ids). For a short finding: Count ('3 of 5 users are covered.'),
+    ShortRows (Rows with a short Why, and the policies that cover a user for part of the sign-ins in a column of their own),
+    EmergencyConfigured, MaybeEmergency (how many uncovered users may be an emergency account), MaybeEmergencyId, CandidatesError and
+    CustomRolePolicies (the policies that target a custom role an uncovered user holds).
     #>
     [CmdletBinding()]
     param(
@@ -370,6 +374,12 @@ function Get-CAInvUserCoverage {
             }
             if ($complete -and -not $doubt) { $hit = $sliceScopes[[string]@($Slices)[0].Policies[0].id] }
             elseif ($complete -and -not $unknown) { $unknown = $doubt }
+            if (-not $hit) {
+                foreach ($key in $sliceScopes.Keys) {
+                    $name = $sliceScopes[$key].Name
+                    if ($states[$key].State -eq 'Excluded' -and $name -notin @($exclusions | ForEach-Object Policy)) { $exclusions.Add([pscustomobject]@{ Policy = $name; Via = $states[$key].Via; Id = $states[$key].Id }) }
+                }
+            }
         }
         if ($hit) { $covered++; $firstCover[$id] = $hit.Policy; continue }
         $open.Add([pscustomobject]@{
@@ -458,6 +468,8 @@ function Get-CAInvUserCoverage {
     $policyCount = $scopes.Count
 
     $rows = [System.Collections.Generic.List[object]]::new()
+    $shortRows = [System.Collections.Generic.List[object]]::new()
+    $anyNarrowed = @($open | Where-Object { @($_.Narrowed).Count -gt 0 }).Count -gt 0
     $evidence = [System.Collections.Generic.List[object]]::new()
     foreach ($item in $sorted) {
         $isShown = $rows.Count -lt 50
@@ -500,7 +512,24 @@ function Get-CAInvUserCoverage {
         if ($Roles.Count -gt 0) { $row['Roles'] = [string]$Roles[$item.Id] }
         $row['Result'] = $result
         $row['Why'] = $why
-        if ($isShown) { $rows.Add([pscustomobject]$row) }
+        if ($isShown) {
+            $rows.Add([pscustomobject]$row)
+            $short = [ordered]@{}
+            foreach ($key in $row.Keys) { $short[$key] = $row[$key] }
+            $short['Why'] = switch ($item.Status) {
+                'Emergency' { 'Emergency account' }
+                'Sync' { 'Directory Synchronization Accounts' }
+                'Unknown' { $why }
+                default {
+                    $reason = @($parts | Where-Object { $_ -like "Excluded by '*" }) -join '; '
+                    if (-not $reason) { $reason = 'Not included' }
+                    if (-not $emergencyConfigured -and $item.Id -in $candidates) { $reason += '; may be an emergency account' }
+                    $reason
+                }
+            }
+            if ($anyNarrowed) { $short['Partly covered by'] = @($item.Narrowed | ForEach-Object { $_ -replace "^'(.*)'( \(.*\))?$", '$1' }) -join ', ' }
+            $shortRows.Add([pscustomobject]$short)
+        }
         if ($evidence.Count -lt 500) { $evidence.Add([pscustomobject]@{ Id = $item.Id; UserPrincipalName = [string]$item.User.userPrincipalName; Result = $result; Why = $why }) }
     }
     foreach ($groupId in $gone) {
@@ -511,6 +540,11 @@ function Get-CAInvUserCoverage {
         $row['Result'] = 'Ignored'
         $row['Why'] = 'Group no longer exists (see MP.CA.Inv.Foundation-05), so it includes and excludes nobody'
         $rows.Add([pscustomobject]$row)
+        $short = [ordered]@{}
+        foreach ($key in $row.Keys) { $short[$key] = $row[$key] }
+        $short['Why'] = 'Deleted group, includes and excludes nobody'
+        if ($anyNarrowed) { $short['Partly covered by'] = '' }
+        $shortRows.Add([pscustomobject]$short)
     }
 
     $uncovered = @($open | Where-Object Status -eq 'Uncovered')
@@ -518,7 +552,7 @@ function Get-CAInvUserCoverage {
     $allowed = @($open | Where-Object { $_.Status -in @('Emergency', 'Sync') })
     $total = $Users.Count
     $count = if ($total -eq 0) { 'No users are in scope, so no user was tested against the policy.' }
-        else { "$covered of $(Format-CAInvCount $total 'user') $(if ($covered -eq 1) { 'is' } else { 'are' }) covered." }
+        else { "$covered of $(Format-CAInvCount $total 'user') $(if ($covered -eq 1 -or $total -eq 1) { 'is' } else { 'are' }) covered." }
     $names = Format-CAInvNameList -Names @($uncovered | Sort-Object { Format-CAInvUserName $_.User } | ForEach-Object { Format-CAInvUserName $_.User })
     $parts = [System.Collections.Generic.List[string]]::new()
     $parts.Add($count)
@@ -569,6 +603,20 @@ function Get-CAInvUserCoverage {
         Unknown    = $unknownItems
         Allowed    = $allowed
         Gone       = $gone
+        Count      = $count
+        ShortRows  = $shortRows.ToArray()
+        EmergencyConfigured = $emergencyConfigured
+        MaybeEmergency      = @($uncovered | Where-Object { -not $emergencyConfigured -and $_.Id -in $candidates }).Count
+        MaybeEmergencyId    = @($uncovered | Where-Object { -not $emergencyConfigured -and $_.Id -in $candidates } | ForEach-Object Id)
+        CandidatesError     = $candidatesError
+        CustomRolePolicies  = $customUsed
+        # What Get-CAInvCoverageRoute needs to work out which policies would cover an uncovered user.
+        Basis               = $(if ($uncovered.Count -gt 0) {
+                @{
+                    Plain = $scopes; Sliced = @($sliceScopes.Values); Slices = @($Slices | Where-Object { $_ }); Groups = $groups; Roles = $roleSets
+                    CoveredUsers = @($Users | Where-Object { $firstCover.ContainsKey([string]$_.id) } | Select-Object -First 200); Administrators = $Roles.Count -gt 0
+                }
+            })
     }
 }
 
@@ -576,24 +624,69 @@ function Complete-CAInvUserCoverage {
     <#
     .SYNOPSIS
     Completes a check as Failed or Skipped from a Get-CAInvUserCoverage result that did not pass.
+    .DESCRIPTION
+    The finding is -Lead with the count, the table of policies, the table of users and the raw data. The fix brings the
+    uncovered users under -CountedPolicy, or is -Fix when the check knows a better one. A Skipped result gets the fix for what
+    is missing (Get-CAInvCoverageSkipFix), whatever -Fix says.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [object] $Coverage,
+        # One sentence with the gap. The count of covered users comes behind it.
         [Parameter(Mandatory)] [string] $Lead,
         [Parameter(Mandatory)] [string] $Expected,
-        [AllowNull()] [object[]] $AffectedObjects
+        [AllowNull()] [object[]] $AffectedObjects,
+        # Rows (Policy, State, Counted) of every policy the check looked at.
+        [AllowNull()] [object[]] $PolicyTable,
+        [AllowNull()] [System.Collections.IDictionary] $Fact,
+        # The policies for the raw data. Without it: -AffectedObjects.
+        [AllowNull()] [object[]] $EvidencePolicy,
+        # Other raw data the verdict rests on: name -> data.
+        [AllowNull()] [System.Collections.IDictionary] $EvidenceMore,
+        # The end state for the fix, such as 'bring the users in the table under a policy that already blocks device code flow.'
+        [string] $Goal = 'bring the users in the table under a policy that already counts.',
+        # The policies that already count. Without it: -AffectedObjects.
+        [AllowNull()] [object[]] $CountedPolicy,
+        # The check wants a block, so users may be added to a policy that blocks.
+        [switch] $Block,
+        # Names of policies that would count once they are on.
+        [AllowNull()] [string[]] $Ready,
+        # The users are guests, and the values of a policy to create when none can take them.
+        [switch] $Guest,
+        [AllowNull()] [System.Collections.IDictionary] $Settings,
+        [AllowNull()] [string[]] $WatchOut,
+        [AllowNull()] [System.Collections.IDictionary] $Link,
+        [string[]] $Permission = @('Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory'),
+        [string] $Fix
     )
     Write-CAInvTrace 'helper Complete-CAInvUserCoverage'
-    $summary = "$Lead $($Coverage.Summary)"
     $policies = @($AffectedObjects | Where-Object { $_ })
-    if ($Coverage.Total -eq 0) {
-        # Nobody to test: not measured, so Skipped. The summary keeps what the caller added, such as roles that could not be read.
-        return Complete-CAInvTest -Skipped -Summary $Coverage.Summary -Evidence $Coverage.Evidence
+    $raw = if ($EvidencePolicy) { @($EvidencePolicy) } else { $policies }
+    $evidence = [ordered]@{}
+    if ($EvidenceMore) { foreach ($name in $EvidenceMore.Keys) { $evidence[$name] = $EvidenceMore[$name] } }
+    $evidence.policies = @(Get-CAInvPolicyEvidence $raw)
+    $evidence.users = @($Coverage.Evidence)
+    $facts = [ordered]@{}
+    if ($Fact) { foreach ($label in $Fact.Keys) { $facts[$label] = $Fact[$label] } }
+    if ($Coverage.CustomRolePolicies.Count -gt 0) {
+        $facts['Custom role'] = "$(@($Coverage.CustomRolePolicies | ForEach-Object { "'$_'" }) -join ', ') $(if ($Coverage.CustomRolePolicies.Count -eq 1) { 'includes' } else { 'include' }) a custom role that an uncovered user holds. Conditional Access ignores custom roles."
     }
-    if ($Coverage.Verdict -eq 'Skipped') {
-        # The lead states a gap, which nothing proved here.
-        return Complete-CAInvTest -Skipped -Summary "Coverage could not be fully measured. $($Coverage.Summary)" -Table $Coverage.Rows -MaxRows 60 -Evidence $Coverage.Evidence
+    $common = @{
+        PolicyTable = $PolicyTable; Table = $Coverage.ShortRows; MaxRows = 60; Fact = $facts
+        Evidence = @([pscustomobject]$evidence)
     }
-    Complete-CAInvTest -Passed $false -Summary $summary -Table $Coverage.Rows -MaxRows 60 -Expected $Expected -AffectedObjects $policies -AffectedObjectType ConditionalAccess -Evidence $Coverage.Evidence
+    if ($Coverage.Verdict -eq 'Failed') {
+        if (-not $Fix) {
+            $counted = @(if ($PSBoundParameters.ContainsKey('CountedPolicy')) { $CountedPolicy | Where-Object { $_ } } else { $policies })
+            $steps = @(Get-CAInvCoverageStep -Coverage $Coverage -Policies $counted -Block:$Block -Ready $Ready -Permission $Permission -Guest:$Guest -HasSettings:([bool]$Settings))
+            $values = if (@($steps | Where-Object { $_ -like '*with the values in the table*' }).Count -gt 0) { $Settings }
+            $Fix = Format-CAInvFix -Goal $Goal -Steps $steps -Settings $values -WatchOut (@(Get-CAInvCoverageWatchOut -Coverage $Coverage -WithStep) + @($WatchOut)) -Link $Link
+        }
+        return Complete-CAInvTest -Passed $false -Summary "$Lead $($Coverage.Count)" -Expected $Expected -AffectedObjects $policies -AffectedObjectType ConditionalAccess -Fix $Fix @common
+    }
+    # The lead states a gap, which nothing proved here.
+    $summary = if ($Coverage.Total -eq 0) { 'Not measured: there is no user to judge.' }
+        elseif ($Coverage.Unknown.Count -eq 0) { "Not decided: $(Format-CAInvCount $Coverage.Uncovered.Count 'user') without such a policy may be $(if ($Coverage.Uncovered.Count -eq 1) { 'an emergency account' } else { 'emergency accounts' }), and none are configured. $($Coverage.Count)" }
+        else { "Not measured: for $(Format-CAInvCount ($Coverage.Unknown.Count + $Coverage.Uncovered.Count) 'user') the table says what is missing. $($Coverage.Count)" }
+    Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $Coverage -Permission $Permission) @common
 }

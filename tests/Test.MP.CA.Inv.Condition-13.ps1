@@ -23,9 +23,10 @@ function Test-MpCAInvCondition13 {
         function Get-TransferFact {
             $fact = Get-CAInvSignInFact -Query 'SigninLogs | where TimeGenerated > ago({days}d) | where OriginalTransferMethod == "authenticationTransfer" | summarize SignIns = count(), Users = dcount(UserId)'
             if (-not $fact.Read -or $fact.Rows.Count -eq 0) { return '' }
+            # One sentence for the Use fact.
             $signIns = [int]$fact.Rows[0].SignIns
-            if ($signIns -eq 0) { return " Authentication transfer was not used in the last $($fact.Days) days." }
-            " In the last $($fact.Days) days authentication transfer was used in $(Format-CAInvCount $signIns 'sign-in') by $(Format-CAInvCount ([int]$fact.Rows[0].Users) 'user')."
+            if ($signIns -eq 0) { return "Authentication transfer was not used in the last $($fact.Days) days." }
+            "Authentication transfer was used in $(Format-CAInvCount $signIns 'sign-in') by $(Format-CAInvCount ([int]$fact.Rows[0].Users) 'user') in the last $($fact.Days) days."
         }
         $transfer = @($policies | Where-Object { (Get-TransferMethod $_) -contains 'authenticationTransfer' })
         # Which users a policy targets does not matter: every enabled user must end up blocked.
@@ -40,24 +41,64 @@ function Test-MpCAInvCondition13 {
         # Microsoft Learn: block it "unless you have a documented business need". That need is a decision of the organization.
         $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Condition-13'
         $acceptedAll = $accepted.Names.Contains('All users')
-        $acceptedAllText = 'you accepted that for all users in CAInventory.AcceptedFindings, as a documented business need.'
-        $expected = 'Every enabled user is included, and not excluded, by a policy that is on, blocks authentication transfer on all resources and sets no risk, location, platform, client app or device filter condition. Only configured emergency accounts and Directory Synchronization Accounts may be left out. To accept a documented business need, add ''MP.CA.Inv.Condition-13|All users=yyyy-MM-dd'' to CAInventory.AcceptedFindings, or name a user or an excluded group instead of All users.'
+        $expected = 'Every enabled user is included, and not excluded, by a policy that is on and blocks authentication transfer on all resources. A documented business need can be accepted: add ''MP.CA.Inv.Condition-13|All users=yyyy-MM-dd'' to CAInventory.AcceptedFindings, or name a user or excluded group.'
+        $link = [ordered]@{ 'Block authentication flows' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-authentication-flows#authentication-transfer-policies' }
+        $transferRows = @($transfer | Sort-Object displayName | ForEach-Object {
+            $row = Get-FlowRow $_
+            $labels = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow AuthenticationFlows | ForEach-Object Label)
+            $reasons = @(
+                if (-not (Test-CAInvPolicyEnabled $_)) { $row.State.ToLowerInvariant() }
+                if (-not (Test-CAInvPolicyBlocks $_)) { 'does not block' }
+                if (-not (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All')) { 'not all resources' }
+                if ($labels.Count -gt 0) { "narrowed by $($labels -join ', ')" }
+                elseif (-not (Test-CAInvPolicyModernClients $_ -IgnoreAuthenticationFlows)) { 'not for modern clients' }
+            )
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Users = $row.Users; Counted = $(if ($reasons.Count -eq 0) { 'Yes' } else { "No, $($reasons -join '; ')" }) }
+        })
+        $use = Get-TransferFact
+        $facts = [ordered]@{}
+        if ($use) { $facts['Use'] = $use }
+        if ($accepted.Note) { $facts['Accepted findings'] = $accepted.Note.Trim() }
+        $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $transfer) })
         if ($qualifying.Count -eq 0 -and $acceptedAll) {
-            return Complete-CAInvTest -Passed $true -Summary "Authentication transfer is not blocked for all users on all resources, and $acceptedAllText$($accepted.Note)$(Get-TransferFact)" -Table @($transfer | Sort-Object displayName | ForEach-Object { Get-FlowRow $_ }) -AffectedObjects $transfer -AffectedObjectType ConditionalAccess -Evidence $transfer
-        }
-        if ($qualifying.Count -eq 0 -and $narrowed.Count -gt 0) {
-            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Allow AuthenticationFlows -Singular 'blocks authentication transfer on all resources' -Plural 'block authentication transfer on all resources'
-            return Complete-CAInvTest -Passed $false -Summary "Authentication transfer is not blocked at every sign-in. $($finding.Summary)$($accepted.Note)$(Get-TransferFact)" -Table $finding.Rows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence $narrowed
+            return Complete-CAInvTest -Passed $true -Summary 'Authentication transfer is not blocked for all users, and you accepted that for all users as a documented business need.' -Table $transferRows -Fact $facts -AffectedObjects $transfer -AffectedObjectType ConditionalAccess -Evidence $raw -Fix 'Nothing to fix.'
         }
         if ($qualifying.Count -eq 0) {
+            if ($transfer.Count -eq 0) { $facts['Policies'] = 'None has authentication transfer in its authentication flows condition.' }
             $enabled = @($transfer | Where-Object { Test-CAInvPolicyEnabled $_ })
             $reportOnly = @($transfer | Where-Object { $_.state -eq 'enabledForReportingButNotEnforced' })
-            $targetVerb = if ($transfer.Count -eq 1) { 'targets' } else { 'target' }
-            $status = if ($transfer.Count -eq 0) { 'No policy targets it.' }
-            elseif ($enabled.Count -eq 0) { "$(Format-CAInvCount $transfer.Count 'policy' 'policies') $targetVerb it, but none is on ($($reportOnly.Count) in report-only, the rest off)." }
-            else { "$(Format-CAInvCount $enabled.Count 'policy that is on' 'policies that are on') $targetVerb it, but none blocks it on all resources." }
-            $rows = @($transfer | Sort-Object displayName | ForEach-Object { Get-FlowRow $_ })
-            return Complete-CAInvTest -Passed $false -Summary "Authentication transfer is not blocked for all users on all resources. $status$($accepted.Note)$(Get-TransferFact)" -Table $rows -Expected $expected -AffectedObjects $transfer -AffectedObjectType ConditionalAccess -Evidence $transfer
+            $status = if ($narrowed.Count -gt 0) { "$(Format-CAInvCount $narrowed.Count 'policy blocks' 'policies block') it on all resources, but only for part of the sign-ins." }
+            elseif ($transfer.Count -eq 0) { 'No policy targets it.' }
+            elseif ($enabled.Count -eq 0) { "$(Format-CAInvCount $transfer.Count 'policy targets' 'policies target') it, but none is on ($($reportOnly.Count) in report-only, the rest off)." }
+            else { "$(Format-CAInvCount $enabled.Count 'policy that is on targets' 'policies that are on target') it, but none blocks it on all resources." }
+            # Policies that would count once they are on.
+            $ready = @($transfer | Where-Object {
+                -not (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyBlocks $_) -and (Test-CAInvPolicyModernClients $_ -IgnoreAuthenticationFlows) -and
+                (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All') -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow AuthenticationFlows).Count -eq 0
+            })
+            # A policy that already blocks device code flow for everyone can block this flow as well.
+            $deviceCode = @($policies | Where-Object {
+                (Get-TransferMethod $_) -contains 'deviceCodeFlow' -and (Get-TransferMethod $_) -notcontains 'authenticationTransfer' -and
+                (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyBlocks $_) -and (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All') -and
+                @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow AuthenticationFlows).Count -eq 0
+            })
+            $fix = if ($narrowed.Count -eq 0 -and $ready.Count -eq 0 -and $deviceCode.Count -gt 0) {
+                Format-CAInvFix -Goal "also block authentication transfer with $(Format-CAInvFixName @($deviceCode[0].displayName))." -Steps @(
+                    'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
+                    'Under **Conditions** > **Authentication flows**, also select **Authentication transfer** and save.'
+                ) -Link $link
+            }
+            else {
+                Get-CAInvPolicyFix -Goal 'create a policy that blocks authentication transfer for all users.' -Settings ([ordered]@{
+                    'Users, include'                    = 'All users'
+                    'Users, exclude'                    = 'Emergency accounts'
+                    'Target resources'                  = 'All resources'
+                    'Conditions > Authentication flows' = 'Authentication transfer'
+                    'Grant'                             = 'Block access'
+                }) -Narrowed @($narrowed | ForEach-Object displayName) -Ready @($ready | ForEach-Object displayName) -Link $link
+            }
+            $affected = if ($narrowed.Count -gt 0) { $narrowed } else { $transfer }
+            return Complete-CAInvTest -Passed $false -Summary "Authentication transfer is not blocked for all users on all resources. $status" -Table $transferRows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix $fix
         }
         $users = @(Get-CAInvCoverageUser)
         $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users $users -Narrowed $narrowed -Allow AuthenticationFlows
@@ -65,7 +106,8 @@ function Test-MpCAInvCondition13 {
         $acceptedRows = @()
         if ($coverage.Verdict -ne 'Passed' -and $coverage.Total -gt 0 -and $accepted.Names.Count -gt 0) {
             if ($acceptedAll) {
-                return Complete-CAInvTest -Passed $true -Summary "Authentication transfer is not proven to be blocked for every user, and $acceptedAllText $($coverage.Summary)$($accepted.Note)$(Get-TransferFact)" -Table $coverage.Rows -MaxRows 60 -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $coverage.Evidence
+                $facts['Coverage'] = $coverage.Count
+                return Complete-CAInvTest -Passed $true -Summary 'Authentication transfer is not proven to be blocked for every user, and you accepted that for all users as a documented business need.' -PolicyTable $transferRows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $transfer); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'
             }
             # A group counts only when a counted policy excludes it: then its members are the accepted exception.
             $groupIds = @($qualifying | ForEach-Object { Get-CAInvProperty $_ 'conditions.users.excludeGroups' @() } | Where-Object { $_ } | Select-Object -Unique)
@@ -80,20 +122,22 @@ function Test-MpCAInvCondition13 {
             }
             if ($why.Count -gt 0) {
                 $acceptedRows = @($coverage.Uncovered | Where-Object { $why.ContainsKey($_.Id) } | Select-Object -First 50 | ForEach-Object { [pscustomobject]@{ User = Format-CAInvUserName $_.User; Result = 'Accepted'; Why = $why[$_.Id] } })
-                $acceptedNote = " $(Format-CAInvCount $why.Count 'user') without the block $(if ($why.Count -eq 1) { 'is' } else { 'are' }) accepted in CAInventory.AcceptedFindings."
+                $acceptedNote = "$(Format-CAInvCount $why.Count 'user') without the block $(if ($why.Count -eq 1) { 'is' } else { 'are' }) accepted in CAInventory.AcceptedFindings."
+                $facts['Accepted'] = $acceptedNote
                 $rest = @($users | Where-Object { -not $why.ContainsKey([string]$_.id) })
                 if ($rest.Count -eq 0) {
-                    return Complete-CAInvTest -Passed $true -Summary "Authentication transfer is not blocked for any user, and you accepted each of them in CAInventory.AcceptedFindings.$($accepted.Note)$(Get-TransferFact)" -Table $acceptedRows -MaxRows 60 -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $coverage.Evidence
+                    return Complete-CAInvTest -Passed $true -Summary 'Authentication transfer is not blocked for any user, and you accepted each of them in CAInventory.AcceptedFindings.' -PolicyTable $transferRows -Table $acceptedRows -MaxRows 60 -Fact $facts -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $transfer); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'
                 }
                 $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users $rest -Narrowed $narrowed -Allow AuthenticationFlows
-                $coverage.Rows = @($coverage.Rows) + $acceptedRows
+                $coverage.ShortRows = @($coverage.ShortRows) + $acceptedRows
             }
         }
         if ($coverage.Verdict -ne 'Passed') {
-            $coverage.Summary = "$($coverage.Summary)$acceptedNote$($accepted.Note)$(Get-TransferFact)"
-            return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Authentication transfer is not blocked for every user.' -Expected $expected -AffectedObjects $qualifying
+            return Complete-CAInvUserCoverage -Block -Coverage $coverage -Lead 'Authentication transfer is not blocked for every user.' -Expected $expected -AffectedObjects $qualifying -PolicyTable $transferRows -EvidencePolicy $transfer -Fact $facts -Goal 'bring the users in the table under a policy that already blocks authentication transfer.' -Link $link
         }
-        Complete-CAInvTest -Passed $true -Summary "Authentication transfer is blocked for every $(if ($acceptedNote) { 'other ' })user on all resources, through $(Format-CAInvCount $qualifying.Count 'policy' 'policies').$($coverage.Note)$acceptedNote$($accepted.Note)$(Get-CAInvExcludedApplicationNote -Policies $qualifying)$(Get-TransferFact)" -Table $(if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | ForEach-Object { Get-FlowRow $_ }) }) -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
+        $excluded = Get-CAInvExcludedApplicationNote -Policies $qualifying
+        if ($excluded) { $facts['Excluded applications'] = $excluded.Trim() }
+        Complete-CAInvTest -Passed $true -Summary "Authentication transfer is blocked for every $(if ($acceptedNote) { 'other ' })user on all resources. $($coverage.Count)" -PolicyTable $transferRows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $transfer); users = @($coverage.Evidence); accepted = $acceptedRows }) -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Whether authentication transfer is blocked could not be checked: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Whether authentication transfer is blocked could not be checked: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') }
 }

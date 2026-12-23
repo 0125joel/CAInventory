@@ -5,7 +5,7 @@ function Test-MpCAInvEmergency05 {
     param()
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.' }
+        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured.' -Fix (Get-CAInvEmergencyNoneFix) }
         $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
         if ($days -lt 1 -or $days -gt 90) { throw 'CAInventory.LookbackDays must be between 1 and 90.' }
         $cutoff = [datetimeoffset]::UtcNow.AddDays(-$days)
@@ -43,10 +43,18 @@ function Test-MpCAInvEmergency05 {
         $stale = @($evidence | Where-Object { -not $_.Recent })
         $affected = @($accounts | Where-Object { $_.userPrincipalName -in @($stale.User) } | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.userPrincipalName } })
         if ($stale.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary "$($stale.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') did not sign in interactively in the last $days days, so you do not know whether $(if ($stale.Count -eq 1) { 'it still works' } else { 'they still work' }).$(Format-CAInvUnreadNote -Reasons $unread -Singular 'emergency account' -Plural 'emergency accounts')" -Table $rows -Expected "Every emergency account signs in interactively at least once every $days days, as a test that it works." -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            $facts = [ordered]@{ Risk = 'You do not know whether an untested account still works.' }
+            if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'emergency account' -Plural 'emergency accounts').Trim() }
+            $fix = Format-CAInvFix -Goal "test $(Format-CAInvFixName @($stale.User)) with an interactive sign-in." -Steps @(
+                'Sign in with each account in the table from a browser, with the key or certificate you would use in an emergency.'
+                'Check that you can open the Entra admin center and see the Conditional Access policies.'
+                'Check that your alert for this account went off.'
+                "Write down the date and who tested, put the key back, and repeat at least every $days days."
+            ) -Link ([ordered]@{ 'Manage emergency access accounts' = 'https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access' })
+            return Complete-CAInvTest -Passed $false -Summary "$($stale.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') did not sign in interactively in the last $days days." -Table $rows -Fact $facts -Expected "Every emergency account signs in interactively at least once every $days days, as a test that it works." -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
-        Complete-CAInvTest -Passed $true -Summary "Every emergency account signed in interactively in the last $days days." -Table $rows -Evidence $evidence
+        Complete-CAInvTest -Passed $true -Summary "Every emergency account signed in interactively in the last $days days." -Table $rows -Evidence $evidence -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Emergency sign-in data unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Emergency sign-in data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvEmergencyCatchFix -Message $_.Exception.Message -Permission 'User.Read.All', 'AuditLog.Read.All') }
 }

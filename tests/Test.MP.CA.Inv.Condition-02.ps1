@@ -14,19 +14,16 @@ function Test-MpCAInvCondition02 {
         $references = @($references | Where-Object { $_ -and $_ -notin @('All', 'AllTrusted') })
         $allCountry = @($locations | Where-Object { (Get-CAInvProperty $_ '@odata.type' '') -match 'countryNamedLocation' })
         $countries = @($allCountry | Where-Object { $_.id -in $references })
-        function Get-CountryRow($Location, [bool] $WithPolicies) {
+        function Get-CountryRow($Location) {
             $codes = @(Get-CAInvProperty $Location 'countriesAndRegions' @())
             $list = if ($codes.Count -le 10) { $codes -join ', ' } else { (@($codes | Select-Object -First 10) -join ', ') + " and $($codes.Count - 10) more" }
-            $row = [ordered]@{
+            $names = @($policies | Where-Object { $Location.id -in @(Get-LocationReference $_) } | ForEach-Object { [string]$_.displayName })
+            [pscustomobject]@{
                 Location = [string]$Location.displayName
                 Countries = $list
                 'Unknown countries' = [bool](Get-CAInvProperty $Location 'includeUnknownCountriesAndRegions' $false)
+                'Used by' = $names -join ', '
             }
-            if ($WithPolicies) {
-                $names = @($policies | Where-Object { $Location.id -in @(Get-LocationReference $_) } | ForEach-Object { [string]$_.displayName })
-                $row['Used by'] = $names -join ', '
-            }
-            [pscustomobject]$row
         }
         $locationById = @{}
         foreach ($location in $locations) { $locationById[[string]$location.id] = $location }
@@ -55,27 +52,51 @@ function Test-MpCAInvCondition02 {
                 $row = Get-CAInvPolicyRow -Policy $policy
                 [pscustomobject]@{
                     Policy = $policy
-                    State = $row.State
                     Row = [pscustomobject]@{
                         Policy = $row.Policy
+                        State = $row.State
+                        Counted = $(if (Test-CAInvPolicyEnabled $policy) { 'Yes' } else { "No, $($row.State.ToLowerInvariant())" })
                         Blocks = $(if ($everywhere) { 'Everywhere' } else { @($named | ForEach-Object { Get-LocationName $_ }) -join ', ' })
                         Except = @($excluded | ForEach-Object { Get-LocationName $_ }) -join ', '
                     }
                 }
             }
         })
+        function Get-Evidence($Items) { @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $Items); namedLocations = $locations }) }
+        $expected = 'A policy that is on blocks sign-ins from untrusted locations for all users and all resources (CIS 5.2.2.15, Level 2).'
         $on = @($candidates | Where-Object { Test-CAInvPolicyEnabled $_.Policy })
         if ($on.Count -gt 0) {
-            $summary = "$(Format-CAInvCount $on.Count 'policy' 'policies') that $(if ($on.Count -eq 1) { 'is' } else { 'are' }) on $(if ($on.Count -eq 1) { 'blocks' } else { 'block' }) sign-ins by location for all users and all resources.$(Get-CAInvExcludedApplicationNote -Policies @($on | ForEach-Object { $_.Policy }))"
-            return Complete-CAInvTest -Passed $true -Summary $summary -Table @($on | ForEach-Object { $_.Row }) -AffectedObjects @($on | ForEach-Object { $_.Policy }) -AffectedObjectType ConditionalAccess -Evidence @($on | ForEach-Object { $_.Policy })
+            $summary = "$(Format-CAInvCount $on.Count 'policy' 'policies') that $(if ($on.Count -eq 1) { 'is' } else { 'are' }) on $(if ($on.Count -eq 1) { 'blocks' } else { 'block' }) sign-ins by location for all users and all resources."
+            $facts = [ordered]@{}
+            $excludedText = Get-CAInvExcludedApplicationNote -Policies @($on | ForEach-Object { $_.Policy })
+            if ($excludedText) { $facts['Excluded applications'] = $excludedText.Trim() }
+            return Complete-CAInvTest -Passed $true -Summary $summary -Table @($on | ForEach-Object { $_.Row }) -Fact $facts -AffectedObjects @($on | ForEach-Object { $_.Policy }) -AffectedObjectType ConditionalAccess -Evidence (Get-Evidence @($on | ForEach-Object { $_.Policy })) -Fix 'Nothing to fix.'
         }
         $off = @($candidates | Where-Object { -not (Test-CAInvPolicyEnabled $_.Policy) })
-        $summary = 'No policy that is on blocks sign-ins from a country or another untrusted location for all users and all resources, so people can sign in from anywhere in the world.'
+        $summary = 'No policy that is on blocks untrusted locations for all users and resources, so people can sign in from anywhere.'
         if ($off.Count -gt 0) { $summary += " $(Format-CAInvCount $off.Count 'policy' 'policies') would do so but $(if ($off.Count -eq 1) { 'is' } else { 'are' }) not on." }
         # The first row sets the columns of the table, so policies and countries cannot share one.
-        $rows = if ($off.Count -gt 0) { @($off | ForEach-Object { [pscustomobject]@{ Policy = $_.Row.Policy; State = $_.State; Blocks = $_.Row.Blocks; Except = $_.Row.Except } }) }
-        else { @($allCountry | ForEach-Object { Get-CountryRow $_ $true }) }
-        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'At least one policy that is on blocks access from untrusted locations for all users and all resources (CIS Microsoft 365 Foundations Benchmark v7.0.0, 5.2.2.15, Level 2). Exclude your trusted locations and your emergency accounts.' -Evidence $countries
+        $rows = if ($off.Count -gt 0) { @($off | ForEach-Object { $_.Row }) } else { @($allCountry | ForEach-Object { Get-CountryRow $_ }) }
+        $facts = [ordered]@{}
+        if ($off.Count -eq 0) { $facts['Policies'] = 'None, in any state, blocks an untrusted location for all users and all resources.' }
+        if ($off.Count -eq 0 -and $allCountry.Count -eq 0) { $facts['Country locations'] = 'No country location exists.' }
+        $countryNames = Format-CAInvFixName @($allCountry | ForEach-Object { [string]$_.displayName })
+        $first = if ($countryNames) { "Go to **Entra ID** > **Conditional Access** > **Named locations** and check that $countryNames holds the countries people work from." }
+        else { 'Go to **Entra ID** > **Conditional Access** > **Named locations** and create a location with the countries people work from.' }
+        $readyNames = @($off | ForEach-Object { [string]$_.Policy.displayName })
+        $fix = Get-CAInvPolicyFix -Goal 'create a policy that blocks sign-ins from everywhere except your own locations.' -Ready $readyNames -First $(if ($readyNames.Count -eq 0) { $first }) -Settings ([ordered]@{
+                'Users, include'    = 'All users'
+                'Users, exclude'    = 'Emergency accounts'
+                'Target resources'  = 'All resources'
+                'Network, include'  = 'Any network or location'
+                'Network, exclude'  = 'The location with your countries or IP ranges'
+                'Other conditions'  = 'None'
+                'Grant'             = 'Block access'
+            }) -WatchOut @(
+            'People abroad for work or holiday are blocked. Agree first how they ask for an exception.'
+            'Check that your emergency accounts are excluded before you set the policy to **On**.'
+        ) -Link ([ordered]@{ 'Block access by location' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-by-location' })
+        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact $facts -Expected $expected -AffectedObjects @($off | ForEach-Object { $_.Policy }) -AffectedObjectType ConditionalAccess -Evidence (Get-Evidence @($(if ($off.Count -gt 0) { $off | ForEach-Object { $_.Policy } } else { $policies }))) -Fix $fix
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Geographic references could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Geographic references could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
 }

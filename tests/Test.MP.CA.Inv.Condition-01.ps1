@@ -7,7 +7,7 @@ function Test-MpCAInvCondition01 {
         $locations = @(Read-CAInvGraph 'identity/conditionalAccess/namedLocations')
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         if ($locations.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -Summary 'No named locations exist, so there is nothing to check.'
+            return Complete-CAInvTest -Skipped -Summary 'No named locations exist, so there is nothing to check.' -Evidence @([pscustomobject]@{ namedLocations = @(); policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix 'Nothing to fix: there is no named location to check.'
         }
         function Get-LocationType($Location) {
             switch -Wildcard ([string](Get-CAInvProperty $Location '@odata.type' '')) {
@@ -35,8 +35,9 @@ function Test-MpCAInvCondition01 {
         $unreferenced = @($unused | Where-Object { (Get-LocationType $_) -ne 'Compliant network' -and -not (Test-TrustedIp $_) })
         $unusedTrusted = @($unused | Where-Object { Test-TrustedIp $_ })
         $unusedCompliant = @($unused | Where-Object { (Get-LocationType $_) -eq 'Compliant network' })
-        $compliantNote = if ($unusedCompliant.Count -gt 0) { ' The compliant network location, which Global Secure Access creates itself, is not used by a policy yet; MP.CA.Inv.Condition-12 covers it.' } else { '' }
-        $trustedNote = if ($unusedTrusted.Count -gt 0) { " $(Format-CAInvCount $unusedTrusted.Count 'trusted location') $(if ($unusedTrusted.Count -eq 1) { 'is' } else { 'are' }) not used by a policy, but ID Protection uses $(if ($unusedTrusted.Count -eq 1) { 'it' } else { 'them' }) for its risk calculation." } else { '' }
+        $facts = [ordered]@{}
+        if ($unusedTrusted.Count -gt 0) { $facts['Trusted locations'] = "$(Format-CAInvCount $unusedTrusted.Count 'trusted location') $(if ($unusedTrusted.Count -eq 1) { 'is' } else { 'are' }) not used by a policy, but ID Protection uses $(if ($unusedTrusted.Count -eq 1) { 'it' } else { 'them' }) for its risk calculation." }
+        if ($unusedCompliant.Count -gt 0) { $facts['Compliant network'] = 'Global Secure Access creates this location itself. No policy uses it yet; see MP.CA.Inv.Condition-12.' }
         $counted = $locations.Count - $unusedCompliant.Count
         $rows = @($locations | ForEach-Object {
             $location = $_
@@ -53,19 +54,27 @@ function Test-MpCAInvCondition01 {
                 'Used by' = $usedBy
             }
         })
+        $using = @($policies | Where-Object { @(Get-LocationReference $_).Count -gt 0 })
+        $evidence = @([pscustomobject]@{ namedLocations = $locations; policiesWithLocations = @(Get-CAInvPolicyEvidence $using) })
         if ($unreferenced.Count -eq 0) {
             $usedCount = $counted - $unusedTrusted.Count
             $summary = if ($counted -eq 0) { 'No named location to check besides the compliant network location.' }
-            elseif ($usedCount -eq 0) { $trustedNote.TrimStart() }
-            elseif ($unusedTrusted.Count -gt 0) { "Every other named location is used by at least one policy.$trustedNote" }
+            elseif ($usedCount -eq 0) { 'No policy uses a named location, and that is no gap for a trusted location.' }
+            elseif ($unusedTrusted.Count -gt 0) { 'Every other named location is used by at least one policy.' }
             elseif ($counted -eq 1) { 'Your only named location is used by a policy.' }
             else { "All $counted named locations are used by at least one policy." }
-            $summary += $compliantNote
-            return Complete-CAInvTest -Passed $true -Summary $summary -Table $rows
+            return Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
         }
         $failRows = @($rows | Where-Object { $_.'Used by' -eq 'No policy' -and $_.Type -ne 'Compliant network' } | Select-Object Location, Type, Trusted)
-        $summary = "$($unreferenced.Count) of $(Format-CAInvCount $counted 'named location') $(if ($unreferenced.Count -eq 1) { 'is' } else { 'are' }) not used by any policy. An unused location is dead configuration.$trustedNote$compliantNote"
-        Complete-CAInvTest -Passed $false -Summary $summary -Table $failRows -Expected 'Every named location is used by a policy. Delete the ones you no longer need or put them to use.' -Evidence $unreferenced
+        $summary = "$($unreferenced.Count) of $(Format-CAInvCount $counted 'named location') $(if ($unreferenced.Count -eq 1) { 'is' } else { 'are' }) not used by any policy."
+        $steps = @(
+            'Go to **Entra ID** > **Conditional Access** > **Named locations** and find out what each location in the table was meant for.'
+            'Still needed: add it under **Network** in the policy it was made for.'
+            if (@($unreferenced | Where-Object { (Get-LocationType $_) -eq 'IP ranges' }).Count -gt 0) { 'An IP range of an office or network that you manage: open it and select **Mark as trusted location**. It then needs no policy.' }
+            'Not needed any more: delete it.'
+        )
+        $fix = Format-CAInvFix -Goal "use or delete $(Format-CAInvFixName @($unreferenced | ForEach-Object { [string]$_.displayName }))." -Steps $steps -WatchOut $(if (@($unreferenced | Where-Object { (Get-LocationType $_) -eq 'IP ranges' }).Count -gt 0) { 'A trusted location lowers the sign-in risk of everyone who signs in from it. Trust only networks that you manage.' }) -Link ([ordered]@{ 'Network assignment' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-assignment-network' })
+        Complete-CAInvTest -Passed $false -Summary $summary -Table $failRows -Fact $facts -Expected 'Every named location is used by a policy, or is a trusted IP location.' -Evidence $evidence -Fix $fix
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Named locations could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Named locations could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
 }

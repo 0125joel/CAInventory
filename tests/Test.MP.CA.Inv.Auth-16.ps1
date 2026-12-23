@@ -4,13 +4,20 @@ function Test-MpCAInvAuth16 {
     [OutputType([bool])]
     param()
 
+    $permission = 'GroupSettings.Read.All'
     try {
         # The global banned password list always applies and cannot be turned off; the tenant's choice is the custom list.
-        $expected = 'Enforce custom list is on and the list holds the terms attackers try first for your organization: brand, product and location names. Set it under Authentication methods, Password protection.'
+        $expected = 'Enforce custom list is on and the list holds terms such as your brand, product and location names.'
         $settings = @(Read-CAInvGraph -Uri 'settings' -ApiVersion beta |
             Where-Object { $_.templateId -eq '5cf42378-d67d-4f36-ba46-e8b86229381d' })
+        function Get-Auth16ListFix { param($Goal) Format-CAInvFix -Goal $Goal -Steps @(
+                'Go to **Entra ID** > **Authentication methods** > **Password protection**.'
+                'Set the values below and save.'
+                'Use words attackers try first: brand, product, place and building names, and common abbreviations. Each term has 4 to 16 characters, at most 1000 terms. You do not have to add variants such as a zero instead of an o.'
+            ) -Settings ([ordered]@{ 'Enforce custom list' = 'Yes'; 'Custom banned password list' = 'Your own terms' }) -WatchOut 'The list counts for new passwords. Current passwords do not change.' -Link ([ordered]@{ 'Configure custom banned passwords' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/tutorial-configure-custom-password-protection' })
+        }
         if ($settings.Count -eq 0) {
-            return Complete-CAInvTest -Passed $false -Summary "No custom banned password list is set, so only Microsoft's global list applies and your organization's own names are allowed in passwords." -Table @([pscustomobject]@{ Setting = 'Enforce custom list'; Value = 'Not configured' }, [pscustomobject]@{ Setting = 'Terms in the custom list'; Value = 0 }) -Expected $expected
+            return Complete-CAInvTest -Passed $false -Summary "No custom banned password list is set, so your organization's own names are allowed in passwords." -Table @([pscustomobject]@{ Setting = 'Enforce custom list'; Value = 'Not configured'; Needed = 'On' }, [pscustomobject]@{ Setting = 'Terms in the custom list'; Value = 0; Needed = 'At least 1' }) -Expected $expected -Evidence @([pscustomobject]@{ passwordRuleSettings = 'none returned' }) -Fix (Get-Auth16ListFix 'turn on a custom banned password list with your own terms.')
         }
         if ($settings.Count -ne 1) { throw 'More than one Password Rule Settings object was returned.' }
         $values = @($settings[0].values | Where-Object { $_.name -eq 'EnableBannedPasswordCheck' })
@@ -19,14 +26,15 @@ function Test-MpCAInvAuth16 {
         $enabled = if ($values.Count -eq 0) { $true } else { [bool]::Parse([string]$values[0].value) }
         $list = [string](@($settings[0].values | Where-Object { $_.name -eq 'BannedPasswordList' } | ForEach-Object { $_.value }) | Select-Object -First 1)
         $terms = @($list -split "`t" | Where-Object { $_.Trim() }).Count
-        $rows = @([pscustomobject]@{ Setting = 'Enforce custom list'; Value = $(if ($enabled) { 'On' } else { 'Off' }) }, [pscustomobject]@{ Setting = 'Terms in the custom list'; Value = $terms })
+        $rows = @([pscustomobject]@{ Setting = 'Enforce custom list'; Value = $(if ($enabled) { 'On' } else { 'Off' }); Needed = 'On' }, [pscustomobject]@{ Setting = 'Terms in the custom list'; Value = $terms; Needed = 'At least 1' })
+        $evidence = @(Get-CAInvPasswordRuleEvidence -Setting $settings[0])
         if (-not $enabled) {
-            return Complete-CAInvTest -Passed $false -Summary "The custom banned password list is not enforced, so only Microsoft's global list applies$(if ($terms -gt 0) { " and the $(Format-CAInvCount $terms 'term') in your list $(if ($terms -eq 1) { 'is' } else { 'are' }) ignored" })." -Table $rows -Expected $expected
+            return Complete-CAInvTest -Passed $false -Summary "The custom banned password list is not enforced$(if ($terms -gt 0) { ", so its $(Format-CAInvCount $terms 'term') $(if ($terms -eq 1) { 'is' } else { 'are' }) ignored" })." -Table $rows -Expected $expected -Evidence $evidence -Fix (Get-Auth16ListFix 'enforce the custom banned password list.')
         }
         if ($terms -eq 0) {
-            return Complete-CAInvTest -Passed $false -Summary "The custom banned password list is on but empty, so only Microsoft's global list applies." -Table $rows -Expected $expected
+            return Complete-CAInvTest -Passed $false -Summary "The custom banned password list is on but empty, so only Microsoft's global list applies." -Table $rows -Expected $expected -Evidence $evidence -Fix (Get-Auth16ListFix 'add your own terms to the custom banned password list.')
         }
-        Complete-CAInvTest -Passed $true -Summary "The custom banned password list is enforced with $(Format-CAInvCount $terms 'term'), on top of Microsoft's global list." -Table $rows
+        Complete-CAInvTest -Passed $true -Summary "The custom banned password list is enforced with $(Format-CAInvCount $terms 'term'), on top of Microsoft's global list." -Table $rows -Evidence $evidence -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Password protection could not be read: $($_.Exception.Message)" -Expected 'The Password Rule Settings can be read and hold one banned password setting.' }
+    catch { Complete-CAInvTest -Investigate -Summary "Password protection could not be read: $($_.Exception.Message)" -Expected 'The Password Rule Settings can be read and hold one banned password setting.' -Fix (Get-CAInvReadFix -Permission $permission) }
 }

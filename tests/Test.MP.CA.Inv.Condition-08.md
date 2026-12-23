@@ -1,23 +1,12 @@
-Flags CA policies that use the 'approved client app' grant control. Since June 30, 2026, this control and the policies containing it are read-only: they can no longer be created or changed, but can still be disabled or deleted. Existing policies keep enforcing as long as they stay enabled, so the effect is a freeze, not a silent loss of enforcement. The migration step Microsoft describes is the combination 'approved client app' OR 'app protection policy', and after that just 'app protection policy'.
+Microsoft retired the approved client app control. A policy that uses it can no longer be changed, so you cannot repair or tune it when something goes wrong.
 
-**How to read the result**
-- **Passed:** no policy that is on or in report-only uses this control, or every one that does also accepts an app protection policy (OR), which is the migration step Microsoft asks for.
-- **Failed:** a policy that is on or in report-only uses it without that alternative. It still works, but can no longer be edited.
-- **Skipped:** The policies could not be read.
+**Not proven:** that disabled policies are free of this control; they are not checked.
 
-**Needs:** Graph `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
-
-**Not proven:** disabled policies are not checked.
+[Which policies count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Condition-08.md).
 
 ## How to fix
 
-A policy that uses this control can no longer be edited, only turned off or deleted. So make a new one:
-
-1. Check that the users have an app protection policy for iOS and Android (`MP.CA.Inv.Device-11`). Without it, the new policy blocks them.
-2. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and create a policy with the same users, resources and conditions as the old one.
-3. **Grant:** **Require app protection policy**.
-4. Start with **Report-only**, look at the policy impact, then set the new policy to **On**.
-5. Turn the old policy off, and delete it later.
+Replace the policy with one that requires an app protection policy, then turn the old one off.
 
 See [Migrate approved client app to app protection policy](https://learn.microsoft.com/en-us/entra/identity/conditional-access/migrate-approved-client-app).
 
