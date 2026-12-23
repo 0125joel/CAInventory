@@ -83,13 +83,17 @@ function Get-CAInvPolicyUserSideText {
     $groups = @(Get-CAInvProperty -InputObject $Policy -Path "conditions.users.$($Side)Groups" -Default @() | Where-Object { $_ })
     $roles = @(Get-CAInvProperty -InputObject $Policy -Path "conditions.users.$($Side)Roles" -Default @() | Where-Object { $_ })
     $guests = $null -ne (Get-CAInvProperty -InputObject $Policy -Path "conditions.users.$($Side)GuestsOrExternalUsers") -or $users -contains 'GuestsOrExternalUsers'
-    $named = @($users | Where-Object { $_ -notin @('All', 'None', 'GuestsOrExternalUsers') })
+    $named = @($users | Where-Object { $_ -notin @('All', 'None', 'GuestsOrExternalUsers', 'AllAgentIdUsers') })
     $parts = [System.Collections.Generic.List[string]]::new()
     if ($users -contains 'All') { $parts.Add('All users') }
     if ($named.Count) { $parts.Add((Format-CAInvCount -Count $named.Count -Singular 'user')) }
     if ($roles.Count) { $parts.Add((Format-CAInvCount -Count $roles.Count -Singular 'role')) }
     if ($groups.Count) { $parts.Add((Format-CAInvCount -Count $groups.Count -Singular 'group')) }
     if ($guests) { $parts.Add('Guests') }
+    $identity = Get-CAInvPolicyIdentity -Policy $Policy
+    $agents = if ($Side -eq 'include') { $identity.Include } else { $identity.Exclude }
+    if ($agents.AgentAll) { $parts.Add('All accounts of agents') }
+    elseif ($agents.Agents.Count) { $parts.Add((Format-CAInvCount -Count $agents.Agents.Count -Singular 'account of an agent' -Plural 'accounts of agents')) }
     $parts -join ', '
 }
 

@@ -35,7 +35,7 @@ function Test-MpCAInvCondition06 {
         $other = @($review | Where-Object { $_.Mode -notin 'disabled', 'strictLocation', 'strictEnforcement' })
         $table = @($modes | ForEach-Object { Get-ModeRow $_ })
         $otherText = "$(Format-CAInvCount $other.Count 'policy' 'policies') that $(if ($other.Count -eq 1) { 'is' } else { 'are' }) on $(if ($other.Count -eq 1) { 'uses' } else { 'use' }) a CAE mode this check does not recognize."
-        $doubtText = 'It is not known whether the policy applies to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy.'
+        $doubtText = 'It is not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be read.'
         if ($off.Count -gt 0) {
             $summary = "$(Format-CAInvCount $off.Count 'policy' 'policies') that $(if ($off.Count -eq 1) { 'is' } else { 'are' }) on $(if ($off.Count -eq 1) { 'turns' } else { 'turn' }) Continuous Access Evaluation off, so revoked sessions stay valid until their tokens expire."
             if ($other.Count -gt 0) { $summary += " $otherText" }
@@ -50,7 +50,7 @@ function Test-MpCAInvCondition06 {
         $summary = 'No policy that is on and applies to anybody changes Continuous Access Evaluation, so the default applies: CAE is on with standard location enforcement.'
         if ($strict.Count -gt 0) { $summary = "$(Format-CAInvCount $strict.Count 'policy' 'policies') that $(if ($strict.Count -eq 1) { 'is' } else { 'are' }) on $(if ($strict.Count -eq 1) { 'enforces' } else { 'enforce' }) strict location, which blocks users whose traffic leaves through an address that is not in a named location." }
         $strictUnknown = @($strict | Where-Object Nobody -eq 'Unknown').Count
-        if ($strictUnknown -gt 0) { $summary += " For $(Format-CAInvCount $strictUnknown 'policy' 'policies') it is not known whether $(if ($strictUnknown -eq 1) { 'it applies' } else { 'they apply' }) to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy." }
+        if ($strictUnknown -gt 0) { $summary += " For $(Format-CAInvCount $strictUnknown 'policy' 'policies') it is not known whether $(if ($strictUnknown -eq 1) { 'it applies' } else { 'they apply' }) to anybody: its user conditions, a role definition or the accounts of agents could not be read." }
         $inactive = $modes.Count - $on.Count
         if ($inactive -gt 0) { $summary += " $(Format-CAInvCount $inactive 'policy' 'policies') in report-only or off $(if ($inactive -eq 1) { 'sets' } else { 'set' }) a CAE mode; it takes effect only once turned on." }
         Complete-CAInvTest -Passed $true -Summary $summary -Table $table -Evidence $modes

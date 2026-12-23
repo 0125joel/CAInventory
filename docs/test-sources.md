@@ -28,10 +28,18 @@ This rule holds for the checks that say what a policy as a whole does for users:
 
 - **Purpose:** a policy that applies to nobody protects nobody and blocks nobody, so it never decides a result.
 - **Source:** Microsoft Learn, [Users, groups, agents, and workload identities](https://learn.microsoft.com/entra/identity/conditional-access/concept-conditional-access-users-groups): None means that no users are selected, and "the exclude action overrides the include action in a policy". Zero Trust Assessment test 21941 does not count a policy with None either.
+- **Accounts of agents:** Microsoft Learn, [Conditional Access for agents](https://learn.microsoft.com/entra/identity/conditional-access/agent-id#boundaries-and-limitations): a policy for users does not apply to the user account of an agent, and a policy for agent identities does not either. Graph names these accounts as `AllAgentIdUsers` in the user conditions, or in `conditions.agents` (beta). `Condition-04`, `Device-09`, `Device-11` and `Identity-11` are about people, so a policy for such accounts only does not count there. `Device-03` and `Device-04` judge it for Windows only, where Learn says an agent can use a compliant device.
 - **Proof:** the users, groups, roles and guest types in the policy itself. A policy applies to nobody when everything it includes is None, a custom or deleted role, or something that it also excludes. Role definitions are read only when they decide this.
-- **Result:** the policy is left out. When a role definition that decides this cannot be read, or Graph does not return the user conditions, the check is Skipped, unless another policy proves a gap.
+- **Result:** the policy is left out. When a role definition that decides this or the list of agent accounts cannot be read, or Graph does not return whom the policy is for, the check is Skipped, unless another policy proves a gap.
 - **Limit:** whether a group in the policy is empty, or whether other exclusions together remove every user, is not judged here. The coverage checks and `Device-11` judge that per user.
 - **Not for these checks:** `Condition-05`, `Condition-08`, `Identity-06`, `Identity-08` and `Identity-10` judge a setting or a group that an enabled policy uses, whoever the policy applies to. Learn says that turning off resilience defaults in a policy for a group or role reduces the resilience of all users, because membership cannot be evaluated during an outage, and the groups and the approved client app control need attention anyway.
+
+## A policy with a condition
+
+- **Purpose:** a policy protects a user only partly when it applies to some sign-ins and not to others.
+- **Source:** Microsoft Learn, [Conditional Access: Conditions](https://learn.microsoft.com/entra/identity/conditional-access/concept-conditional-access-conditions) and [Secure assistive agents](https://learn.microsoft.com/entra/identity/conditional-access/policy-assistive-agents): a policy applies only when all its conditions are met. A policy for users can be limited to access through an assistive agent, and a policy for accounts of agents to agents on an endpoint.
+- **Proof:** the conditions of the policy. A condition that this pack does not know counts as a limit too, and the result names it.
+- **Result:** the policy does not count as coverage, except for the condition that a check is about. `Identity-11` follows the same rule.
 
 ## Basis
 

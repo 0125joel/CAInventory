@@ -28,7 +28,7 @@ function Test-MpCAInvDevice11 {
                 $mode = 'migration'
             }
             else { $mode = 'enforced' }
-            $relevant.Add([pscustomobject]@{ Policy=$policy; Mode=$mode; Nobody=Get-CAInvPolicyReachesNobody -Policy $policy })
+            $relevant.Add([pscustomobject]@{ Policy=$policy; Mode=$mode; Nobody=Get-CAInvPolicyReachesNobody -Policy $policy -People })
         }
         if ($relevant.Count -eq 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'No policy requires app protection' -Summary 'No policy that is on or in report-only requires app protection, so there is no audience to compare.'
@@ -61,10 +61,9 @@ function Test-MpCAInvDevice11 {
             $policy = $item.Policy
             if ($item.Nobody -eq 'Yes') {
                 $notes.Add("$($policy.displayName): applies to nobody; outside this check.")
-                $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform='-'; Result='Not checked'; 'In scope'=''; 'Not covered'=''; Detail='The policy applies to nobody, so it blocks nobody.' })
+                $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform='-'; Result='Not checked'; 'In scope'=''; 'Not covered'=''; Detail='The policy applies to nobody, or only to accounts of agents, so it blocks no person.' })
                 continue
             }
-            if (-not (Get-CAInvProperty $policy 'conditions.users')) { $unread.Add("Relevant policy '$($policy.displayName)' has no user conditions."); continue }
             $audience = $null
             try { $platforms = @(Get-CAInvCaMobilePlatforms -Policy $policy) }
             catch {
@@ -77,6 +76,7 @@ function Test-MpCAInvDevice11 {
                 $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform='-'; Result='Not checked'; 'In scope'=''; 'Not covered'=''; Detail='The policy targets no iOS or Android devices, so this check does not apply.' })
                 continue
             }
+            if (-not (Get-CAInvPolicyIdentity -Policy $policy).Known) { $unread.Add("Relevant policy '$($policy.displayName)' has no user conditions."); continue }
             foreach ($platform in $platforms) {
                 if ($platformError.ContainsKey($platform)) { $unread.Add($platformError[$platform]); continue }
                 $protection = @($byPlatform[$platform])

@@ -100,6 +100,8 @@ function Get-CAInvPolicyNarrowing {
     (Test-CAInvPolicyModernClients), user, sign-in, service principal, insider and agent risk, a device filter and
     authentication flows. Selecting every user, sign-in, service principal or agent risk level (none, low, medium
     and high) does not narrow. 'all' platforms, 'All' locations and transfer method 'none' do not narrow.
+    Every condition limits where a policy applies, so a condition that this function does not know narrows as well: access
+    through an assistive agent, the environment an agent runs in (conditions.agentContext), or one that Microsoft adds later.
     -Allow names the conditions that are the point of the check, so they do not count as narrowing:
     Platforms, Locations, ClientApps, UserRisk, SignInRisk, ServicePrincipalRisk, InsiderRisk, AgentIdRisk,
     DeviceFilter and AuthenticationFlows.
@@ -130,9 +132,18 @@ function Get-CAInvPolicyNarrowing {
         ServicePrincipalRisk = $someRisk['servicePrincipalRiskLevels']
         InsiderRisk          = @($value['insiderRiskLevels'] | Where-Object { $_ -ne 'none' }).Count -gt 0
         AgentIdRisk          = $someRisk['agentIdRiskLevels']
-        DeviceFilter         = [bool](Get-CAInvProperty -InputObject $Policy -Path 'conditions.devices.deviceFilter.rule' -Default '')
+        DeviceFilter         = [bool](Get-CAInvProperty -InputObject $Policy -Path 'conditions.devices.deviceFilter.rule' -Default '') -or
+            (Test-CAInvConditionSet -Value (Get-CAInvProperty -InputObject $Policy -Path 'conditions.devices.excludeDevices' -Default $null)) -or (Test-CAInvConditionSet -Value (Get-CAInvProperty -InputObject $Policy -Path 'conditions.devices.excludeDeviceStates' -Default $null)) -or
+            (Test-CAInvConditionSet -Value (Get-CAInvProperty -InputObject $Policy -Path 'conditions.deviceStates.excludeStates' -Default $null))
         AuthenticationFlows  = @($value['authenticationFlows.transferMethods'] | Where-Object { $_ -ne 'none' }).Count -gt 0
     }
+    # The identities (users, agents, clientApplications) and the resources (applications) are judged by the caller.
+    $known = 'users', 'agents', 'clientApplications', 'applications', 'clientAppTypes', 'platforms', 'locations', 'devices', 'deviceStates', 'authenticationFlows',
+        'userRiskLevels', 'signInRiskLevels', 'servicePrincipalRiskLevels', 'insiderRiskLevels', 'agentIdRiskLevels'
+    $conditions = Get-CAInvProperty -InputObject $Policy -Path 'conditions' -Default $null
+    $names = if ($conditions -is [System.Collections.IDictionary]) { @($conditions.Keys) } elseif ($conditions) { @($conditions.PSObject.Properties.Name) } else { @() }
+    $unknown = @($names | Where-Object { $_ -notin $known -and $_ -notlike '*@odata*' -and (Test-CAInvConditionSet -Value (Get-CAInvProperty -InputObject $conditions -Path $_ -Default $null)) })
+    if (Test-CAInvConditionSet -Value (Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.userFilter' -Default $null)) { $unknown += 'userFilter' }
     $labels = @{
         Platforms = 'device platforms'; Locations = 'locations'; ClientApps = 'client apps'; UserRisk = 'user risk'; SignInRisk = 'sign-in risk'
         ServicePrincipalRisk = 'service principal risk'; InsiderRisk = 'insider risk'; AgentIdRisk = 'agent risk'; DeviceFilter = 'device filter'
@@ -141,6 +152,23 @@ function Get-CAInvPolicyNarrowing {
     foreach ($condition in $narrowing.Keys) {
         if ($narrowing[$condition] -and $condition -notin $Allow) { [pscustomobject]@{ Condition = $condition; Label = $labels[$condition] } }
     }
+    foreach ($name in $unknown) { [pscustomobject]@{ Condition = $name; Label = $(if ($name -eq 'agentContext') { 'agent access' } else { "condition '$name'" }) } }
+}
+
+function Test-CAInvConditionSet {
+    # Whether a condition holds any value. An object or list with only empty values, 'none' or false is not set.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Value)
+    if ($null -eq $Value) { return $false }
+    if ($Value -is [string]) { return $Value -notin '', 'none' }
+    if ($Value -is [bool]) { return $Value }
+    if ($Value -is [ValueType]) { return $true }
+    $parts = if ($Value -is [System.Collections.IDictionary]) { @($Value.Keys | Where-Object { $_ -notlike '*@odata*' } | ForEach-Object { , $Value[$_] }) }
+        elseif ($Value -is [System.Collections.IEnumerable]) { @($Value) }
+        else { @($Value.PSObject.Properties | Where-Object { $_.Name -notlike '*@odata*' } | ForEach-Object { , $_.Value }) }
+    foreach ($part in $parts) { if (Test-CAInvConditionSet -Value $part) { return $true } }
+    $false
 }
 
 function Get-CAInvNarrowedFinding {

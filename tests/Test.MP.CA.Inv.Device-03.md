@@ -7,7 +7,9 @@ Counts how many Intune-managed devices are compliant. Based solely on /deviceMan
 
 **Needs:** Graph `subscribedSkus`, `deviceManagement/managedDevices` and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 
-**A policy that applies to nobody** does not count: everything it includes is None, a custom or deleted role, or a user, group, role or guest type that it also excludes (Microsoft Learn: None selects no users, and an exclusion overrides an inclusion). The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when that decides this. When a definition that decides the result cannot be read, the check is Skipped. Whether a group in the policy is empty is not judged here.
+**A policy that applies to nobody** does not count: everything it includes is None, a custom or deleted role, or a user, group, role or guest type that it also excludes (Microsoft Learn: None selects no users, and an exclusion overrides an inclusion). The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when that decides this. When something that decides the result cannot be read or was not returned (a role definition, the user conditions of the policy, or which accounts belong to agents), the check is Skipped. Whether a group in the policy is empty is not judged here.
+
+**Accounts of agents:** a policy for users never applies to the user account of an agent, and the other way round (Microsoft Learn). Microsoft Learn: an agent can only use a compliant device through a Windows 365 Cloud PC for Agents. So a policy that targets only accounts of agents never proves that a device is blocked. When a Cloud PC, or a Windows device without a model, is not compliant, the check is Skipped, because whether an agent works on it is not read.
 
 **Not proven:** whether the user of the device is in scope of the policy; devices that are not managed by Intune are not counted.
 

@@ -24,7 +24,6 @@ function Test-MpCAInvDevice04 {
                 if ($operator -notin @('AND', 'OR')) { throw 'A policy requiring device compliance has an unknown grant operator.' }
                 $strength = [bool](Get-CAInvProperty $policy 'grantControls.authenticationStrength.id' '')
                 if ($operator -eq 'OR' -and ($controls.Count + [int]$strength) -gt 1) { continue }
-                if (-not (Get-CAInvProperty $policy 'conditions.users')) { throw 'A relevant policy has no user conditions.' }
                 $nobody = Get-CAInvPolicyReachesNobody -Policy $policy
                 # A policy that applies to nobody blocks nobody.
                 if ($nobody -eq 'Yes') { continue }
@@ -37,6 +36,9 @@ function Test-MpCAInvDevice04 {
                         $names[[string]$item]
                     })
                 }
+                # Learn (policy-agent-user): only a Windows 365 Cloud PC for Agents can be compliant for the account of an agent.
+                $people = Get-CAInvPolicyReachesNobody -Policy $policy -People
+                if ($people -eq 'Yes') { $target = @($target | Where-Object { $_ -eq 'Windows' }) }
                 $excluded = @(foreach ($item in $exclude) {
                     # Linux is not one of the platforms judged here, so excluding it changes nothing.
                     if ([string]$item -eq 'linux') { continue }
@@ -44,8 +46,9 @@ function Test-MpCAInvDevice04 {
                     $names[[string]$item]
                 })
                 $open = @($target | Sort-Object -Unique | Where-Object { $_ -notin $excluded -and -not $coverage[$_] })
-                if ($open.Count -gt 0 -and $nobody -eq 'Unknown') { throw 'It is not known whether the policy applies to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy.' }
-                foreach ($platform in $open) {
+                $proven = @($open | Where-Object { $people -eq 'No' -or ($nobody -eq 'No' -and $_ -eq 'Windows') })
+                if ($proven.Count -eq 0 -and $open.Count -gt 0) { throw 'It is not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be read.' }
+                foreach ($platform in $proven) {
                     [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
                 }
             }

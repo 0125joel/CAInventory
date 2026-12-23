@@ -6,7 +6,7 @@ function Test-MpCAInvDevice03 {
     try {
         $license = Get-CAInvLicense
         if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' }
-        $devices = @(Read-CAInvGraph 'deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,complianceState,lastSyncDateTime')
+        $devices = @(Read-CAInvGraph 'deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,model,complianceState,lastSyncDateTime')
         if ($devices.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No managed devices' -Summary 'No Intune managed devices exist, so device compliance could not be assessed.' }
         $compliant = @($devices | Where-Object { $_.complianceState -eq 'compliant' })
         $nonCompliant = @($devices | Where-Object { $_.complianceState -ne 'compliant' })
@@ -33,7 +33,13 @@ function Test-MpCAInvDevice03 {
         })
         # A policy that applies to nobody blocks no device.
         $nobody = @{}
-        $requiring = @($requiring | Where-Object { ($nobody[[string]$_.id] = Get-CAInvPolicyReachesNobody -Policy $_) -ne 'Yes' })
+        $requiring = @($requiring | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_) -ne 'Yes' })
+        # Learn (policy-agent-user): agents can meet a compliant-device policy only from a Windows 365 Cloud PC for Agents.
+        $agentsOnly = @{}
+        foreach ($policy in $requiring) {
+            $nobody[[string]$policy.id] = Get-CAInvPolicyReachesNobody -Policy $policy -People
+            $agentsOnly[[string]$policy.id] = $nobody[[string]$policy.id] -eq 'Yes'
+        }
         $recentDays = 30
         $cutoff = [datetimeoffset]::UtcNow.AddDays(-$recentDays)
         $evidence = @($nonCompliant | ForEach-Object {
@@ -49,11 +55,17 @@ function Test-MpCAInvDevice03 {
             $perhaps = [System.Collections.Generic.List[object]]::new()
             $roleDoubt = $false
             $platformDoubt = $false
+            $agentDoubt = $false
+            $model = [string](Get-CAInvProperty $device 'model' '')
             foreach ($policy in $requiring) {
                 $include = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
                 $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
                 $coversAll = $include.Count -eq 0 -or 'all' -in $include
-                if ($nobody[[string]$policy.id] -eq 'Unknown') {
+                if ($agentsOnly[[string]$policy.id]) {
+                    # Whether an agent works on the device is not read, so such a policy never proves that the device is blocked.
+                    if ((-not $model -or $model -match 'Cloud PC|Windows 365') -and $platform -in 'windows', 'unknown' -and ($coversAll -or 'windows' -in $include) -and 'windows' -notin $exclude) { $perhaps.Add($policy); $agentDoubt = $true }
+                }
+                elseif ($nobody[[string]$policy.id] -eq 'Unknown') {
                     if ($platform -eq 'unknown' -or (($coversAll -or $platform -in $include) -and $platform -notin $exclude)) {
                         $perhaps.Add($policy)
                         $roleDoubt = $true
@@ -69,7 +81,7 @@ function Test-MpCAInvDevice03 {
                 Id = $device.id; Device = $(if ($device.deviceName) { [string]$device.deviceName } else { [string]$device.id })
                 Platform = $(if ($os) { $os } else { 'Unknown' }); PlatformKnown = $platform -ne 'unknown'; State = [string](Get-CAInvProperty $device 'complianceState' 'unknown')
                 LastSync = $(if ($parsed -gt [datetimeoffset]::MinValue) { $parsed.UtcDateTime.ToString('yyyy-MM-dd') } else { 'Not known' })
-                InUse = $inUse; Policies = @($certain | ForEach-Object { $_.displayName }); PossiblePolicies = @($perhaps | ForEach-Object { $_.displayName }); RoleDoubt = $roleDoubt; PlatformDoubt = $platformDoubt
+                InUse = $inUse; Policies = @($certain | ForEach-Object { $_.displayName }); PossiblePolicies = @($perhaps | ForEach-Object { $_.displayName }); RoleDoubt = $roleDoubt; AgentDoubt = $agentDoubt; PlatformDoubt = $platformDoubt
             }
         })
         # Microsoft: noncompliant is blocked, inGracePeriod still has access. The other states do not say which it is.
@@ -95,7 +107,8 @@ function Test-MpCAInvDevice03 {
                 if (@($unclear | Where-Object { $null -eq $_.InUse }).Count -gt 0) { 'a last sync date' }
             )
             $noData = @($unclear | Where-Object { $_.State -ne 'noncompliant' -or $null -eq $_.InUse -or ($_.PlatformDoubt -and $_.Policies.Count -eq 0) }).Count
-            $roleNote = if (@($unclear | Where-Object { $_.RoleDoubt -and $_.Policies.Count -eq 0 }).Count -gt 0) { ' It is not known whether a policy that requires a compliant device applies to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy.' } else { '' }
+            $roleNote = if (@($unclear | Where-Object { $_.RoleDoubt -and $_.Policies.Count -eq 0 }).Count -gt 0) { ' It is not known whether a policy that requires a compliant device applies to anybody: its user conditions, a role definition or the accounts of agents could not be read.' } else { '' }
+            if (@($unclear | Where-Object { $_.AgentDoubt -and $_.Policies.Count -eq 0 }).Count -gt 0) { $roleNote += ' A policy requires a compliant device for the accounts of agents only; whether an agent works on such a device is not read.' }
             $summary += if ($missing.Count -gt 0) { " No device is proven to be blocked, but Intune does not report $($missing -join ', ') for $(Format-CAInvCount $noData 'device') that a policy may require to be compliant." } else { ' No device is proven to be blocked.' }
             return Complete-CAInvTest -Skipped -SkipReason $(if ($missing.Count -gt 0) { 'Device data not known' } else { 'Users of a policy not known' }) -Summary "$summary$roleNote" -Table $rows -MaxRows 50 -Evidence $evidence
         }

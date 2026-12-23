@@ -54,12 +54,22 @@ function Get-CAInvAgentUserId {
         }
         catch {
             if (-not (Test-CAInvReadError $_)) { throw }
+            $store['agentUsersUnread'] = $true
             Write-CAInvTrace "user accounts of agents not read: $($_.Exception.Message)"
             Write-Verbose "The user accounts of agents could not be read: $($_.Exception.Message)"
         }
         $store['agentUsers'] = $ids
     }
     , $store['agentUsers']
+}
+
+function Get-CAInvAccountKind {
+    # Whether a user id belongs to an agent or a person: Agent, User, or Unknown when the accounts of agents could not be read.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $UserId)
+    if ((Get-CAInvAgentUserId).Contains($UserId)) { return 'Agent' }
+    if ((Get-CAInvRunStore -Name Directory)['agentUsersUnread']) { 'Unknown' } else { 'User' }
 }
 
 function Get-CAInvGroupMemberSet {
