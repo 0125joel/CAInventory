@@ -388,12 +388,12 @@ AADNonInteractiveUserSignInLogs
                 $hunting.Reason = $failure
                 $gap = $gaps[$answer.Gap]
                 # Everything between the checks, which Graph already read.
-                $from = $gap.From
+                $open = $gap.From
                 foreach ($check in $period.Checks) {
-                    foreach ($piece in @(Split-CAInvImpactRange -From $from -To $check.From -Expected ($period.Expected * ($check.From - $from) / ($gap.To - $gap.From)))) {
+                    foreach ($piece in @(Split-CAInvImpactRange -From $open -To $check.From -Expected ($period.Expected * ($check.From - $open) / ($gap.To - $gap.From)))) {
                         $again.Add([pscustomobject]@{ From = $start.AddMinutes($piece.From * 5); To = $start.AddMinutes($piece.To * 5); Gap = $answer.Gap })
                     }
-                    $from = $check.To
+                    $open = $check.To
                 }
             }
             $huntingStarted = $null
