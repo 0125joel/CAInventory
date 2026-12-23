@@ -70,7 +70,14 @@ Log Analytics is then the base. Two kinds of moment come from Graph instead, whi
 
 Each moment of the window comes from one source only, so nothing is counted twice. The page names the periods read from Graph. When the workspace reports that its [daily cap](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap) was reached, the page names those times too; Log Analytics then stops collecting until the cap resets. If reading a missing period from Graph fails, the page shows the read error instead of a partial count.
 
-The limit: a period in which the workspace holds only part of the sign-ins is not recognised, so it is counted as it is. Sign-ins read from Graph have no token protection code, so a token protection failure in such a period counts as a block.
+**Faster with Microsoft Defender (optional).** Large missing periods can come from the `EntraIdSignInEvents` table of [advanced hunting](https://learn.microsoft.com/defender-xdr/advanced-hunting-entraidsigninevents-table) instead of Graph. It holds the same sign-ins with the same Conditional Access results, and can group them in the query. The pack uses it when the Graph connection has `ThreatHunting.Read.All`; [configuration](configuration.md#permissions-and-licenses) shows what else it needs. The page names the periods read from Defender.
+
+- The last ten minutes of each period come from Graph and are counted in Defender too. When Defender holds fewer, the whole period is read from Graph.
+- The same happens when Defender refuses, fails or gives an incomplete answer. The page then says why.
+- The pack runs one hunting query at a time and does not ask again after a refusal, because everyone who hunts in the tenant shares one [CPU quota](https://learn.microsoft.com/defender-xdr/advanced-hunting-limits).
+- Defender gives an error code without its text. The page takes the text from a sign-in with the same code in the other sources; when there is none, it names the control that was not met.
+
+The limit: a period in which the workspace holds only part of the sign-ins is not recognised, so it is counted as it is. Sign-ins read from Graph or Defender have no token protection code, so a token protection failure in such a period counts as a block.
 
 Azure Monitor does not guarantee that every log record arrives; Microsoft says small data losses can occur ([Resource logs](https://learn.microsoft.com/azure/azure-monitor/logs/resource-logs)). A user with a single blocked sign-in can therefore be missing. Set `CAInventory.ImpactGraphOnly` to `true` to read everything from Graph.
 

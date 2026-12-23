@@ -699,8 +699,10 @@ function Get-CAInvPolicyImpactReport {
                     From    = (ConvertTo-CAInvUtcDate $gap.From).ToString('o', $invariant)
                     To      = (ConvertTo-CAInvUtcDate $gap.To).ToString('o', $invariant)
                     SignIns = $gap.SignIns
+                    Source  = [string](Get-CAInvProperty -InputObject $gap -Path 'Source' -Default 'Graph')
                 }
             })
+        $model.Window.NonInteractiveDefenderReason = Get-CAInvProperty -InputObject $nonStats -Path 'DefenderReason'
         $tailFrom = ConvertTo-CAInvUtcDate (Get-CAInvProperty -InputObject $nonStats -Path 'GraphTailFrom')
         if ($tailFrom) { $model.Window.NonInteractiveGraphTailFrom = $tailFrom.ToString('o', $invariant) }
         $model.Window.NonInteractiveDailyCap = [object[]]@(foreach ($value in @(Get-CAInvProperty -InputObject $nonStats -Path 'DailyCapReached' -Default @())) {

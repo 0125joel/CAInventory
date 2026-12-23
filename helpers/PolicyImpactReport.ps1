@@ -318,7 +318,7 @@ function Format-CAInvReportNumber {
 function Get-CAInvPolicyImpactGapLine {
     <#
     .SYNOPSIS
-    The line under the Log Analytics detail that names the periods read from Graph, and the daily cap times.
+    The line under the Log Analytics detail that names the periods read from Defender or Graph, and the daily cap times.
     .DESCRIPTION
     Empty without gaps: a window the workspace holds in full needs no explanation. At most 10 periods and 10 daily cap
     times are named; the rest are counted. A period without any sign-in in Graph is marked as such.
@@ -329,17 +329,26 @@ function Get-CAInvPolicyImpactGapLine {
     $culture = [cultureinfo]::InvariantCulture
     $gaps = @(Get-CAInvReportValue $Window 'NonInteractiveGraphGaps' @())
     if ($gaps.Count -eq 0) { return $null }
-    $periods = @(foreach ($gap in $gaps) {
-            $gapFrom = Get-CAInvReportDate (Get-CAInvReportValue $gap 'From')
-            $gapTo = Get-CAInvReportDate (Get-CAInvReportValue $gap 'To')
-            $text = (ConvertTo-CAInvHtmlText ($gapFrom.ToString('d MMM yyyy HH:mm', $culture))) + ' to ' + (ConvertTo-CAInvHtmlText ($gapTo.ToString('d MMM yyyy HH:mm', $culture))) + ' UTC'
-            if ([long](Get-CAInvReportValue $gap 'SignIns' 0) -eq 0) { $text += ' (no sign-ins in Graph either)' }
-            $text
-        })
-    $shown = @($periods | Select-Object -First 10) -join '; '
-    $text = '<b>Log Analytics misses part of the window, so these periods were read from Graph:</b> ' + $shown
-    if ($periods.Count -gt 10) { $text += '; and ' + ($periods.Count - 10) + ' more' }
-    $text += '.'
+    $text = ''
+    foreach ($source in 'Microsoft Defender', 'Graph') {
+        $periods = @(foreach ($gap in $gaps) {
+                $gapSource = if ([string](Get-CAInvReportValue $gap 'Source' 'Graph') -eq 'Defender') { 'Microsoft Defender' } else { 'Graph' }
+                if ($gapSource -ne $source) { continue }
+                $gapFrom = Get-CAInvReportDate (Get-CAInvReportValue $gap 'From')
+                $gapTo = Get-CAInvReportDate (Get-CAInvReportValue $gap 'To')
+                $line = (ConvertTo-CAInvHtmlText ($gapFrom.ToString('d MMM yyyy HH:mm', $culture))) + ' to ' + (ConvertTo-CAInvHtmlText ($gapTo.ToString('d MMM yyyy HH:mm', $culture))) + ' UTC'
+                if ([long](Get-CAInvReportValue $gap 'SignIns' 0) -eq 0) { $line += " (no sign-ins in $source either)" }
+                $line
+            })
+        if ($periods.Count -eq 0) { continue }
+        $text += $(if ($text) { ' <b>And from ' + $source + ':</b> ' } else { '<b>Log Analytics misses part of the window, so these periods were read from ' + $source + ':</b> ' })
+        $text += @($periods | Select-Object -First 10) -join '; '
+        if ($periods.Count -gt 10) { $text += '; and ' + ($periods.Count - 10) + ' more' }
+        $text += '.'
+        if ($source -eq 'Microsoft Defender') { $text += ' The last ten minutes of each of these periods come from Graph, as a check.' }
+    }
+    $reason = [string](Get-CAInvReportValue $Window 'NonInteractiveDefenderReason' '')
+    if ($reason) { $text += ' Microsoft Defender could not be used for every period: ' + (ConvertTo-CAInvHtmlText $reason.TrimEnd('.')) + '.' }
     $capped = @(foreach ($value in @(Get-CAInvReportValue $Window 'NonInteractiveDailyCap' @())) {
             $capTime = Get-CAInvReportDate $value
             if ($capTime) { $capTime }
