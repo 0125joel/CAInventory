@@ -346,7 +346,7 @@ AADNonInteractiveUserSignInLogs
         $law = Read-CAInvImpactSlice -Slice $slices.ToArray() -HourSum $hourSums -Gap $gaps -Start $start -NotApplied $notApplied -Budget $budget -Limit $limit
         if ($law.Failure) { return New-CAInvImpactFallback Failed $law.Failure $workspaceName }
         if ($null -eq $graphRecord) {
-            try { $graphRead = Read-CAInvNonInteractiveSignInRange -Days $Days -Range $ranges.ToArray() -Started $graphStarted }
+            try { $graphRead = Read-CAInvNonInteractiveSignInRange -Days $Days -Range $ranges.ToArray() -Started $graphStarted; $graphStarted = $null }
             catch { $graphRecord = $_ }
         }
     }
@@ -457,10 +457,12 @@ function Read-CAInvImpactSlice {
     $running = [System.Collections.Generic.List[object]]::new()
     $ready = @{}
     $next = $pending.Keys[0]
+    # The first hour of the earliest slice that failed for good; nothing after it is worth a query.
+    $failedAt = [int]::MaxValue
     try {
         while ($pending.Count -gt 0 -or $running.Count -gt 0 -or $ready.Count -gt 0) {
             # Answers that wait for an earlier slice are held in memory, so their number is limited as well.
-            while ($pending.Count -gt 0 -and $running.Count -lt $Limit -and ($ready.Count -lt $Limit -or $pending.Keys[0] -eq $next)) {
+            while ($pending.Count -gt 0 -and $pending.Keys[0] -lt $failedAt -and $running.Count -lt $Limit -and ($ready.Count -lt $Limit -or $pending.Keys[0] -eq $next)) {
                 $hours = $pending.Values[0]
                 $pending.RemoveAt(0)
                 # A slice without any sign-in outside the gaps has nothing to read.
@@ -501,20 +503,24 @@ function Read-CAInvImpactSlice {
                     # Only the limits of a single query are worth a smaller slice; any other error would fail again.
                     $tooLarge = $message -match 'E_QUERY_RESULT_SET_TOO_LARGE|PartialError|exceeded|too large|time ?out|timed out|E_RUNAWAY_QUERY|LowMemory|memory|\b504\b|Gateway ?Timeout'
                     if (-not $tooLarge -or $hours[1] -le $hours[0]) {
-                        $out.Failure = "the query for $($Start.AddHours($hours[0]).ToString($format, $culture)) failed ($message)"
-                        return $out
+                        # Reported in the order of the hours, like the rows, so the reason does not depend on -Limit.
+                        $ready[$hours[0]] = @{ Hours = $hours; Rows = $null; Failure = "the query for $($Start.AddHours($hours[0]).ToString($format, $culture)) failed ($message)" }
+                        $failedAt = [Math]::Min($failedAt, $hours[0])
                     }
-                    Write-CAInvTrace "law split hours=$($hours[0])-$($hours[1]) reason=$($message.Substring(0, [Math]::Min(160, $message.Length)))"
-                    $middle = $hours[0] + [int][Math]::Floor(($hours[1] - $hours[0]) / 2)
-                    $pending.Add($hours[0], @($hours[0], $middle))
-                    $pending.Add($middle + 1, @(($middle + 1), $hours[1]))
-                    $out.Splits++
+                    else {
+                        Write-CAInvTrace "law split hours=$($hours[0])-$($hours[1]) reason=$($message.Substring(0, [Math]::Min(160, $message.Length)))"
+                        $middle = $hours[0] + [int][Math]::Floor(($hours[1] - $hours[0]) / 2)
+                        $pending.Add($hours[0], @($hours[0], $middle))
+                        $pending.Add($middle + 1, @(($middle + 1), $hours[1]))
+                        $out.Splits++
+                    }
                 }
                 [void]$running.Remove($entry)
             }
             while ($ready.ContainsKey($next)) {
                 $hours = $ready[$next].Hours
                 $rows = $ready[$next].Rows
+                if ($ready[$next].Failure) { $out.Failure = $ready[$next].Failure; return $out }
                 $ready.Remove($next)
                 $next = $hours[1] + 1
                 if ($null -eq $rows) { continue }

@@ -16,9 +16,7 @@ function Start-CAInvLogAnalyticsQuery {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string] $Query,
-        [switch] $Background,
-        # A parameter so a test can use a local server.
-        [string] $Endpoint = 'https://api.loganalytics.io'
+        [switch] $Background
     )
     # A wildcard union, table(), search or find reads tables that the denial check cannot name, so a denied table could
     # be missing without a trace. Such a query is a read error, never a partial result. Checked before any request.
@@ -47,16 +45,16 @@ function Start-CAInvLogAnalyticsQuery {
     if ($shortQuery.Length -gt 200) { $shortQuery = $shortQuery.Substring(0, 200) + '...' }
     Write-CAInvTrace "law start query=$shortQuery"
     $request = [pscustomobject]@{
-        Uri     = "$Endpoint/v1/workspaces/$($state.WorkspaceId)/query"
-        Headers = @{ Authorization = "Bearer $token"; Prefer = 'include-permissions=true' }
-        Body    = @{ query = $Query } | ConvertTo-Json -Compress
+        WorkspaceId = $state.WorkspaceId
+        Headers     = @{ Authorization = "Bearer $token"; Prefer = 'include-permissions=true' }
+        Body        = @{ query = $Query } | ConvertTo-Json -Compress
     }
     # One script block for both paths, so a test in this runspace runs the code the job runs.
     $send = {
         $request = $_
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         $answer = [pscustomobject]@{ Response = $null; Record = $null; Seconds = 0.0 }
-        try { $answer.Response = Invoke-RestMethod -Method Post -Uri $request.Uri -Headers $request.Headers -ContentType 'application/json' -Body $request.Body -ErrorAction Stop }
+        try { $answer.Response = Invoke-RestMethod -Method Post -Uri "https://api.loganalytics.io/v1/workspaces/$($request.WorkspaceId)/query" -Headers $request.Headers -ContentType 'application/json' -Body $request.Body -ErrorAction Stop }
         catch { $answer.Record = $_ }
         $answer.Seconds = $watch.Elapsed.TotalSeconds
         $answer

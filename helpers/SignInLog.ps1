@@ -600,7 +600,8 @@ function Read-CAInvSignInSlice {
     }
 
     $mode = 'Sequential'
-    if (-not $Sequential -and $ThrottleLimit -gt 1 -and $items.Count -gt 1) {
+    # One item gains nothing from a runspace of its own, unless the caller goes on with something else meanwhile.
+    if (-not $Sequential -and $ThrottleLimit -gt 1 -and ($items.Count -gt 1 -or $Background)) {
         $graph = Get-Module -Name Microsoft.Graph.Authentication | Sort-Object Version -Descending | Select-Object -First 1
         if ($graph) {
             # A version that cannot be imported by name (loaded from a path outside PSModulePath) cannot be loaded
