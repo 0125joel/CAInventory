@@ -251,5 +251,5 @@ These checks depend on our own choice, a human judgement or an open question. Di
 - **Identity-28**: which apps matter is a human decision.
 - **Evidence-10**: our own rule, because no published source tests it.
 - **Identity-02, Identity-04, Identity-14, Auth-15, Emergency-06, Govern-02**: human judgement. The check asks a person.
-- **Evidence-07**: that a deleted account does not count is our own choice. Zero Trust does not look at it.
+- **Evidence-07**: that a deleted account does not count is our own choice. Zero Trust does not treat deleted accounts apart.
 - **Identity-08**: a restricted management administrative unit blocks access reviews and PIM for the groups inside it (Learn). A role-assignable group avoids this conflict.

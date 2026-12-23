@@ -20,6 +20,10 @@ function Test-MpCAInvEvidence07 {
             elseif ($state -eq 'atRisk' -and $level -in @('medium', 'low')) { 'Lower' }
             else { 'Unknown' }
             $name = [string](Get-CAInvProperty $user 'userPrincipalName' '')
+            $updated = Get-CAInvProperty $user 'riskLastUpdatedDateTime' $null
+            $date = [datetimeoffset]::MinValue
+            if ($updated -is [datetime]) { $updated = $updated.ToUniversalTime().ToString('yyyy-MM-dd') }
+            elseif ([datetimeoffset]::TryParse([string]$updated, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$date)) { $updated = $date.UtcDateTime.ToString('yyyy-MM-dd') }
             [pscustomobject]@{
                 Kind  = $kind
                 Order = [array]::IndexOf(@('High', 'Unknown', 'Lower', 'Deleted'), $kind) * 10 + $(if ($level -eq 'low') { 1 } else { 0 })
@@ -29,7 +33,7 @@ function Test-MpCAInvEvidence07 {
                     User         = if ($name) { $name } else { [string]$user.id }
                     'Risk level' = if ($level) { $level } else { 'Not returned' }
                     'Risk state' = if ($state) { $state } else { 'Not returned' }
-                    'Updated'    = [string](Get-CAInvProperty $user 'riskLastUpdatedDateTime' '')
+                    'Updated'    = [string]$updated
                     'Counts'     = switch ($kind) { 'High' { 'Yes' } 'Unknown' { 'Not known' } 'Lower' { 'No, medium or low risk' } 'Deleted' { 'No, deleted account' } }
                 }
             }
@@ -40,10 +44,11 @@ function Test-MpCAInvEvidence07 {
         $lower = @($rows | Where-Object Kind -eq 'Lower')
         $deleted = @($rows | Where-Object Kind -eq 'Deleted')
         $table = @($rows | ForEach-Object { $_.Row })
-        $raw = @($rows | ForEach-Object { $_.User })
+        # Without userDisplayName: Maester redacts the sign-in name and the id, not that field.
+        $raw = @($rows | ForEach-Object { $_.User | Select-Object id, userPrincipalName, isDeleted, isProcessing, riskLevel, riskState, riskDetail, riskLastUpdatedDateTime })
         $note = ''
         if ($lower.Count -gt 0) { $note += " $(Format-CAInvCount $lower.Count 'user') with medium or low risk $(if ($lower.Count -eq 1) { 'is' } else { 'are' }) listed and $(if ($lower.Count -eq 1) { 'does' } else { 'do' }) not count." }
-        if ($deleted.Count -gt 0) { $note += " $(Format-CAInvCount $deleted.Count 'deleted account') with a risk nobody closed $(if ($deleted.Count -eq 1) { 'is' } else { 'are' }) listed and $(if ($deleted.Count -eq 1) { 'does' } else { 'do' }) not count." }
+        if ($deleted.Count -gt 0) { $note += " $(Format-CAInvCount $deleted.Count 'deleted account') $(if ($deleted.Count -eq 1) { 'is' } else { 'are' }) listed and $(if ($deleted.Count -eq 1) { 'does' } else { 'do' }) not count." }
         if ($high.Count -gt 0) {
             $unknownNote = if ($unknown.Count -gt 0) { " For $(Format-CAInvCount $unknown.Count 'other user') Graph returned no usable risk state or level." } else { '' }
             $affected = @($high | ForEach-Object { [pscustomobject]@{ id = [string]$_.User.id; displayName = $_.Name } })
