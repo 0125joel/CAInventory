@@ -274,7 +274,6 @@ function Get-CAInvPolicyConditionGap {
     param([AllowEmptyCollection()] [object[]] $Policies = @())
     $all = @($Policies | Where-Object { $_ })
     if ($all.Count -eq 0) { return 'Open' }
-    $list = { param($Policy, $Path) , @(@(Get-CAInvProperty -InputObject $Policy -Path "conditions.$Path" -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ -and $_ -ne 'none' }) }
     $paths = @{
         ClientApps = @('clientAppTypes'); ServicePrincipalRisk = @('servicePrincipalRiskLevels'); InsiderRisk = @('insiderRiskLevels'); AgentIdRisk = @('agentIdRiskLevels')
         DeviceFilter = @('devices', 'deviceStates'); AuthenticationFlows = @('authenticationFlows'); userFilter = @('users.userFilter')
@@ -284,8 +283,8 @@ function Get-CAInvPolicyConditionGap {
         $part = @{ Platforms = $null; Locations = $null; UserRisk = $null; SignInRisk = $null; Other = @{} }
         foreach ($name in $names) {
             switch ($name) {
-                'Platforms' { $part.Platforms = @{ In = (& $list $policy 'platforms.includePlatforms'); Out = (& $list $policy 'platforms.excludePlatforms') } }
-                'Locations' { $part.Locations = @{ In = (& $list $policy 'locations.includeLocations'); Out = (& $list $policy 'locations.excludeLocations') } }
+                'Platforms' { $part.Platforms = @{ In = @(Get-CAInvConditionValue -Policy $policy -Path 'platforms.includePlatforms'); Out = @(Get-CAInvConditionValue -Policy $policy -Path 'platforms.excludePlatforms') } }
+                'Locations' { $part.Locations = @{ In = @(Get-CAInvConditionValue -Policy $policy -Path 'locations.includeLocations'); Out = @(Get-CAInvConditionValue -Policy $policy -Path 'locations.excludeLocations') } }
                 'UserRisk' { $part.UserRisk = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.userRiskLevels' -Default @()) }
                 'SignInRisk' { $part.SignInRisk = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.signInRiskLevels' -Default @()) }
                 default {
@@ -303,18 +302,17 @@ function Get-CAInvPolicyConditionGap {
     $signInLevels = if (@($parts | Where-Object { $_.SignInRisk }).Count -gt 0) { $levels } else { @('any') }
     $others = @($parts | ForEach-Object { foreach ($name in $_.Other.Keys) { "$name|$($_.Other[$name])" } } | Sort-Object -Unique)
     if ($places.Count -gt 5 -or $others.Count -gt 5) { return 'Unknown' }
-    $inSet = { param($Set, $Values) ($Set.In.Count -eq 0 -or $Set.In -contains 'All' -or @($Values | Where-Object { $_ -in $Set.In }).Count -gt 0) -and @($Values | Where-Object { $_ -in $Set.Out }).Count -eq 0 }
     $anyOpen = $false
     foreach ($platform in $platforms) { foreach ($userLevel in $userLevels) { foreach ($signInLevel in $signInLevels) {
         # The policies that this platform and these risk levels leave: one of them has to apply through its other conditions.
-        $left = @($parts | Where-Object { ($null -eq $_.Platforms -or (& $inSet $_.Platforms @($platform))) -and ($null -eq $_.UserRisk -or $userLevel -in $_.UserRisk) -and ($null -eq $_.SignInRisk -or $signInLevel -in $_.SignInRisk) })
+        $left = @($parts | Where-Object { ($null -eq $_.Platforms -or (Test-CAInvConditionMet -Set $_.Platforms -Value $platform)) -and ($null -eq $_.UserRisk -or $userLevel -in $_.UserRisk) -and ($null -eq $_.SignInRisk -or $signInLevel -in $_.SignInRisk) })
         if ($left.Count -eq 0) { return 'Open' }
         for ($met = 0; $met -lt (1 -shl $others.Count); $met++) {
             $unmet = @(for ($n = 0; $n -lt $others.Count; $n++) { if (-not ($met -band (1 -shl $n))) { $others[$n] } })
             $still = @($left | Where-Object { $part = $_; @($part.Other.Keys | Where-Object { "$_|$($part.Other[$_])" -in $unmet }).Count -eq 0 })
             $open = @(for ($where = 0; $where -lt (1 -shl $places.Count); $where++) {
                 $here = @(for ($n = 0; $n -lt $places.Count; $n++) { if ($where -band (1 -shl $n)) { $places[$n] } })
-                if (@($still | Where-Object { $null -eq $_.Locations -or (& $inSet $_.Locations $here) }).Count -eq 0) { $where }
+                if (@($still | Where-Object { $null -eq $_.Locations -or (Test-CAInvConditionMet -Set $_.Locations -Value $here) }).Count -eq 0) { $where }
             })
             if ($open.Count -eq 0) { continue }
             $anyOpen = $true
@@ -329,4 +327,20 @@ function Get-CAInvPolicyConditionGap {
         }
     } } }
     if ($anyOpen) { 'Unknown' } else { 'Closed' }
+}
+
+function Get-CAInvConditionValue {
+    # The values of a condition as separate texts, without 'none'.
+    [CmdletBinding()]
+    param([AllowNull()] [object] $Policy, [Parameter(Mandatory)] [string] $Path)
+    @(Get-CAInvProperty -InputObject $Policy -Path "conditions.$Path" -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ -and $_ -ne 'none' }
+}
+
+function Test-CAInvConditionMet {
+    # Whether a sign-in with these values is in the include list (empty or all: everything) and not in the exclude list of -Set.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)] [hashtable] $Set, [AllowEmptyCollection()] [string[]] $Value = @())
+    if (@($Value | Where-Object { $_ -in $Set.Out }).Count -gt 0) { return $false }
+    $Set.In.Count -eq 0 -or $Set.In -contains 'All' -or @($Value | Where-Object { $_ -in $Set.In }).Count -gt 0
 }
