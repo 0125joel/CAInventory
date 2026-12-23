@@ -40,6 +40,7 @@ function Test-MpCAInvIdentity11 {
                 $eligibleIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
                 # Eligible users or groups that could not be read never hide a user who is certainly not reached.
                 $unread = 0
+                $direct = [System.Collections.Generic.List[string]]::new()
                 foreach ($instance in @(Read-CAInvGraph -Uri 'roleManagement/directory/roleEligibilityScheduleInstances' -ApiVersion v1.0 `
                         -Filter "roleDefinitionId eq '$($Target.id)'" -QueryParameters @{ '$expand' = 'principal' })) {
                     $principal = Get-CAInvProperty -InputObject $instance -Path 'principal' -Default $null
@@ -54,11 +55,26 @@ function Test-MpCAInvIdentity11 {
                             $unread++
                         }
                     }
-                    else { [void]$eligibleIds.Add($principalId) }
+                    else {
+                        [void]$eligibleIds.Add($principalId)
+                        if ($type -like '*.user') { $direct.Add($principalId) }
+                    }
                 }
                 # A disabled account cannot activate a role.
                 $eligible = if ($eligibleIds.Count -gt 0) { @(Get-CAInvCoverageUser -Id @($eligibleIds)) } else { @() }
-                if ($eligible.Count -eq 0) { return [pscustomobject]@{ Status = $(if ($unread -gt 0) { 'ReachUnknown' } else { 'NobodyEligible' }); Excluded = @() } }
+                # An eligible user whose account data is missing may be able to activate the role.
+                if ($eligibleIds.Count -gt 0) {
+                    $agentUsers = Get-CAInvAgentUserId
+                    $accountState = @{}
+                    foreach ($user in @(Read-CAInvDirectoryUser | Where-Object { $_ -and $_.id -and $eligibleIds.Contains([string]$_.id) })) { $accountState[[string]$user.id] = $user.accountEnabled }
+                    $noData = @(@($direct | Where-Object { -not $accountState.ContainsKey($_) }) + @($accountState.Keys | Where-Object { $accountState[$_] -isnot [bool] }) | Sort-Object -Unique | Where-Object { -not $agentUsers.Contains([string]$_) })
+                    $unread += $noData.Count
+                }
+                if ($eligible.Count -eq 0) {
+                    # Without an eligible user the policy itself decides, and it must be certain that it can apply to anybody.
+                    $applies = @($enforcing | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -eq 'No' }).Count -gt 0
+                    return [pscustomobject]@{ Status = $(if ($unread -gt 0 -or -not $applies) { 'ReachUnknown' } else { 'NobodyEligible' }); Excluded = @() }
+                }
                 $roleIds = @([string]$Target.id, [string](Get-CAInvProperty -InputObject $Target -Path 'templateId' -Default '') | Where-Object { $_ })
                 $scopes = @(foreach ($policy in $enforcing) { ConvertTo-CAInvUserScope -Policy $policy -Groups $scopeGroups -Roles $scopeRoles })
                 $onRole = @($scopes | Where-Object { @($_.IncludeRoles | Where-Object { $_ -in $roleIds }).Count -gt 0 }).Count -gt 0
@@ -160,7 +176,7 @@ function Test-MpCAInvIdentity11 {
                     'NoStepUp' { 'Set, but no enabled policy that targets it requires MFA or an authentication strength; no MFA safety net' }
                     'ReachesNobody' { 'Set, but every enabled policy that enforces it includes only custom or deleted roles, so it applies to nobody; no MFA safety net' }
                     'NotReached' { "Set, but no enforcing policy applies to eligible users: $(@($open | Select-Object -First 20) -join ', ')$(if ($open.Count -gt 20) { " and $($open.Count - 20) more" })$unreadNote" }
-                    'NobodyEligible' { 'Set, with a Conditional Access policy that enforces it; no enabled user is eligible for this role' }
+                    'NobodyEligible' { 'Set, and an enabled Conditional Access policy targets it with MFA; no enabled user is eligible for this role, so whom the policy reaches was not tested' }
                     'ReachUnknown' { 'Set, but it could not be read whether the enforcing Conditional Access policy applies to every eligible user' }
                     default { 'No' }
                 })

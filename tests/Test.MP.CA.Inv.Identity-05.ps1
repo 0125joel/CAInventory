@@ -33,7 +33,9 @@ function Test-MpCAInvIdentity05 {
                     $includeUsers = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeUsers' -Default @())
                     $included = $includeUsers -contains 'All' -or $includeUsers -contains $holder.principalId
                     $groupUnread = ''
-                    foreach ($roleId in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeRoles' -Default @() | Where-Object { $_ })) {
+                    # A role that is included and excluded reaches nobody.
+                    $excludedRoles = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @())
+                    foreach ($roleId in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeRoles' -Default @() | Where-Object { $_ -and $_ -notin $excludedRoles })) {
                         if ($included) { break }
                         # A custom role in a policy includes nobody (Microsoft Learn).
                         $reach = Get-CAInvPolicyRoleHolder -RoleId ([string]$roleId)

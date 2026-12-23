@@ -36,7 +36,8 @@ function Test-MpCAInvCondition04 {
         $rows = @($withTokenProtection | Sort-Object @{ Expression = { $_.state -ne 'enabled' } }, displayName | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_
             $names = @(Get-CoveredApp $_ | ForEach-Object { $_.Name })
-            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { $names -join ', ' } elseif ((Get-CAInvCustomRoleOnly -Policy $_) -eq 'Yes') { 'Nobody: the policy includes only custom or deleted roles' } else { 'None of the three apps' }) }
+            $reach = Get-CAInvCustomRoleOnly -Policy $_
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody: a role definition could not be read)' })" } elseif ($reach -eq 'Yes') { 'Nobody: the policy includes only custom or deleted roles' } else { 'None of the three apps' }) }
         })
         $expected = 'Policies that are on require token protection for Exchange Online, SharePoint Online and Teams, on Windows devices that are registered or joined to Entra ID. A pilot group is enough to start.'
         if ($enabled.Count -gt 0) {
