@@ -287,7 +287,7 @@ AADNonInteractiveUserSignInLogs
     $completeFrom = Get-CAInvExportStart -FirstRecord $earliestAll -WindowStart $start.UtcDateTime -Days $Days -Retention $table.Retention
     $startBins = 0
     if ($null -ne $completeFrom) { $startBins = [Math]::Min($tailBin, [Math]::Max(0, [int][Math]::Ceiling(($completeFrom - $start.UtcDateTime).TotalMinutes / 5))) }
-    $gaps = @(Get-CAInvImpactGap -Bins $bins -BinCount $tailBin -ActiveHours $graphHours -FirstBin -576 -StartBins $startBins -Start $start -Now $end -GraphDays $graphDays)
+    $gaps = @(Get-CAInvImpactGap -Bins $bins -BinCount $tailBin -ActiveHours $graphHours -FirstBin -576 -StartBins $startBins -RestartMargin 288 -Start $start -Now $end -GraphDays $graphDays)
     if ($gaps.Count -gt 100) {
         return New-CAInvImpactFallback NotEligible "workspace $workspaceName misses non-interactive sign-ins in $($gaps.Count) separate periods" $workspaceName
     }
@@ -504,7 +504,7 @@ function Get-CAInvHuntingPeriod {
     .DESCRIPTION
     -Rate is the number of sign-ins per five-minute bin where the workspace is complete: the Expected of a gap at the start of
     an export says little. At most ten periods, the largest first, and none that Graph reads in a few requests. Each period
-    gets checks of ten minutes that Graph reads and Defender only counts: one per eight hours, at least three, at most twelve, and
+    gets checks of ten minutes that Graph reads and Defender only counts: one per eight hours, at least three, and at most
     about forty in total, because each costs Graph a request. They lie at equal distances and the last one ends the period.
     Returns Periods (Gap, From, To, Expected; Checks as bin ranges, First and Step in seconds for the query, Counted per check)
     and Reason. One failed count means that Defender is not used.
@@ -531,7 +531,7 @@ function Get-CAInvHuntingPeriod {
     if (-not (Test-CAInvHuntingScope)) { Write-CAInvTrace 'hunting not used: no ThreatHunting.Read.All'; return $out }
     try {
         Assert-CAInvSignInTenant
-        $most = [Math]::Min(12, [Math]::Max(3, [int][Math]::Floor(40 / $found.Count)))
+        $most = [Math]::Max(3, [int][Math]::Floor(40 / $found.Count))
         foreach ($period in $found) {
             $item = $Gap[$period.Gap]
             $bins = $item.To - $item.From
@@ -934,7 +934,10 @@ function Get-CAInvImpactGap {
         [datetimeoffset] $Now = [datetimeoffset]::UtcNow,
         [ValidateRange(0, 30)] [int] $GraphDays = 0,
         # The first bins of the window that are incomplete because the export had just started (Get-CAInvExportStart).
-        [ValidateRange(0, 100000)] [int] $StartBins = 0
+        [ValidateRange(0, 100000)] [int] $StartBins = 0,
+        # Bins after an outage of a day or longer, or one that began within a day of the first record, instead of three
+        # hours: the export then starts again, and it delivers only a part at first (Get-CAInvExportStart).
+        [ValidateRange(0, 100000)] [int] $RestartMargin = 0
     )
     Write-CAInvTrace 'helper Get-CAInvImpactGap'
     if (-not $Bins) { $Bins = @{} }
@@ -942,21 +945,27 @@ function Get-CAInvImpactGap {
     # Runs of empty bins. Two runs with at most two bins between them are one run: a single busy bin is not a
     # sign that the export works again.
     $zeroRuns = [System.Collections.Generic.List[object]]::new()
-    $bin = if ($StartBins -gt 0) { $StartBins } else { $FirstBin }
+    # When the export started in the window, nothing before its first record is judged; its first day is, because an
+    # outage that ends in or just after that day has its own margin.
+    $bin = $FirstBin
+    if ($StartBins -gt 0) { while ($bin -lt $BinCount -and [long]$Bins[$bin] -eq 0) { $bin++ } }
+    $firstRecord = $bin
     while ($bin -lt $BinCount) {
         if ([long]$Bins[$bin] -ne 0) { $bin++; continue }
         $runStart = $bin
         while ($bin -lt $BinCount -and [long]$Bins[$bin] -eq 0) { $bin++ }
         $zeroRuns.Add([pscustomobject]@{ From = $runStart; To = $bin })
     }
-    $rule = @{ Bins = $Bins; BinCount = $BinCount; ActiveHours = $ActiveHours; FirstBin = $FirstBin }
-    $found = @(Get-CAInvGapFromRun -Run $zeroRuns.ToArray() @rule)
+    $rule = @{ Bins = $Bins; BinCount = $BinCount; ActiveHours = $ActiveHours; FirstBin = $FirstBin; RestartMargin = $RestartMargin }
+    if ($StartBins -gt 0) { $rule.SettledFrom = $firstRecord + 288 }
+    # What ends within the first day of the export is read anyway, so Graph is not asked about it.
+    $found = @(Get-CAInvGapFromRun -Run $zeroRuns.ToArray() @rule | Where-Object { $_.To -gt $StartBins })
     if ($GraphDays -gt 0 -and $found.Count -gt 0) {
         # Graph judges each empty run on its own: in a small tenant one real gap would otherwise keep every quiet
         # hour it was joined with. The rule then runs again on what is left.
         $asked = @(foreach ($gap in $found) { foreach ($part in $gap.Parts) { [pscustomobject]@{ From = $part.From; To = $part.To; Expected = $gap.Average * ($part.To - $part.From) } } })
         $quiet = @(Get-CAInvQuietRun -Run $asked -Start $Start -Now $Now -GraphDays $GraphDays)
-        if ($quiet.Count -gt 0) { $found = @(Get-CAInvGapFromRun -Run @($zeroRuns | Where-Object { $_.From -notin $quiet }) @rule) }
+        if ($quiet.Count -gt 0) { $found = @(Get-CAInvGapFromRun -Run @($zeroRuns | Where-Object { $_.From -notin $quiet }) @rule | Where-Object { $_.To -gt $StartBins }) }
     }
     if ($StartBins -gt 0) { $found = @([pscustomobject]@{ From = 0; To = [Math]::Min($StartBins, $BinCount); Expected = 0.0 }) + $found }
     $found = @($found | Sort-Object -Property From)
@@ -995,7 +1004,10 @@ function Get-CAInvGapFromRun {
         [Parameter(Mandatory)] [hashtable] $Bins,
         [Parameter(Mandatory)] [int] $BinCount,
         [Parameter(Mandatory)] [hashtable] $ActiveHours,
-        [Parameter(Mandatory)] [int] $FirstBin
+        [Parameter(Mandatory)] [int] $FirstBin,
+        # RestartMargin is used after an outage of a day or longer, and after one that began before bin -SettledFrom.
+        [int] $RestartMargin = 0,
+        [int] $SettledFrom = [int]::MinValue
     )
     Write-CAInvTrace "helper Get-CAInvGapFromRun runs=$($Run.Count)"
     $joined = [System.Collections.Generic.List[object]]::new()
@@ -1026,7 +1038,8 @@ function Get-CAInvGapFromRun {
         if (-not $isGap) { continue }
         # Only the part inside the window: a gap before it can still reach into it with its margin.
         $gapFrom = [Math]::Max(0, $from - 6)
-        $gapTo = [Math]::Min($BinCount, $to + 36)
+        $after = if ($RestartMargin -gt 0 -and (($to - $from) -ge 288 -or $from -lt $SettledFrom)) { [Math]::Max(36, $RestartMargin) } else { 36 }
+        $gapTo = [Math]::Min($BinCount, $to + $after)
         if ($gapTo -le $gapFrom) { continue }
         [pscustomobject]@{
             From = $gapFrom; To = $gapTo; Expected = [double]($average * [Math]::Max(0, $to - [Math]::Max(0, $from)))
