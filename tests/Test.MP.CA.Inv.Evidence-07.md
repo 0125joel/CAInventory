@@ -3,7 +3,7 @@ Counts the users with active risk (Identity Protection, requires P2). Risk-based
 **Review question:** Have these risk signals been handled?
 
 **How to read the result**
-- **Passed:** no returned risky user has an active risk state (anything other than none, dismissed or remediated).
+- **Passed:** no returned risky user has an active risk state (anything other than none, dismissed, remediated or confirmed safe).
 - **Investigate:** one or more users have active risk, or a risky user has no risk state.
 - **Skipped:** Entra ID P2 is not detected. Also when a Graph read fails.
 

@@ -20,9 +20,10 @@ function Test-MpCAInvEvidence07 {
         if ($unknown.Count -gt 0) {
             return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $unknown.Count 'risky user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) no risk state, so the list of active risk is incomplete." -Table @($unknown | ForEach-Object { Get-RiskyRow $_ }) -Expected 'Every risky user has a risk state.' -AffectedObjects @($unknown | ForEach-Object { Get-RiskyObject $_ }) -AffectedObjectType Users
         }
-        $active = @($users | Where-Object { $_.riskState -notin @('none', 'dismissed', 'remediated') })
+        # Confirming a user safe removes the risk (Microsoft Learn, risky user report).
+        $active = @($users | Where-Object { $_.riskState -notin @('none', 'dismissed', 'remediated', 'confirmedSafe') })
         if ($active.Count -gt 0) {
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $active.Count 'user') $(if ($active.Count -eq 1) { 'has' } else { 'have' }) active risk and still $(if ($active.Count -eq 1) { 'needs' } else { 'need' }) to be investigated." -Table @($active | ForEach-Object { Get-RiskyRow $_ }) -Expected 'Every risky user is investigated and then remediated or dismissed.' -AffectedObjects @($active | ForEach-Object { Get-RiskyObject $_ }) -AffectedObjectType Users -Evidence $active
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $active.Count 'user') $(if ($active.Count -eq 1) { 'has' } else { 'have' }) active risk and still $(if ($active.Count -eq 1) { 'needs' } else { 'need' }) to be investigated." -Table @($active | ForEach-Object { Get-RiskyRow $_ }) -Expected 'Every risky user is investigated and then remediated, dismissed or confirmed safe.' -AffectedObjects @($active | ForEach-Object { Get-RiskyObject $_ }) -AffectedObjectType Users -Evidence $active
         }
         Complete-CAInvTest -Passed $true -Summary 'No user has active risk.'
     }
