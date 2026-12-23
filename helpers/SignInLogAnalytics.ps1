@@ -149,9 +149,9 @@ function Read-CAInvImpactLogAnalytics {
     Graph and the workspace are read at the same time, and up to -QueryLimit slices at once (Read-CAInvImpactSlice).
 
     With the optional permission ThreatHunting.Read.All, large missing periods come from Microsoft Defender, which holds
-    the same sign-ins and condenses them in the query (Start-CAInvHuntingRead). The last ten minutes of such a period still come from
-    Graph and are counted in Defender too: when Defender holds fewer there, or an answer is not complete, the whole
-    period is read from Graph. The last two hours always come from Graph.
+    the same sign-ins and condenses them in the query (Start-CAInvHuntingRead). Ten-minute checks, spread over the period, still
+    come from Graph and are counted in Defender too. When Defender holds fewer in one of them, when fewer than two hold a sign-in, or
+    when an answer is not complete, the whole period is read from Graph. The last two hours always come from Graph.
     #>
     [CmdletBinding()]
     param(
@@ -331,10 +331,10 @@ AADNonInteractiveUserSignInLogs
     $hunting = Get-CAInvHuntingPeriod -Gap $gaps -Start $start -Rate ($workspaceBins / [Math]::Max(1, @($gapBin | Select-Object -First $tailBin | Where-Object { -not $_ }).Count)) -Minimum $HuntingMinimum
     $ranges = [System.Collections.Generic.List[object]]::new()
     for ($i = 0; $i -lt $gaps.Count; $i++) {
-        # Of a period that Defender reads, Graph reads only the last two bins (ten minutes).
-        $check = $hunting.Periods | Where-Object { $_.Gap -eq $i }
-        $gapFrom = if ($check) { $gaps[$i].To - 2 } else { $gaps[$i].From }
-        foreach ($piece in @(Split-CAInvImpactRange -From $gapFrom -To $gaps[$i].To -Expected $(if ($check) { 0 } else { $gaps[$i].Expected }))) {
+        # Of a period that Defender reads, Graph reads only the checks.
+        $period = $hunting.Periods | Where-Object { $_.Gap -eq $i }
+        $pieces = if ($period) { $period.Checks } else { Split-CAInvImpactRange -From $gaps[$i].From -To $gaps[$i].To -Expected $gaps[$i].Expected }
+        foreach ($piece in @($pieces)) {
             $ranges.Add([pscustomobject]@{ From = $start.AddMinutes($piece.From * 5); To = $start.AddMinutes($piece.To * 5); Gap = $i })
         }
     }
@@ -376,13 +376,24 @@ AADNonInteractiveUserSignInLogs
             foreach ($answer in @(Complete-CAInvHuntingRead -Pending $huntingStarted)) {
                 $period = $hunting.Periods | Where-Object { $_.Gap -eq $answer.Gap }
                 $failure = $answer.Failure
-                if (-not $failure -and $period.Checked -lt [long]$checked[$period.To.UtcTicks]) { $failure = "Defender holds $($period.Checked) of $($checked[$period.To.UtcTicks]) sign-ins in the last ten minutes" }
+                $filled = 0
+                for ($n = 0; $n -lt $period.Checks.Count -and -not $failure; $n++) {
+                    $inGraph = [long]$checked[$start.AddMinutes($period.Checks[$n].From * 5).UtcTicks]
+                    if ($inGraph -gt 0) { $filled++ }
+                    if ([long]$period.Counted[$n] -lt $inGraph) { $failure = "Defender holds $([long]$period.Counted[$n]) of $inGraph sign-ins in a check of ten minutes" }
+                }
+                if (-not $failure -and $filled -lt 2) { $failure = 'too few sign-ins to check Defender against Graph' }
                 if (-not $failure) { $huntingGroups.AddRange($answer.Groups); $huntingSigns[$answer.Gap] = $answer.SignIns; $huntingEarliest += $answer.Earliest; continue }
                 Write-CAInvTrace "hunting period from graph gap=$($answer.Gap) reason=$failure"
                 $hunting.Reason = $failure
                 $gap = $gaps[$answer.Gap]
-                foreach ($piece in @(Split-CAInvImpactRange -From $gap.From -To ($gap.To - 2) -Expected $gap.Expected)) {
-                    $again.Add([pscustomobject]@{ From = $start.AddMinutes($piece.From * 5); To = $start.AddMinutes($piece.To * 5); Gap = $answer.Gap })
+                # Everything between the checks, which Graph already read.
+                $from = $gap.From
+                foreach ($check in $period.Checks) {
+                    foreach ($piece in @(Split-CAInvImpactRange -From $from -To $check.From -Expected ($period.Expected * ($check.From - $from) / ($gap.To - $gap.From)))) {
+                        $again.Add([pscustomobject]@{ From = $start.AddMinutes($piece.From * 5); To = $start.AddMinutes($piece.To * 5); Gap = $answer.Gap })
+                    }
+                    $from = $check.To
                 }
             }
             $huntingStarted = $null
@@ -401,10 +412,15 @@ AADNonInteractiveUserSignInLogs
     $graphReads = @(@($graphRead, $extraRead) | Where-Object { $null -ne $_ })
     $graphRows = @(foreach ($read in $graphReads) { $read.Rows })
     if ($huntingGroups.Count -gt 0) {
-        # Defender gives only the error code; the text of the same code comes from the other two sources.
+        # Defender gives only the error code; the text most sign-ins with that code have comes from the other sources.
+        $texts = @{}
+        $count = { $key = [string]$_.Code; if ($_.Text) { if (-not $texts.ContainsKey($key)) { $texts[$key] = @{} }; $texts[$key][[string]$_.Text] = [long]$_.Count + [long]$texts[$key][[string]$_.Text] } }
+        foreach ($group in $law.Groups.Values) { [pscustomobject]@{ Code = $group.Row.ErrorCode; Text = $group.Row.FailureReason; Count = $group.Count } | ForEach-Object -Process $count }
+        foreach ($signIn in @($graphRows) + @($InteractiveRows)) {
+            if ($null -ne $signIn -and $signIn.status.failureReason) { [pscustomobject]@{ Code = $signIn.status.errorCode; Text = $signIn.status.failureReason; Count = [Math]::Max(1, [long]$signIn.CAInvSignInCount) } | ForEach-Object -Process $count }
+        }
         $reasons = @{}
-        foreach ($group in $law.Groups.Values) { if ($group.Row.FailureReason) { $reasons[[string]$group.Row.ErrorCode] = [string]$group.Row.FailureReason } }
-        foreach ($signIn in $graphRows) { if ($signIn.status.failureReason) { $reasons[[string]$signIn.status.errorCode] = [string]$signIn.status.failureReason } }
+        foreach ($key in $texts.Keys) { $reasons[$key] = ($texts[$key].GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descending = $true }, Key | Select-Object -First 1).Key }
         foreach ($group in $huntingGroups) { $group.Row.FailureReason = [string]$reasons[$group.Row.ErrorCode] }
     }
     $converted = ConvertFrom-CAInvImpactSignInGroup -Group @(@($law.Groups.Values) + $huntingGroups.ToArray())
@@ -424,7 +440,8 @@ AADNonInteractiveUserSignInLogs
     }
     $graphEarliest = @(foreach ($read in $graphReads) { if ($null -ne $read.Stats.Earliest) { ([datetimeoffset]$read.Stats.Earliest).UtcDateTime } })
     $allEarliest = @(@($earliest) + $graphEarliest + $huntingEarliest) | Where-Object { $null -ne $_ } | Sort-Object | Select-Object -First 1
-    $allLatest = @($latest, $graphLatest) | Where-Object { $null -ne $_ } | Sort-Object -Descending | Select-Object -First 1
+    $huntingLatest = @($huntingGroups | ForEach-Object { $_.LastSeen } | Sort-Object -Descending | Select-Object -First 1)
+    $allLatest = @(@($latest, $graphLatest) + $huntingLatest) | Where-Object { $null -ne $_ } | Sort-Object -Descending | Select-Object -First 1
 
     # Only for information: the workspace reports when its daily cap stopped ingestion (Learn, "Set daily cap on Log
     # Analytics workspace"). An error here is ignored; the result does not depend on it.
@@ -482,9 +499,11 @@ function Get-CAInvHuntingPeriod {
     The missing periods that Defender reads instead of Graph, and the reason when it was asked and cannot be used.
     .DESCRIPTION
     -Rate is the number of sign-ins per five-minute bin where the workspace is complete: the Expected of a gap at the start of
-    an export says little. At most ten periods, the largest first, and none that Graph reads in a few requests. Of each
-    period the last ten minutes are left to Graph, and Checked is the number of sign-ins Defender holds in them.
-    Returns Periods (Gap, From, To, Expected, Checked) and Reason. One failed count means that Defender is not used.
+    an export says little. At most ten periods, the largest first, and none that Graph reads in a few requests. Each period
+    gets checks of ten minutes that Graph reads and Defender only counts: one per eight hours, at least three, at most twelve, and
+    about forty in total, because each costs Graph a request. They lie at equal distances and the last one ends the period.
+    Returns Periods (Gap, From, To, Expected; Checks as bin ranges, First and Step in seconds for the query, Counted per check)
+    and Reason. One failed count means that Defender is not used.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -498,8 +517,8 @@ function Get-CAInvHuntingPeriod {
     $found = @(for ($i = 0; $i -lt @($Gap).Count; $i++) {
             $bins = $Gap[$i].To - $Gap[$i].From
             $expected = [Math]::Max([double]$Gap[$i].Expected, $bins * $Rate)
-            if ($bins -ge 12 -and $expected -ge $Minimum / 5) {
-                [pscustomobject]@{ Gap = $i; From = $Start.AddMinutes($Gap[$i].From * 5); To = $Start.AddMinutes(($Gap[$i].To - 2) * 5); Expected = $expected; Checked = 0L }
+            if ($bins -ge 24 -and $expected -ge $Minimum / 5) {
+                [pscustomobject]@{ Gap = $i; From = $Start.AddMinutes($Gap[$i].From * 5); To = $Start.AddMinutes($Gap[$i].To * 5); Expected = $expected; Checks = @(); First = $null; Step = 0; Counted = @{} }
             }
         })
     $found = @($found | Sort-Object -Property Expected -Descending | Select-Object -First 10)
@@ -507,7 +526,18 @@ function Get-CAInvHuntingPeriod {
     if (-not (Test-CAInvHuntingScope)) { Write-CAInvTrace 'hunting not used: no ThreatHunting.Read.All'; return $out }
     try {
         Assert-CAInvSignInTenant
-        foreach ($period in $found) { $period.Checked = Measure-CAInvHuntingSignIn -From $period.To -To $period.To.AddMinutes(10) }
+        $most = [Math]::Min(12, [Math]::Max(3, [int][Math]::Floor(40 / $found.Count)))
+        foreach ($period in $found) {
+            $item = $Gap[$period.Gap]
+            $bins = $item.To - $item.From
+            $number = [Math]::Min($most, [Math]::Max(3, [int][Math]::Ceiling($bins / 96)))
+            $distance = [int][Math]::Floor(($bins - 2) / ($number - 1))
+            $firstBin = $item.To - 2 - ($number - 1) * $distance
+            $period.Checks = @(for ($n = 0; $n -lt $number; $n++) { [pscustomobject]@{ From = $firstBin + $n * $distance; To = $firstBin + $n * $distance + 2 } })
+            $period.First = $Start.AddMinutes($firstBin * 5)
+            $period.Step = $distance * 300
+            $period.Counted = Measure-CAInvHuntingSignIn -First $period.First -To $period.To -Step $period.Step
+        }
         $out.Periods = $found
     }
     catch {

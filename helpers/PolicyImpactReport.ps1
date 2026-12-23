@@ -345,7 +345,7 @@ function Get-CAInvPolicyImpactGapLine {
         $text += @($periods | Select-Object -First 10) -join '; '
         if ($periods.Count -gt 10) { $text += '; and ' + ($periods.Count - 10) + ' more' }
         $text += '.'
-        if ($source -eq 'Microsoft Defender') { $text += ' The last ten minutes of each of these periods come from Graph, as a check.' }
+        if ($source -eq 'Microsoft Defender') { $text += ' Parts of ten minutes, spread over these periods, come from Graph as a check.' }
     }
     $reason = [string](Get-CAInvReportValue $Window 'NonInteractiveDefenderReason' '')
     if ($reason) { $text += ' Microsoft Defender could not be used for every period: ' + (ConvertTo-CAInvHtmlText $reason.TrimEnd('.')) + '.' }

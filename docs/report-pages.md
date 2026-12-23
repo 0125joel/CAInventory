@@ -72,10 +72,10 @@ Each moment of the window comes from one source only, so nothing is counted twic
 
 **Faster with Microsoft Defender (optional).** Large missing periods can come from the `EntraIdSignInEvents` table of [advanced hunting](https://learn.microsoft.com/defender-xdr/advanced-hunting-entraidsigninevents-table) instead of Graph. It holds the same sign-ins with the same Conditional Access results, and can group them in the query. The pack uses it when the Graph connection has `ThreatHunting.Read.All`; [configuration](configuration.md#permissions-and-licenses) shows what else it needs. The page names the periods read from Defender.
 
-- The last ten minutes of each period come from Graph and are counted in Defender too. When Defender holds fewer, the whole period is read from Graph.
+- Parts of ten minutes, spread over each period, come from Graph and are counted in Defender too. When Defender holds fewer in one of them, or when there are too few sign-ins to compare, the whole period is read from Graph. The time between two checks is not compared, so a loss in Defender that falls exactly there is not seen.
 - The same happens when Defender refuses, fails or gives an incomplete answer. The page then says why.
-- The pack runs one hunting query at a time and does not ask again after a refusal, because everyone who hunts in the tenant shares one [CPU quota](https://learn.microsoft.com/defender-xdr/advanced-hunting-limits).
-- Defender gives an error code without its text. The page takes the text from a sign-in with the same code in the other sources; when there is none, it names the control that was not met.
+- The pack runs one hunting query at a time and stops after a refusal, because everyone who hunts in the tenant shares one [CPU quota](https://learn.microsoft.com/defender-xdr/advanced-hunting-limits).
+- Defender gives an error code without its text. The page takes the most common text for that code from the sign-ins of the other sources; when there is none, it names the control that was not met.
 
 The limit: a period in which the workspace holds only part of the sign-ins is not recognised, so it is counted as it is. Sign-ins read from Graph or Defender have no token protection code, so a token protection failure in such a period counts as a block.
 
