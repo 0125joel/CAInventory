@@ -3,7 +3,7 @@
 function Test-CAInvHuntingScope {
     <#
     .SYNOPSIS
-    True when the Graph connection may run hunting queries. The permission is optional, so the pack never asks for it.
+    True when the Graph connection has the permission to run hunting queries. It is optional: without it Graph reads the sign-in log.
     #>
     [CmdletBinding()]
     [OutputType([bool])]

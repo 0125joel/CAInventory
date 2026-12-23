@@ -63,7 +63,8 @@
       "Domain-InternalFederation.Read.All",
       "Policy.Read.DeviceConfiguration",
       "AuthenticationContext.Read.All",
-      "NetworkAccess.Read.All"
+      "NetworkAccess.Read.All",
+      "ThreatHunting.Read.All"
     ],
     "TenantWrites": [],
     "Network": [
