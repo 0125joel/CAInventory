@@ -16,7 +16,9 @@ function Test-MpCAInvDevice09 {
                 @(Get-CAInvProperty $Policy 'grantControls.customAuthenticationFactors' @() | Where-Object { $_ }).Count
             return $others -eq 0 -or [string](Get-CAInvProperty $Policy 'grantControls.operator' '') -eq 'AND'
         }
-        $mam = @($policies | Where-Object { $_.state -ne 'disabled' -and (Test-RequiresAppProtection $_) })
+        # A policy that applies to nobody blocks nobody.
+        $nobody = @{}
+        $mam = @($policies | Where-Object { $_.state -ne 'disabled' -and (Test-RequiresAppProtection $_) } | Where-Object { ($nobody[[string]$_.id] = Get-CAInvPolicyReachesNobody -Policy $_) -ne 'Yes' })
         $ios = @(Read-CAInvGraph 'deviceAppManagement/iosManagedAppProtections')
         $android = @(Read-CAInvGraph 'deviceAppManagement/androidManagedAppProtections')
         $protections = @($ios) + @($android)
@@ -27,7 +29,7 @@ function Test-MpCAInvDevice09 {
         $evidence = @($protections | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName; isAssigned = Get-CAInvProperty $_ 'isAssigned'; deployedAppCount = Get-CAInvProperty $_ 'deployedAppCount' } })
         $mamAffected = @($mam | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName } })
         if ($protections.Count -eq 0 -and $mam.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -Summary 'No app protection policy exists and no Conditional Access policy that is on or in report-only requires one.'
+            return Complete-CAInvTest -Skipped -Summary 'No app protection policy exists and no Conditional Access policy that is on or in report-only and applies to anybody requires one.'
         }
         $assigned = @($protections | Where-Object { (Get-CAInvProperty $_ 'isAssigned') -eq $true })
         $unassigned = @($protections | Where-Object { (Get-CAInvProperty $_ 'isAssigned') -eq $false })
@@ -36,6 +38,9 @@ function Test-MpCAInvDevice09 {
         $empty = @($assigned | Where-Object { $null -ne (Get-CAInvProperty $_ 'deployedAppCount' $null) -and [int](Get-CAInvProperty $_ 'deployedAppCount' 0) -le 0 })
         $filled = @($assigned | Where-Object { $_ -notin $empty })
         if ($mam.Count -gt 0 -and $unknownAssignment.Count -eq 0 -and $filled.Count -eq 0) {
+            $mam = @($mam | Where-Object { $nobody[[string]$_.id] -eq 'No' })
+            if ($mam.Count -eq 0) { throw 'The definition of a role in the policy could not be read, so it is not known whether the policy applies to anybody.' }
+            $mamAffected = @($mam | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName } })
             $summary = "$(Format-CAInvCount $mam.Count 'Conditional Access policy' 'Conditional Access policies') $(if ($mam.Count -eq 1) { 'requires' } else { 'require' }) app protection, but $(if ($assigned.Count -eq 0) { 'no app protection policy is assigned' } else { 'no assigned app protection policy has deployed apps' }), so users cannot meet the grant and are blocked."
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'At least one iOS or Android app protection policy is assigned to the users and has apps deployed to it.' -AffectedObjects $mamAffected -AffectedObjectType ConditionalAccess -Evidence $evidence
         }
@@ -51,7 +56,7 @@ function Test-MpCAInvDevice09 {
             if ($assigned.Count -gt $empty.Count) { $problem.Add("$(Format-CAInvCount ($assigned.Count - $empty.Count) 'app protection policy is' 'app protection policies are') assigned with apps deployed") }
             if ($unassigned.Count -gt 0) { $problem.Add("$(Format-CAInvCount $unassigned.Count 'app protection policy is' 'app protection policies are') not assigned") }
             if ($empty.Count -gt 0) { $problem.Add("$(Format-CAInvCount $empty.Count 'assigned policy has' 'assigned policies have') no deployed apps") }
-            return Complete-CAInvTest -Passed $true -Summary "$($problem -join '; '). A policy that is not assigned, or has no apps, protects nobody$(if ($mam.Count -eq 0) { ', but no Conditional Access policy that is on or in report-only requires app protection' })." -Table $rows -Evidence $evidence
+            return Complete-CAInvTest -Passed $true -Summary "$($problem -join '; '). A policy that is not assigned, or has no apps, protects nobody$(if ($mam.Count -eq 0) { ', but no Conditional Access policy that is on or in report-only and applies to anybody requires app protection' })." -Table $rows -Evidence $evidence
         }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $assigned.Count 'app protection policy' 'app protection policies') $(if ($assigned.Count -eq 1) { 'is' } else { 'are' }) assigned and $(if ($assigned.Count -eq 1) { 'has' } else { 'have' }) apps deployed." -Table $rows -Evidence $evidence
     }

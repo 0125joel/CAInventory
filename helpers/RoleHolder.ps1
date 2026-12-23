@@ -144,23 +144,37 @@ function Get-CAInvPolicyRoleHolder {
     @{ Set = $holders; Error = $failure; Doubt = $kind -eq 'Unknown'; Ignored = $none }
 }
 
-function Get-CAInvCustomRoleOnly {
+function Get-CAInvPolicyReachesNobody {
     <#
     .SYNOPSIS
-    Whether a policy targets nobody because it includes only custom roles or roles that no longer exist: Yes, No or Unknown.
+    Whether a policy applies to no user at all, judged by what it includes and excludes: Yes, No or Unknown.
     .DESCRIPTION
-    Learn: custom roles are not supported in a Conditional Access policy (Get-CAInvPolicyRoleKind). Unknown means that a
-    role definition that decides this could not be read.
+    Learn (concept-conditional-access-users-groups): None means that no users are selected, custom roles are not supported
+    (Get-CAInvPolicyRoleKind), and the exclude action overrides the include action. So a policy reaches nobody when
+    everything it includes is None, a custom or deleted role, or something that it also excludes. Unknown means that a role
+    definition that decides this could not be read. The members of groups and roles are not read: a policy for an empty
+    group gives No. A policy for workload or agent identities reaches no user, so it gives Yes.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] [object] $Policy)
     $users = Get-CAInvProperty -InputObject $Policy -Path 'conditions.users' -Default $null
-    $roles = @(Get-CAInvProperty -InputObject $users -Path 'includeRoles' -Default @() | Where-Object { $_ })
-    $others = @(@(Get-CAInvProperty -InputObject $users -Path 'includeUsers' -Default @()) + @(Get-CAInvProperty -InputObject $users -Path 'includeGroups' -Default @()) +
-        @(Get-CAInvProperty -InputObject $users -Path 'includeGuestsOrExternalUsers' -Default @()) | Where-Object { $_ -and $_ -ne 'None' })
-    if ($roles.Count -eq 0 -or $others.Count -gt 0) { return 'No' }
-    $kinds = @($roles | ForEach-Object { Get-CAInvPolicyRoleKind -RoleId ([string]$_) })
+    $left = @{}
+    foreach ($kind in 'Users', 'Groups', 'Roles') {
+        $excluded = @(Get-CAInvScopeValue -Users $users -Name "exclude$kind")
+        $left[$kind] = @(Get-CAInvScopeValue -Users $users -Name "include$kind" | Where-Object { $_ -ne 'None' -and $_ -notin $excluded })
+    }
+    if ($left.Users.Count -gt 0 -or $left.Groups.Count -gt 0) { return 'No' }
+    $types = @{}
+    foreach ($side in 'include', 'exclude') {
+        $types[$side] = @(([string](Get-CAInvProperty -InputObject $users -Path "$($side)GuestsOrExternalUsers.guestOrExternalUserTypes" -Default '')) -split ',' |
+                ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' })
+    }
+    $allTenants = [string](Get-CAInvProperty -InputObject $users -Path 'excludeGuestsOrExternalUsers.externalTenants.membershipKind' -Default 'all') -in 'all', ''
+    $allGuestsOut = 'GuestsOrExternalUsers' -in @(Get-CAInvScopeValue -Users $users -Name 'excludeUsers')
+    $guests = @($types.include | Where-Object { -not $allGuestsOut -and -not ($_ -in $types.exclude -and ($allTenants -or $_ -eq 'internalGuest')) })
+    if ($guests.Count -gt 0) { return 'No' }
+    $kinds = @($left.Roles | ForEach-Object { Get-CAInvPolicyRoleKind -RoleId $_ })
     if ($kinds -contains 'BuiltIn') { 'No' } elseif ($kinds -contains 'Unknown') { 'Unknown' } else { 'Yes' }
 }
 

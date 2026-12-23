@@ -39,8 +39,8 @@ function Test-MpCAInvIdentity11 {
             if ($enabled.Count -eq 0) { return [pscustomobject]@{ Status = 'PolicyNotOn'; Excluded = @() } }
             $enforcing = @($enabled | Where-Object { Test-CAInvPolicyRequiresMfa -Policy $_ })
             if ($enforcing.Count -eq 0) { return [pscustomobject]@{ Status = 'NoStepUp'; Excluded = @() } }
-            # A policy that includes only custom or deleted roles applies to nobody (Microsoft Learn).
-            $enforcing = @($enforcing | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -ne 'Yes' })
+            # A policy that applies to nobody enforces nothing.
+            $enforcing = @($enforcing | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_) -ne 'Yes' })
             if ($enforcing.Count -eq 0) { return [pscustomobject]@{ Status = 'ReachesNobody'; Excluded = @() } }
             # All users without any exclusion reaches every eligible user, so nothing more has to be read.
             $whole = @($enforcing | Where-Object {
@@ -87,7 +87,7 @@ function Test-MpCAInvIdentity11 {
                 }
                 if ($eligible.Count -eq 0 -and $unsure.Count -eq 0) {
                     # Without an eligible user the policy itself decides, and it must be certain that it can apply to anybody.
-                    $applies = @($enforcing | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -eq 'No' }).Count -gt 0
+                    $applies = @($enforcing | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_) -eq 'No' }).Count -gt 0
                     return [pscustomobject]@{ Status = $(if ($unread -gt 0 -or -not $applies) { 'ReachUnknown' } else { 'NobodyEligible' }); Excluded = @() }
                 }
                 $roleIds = @([string]$Target.id, [string](Get-CAInvProperty -InputObject $Target -Path 'templateId' -Default '') | Where-Object { $_ })
@@ -201,7 +201,7 @@ function Test-MpCAInvIdentity11 {
                     'NoPolicy' { 'Set, but no Conditional Access policy targets it; Entra falls back to plain MFA as a safety net' }
                     'PolicyNotOn' { 'Set, but every policy that targets it is off or report-only; no MFA safety net' }
                     'NoStepUp' { 'Set, but no enabled policy that targets it requires MFA or an authentication strength; no MFA safety net' }
-                    'ReachesNobody' { 'Set, but every enabled policy that enforces it includes only custom or deleted roles, so it applies to nobody; no MFA safety net' }
+                    'ReachesNobody' { 'Set, but every enabled policy that enforces it applies to nobody (it includes nobody, or only custom, deleted or excluded roles, users or groups); no MFA safety net' }
                     'NotReached' { "Set, but no enforcing policy applies to eligible users: $(@($open | Select-Object -First 20) -join ', ')$(if ($open.Count -gt 20) { " and $($open.Count - 20) more" })$unreadNote" }
                     'NobodyEligible' { 'Set, and an enabled Conditional Access policy targets it with MFA; no enabled user is eligible for this role, so whom the policy reaches was not tested' }
                     'ReachUnknown' { 'Set, but it could not be read whether the enforcing Conditional Access policy applies to every eligible user' }
@@ -252,7 +252,7 @@ function Test-MpCAInvIdentity11 {
             if ($fallback.Count -gt 0) { $parts += "$(Format-Roles $fallback 'uses' 'use') an authentication context that no Conditional Access policy targets, so no policy enforces the authentication context set in PIM; Entra falls back to plain MFA only as a safety net for that configuration mistake" }
             if ($notOn.Count -gt 0) { $parts += "$(Format-Roles $notOn 'uses' 'use') an authentication context whose Conditional Access policies are off, report-only or require no MFA or authentication strength, so the MFA safety net does not apply and activation needs no MFA" }
             $nobody = @($noStepUp | Where-Object ContextStatus -eq 'ReachesNobody')
-            if ($nobody.Count -gt 0) { $parts += "$(Format-Roles $nobody 'uses' 'use') an authentication context whose enforcing Conditional Access policies include only custom or deleted roles, so they apply to nobody, the MFA safety net does not apply and activation needs no MFA" }
+            if ($nobody.Count -gt 0) { $parts += "$(Format-Roles $nobody 'uses' 'use') an authentication context whose enforcing Conditional Access policies apply to nobody, so the MFA safety net does not apply and activation needs no MFA" }
             if ($notReached.Count -gt 0) {
                 $parts += "$(Format-Roles $notReached 'uses' 'use') an authentication context whose enforcing Conditional Access policies do not apply to every eligible user ($(@($notReached | ForEach-Object { "$($_.Role): $(Format-CAInvNameList -Names @($_.EligibleUsersNotReached))" }) -join '; ')), so they activate without that verification and without the MFA safety net"
                 $notChecked = [int]($notReached | Measure-Object EligibleUnread -Sum).Sum

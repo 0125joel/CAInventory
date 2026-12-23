@@ -23,11 +23,7 @@ function Test-MpCAInvCondition04 {
         )
         function Get-CoveredApp($Policy) {
             # Which users a policy targets is not judged (Microsoft advises a pilot group), only that it targets somebody.
-            $includeUsers = @(Get-CAInvProperty $Policy 'conditions.users.includeUsers' @() | Where-Object { $_ })
-            # A policy with only custom roles targets nobody (Microsoft Learn).
-            if ((Get-CAInvCustomRoleOnly -Policy $Policy) -eq 'Yes') { return @() }
-            $others = @(Get-CAInvProperty $Policy 'conditions.users.includeGroups' @()) + @(Get-CAInvProperty $Policy 'conditions.users.includeRoles' @()) + @(Get-CAInvProperty $Policy 'conditions.users.includeGuestsOrExternalUsers' @())
-            if ($includeUsers.Count -gt 0 -and @($includeUsers | Where-Object { $_ -ne 'None' }).Count -eq 0 -and @($others | Where-Object { $_ }).Count -eq 0) { return @() }
+            if ((Get-CAInvPolicyReachesNobody -Policy $Policy) -eq 'Yes') { return @() }
             @($apps | Where-Object { Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $_.Id })
         }
         function Join-Name($Names) { if ($Names.Count -le 1) { $Names -join '' } else { "$(@($Names | Select-Object -SkipLast 1) -join ', ') and $($Names[-1])" } }
@@ -36,8 +32,8 @@ function Test-MpCAInvCondition04 {
         $rows = @($withTokenProtection | Sort-Object @{ Expression = { $_.state -ne 'enabled' } }, displayName | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_
             $names = @(Get-CoveredApp $_ | ForEach-Object { $_.Name })
-            $reach = Get-CAInvCustomRoleOnly -Policy $_
-            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody: a role definition could not be read)' })" } elseif ($reach -eq 'Yes') { 'Nobody: the policy includes only custom or deleted roles' } else { 'None of the three apps' }) }
+            $reach = Get-CAInvPolicyReachesNobody -Policy $_
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody: a role definition could not be read)' })" } elseif ($reach -eq 'Yes') { 'Nobody: the policy includes nobody, or only custom, deleted or excluded roles, users or groups' } else { 'None of the three apps' }) }
         })
         $expected = 'Policies that are on require token protection for Exchange Online, SharePoint Online and Teams, on Windows devices that are registered or joined to Entra ID. A pilot group is enough to start.'
         if ($enabled.Count -gt 0) {
@@ -45,12 +41,12 @@ function Test-MpCAInvCondition04 {
             $counting = @($enabled | Where-Object { $covered[[string]$_.id].Count -gt 0 })
             $missing = @($apps | Where-Object { $_.Id -notin @($coveredApps | ForEach-Object { $_.Id }) } | ForEach-Object { $_.Name })
             if ($missing.Count -gt 0) {
-                $nobody = @($enabled | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -eq 'Yes' }).Count
-                $nobodyText = if ($nobody -gt 0) { " $(Format-CAInvCount $nobody 'policy' 'policies') $(if ($nobody -eq 1) { 'includes' } else { 'include' }) only custom or deleted roles and $(if ($nobody -eq 1) { 'applies' } else { 'apply' }) to nobody." } else { '' }
+                $nobody = @($enabled | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_) -eq 'Yes' }).Count
+                $nobodyText = if ($nobody -gt 0) { " $(Format-CAInvCount $nobody 'policy' 'policies') $(if ($nobody -eq 1) { 'applies' } else { 'apply' }) to nobody." } else { '' }
                 return Complete-CAInvTest -Passed $false -Summary "Token protection is on, but not for $(Join-Name $missing), so a stolen sign-in token for those apps can be replayed from another device.$nobodyText" -Table $rows -Expected $expected -AffectedObjects $enabled -AffectedObjectType ConditionalAccess -Evidence $enabled
             }
             # Passed may not rest on a policy of which it is not known whether it targets anybody.
-            $sure = @($counting | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -ne 'Unknown' })
+            $sure = @($counting | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_) -ne 'Unknown' })
             $unsure = @($apps | Where-Object { $app = $_; @($sure | Where-Object { $covered[[string]$_.id].Id -contains $app.Id }).Count -eq 0 })
             if ($unsure.Count -gt 0) { throw 'The definition of a role that a policy with token protection targets could not be read, so it is not known whether the policy applies to anybody.' }
             return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $sure.Count 'policy' 'policies') $(if ($sure.Count -eq 1) { 'uses' } else { 'use' }) token protection for Exchange Online, SharePoint Online and Teams, so a sign-in token stolen from a user of $(if ($sure.Count -eq 1) { 'this policy' } else { 'these policies' }) cannot be replayed from another device. Which users that are is not judged." -Table $rows -AffectedObjects $sure -AffectedObjectType ConditionalAccess -Evidence $sure

@@ -7,6 +7,8 @@ Counts how many Intune-managed devices are compliant. Based solely on /deviceMan
 
 **Needs:** Graph `subscribedSkus`, `deviceManagement/managedDevices` and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 
+**A policy that applies to nobody** does not count: everything it includes is None, a custom or deleted role, or a user, group, role or guest type that it also excludes (Microsoft Learn: None selects no users, and an exclusion overrides an inclusion). The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when that decides this. When a definition that decides the result cannot be read, the check is Skipped. Whether a group in the policy is empty is not judged here.
+
 **Not proven:** whether the user of the device is in scope of the policy; devices that are not managed by Intune are not counted.
 
 ## How to fix

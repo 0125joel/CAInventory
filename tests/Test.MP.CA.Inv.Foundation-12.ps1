@@ -86,7 +86,8 @@ function Test-MpCAInvFoundation12 {
                 $baseline = (Test-CAInvPolicyRequiresMfa $policy) -and 'All' -in @(Get-CAInvProperty $policy 'conditions.users.includeUsers' @()) -and
                     'All' -in @(Get-CAInvProperty $policy 'conditions.applications.includeApplications' @()) -and (Test-PolicyWhole $policy)
                 $roleDoubt.Hit = $false
-                $customOnly = Get-CAInvCustomRoleOnly -Policy $policy
+                # A policy for workload or agent identities includes no users, but it does apply.
+                $nobody = if (Get-CAInvProperty $policy 'conditions.clientApplications') { 'No' } else { Get-CAInvPolicyReachesNobody -Policy $policy }
                 $covering = @($policies | Where-Object {
                     $otherExcluded = @(Get-CAInvProperty $_ 'conditions.applications.excludeApplications' @() | Where-Object { $_ })
                     $covers = if ($target.Filter) { 'All' -in @(Get-CAInvProperty $_ 'conditions.applications.includeApplications' @()) -and $otherExcluded.Count -eq 0 }
@@ -108,7 +109,7 @@ function Test-MpCAInvFoundation12 {
                 $unread = $false
                 $judgement = if (-not (Test-CAInvPolicyEnabled $policy)) { 'Not counted: the policy is not on' }
                     elseif (@(Get-PolicyDemand $policy).Count -eq 0) { 'Not counted: the policy only sets session controls' }
-                    elseif ($customOnly -eq 'Yes') { 'Not counted: the policy includes only custom or deleted roles, so it applies to nobody' }
+                    elseif ($nobody -eq 'Yes') { 'Not counted: the policy applies to nobody' }
                     elseif ((Test-CAInvPolicyBlocks $policy) -and (Test-PolicyWhole $policy)) { 'By design: the policy blocks every app except the ones it allows' }
                     elseif ((Test-CAInvPolicyBlocks $policy) -and (Get-TransferMethod $policy) -contains 'deviceCodeFlow' -and $appKey -eq '01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9') { 'By design: Microsoft Learn asks for this exclusion when device code flow is blocked' }
                     elseif ($wholeBaseline.Count -gt 0) { "Covered: $($wholeBaseline[0].displayName) is an MFA baseline for all users without app exclusions" }
@@ -116,7 +117,7 @@ function Test-MpCAInvFoundation12 {
                     elseif ($baseline) { $gap = $true; 'Gap: the MFA baseline for all users must apply to every app' }
                     elseif ($accepted.Names.Contains($appKey) -or ($name -and $accepted.Names.Contains($name))) { 'Accepted in CAInventory.AcceptedFindings' }
                     elseif ($covering.Count -gt 0) { "Covered: $($covering[0].displayName) asks the same for this app" }
-                    elseif ($coverDoubt -or $customOnly -eq 'Unknown') { $unread = $true; 'Not known: the definition of a role in a policy could not be read' }
+                    elseif ($coverDoubt -or $nobody -eq 'Unknown') { $unread = $true; 'Not known: the definition of a role in a policy could not be read' }
                     else { $gap = $true; 'Gap: no other policy asks the same for this app' }
                 [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; State=$policy.state; Promoted=[bool](Get-CAInvProperty $policy 'caiInvPromoted' $false); AppId=$appKey; Application=$name; Gap=$gap; Unread=$unread; Judgement=$judgement }
             }

@@ -25,6 +25,9 @@ function Test-MpCAInvDevice04 {
                 $strength = [bool](Get-CAInvProperty $policy 'grantControls.authenticationStrength.id' '')
                 if ($operator -eq 'OR' -and ($controls.Count + [int]$strength) -gt 1) { continue }
                 if (-not (Get-CAInvProperty $policy 'conditions.users')) { throw 'A relevant policy has no user conditions.' }
+                $nobody = Get-CAInvPolicyReachesNobody -Policy $policy
+                # A policy that applies to nobody blocks nobody.
+                if ($nobody -eq 'Yes') { continue }
                 $relevant++
                 $include = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
                 $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
@@ -40,10 +43,10 @@ function Test-MpCAInvDevice04 {
                     if (-not $names.ContainsKey([string]$item)) { throw "Unknown excluded platform '$item'." }
                     $names[[string]$item]
                 })
-                foreach ($platform in @($target | Sort-Object -Unique)) {
-                    if ($platform -notin $excluded -and -not $coverage[$platform]) {
-                        [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
-                    }
+                $open = @($target | Sort-Object -Unique | Where-Object { $_ -notin $excluded -and -not $coverage[$_] })
+                if ($open.Count -gt 0 -and $nobody -eq 'Unknown') { throw 'The definition of a role in the policy could not be read, so it is not known whether the policy applies to anybody.' }
+                foreach ($platform in $open) {
+                    [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
                 }
             }
             catch {
@@ -58,7 +61,7 @@ function Test-MpCAInvDevice04 {
             return Complete-CAInvTest -Passed $false -Summary "$summary$(Format-CAInvUnreadNote -Reasons $unread -Singular 'policy' -Plural 'policies')" -Table $rows -Expected 'Every platform that a compliant-device policy covers has an assigned compliance policy. Assign one, or exclude the platform from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
-        if ($relevant -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a compliant device' -Summary 'No enabled policy requires a compliant device, so there is no coverage to compare.' }
+        if ($relevant -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a compliant device' -Summary 'No enabled policy that applies to anybody requires a compliant device, so there is no coverage to compare.' }
         Complete-CAInvTest -Passed $true -Summary 'Every platform that an enabled compliant-device policy covers has an assigned compliance policy.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Device-compliance policy dependencies could not be assessed: $($_.Exception.Message)" }

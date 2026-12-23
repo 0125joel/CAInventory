@@ -9,6 +9,8 @@ A CA policy counts as requiring app protection when the user cannot meet the gra
 
 **Needs:** Graph `subscribedSkus`, `identity/conditionalAccess/policies`, `deviceAppManagement/iosManagedAppProtections` and `androidManagedAppProtections`; `CAInventory.TenantId` (optional).
 
+**A policy that applies to nobody** does not count: everything it includes is None, a custom or deleted role, or a user, group, role or guest type that it also excludes (Microsoft Learn: None selects no users, and an exclusion overrides an inclusion). The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when that decides this. When a definition that decides the result cannot be read, the check is Skipped. Whether a group in the policy is empty is not judged here.
+
 **Not proven:** assignment coverage of the CA audience; that is a separate check.
 
 ## How to fix
