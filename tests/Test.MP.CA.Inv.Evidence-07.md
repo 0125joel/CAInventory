@@ -18,7 +18,7 @@ The column **Counts** says per user whether the risk decides the result. A delet
 1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **ID Protection** > **Risky users** and open each user with **Yes** under Counts.
 2. Look at the risk detections and the recent sign-ins, and ask the user whether they recognize them. Do not use email or Teams for that, because the account may be compromised.
 3. **Compromised:** choose **Confirm user compromised**, then **Reset password** in the details of the risky user. Revoke the sessions, and check the registered methods, mailbox rules and app consents. The user keeps counting until the risk is remediated.
-   - **Password from on-premises Active Directory:** a change there only closes the risk with password hash synchronization and the setting **Allow on-premises password change to reset user risk**.
+   - **Password from on-premises Active Directory:** a change by the user there only closes the risk with password hash synchronization and the setting **Allow on-premises password change to reset user risk**. A reset there by an administrator needs more, see [Generate a temporary password](https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-remediate-unblock#generate-a-temporary-password).
    - **A user without a password:** use a risk policy with **Require risk remediation** (`MP.CA.Inv.Evidence-09`).
 4. **A false alarm:** choose **Confirm user safe**. ID Protection then learns from it.
 5. **Real but harmless**, such as a planned penetration test: choose **Dismiss user risk**. Never dismiss it only to get rid of the result.

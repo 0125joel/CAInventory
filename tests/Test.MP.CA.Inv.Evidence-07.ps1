@@ -22,8 +22,8 @@ function Test-MpCAInvEvidence07 {
             $name = [string](Get-CAInvProperty $user 'userPrincipalName' '')
             $updated = Get-CAInvProperty $user 'riskLastUpdatedDateTime' $null
             $date = [datetimeoffset]::MinValue
-            if ($updated -is [datetime]) { $updated = $updated.ToUniversalTime().ToString('yyyy-MM-dd') }
-            elseif ([datetimeoffset]::TryParse([string]$updated, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$date)) { $updated = $date.UtcDateTime.ToString('yyyy-MM-dd') }
+            if ($updated -is [datetime]) { $updated = $updated.ToUniversalTime().ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture) }
+            elseif ([datetimeoffset]::TryParse([string]$updated, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$date)) { $updated = $date.UtcDateTime.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture) }
             [pscustomobject]@{
                 Kind  = $kind
                 Order = [array]::IndexOf(@('High', 'Unknown', 'Lower', 'Deleted'), $kind) * 10 + $(if ($level -eq 'low') { 1 } else { 0 })
