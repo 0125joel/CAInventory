@@ -11,6 +11,7 @@
       { "Text": "Or, to include Azure and Log Analytics checks, connect both services:", "Command": "Connect-Maester -Service Graph, Azure" }
     ],
     "Notes": [
+      "Connect-Maester does not request every Graph permission of the pack, so a few checks can end as Skipped. docs/configuration.md in the repository shows how to connect with all of them.",
       "Choose one connection option. Without Azure, checks that need Azure or Log Analytics are skipped.",
       "With Azure connected, the pack discovers the workspace receiving both Entra sign-in log categories. Select a workspace in settings if discovery finds more than one.",
       "The pack is read-only and declares no tenant writes."

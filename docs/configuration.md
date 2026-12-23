@@ -85,9 +85,32 @@ Values set in both the connector and `GlobalSettings` must match. The connector 
 
 ## Permissions and licenses
 
-- Graph: the read-only scopes in `maester-pack.json`. `Connect-Maester` requests them.
-- Optional, for a faster Policy impact page: `ThreatHunting.Read.All`, with Microsoft Entra ID P2 and a role that may hunt, such as Security Reader. `Connect-Maester` already requests this permission for its own tests. Hunting goes through Microsoft Graph, so there is no separate Defender connection. Without the permission, the license or the role, the page reads the same sign-ins from Graph. It uses the beta address `security/getRunHuntingQuery`, which only reads.
+- Graph: the read-only scopes in `maester-pack.json`. `Connect-Maester` requests a fixed list for Maester's own tests, which covers most of them but not all. See [Connect with every permission](#connect-with-every-permission).
+- Optional, for a faster Policy impact page: `ThreatHunting.Read.All`, with Microsoft Entra ID P2 and a role that may hunt, such as Security Reader. `Connect-Maester` requests this permission too. Hunting goes through Microsoft Graph, so there is no separate Defender connection. Without the permission, the license or the role, the page reads the same sign-ins from Graph. It uses the beta address `security/getRunHuntingQuery`, which only reads.
 - Sign-in logs: Microsoft Entra ID P1 and `AuditLog.Read.All`. Without `Policy.Read.All`, Graph leaves the Conditional Access results out of the sign-ins.
 - Risk-based policies (`Evidence-09`): Microsoft Entra ID P2. Without it the check ends as `Skipped`.
 - Risky users and service principals: Microsoft Entra ID P2. Without it those checks end as `Skipped` (Forbidden).
 - Azure: `Az.Accounts` 2.2.0 or later.
+
+### Connect with every permission
+
+After `Connect-Maester`, these checks can miss a permission. They then end as `Skipped` or name what they could not read:
+
+| Permission | Checks |
+|---|---|
+| `Agreement.Read.All` | `Foundation-15` |
+| `Domain-InternalFederation.Read.All` | `Auth-18` |
+| `IdentityProvider.Read.All` | `Identity-15` |
+| `IdentityRiskyServicePrincipal.Read.All` | `Identity-18` |
+| `IdentityRiskyUser.Read.All` | `Evidence-07` |
+| `UserAuthMethod-Passkey.Read.All` | `Auth-11`, `Auth-12`, `Emergency-07` |
+
+To request every permission of the pack, connect to Graph with the list of the installed pack:
+
+```powershell
+$pack = Get-MtPack | Where-Object Id -eq '0125joel.cainventory'
+$scopes = (Get-Content (Join-Path $pack.Path 'maester-pack.json') -Raw | ConvertFrom-Json).Uses.GraphScopes
+Connect-MgGraph -Scopes $scopes
+```
+
+An administrator may have to consent. For the Azure and Log Analytics checks, run `Connect-Maester -Service Azure` after it. Leave `Graph` out there, because that would sign in again with the shorter list.
