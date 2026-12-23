@@ -62,15 +62,16 @@ function Test-MpCAInvIdentity11 {
                 }
                 # A disabled account cannot activate a role.
                 $eligible = if ($eligibleIds.Count -gt 0) { @(Get-CAInvCoverageUser -Id @($eligibleIds)) } else { @() }
-                # An eligible user whose account data is missing may be able to activate the role.
+                # An eligible user whose account data is missing may be able to activate the role. Agent accounts are left out, as in Get-CAInvCoverageUser.
+                $unsure = @()
                 if ($eligibleIds.Count -gt 0) {
                     $agentUsers = Get-CAInvAgentUserId
-                    $accountState = @{}
-                    foreach ($user in @(Read-CAInvDirectoryUser | Where-Object { $_ -and $_.id -and $eligibleIds.Contains([string]$_.id) })) { $accountState[[string]$user.id] = $user.accountEnabled }
-                    $noData = @(@($direct | Where-Object { -not $accountState.ContainsKey($_) }) + @($accountState.Keys | Where-Object { $accountState[$_] -isnot [bool] }) | Sort-Object -Unique | Where-Object { -not $agentUsers.Contains([string]$_) })
-                    $unread += $noData.Count
+                    $known = @{}
+                    foreach ($user in @(Read-CAInvDirectoryUser | Where-Object { $_ -and $_.id -and $eligibleIds.Contains([string]$_.id) })) { $known[[string]$user.id] = $user }
+                    $unsure = @(@($known.Values | Where-Object { $_.accountEnabled -isnot [bool] -and [string](Get-CAInvProperty -InputObject $_ -Path '@odata.type' -Default '') -ne '#microsoft.graph.agentUser' }) +
+                        @($direct | Sort-Object -Unique | Where-Object { -not $known.ContainsKey($_) } | ForEach-Object { [pscustomobject]@{ id = $_; NotRead = $true } }) | Where-Object { -not $agentUsers.Contains([string]$_.id) })
                 }
-                if ($eligible.Count -eq 0) {
+                if ($eligible.Count -eq 0 -and $unsure.Count -eq 0) {
                     # Without an eligible user the policy itself decides, and it must be certain that it can apply to anybody.
                     $applies = @($enforcing | Where-Object { (Get-CAInvCustomRoleOnly -Policy $_) -eq 'No' }).Count -gt 0
                     return [pscustomobject]@{ Status = $(if ($unread -gt 0 -or -not $applies) { 'ReachUnknown' } else { 'NobodyEligible' }); Excluded = @() }
@@ -90,6 +91,15 @@ function Test-MpCAInvIdentity11 {
                     if ($states -contains 'Unknown') { $unread++; continue }
                     [pscustomobject]@{ Name = [string]$(if ($user.userPrincipalName) { $user.userPrincipalName } else { $user.id }); Excluded = $states -contains 'Excluded' }
                 })
+                # A policy that applies to such a user anyway leaves nothing open. Without the user object the guest type is not known.
+                foreach ($user in $unsure) {
+                    $notRead = [bool](Get-CAInvProperty -InputObject $user -Path 'NotRead' -Default $false)
+                    $reached = @(for ($n = 0; $n -lt $scopes.Count; $n++) {
+                        if ($notRead -and (Get-CAInvProperty -InputObject @($enforcing)[$n] -Path 'conditions.users.excludeGuestsOrExternalUsers' -Default $null)) { continue }
+                        (Test-CAInvUserInScope -Scope $scopes[$n] -UserId ([string]$user.id) -GuestType (Get-CAInvUserGuestType -User $user) -Groups $scopeGroups -Roles $scopeRoles).State
+                    }) -contains 'Covered'
+                    if (-not $reached) { $unread++ }
+                }
                 if ($open.Count -eq 0) { return [pscustomobject]@{ Status = $(if ($unread -gt 0) { 'ReachUnknown' } else { 'Enforced' }); Excluded = @() } }
                 [pscustomobject]@{
                     Status = 'NotReached'; Unread = $unread; OnRole = $onRole -and @($open | Where-Object { -not $_.Excluded }).Count -gt 0
