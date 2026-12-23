@@ -47,7 +47,7 @@ function Test-MpCAInvDevice04 {
                 })
                 $open = @($target | Sort-Object -Unique | Where-Object { $_ -notin $excluded -and -not $coverage[$_] })
                 $proven = @($open | Where-Object { $people -eq 'No' -or ($nobody -eq 'No' -and $_ -eq 'Windows') })
-                if ($proven.Count -eq 0 -and $open.Count -gt 0) { throw 'It is not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be read.' }
+                if ($proven.Count -eq 0 -and $open.Count -gt 0) { throw 'It is not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be judged.' }
                 foreach ($platform in $proven) {
                     [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
                 }

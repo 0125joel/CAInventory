@@ -256,3 +256,77 @@ function Get-CAInvExcludedApplicationNote {
     if ($count -eq 0) { return '' }
     " $count of these policies $(if ($count -eq 1) { 'excludes' } else { 'exclude' }) applications; MP.CA.Inv.Foundation-12 judges those."
 }
+
+function Get-CAInvPolicyConditionGap {
+    <#
+    .SYNOPSIS
+    Whether policies with conditions together leave sign-ins of one user open: Open, Closed or Unknown.
+    .DESCRIPTION
+    A policy applies only when all its conditions are met (Microsoft Learn), and one policy that applies is enough. So a sign-in is
+    open when every policy has a condition that it does not meet. Platforms and risk levels are compared by value, and locations
+    by the named locations in the policies. Named locations can overlap, so a gap between them counts only when it exists however
+    they overlap. Any other condition (client apps, device filter, insider risk and so on) is compared as a whole: the same text is
+    the same condition, and how two different ones of the same kind relate is not worked out.
+    -Policies are the policies that apply to the user and each have a condition (Get-CAInvPolicyNarrowing).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowEmptyCollection()] [object[]] $Policies = @())
+    $all = @($Policies | Where-Object { $_ })
+    if ($all.Count -eq 0) { return 'Open' }
+    $list = { param($Policy, $Path) , @(@(Get-CAInvProperty -InputObject $Policy -Path "conditions.$Path" -Default @()) -join ',' -split '[,\s]+' | Where-Object { $_ -and $_ -ne 'none' }) }
+    $paths = @{
+        ClientApps = @('clientAppTypes'); ServicePrincipalRisk = @('servicePrincipalRiskLevels'); InsiderRisk = @('insiderRiskLevels'); AgentIdRisk = @('agentIdRiskLevels')
+        DeviceFilter = @('devices', 'deviceStates'); AuthenticationFlows = @('authenticationFlows'); userFilter = @('users.userFilter')
+    }
+    $parts = @(foreach ($policy in $all) {
+        $names = @(Get-CAInvPolicyNarrowing -Policy $policy | ForEach-Object Condition)
+        $part = @{ Platforms = $null; Locations = $null; UserRisk = $null; SignInRisk = $null; Other = @{} }
+        foreach ($name in $names) {
+            switch ($name) {
+                'Platforms' { $part.Platforms = @{ In = (& $list $policy 'platforms.includePlatforms'); Out = (& $list $policy 'platforms.excludePlatforms') } }
+                'Locations' { $part.Locations = @{ In = (& $list $policy 'locations.includeLocations'); Out = (& $list $policy 'locations.excludeLocations') } }
+                'UserRisk' { $part.UserRisk = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.userRiskLevels' -Default @()) }
+                'SignInRisk' { $part.SignInRisk = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.signInRiskLevels' -Default @()) }
+                default {
+                    $from = if ($paths.ContainsKey($name)) { $paths[$name] } else { @($name) }
+                    $part.Other[$name] = @($from | ForEach-Object { ConvertTo-Json -InputObject (Get-CAInvProperty -InputObject $policy -Path "conditions.$_" -Default $null) -Depth 9 -Compress }) -join '|'
+                }
+            }
+        }
+        $part
+    })
+    $platforms = @(@($parts | Where-Object { $_.Platforms } | ForEach-Object { $_.Platforms.In; $_.Platforms.Out } | Where-Object { $_ -ne 'all' }) + 'other' | Sort-Object -Unique)
+    $places = @($parts | Where-Object { $_.Locations } | ForEach-Object { $_.Locations.In; $_.Locations.Out } | Where-Object { $_ -ne 'All' } | Sort-Object -Unique)
+    $levels = 'none', 'low', 'medium', 'high'
+    $userLevels = if (@($parts | Where-Object { $_.UserRisk }).Count -gt 0) { $levels } else { @('any') }
+    $signInLevels = if (@($parts | Where-Object { $_.SignInRisk }).Count -gt 0) { $levels } else { @('any') }
+    $others = @($parts | ForEach-Object { foreach ($name in $_.Other.Keys) { "$name|$($_.Other[$name])" } } | Sort-Object -Unique)
+    if ($places.Count -gt 5 -or $others.Count -gt 5) { return 'Unknown' }
+    $inSet = { param($Set, $Values) ($Set.In.Count -eq 0 -or $Set.In -contains 'All' -or @($Values | Where-Object { $_ -in $Set.In }).Count -gt 0) -and @($Values | Where-Object { $_ -in $Set.Out }).Count -eq 0 }
+    $anyOpen = $false
+    foreach ($platform in $platforms) { foreach ($userLevel in $userLevels) { foreach ($signInLevel in $signInLevels) {
+        # The policies that this platform and these risk levels leave: one of them has to apply through its other conditions.
+        $left = @($parts | Where-Object { ($null -eq $_.Platforms -or (& $inSet $_.Platforms @($platform))) -and ($null -eq $_.UserRisk -or $userLevel -in $_.UserRisk) -and ($null -eq $_.SignInRisk -or $signInLevel -in $_.SignInRisk) })
+        if ($left.Count -eq 0) { return 'Open' }
+        for ($met = 0; $met -lt (1 -shl $others.Count); $met++) {
+            $unmet = @(for ($n = 0; $n -lt $others.Count; $n++) { if (-not ($met -band (1 -shl $n))) { $others[$n] } })
+            $still = @($left | Where-Object { $part = $_; @($part.Other.Keys | Where-Object { "$_|$($part.Other[$_])" -in $unmet }).Count -eq 0 })
+            $open = @(for ($where = 0; $where -lt (1 -shl $places.Count); $where++) {
+                $here = @(for ($n = 0; $n -lt $places.Count; $n++) { if ($where -band (1 -shl $n)) { $places[$n] } })
+                if (@($still | Where-Object { $null -eq $_.Locations -or (& $inSet $_.Locations $here) }).Count -eq 0) { $where }
+            })
+            if ($open.Count -eq 0) { continue }
+            $anyOpen = $true
+            # Two different conditions of one kind may leave no sign-in that meets neither.
+            if (@($unmet | ForEach-Object { ($_ -split '\|')[0] } | Group-Object | Where-Object Count -gt 1).Count -gt 0) { continue }
+            # Outside every named location, or inside one of them whatever it overlaps with.
+            if ($open -contains 0) { return 'Open' }
+            for ($n = 0; $n -lt $places.Count; $n++) {
+                $inside = @(0..((1 -shl $places.Count) - 1) | Where-Object { $_ -band (1 -shl $n) })
+                if (@($inside | Where-Object { $_ -notin $open }).Count -eq 0) { return 'Open' }
+            }
+        }
+    } } }
+    if ($anyOpen) { 'Unknown' } else { 'Closed' }
+}

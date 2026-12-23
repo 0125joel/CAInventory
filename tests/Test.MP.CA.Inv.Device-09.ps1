@@ -39,7 +39,7 @@ function Test-MpCAInvDevice09 {
         $filled = @($assigned | Where-Object { $_ -notin $empty })
         if ($mam.Count -gt 0 -and $unknownAssignment.Count -eq 0 -and $filled.Count -eq 0) {
             $mam = @($mam | Where-Object { $nobody[[string]$_.id] -eq 'No' })
-            if ($mam.Count -eq 0) { throw 'It is not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be read.' }
+            if ($mam.Count -eq 0) { throw 'It is not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be judged.' }
             $mamAffected = @($mam | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName } })
             $summary = "$(Format-CAInvCount $mam.Count 'Conditional Access policy' 'Conditional Access policies') $(if ($mam.Count -eq 1) { 'requires' } else { 'require' }) app protection, but $(if ($assigned.Count -eq 0) { 'no app protection policy is assigned' } else { 'no assigned app protection policy has deployed apps' }), so users cannot meet the grant and are blocked."
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected 'At least one iOS or Android app protection policy is assigned to the users and has apps deployed to it.' -AffectedObjects $mamAffected -AffectedObjectType ConditionalAccess -Evidence $evidence

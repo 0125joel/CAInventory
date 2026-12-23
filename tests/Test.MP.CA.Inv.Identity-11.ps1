@@ -37,7 +37,8 @@ function Test-MpCAInvIdentity11 {
             if ($targeting.Count -eq 0) { return [pscustomobject]@{ Status = 'NoPolicy'; Excluded = @() } }
             $enabled = @($targeting | Where-Object { $_.state -eq 'enabled' })
             if ($enabled.Count -eq 0) { return [pscustomobject]@{ Status = 'PolicyNotOn'; Excluded = @() } }
-            $enforcing = @($enabled | Where-Object { Test-CAInvPolicyRequiresMfa -Policy $_ })
+            # A policy that blocks leaves no activation without the verification either.
+            $enforcing = @($enabled | Where-Object { (Test-CAInvPolicyRequiresMfa -Policy $_) -or (Test-CAInvPolicyBlocks -Policy $_) })
             if ($enforcing.Count -eq 0) { return [pscustomobject]@{ Status = 'NoStepUp'; Excluded = @() } }
             # A policy that applies to nobody enforces nothing.
             $enforcing = @($enforcing | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Yes' })
@@ -113,19 +114,27 @@ function Test-MpCAInvIdentity11 {
                 # Without its user conditions a policy may or may not apply to a user.
                 $blind = @($enforcing | Where-Object { -not (Get-CAInvPolicyIdentity -Policy $_).Known } | ForEach-Object { [string]$_.id })
                 $partial = 0
+                $gaps = @{}
+                function Get-Gap($Id) {
+                    $key = @($Id) -join '|'
+                    if (-not $gaps.ContainsKey($key)) { $gaps[$key] = Get-CAInvPolicyConditionGap -Policies @($enforcing | Where-Object { [string]$_.id -in $Id }) }
+                    $gaps[$key]
+                }
                 $open = @(foreach ($user in @($eligible | Sort-Object userPrincipalName)) {
                     $states = @(foreach ($scope in $scopes) {
                         $id = [string]$scope.Policy.id
                         $state = if ($id -in $blind) { 'Unknown' } else { (Test-CAInvUserInScope -Scope $scope -UserId ([string]$user.id) -GuestType (Get-CAInvUserGuestType -User $user) -Groups $scopeGroups -Roles $scopeRoles).State }
-                        [pscustomobject]@{ State = $state; Limits = $narrowing[$id] }
+                        [pscustomobject]@{ Id = $id; State = $state; Limits = $narrowing[$id] }
                     })
                     $always = @($states | Where-Object { $_.Limits.Count -eq 0 } | ForEach-Object State)
                     if ($always -contains 'Covered') { continue }
-                    if ($always -contains 'Unknown') { $unread++; continue }
-                    # One policy with a condition always leaves the sign-ins outside it. Whether several together leave any is not worked out.
+                    # Policies with a condition can cover every activation together, such as MFA inside a location and a block outside it.
                     $limited = @($states | Where-Object { $_.Limits.Count -gt 0 -and $_.State -in 'Covered', 'Unknown' })
-                    if ($limited.Count -gt 1) { $partial++; continue }
-                    $why = if ($limited.Count -eq 1) { "only under a condition: $($limited[0].Limits -join ', ')" } elseif ($states.State -contains 'Excluded') { 'excluded' } else { 'not included' }
+                    $certain = @($limited | Where-Object State -eq 'Covered')
+                    if ($certain.Count -gt 0 -and (Get-Gap $certain.Id) -eq 'Closed') { continue }
+                    if ($always -contains 'Unknown') { $unread++; continue }
+                    if ($limited.Count -gt 0 -and (Get-Gap $limited.Id) -ne 'Open') { $partial++; continue }
+                    $why = if ($limited.Count -gt 0) { "only under a condition: $(@($limited.Limits | Select-Object -Unique) -join ', ')" } elseif ($states.State -contains 'Excluded') { 'excluded' } else { 'not included' }
                     [pscustomobject]@{ Name = [string]$(if ($user.userPrincipalName) { $user.userPrincipalName } else { $user.id }); Why = $why; Excluded = $why -ne 'not included'; Emergency = (Test-EmergencyAccount ([string]$user.id)) }
                 })
                 # A policy that applies to such a user anyway leaves nothing open. Without the user object the guest type is not known.
@@ -229,8 +238,8 @@ function Test-MpCAInvIdentity11 {
                     'NoStepUp' { 'Set, but no enabled policy that targets it requires MFA or an authentication strength; no MFA safety net' }
                     'ReachesNobody' { 'Set, but every enabled policy that enforces it applies to nobody (it includes nobody, or only accounts of agents or custom, deleted or excluded roles, users or groups); no MFA safety net' }
                     'NotReached' { "Set, but no enforcing policy applies to eligible users: $(@($open | Select-Object -First 20) -join ', ')$(if ($open.Count -gt 20) { " and $($open.Count - 20) more" })$unreadNote" }
-                    'NobodyEligible' { 'Set, and an enabled Conditional Access policy targets it with MFA; no enabled user is eligible for this role, so whom the policy reaches was not tested' }
-                    'ConditionsUnknown' { 'Set, but every enforcing Conditional Access policy for some eligible users has a condition; whether these policies together cover every activation was not worked out' }
+                    'NobodyEligible' { 'Set, and an enabled Conditional Access policy enforces it; no enabled user is eligible for this role, so whom the policy reaches was not tested' }
+                    'ConditionsUnknown' { 'Set, but every enforcing Conditional Access policy for some eligible users has a condition; whether these policies together cover every activation is not known' }
                     'ReachUnknown' { 'Set, but it could not be read whether the enforcing Conditional Access policy applies to every eligible user' }
                     default { 'No' }
                 })

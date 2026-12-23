@@ -58,10 +58,14 @@ function Get-CAInvGuestPolicyReach {
             'only some client apps, such as legacy clients'           = @('ClientApps')
             'only some authentication flows, such as device code flow' = @('AuthenticationFlows')
         }
-        $narrowing = @(Get-CAInvPolicyNarrowing -Policy $policy | ForEach-Object Condition)
+        $limits = @(Get-CAInvPolicyNarrowing -Policy $policy)
+        $narrowing = @($limits | ForEach-Object Condition)
         foreach ($reason in $groups.Keys) {
             if (@($groups[$reason] | Where-Object { $_ -in $narrowing }).Count -gt 0) { $why.Add($reason) }
         }
+        # Any other condition limits the policy too, also one that this table does not name.
+        $named = @($groups.Values | ForEach-Object { $_ })
+        foreach ($limit in @($limits | Where-Object { $_.Condition -notin $named })) { $why.Add("limited by $($limit.Label)") }
 
         foreach ($type in $Types) {
             if (-not $everyone -and $type -notin $includeTypes) { continue }

@@ -107,7 +107,7 @@ function Test-MpCAInvDevice03 {
                 if (@($unclear | Where-Object { $null -eq $_.InUse }).Count -gt 0) { 'a last sync date' }
             )
             $noData = @($unclear | Where-Object { $_.State -ne 'noncompliant' -or $null -eq $_.InUse -or ($_.PlatformDoubt -and $_.Policies.Count -eq 0) }).Count
-            $roleNote = if (@($unclear | Where-Object { $_.RoleDoubt -and $_.Policies.Count -eq 0 }).Count -gt 0) { ' It is not known whether a policy that requires a compliant device applies to anybody: its user conditions, a role definition or the accounts of agents could not be read.' } else { '' }
+            $roleNote = if (@($unclear | Where-Object { $_.RoleDoubt -and $_.Policies.Count -eq 0 }).Count -gt 0) { ' It is not known whether a policy that requires a compliant device applies to anybody: its user conditions, a role definition or the accounts of agents could not be judged.' } else { '' }
             if (@($unclear | Where-Object { $_.AgentDoubt -and $_.Policies.Count -eq 0 }).Count -gt 0) { $roleNote += ' A policy requires a compliant device for the accounts of agents only; whether an agent works on such a device is not read.' }
             $summary += if ($missing.Count -gt 0) { " No device is proven to be blocked, but Intune does not report $($missing -join ', ') for $(Format-CAInvCount $noData 'device') that a policy may require to be compliant." } else { ' No device is proven to be blocked.' }
             return Complete-CAInvTest -Skipped -SkipReason $(if ($missing.Count -gt 0) { 'Device data not known' } else { 'Users of a policy not known' }) -Summary "$summary$roleNote" -Table $rows -MaxRows 50 -Evidence $evidence

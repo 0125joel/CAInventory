@@ -87,7 +87,7 @@ function Get-CAInvPolicyReachesNobody {
     roles are not read: a policy for an empty group gives No. A policy for workload or agent identities reaches no user, so
     it gives Yes. A policy for the user accounts of agents gives No; with -People, which asks about people only, it gives Yes.
     Unknown means that it was not returned or could not be read: the user conditions, a role definition that decides, or
-    which accounts belong to agents.
+    which accounts belong to agents. Also when only the account of an agent that is named under users decides.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -100,12 +100,14 @@ function Get-CAInvPolicyReachesNobody {
     if (@($in.Guests | Where-Object { -not (Test-CAInvGuestIncluded -Guest $_ -In $out.Guests) }).Count -gt 0) { return 'No' }
     if (-not $People -and -not $out.AgentAll -and ($in.AgentAll -or $identity.AgentFilter -or @($in.Agents | Where-Object { $_ -notin $out.Agents -and $_ -notin $out.Users }).Count -gt 0)) { return 'No' }
     $doubt = $identity.UserFilter
+    # An agent named under agents and excluded under users: see below.
+    if (-not $People -and -not $out.AgentAll -and @($in.Agents | Where-Object { $_ -notin $out.Agents }).Count -gt 0) { $doubt = $true }
     foreach ($id in @($in.Users | Where-Object { $_ -notin $out.Users -and $_ -notin $out.Agents })) {
-        # Which kind of account it is only matters when agents do not count.
-        if (-not $People -and -not $out.AgentAll) { return 'No' }
+        # Learn: a choice under Users does not apply to the account of an agent. How Graph returns a choice of single agents is not
+        # documented, so whether such an account named here counts is not known.
         $kind = Get-CAInvAccountKind -UserId $id
         if ($kind -eq 'User') { return 'No' }
-        if ($kind -eq 'Unknown') { $doubt = $true }
+        if ($kind -eq 'Unknown' -or (-not $People -and -not $out.AgentAll)) { $doubt = $true }
     }
     $kinds = @($in.Roles | Where-Object { $_ -notin $out.Roles } | ForEach-Object { Get-CAInvPolicyRoleKind -RoleId $_ })
     if ($kinds -contains 'BuiltIn') { 'No' } elseif ($doubt -or $kinds -contains 'Unknown') { 'Unknown' } else { 'Yes' }
@@ -121,16 +123,33 @@ function Test-CAInvPolicyCoversIdentity {
     group that the other policy names does not count as the same, and an exclusion that only the other policy has counts as
     a difference when it can remove anyone. A custom or deleted role includes and excludes nobody. Unknown means that something
     that was not returned or could not be read decides.
+    Learn says that a choice under Users does not apply to the account of an agent, but Graph does not document how it returns a
+    choice of single agents. So an agent named under users is judged both ways, and a different answer gives Unknown.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] [object] $Other, [Parameter(Mandatory)] [object] $Policy)
+    $answer = Test-CAInvIdentityCovered -Other $Other -Policy $Policy -UsersNameAgents $true
+    if ($answer -eq 'Unknown' -or $answer -eq (Test-CAInvIdentityCovered -Other $Other -Policy $Policy -UsersNameAgents $false)) { $answer } else { 'Unknown' }
+}
+
+function Test-CAInvIdentityCovered {
+    # Test-CAInvPolicyCoversIdentity for one reading of an agent named under users: it counts (-UsersNameAgents) or it does not.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object] $Other, [Parameter(Mandatory)] [object] $Policy, [Parameter(Mandatory)] [bool] $UsersNameAgents)
     $wide = Get-CAInvPolicyIdentity -Policy $Other
     $own = Get-CAInvPolicyIdentity -Policy $Policy
     if (-not $wide.Known -or -not $own.Known) { return 'Unknown' }
-    if ($own.Workload -and -not (Test-CAInvWorkloadCovered -Other $wide.Workload -Policy $own.Workload)) { return 'No' }
+    $workload = if ($own.Workload) { Test-CAInvWorkloadCovered -Other $wide.Workload -Policy $own.Workload } else { 'Yes' }
+    if ($workload -eq 'No') { return 'No' }
 
-    $doubt = $false
+    $doubt = $workload -eq 'Unknown'
+    # The accounts of agents that each side names.
+    $agents = @{}
+    foreach ($side in @{ Name = 'own'; Of = $own }, @{ Name = 'wide'; Of = $wide }) {
+        foreach ($list in 'Include', 'Exclude') { $agents["$($side.Name)$list"] = @($side.Of.$list.Agents) + @(if ($UsersNameAgents) { $side.Of.$list.Users }) }
+    }
     $ownOut = @($own.Exclude.Users) + @($own.Exclude.Agents)
     $wideOut = @($wide.Exclude.Users) + @($wide.Exclude.Agents)
     $wideIn = @($wide.Include.Users) + @($wide.Include.Agents)
@@ -143,9 +162,10 @@ function Test-CAInvPolicyCoversIdentity {
     $removes = if ($extraGroups.Count + $extraGuests.Count -gt 0 -or $extraRoles -contains 'BuiltIn') { 'Yes' } elseif ($extraRoles -contains 'Unknown') { 'Unknown' } else { 'No' }
 
     # Named accounts, one by one: a person or the account of an agent.
-    foreach ($id in @(@($own.Include.Users) + @($own.Include.Agents) | Where-Object { $_ -notin $ownOut } | Sort-Object -Unique)) {
-        $asPerson = if ($id -in $wideOut -or $removes -eq 'Yes' -or ($id -notin $wideIn -and -not $wide.Include.All)) { @($false) } elseif ($removes -eq 'Unknown') { @($true, $false) } else { @($true) }
-        $asAgent = @($own.Exclude.AgentAll -or ($id -notin $wideOut -and -not $wide.Exclude.AgentAll -and ($id -in $wideIn -or $wideAgents)))
+    foreach ($id in @(@($own.Include.Users) + @($own.Include.Agents) | Sort-Object -Unique)) {
+        $asPerson = if ($id -in $ownOut) { @($true) } elseif ($id -in $wideOut -or $removes -eq 'Yes' -or ($id -notin $wideIn -and -not $wide.Include.All)) { @($false) } elseif ($removes -eq 'Unknown') { @($true, $false) } else { @($true) }
+        $asAgent = @($own.Exclude.AgentAll -or $id -notin $agents.ownInclude -or $id -in $agents.ownExclude -or
+            ($id -notin $agents.wideExclude -and -not $wide.Exclude.AgentAll -and ($id -in $agents.wideInclude -or $wideAgents)))
         # Which of the two it is only matters when the answers differ.
         $kind = if ($id -in $own.Include.Agents) { 'Agent' } elseif ("$asPerson" -eq "$asAgent") { 'User' } else { Get-CAInvAccountKind -UserId $id }
         $answers = @(if ($kind -ne 'Agent') { $asPerson }; if ($kind -ne 'User') { $asAgent })
@@ -158,7 +178,7 @@ function Test-CAInvPolicyCoversIdentity {
     if (-not $own.Exclude.AgentAll -and ($own.Include.AgentAll -or $own.AgentFilter)) {
         if ($wide.Exclude.AgentAll) { return 'No' }
         if (-not $wideAgents -and -not ($own.AgentFilter -and $wide.AgentFilter -eq $own.AgentFilter)) { return 'No' }
-        foreach ($id in @($wideOut | Where-Object { $_ -notin $ownOut })) {
+        foreach ($id in @($agents.wideExclude | Where-Object { $_ -notin $agents.ownExclude })) {
             $kind = if ($id -in $wide.Exclude.Agents) { 'Agent' } else { Get-CAInvAccountKind -UserId $id }
             if ($kind -eq 'Agent') { return 'No' }
             if ($kind -eq 'Unknown') { $doubt = $true; $maybeAgents.Add($id) }
@@ -184,9 +204,10 @@ function Test-CAInvPolicyCoversIdentity {
                 $kinds = @($roles | ForEach-Object { Get-CAInvPolicyRoleKind -RoleId $_ })
                 if ($kinds -contains 'BuiltIn') { 'Yes' } elseif ($kinds -contains 'Unknown') { 'Unknown' } else { 'No' }
             }
-        # A policy for guest types only is not touched by the exclusion of another guest type.
-        if (-not $broad -and $roles.Count -eq 0 -and $extraGroups.Count -eq 0 -and $extraRoles -notcontains 'BuiltIn' -and @($extraGuests | Where-Object { $_.Type -in $guests.Type }).Count -eq 0) {
-            $removes = if ($extraRoles -contains 'Unknown') { 'Unknown' } else { 'No' }
+        # A policy for guest types only is not touched by the exclusion of another guest type. A custom or deleted role adds nobody.
+        $roleKinds = @($roles | ForEach-Object { Get-CAInvPolicyRoleKind -RoleId $_ })
+        if (-not $broad -and $roleKinds -notcontains 'BuiltIn' -and $extraGroups.Count -eq 0 -and $extraRoles -notcontains 'BuiltIn' -and @($extraGuests | Where-Object { $_.Type -in $guests.Type }).Count -eq 0) {
+            $removes = if ($extraRoles -contains 'Unknown' -or ($removes -eq 'Yes' -and $roleKinds -contains 'Unknown')) { 'Unknown' } else { 'No' }
         }
         if ($reach -ne 'No') {
             # An account that either kind of the policy would lose is a difference, whichever of the two it is.
@@ -199,24 +220,33 @@ function Test-CAInvPolicyCoversIdentity {
 }
 
 function Test-CAInvWorkloadCovered {
-    # Whether the workload and agent identities of -Policy are all in -Other (both conditions.clientApplications). How a filter
-    # combines with named identities is not documented, so a filter counts as the same only when both policies have it.
+    # Whether the workload and agent identities of -Policy are all in -Other (both conditions.clientApplications): Yes, No or
+    # Unknown. How a filter combines with named identities is not documented, so a filter counts as the same only when both
+    # policies have it. A named agent identity can be a blueprint, which stands for every agent made from it (Learn, agent-id).
+    # Blueprints are not read, so two different agent identities may or may not overlap.
     [CmdletBinding()]
-    [OutputType([bool])]
+    [OutputType([string])]
     param([AllowNull()] [object] $Other, [Parameter(Mandatory)] [object] $Policy)
+    $answer = 'Yes'
     foreach ($kind in @{ Name = 'ServicePrincipals'; All = 'ServicePrincipalsInMyTenant'; Filter = 'servicePrincipalFilter' }, @{ Name = 'AgentIdServicePrincipals'; All = 'All'; Filter = 'agentIdServicePrincipalFilter' }) {
         $wideFilter = Get-CAInvPolicyFilterText -Filter (Get-CAInvProperty -InputObject $Other -Path $kind.Filter -Default $null)
         $ownFilter = Get-CAInvPolicyFilterText -Filter (Get-CAInvProperty -InputObject $Policy -Path $kind.Filter -Default $null)
         $ownOut = @(Get-CAInvScopeValue -Users $Policy -Name "exclude$($kind.Name)")
         $ownIds = @(Get-CAInvScopeValue -Users $Policy -Name "include$($kind.Name)" | Where-Object { $_ -ne 'None' -and $_ -notin $ownOut })
         if ($ownIds.Count -eq 0 -and -not $ownFilter) { continue }
-        $wideIds = @(Get-CAInvScopeValue -Users $Other -Name "include$($kind.Name)")
-        if ($wideFilter -and $wideFilter -ne $ownFilter) { return $false }
-        if ($kind.All -notin $wideIds -and (@($ownIds | Where-Object { $_ -notin $wideIds }).Count -gt 0 -or $wideFilter -ne $ownFilter)) { return $false }
-        $extra = @(Get-CAInvScopeValue -Users $Other -Name "exclude$($kind.Name)" | Where-Object { $_ -notin $ownOut })
-        # With only named identities, the exclusion of another one changes nothing.
-        if (-not $ownFilter -and $kind.All -notin $ownIds) { $extra = @($extra | Where-Object { $_ -in $ownIds }) }
-        if ($extra.Count -gt 0) { return $false }
+        $wideIds = @(Get-CAInvScopeValue -Users $Other -Name "include$($kind.Name)" | Where-Object { $_ -ne 'None' })
+        if ($wideFilter -and $wideFilter -ne $ownFilter) { return 'No' }
+        # Only named agent identities can overlap through a blueprint.
+        $named = -not $ownFilter -and $kind.All -notin $ownIds
+        $blueprint = $named -and $kind.Name -eq 'AgentIdServicePrincipals'
+        if ($kind.All -notin $wideIds) {
+            if ($wideFilter -ne $ownFilter) { return 'No' }
+            if (@($ownIds | Where-Object { $_ -notin $wideIds }).Count -gt 0) { if ($blueprint -and $wideIds.Count -gt 0) { $answer = 'Unknown' } else { return 'No' } }
+        }
+        $extra = @(Get-CAInvScopeValue -Users $Other -Name "exclude$($kind.Name)" | Where-Object { $_ -ne 'None' -and $_ -notin $ownOut })
+        if (@($extra | Where-Object { -not $named -or $_ -in $ownIds }).Count -gt 0) { return 'No' }
+        # The exclusion of another service principal changes nothing for the named ones.
+        if ($extra.Count -gt 0 -and $blueprint) { $answer = 'Unknown' }
     }
-    $true
+    $answer
 }

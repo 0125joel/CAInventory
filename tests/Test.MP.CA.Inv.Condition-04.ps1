@@ -21,9 +21,12 @@ function Test-MpCAInvCondition04 {
             [pscustomobject]@{ Name = 'SharePoint Online'; Id = '00000003-0000-0ff1-ce00-000000000000' }
             [pscustomobject]@{ Name = 'Teams'; Id = 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe' }
         )
+        function Get-Limit($Policy) { Get-CAInvPolicyNarrowing -Policy $Policy -Allow Platforms, ClientApps, DeviceFilter | ForEach-Object Label }
         function Get-CoveredApp($Policy) {
             # Which users a policy targets is not judged (Microsoft advises a pilot group), only that it targets somebody.
             if ((Get-CAInvPolicyReachesNobody -Policy $Policy -People) -eq 'Yes') { return @() }
+            # Learn's own recipe limits the policy to Windows and to desktop apps, and excludes devices with a filter. Any other condition leaves sign-ins without it.
+            if (@(Get-Limit $Policy).Count -gt 0) { return @() }
             @($apps | Where-Object { Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $_.Id })
         }
         function Join-Name($Names) { if ($Names.Count -le 1) { $Names -join '' } else { "$(@($Names | Select-Object -SkipLast 1) -join ', ') and $($Names[-1])" } }
@@ -33,7 +36,7 @@ function Test-MpCAInvCondition04 {
             $row = Get-CAInvPolicyRow -Policy $_
             $names = @(Get-CoveredApp $_ | ForEach-Object { $_.Name })
             $reach = Get-CAInvPolicyReachesNobody -Policy $_ -People
-            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be read)' })" } elseif ($reach -eq 'Yes') { 'Nobody: the policy includes nobody, or only accounts of agents or custom, deleted or excluded roles, users or groups' } else { 'None of the three apps' }) }
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be judged)' })" } elseif ($reach -eq 'Yes') { 'Nobody: the policy includes nobody, or only accounts of agents or custom, deleted or excluded roles, users or groups' } elseif (@(Get-Limit $_).Count -gt 0) { "Not every sign-in: only under a condition ($(@(Get-Limit $_) -join ', '))" } else { 'None of the three apps' }) }
         })
         $expected = 'Policies that are on require token protection for Exchange Online, SharePoint Online and Teams, on Windows devices that are registered or joined to Entra ID. A pilot group is enough to start.'
         if ($enabled.Count -gt 0) {
@@ -43,12 +46,14 @@ function Test-MpCAInvCondition04 {
             if ($missing.Count -gt 0) {
                 $nobody = @($enabled | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -eq 'Yes' }).Count
                 $nobodyText = if ($nobody -gt 0) { " $(Format-CAInvCount $nobody 'policy' 'policies') $(if ($nobody -eq 1) { 'applies' } else { 'apply' }) to nobody." } else { '' }
-                return Complete-CAInvTest -Passed $false -Summary "Token protection is on, but not for $(Join-Name $missing), so a stolen sign-in token for those apps can be replayed from another device.$nobodyText" -Table $rows -Expected $expected -AffectedObjects $enabled -AffectedObjectType ConditionalAccess -Evidence $enabled
+                $limitedCount = @($enabled | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Yes' -and @(Get-Limit $_).Count -gt 0 }).Count
+                $limitedText = if ($limitedCount -gt 0) { " $(Format-CAInvCount $limitedCount 'policy' 'policies') $(if ($limitedCount -eq 1) { 'protects' } else { 'protect' }) only the sign-ins that meet a condition, such as a location or a risk level." } else { '' }
+                return Complete-CAInvTest -Passed $false -Summary "Token protection is on, but not for $(Join-Name $missing), so a stolen sign-in token for those apps can be replayed from another device.$nobodyText$limitedText" -Table $rows -Expected $expected -AffectedObjects $enabled -AffectedObjectType ConditionalAccess -Evidence $enabled
             }
             # Passed may not rest on a policy of which it is not known whether it targets anybody.
             $sure = @($counting | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Unknown' })
             $unsure = @($apps | Where-Object { $app = $_; @($sure | Where-Object { $covered[[string]$_.id].Id -contains $app.Id }).Count -eq 0 })
-            if ($unsure.Count -gt 0) { throw 'It is not known whether a policy with token protection applies to anybody: its user conditions, a role definition or the accounts of agents could not be read.' }
+            if ($unsure.Count -gt 0) { throw 'It is not known whether a policy with token protection applies to anybody: its user conditions, a role definition or the accounts of agents could not be judged.' }
             return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $sure.Count 'policy' 'policies') $(if ($sure.Count -eq 1) { 'uses' } else { 'use' }) token protection for Exchange Online, SharePoint Online and Teams, so a sign-in token stolen from a user of $(if ($sure.Count -eq 1) { 'this policy' } else { 'these policies' }) cannot be replayed from another device. Which users that are is not judged." -Table $rows -AffectedObjects $sure -AffectedObjectType ConditionalAccess -Evidence $sure
         }
         $summary = 'No policy that is on uses token protection, so a stolen sign-in token can be replayed from another device.'
