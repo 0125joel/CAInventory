@@ -262,22 +262,55 @@ function Test-CAInvPolicyOnlyStepUp {
     $target = 'conditions.applications'
     $contexts = @(Get-CAInvProperty -InputObject $Policy -Path "$target.includeAuthenticationContextClassReferences" -Default @() | Where-Object { $_ })
     $others = @(Get-CAInvProperty -InputObject $Policy -Path "$target.includeApplications" -Default @() | Where-Object { $_ -and $_ -ne 'None' }) +
-        @(Get-CAInvProperty -InputObject $Policy -Path "$target.includeUserActions" -Default @() | Where-Object { $_ })
+        @(Get-CAInvProperty -InputObject $Policy -Path "$target.includeUserActions" -Default @() | Where-Object { $_ }) +
+        @(Get-CAInvProperty -InputObject $Policy -Path "$target.applicationFilter.mode" -Default '' | Where-Object { $_ -eq 'include' })
     $contexts.Count -gt 0 -and $others.Count -eq 0
+}
+
+function Test-CAInvPolicyNoTarget {
+    # True when a policy targets None and nothing else, so it applies to no sign-in. A target that is missing is not proof.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy)
+    $target = 'conditions.applications'
+    $apps = @(Get-CAInvProperty -InputObject $Policy -Path "$target.includeApplications" -Default @() | Where-Object { $_ })
+    $others = @(foreach ($name in 'includeUserActions', 'includeAuthenticationContextClassReferences') { Get-CAInvProperty -InputObject $Policy -Path "$target.$name" -Default @() | Where-Object { $_ } })
+    $apps.Count -gt 0 -and @($apps | Where-Object { $_ -ne 'None' }).Count -eq 0 -and $others.Count -eq 0 -and
+        [string](Get-CAInvProperty -InputObject $Policy -Path "$target.applicationFilter.mode" -Default '') -ne 'include'
+}
+
+function Get-CAInvPolicyTiming {
+    <#
+    .SYNOPSIS
+    Whether these policies stop people Now, Later (all in report-only) or Mixed, with the number that is on.
+    .DESCRIPTION
+    The design judgement counts a report-only policy of the target set as on, but such a policy stops nobody yet.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policy)
+    Write-CAInvTrace 'helper Get-CAInvPolicyTiming'
+    $all = @($Policy | Where-Object { $_ })
+    $on = @($all | Where-Object { (Test-CAInvPolicyEnabled $_) -and -not (Get-CAInvProperty -InputObject $_ -Path 'caiInvPromoted' -Default $false) }).Count
+    [pscustomobject]@{ When = $(if ($on -eq 0) { 'Later' } elseif ($on -eq $all.Count) { 'Now' } else { 'Mixed' }); On = $on; Once = $(if ($all.Count -eq 1) { 'once it is on' } else { 'once they are on' }) }
 }
 
 function Get-CAInvStepUpNote {
     <#
     .SYNOPSIS
-    The line that says which of these policies do not affect a normal sign-in; empty when there is none.
+    The line that says which of these policies do not affect a normal sign-in, because they target None or only an
+    authentication context; empty when there is none.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policy)
     Write-CAInvTrace 'helper Get-CAInvStepUpNote'
+    $none = @($Policy | Where-Object { $_ -and (Test-CAInvPolicyNoTarget $_) } | ForEach-Object { [string]$_.displayName } | Sort-Object -Unique)
     $names = @($Policy | Where-Object { $_ -and (Test-CAInvPolicyOnlyStepUp $_) } | ForEach-Object { [string]$_.displayName } | Sort-Object -Unique)
-    if ($names.Count -eq 0) { return '' }
-    "$(Format-CAInvFixName $names) $(if ($names.Count -eq 1) { 'applies' } else { 'apply' }) only when an app or action asks for the authentication context, such as a SharePoint site or a role activation. A normal sign-in is not affected."
+    @(
+        if ($none.Count -gt 0) { "$(Format-CAInvFixName $none) $(if ($none.Count -eq 1) { 'targets' } else { 'target' }) no resource (None), so no sign-in meets $(if ($none.Count -eq 1) { 'it' } else { 'them' })." }
+        if ($names.Count -gt 0) { "$(Format-CAInvFixName $names) $(if ($names.Count -eq 1) { 'applies' } else { 'apply' }) only when an app or action asks for the authentication context, such as a SharePoint site or a role activation. A normal sign-in is not affected." }
+    ) -join ' '
 }
 
 function Get-CAInvPolicyLimitNote {
@@ -296,7 +329,7 @@ function Get-CAInvPolicyLimitNote {
             $limits = @(
                 $apps = @(Get-CAInvProperty -InputObject $item -Path 'conditions.applications.includeApplications' -Default @() | Where-Object { $_ -and $_ -ne 'None' })
                 if (@(Get-CAInvProperty -InputObject $item -Path 'conditions.applications.includeUserActions' -Default @() | Where-Object { $_ }).Count -gt 0) { 'a user action' }
-                elseif ($apps.Count -gt 0 -and $apps -notcontains 'All') { 'chosen apps' }
+                elseif ($apps -notcontains 'All' -and ($apps.Count -gt 0 -or [string](Get-CAInvProperty -InputObject $item -Path 'conditions.applications.applicationFilter.mode' -Default '') -eq 'include')) { 'chosen apps' }
                 Get-CAInvPolicyNarrowing -Policy $item -Allow $Allow | ForEach-Object Label
             )
             if ($limits.Count -gt 0) { [pscustomobject]@{ Name = [string]$item.displayName; Limits = $limits -join ', ' } }

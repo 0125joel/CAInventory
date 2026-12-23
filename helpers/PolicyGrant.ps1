@@ -45,6 +45,23 @@ function Test-CAInvPolicyRequiresMfa {
     return $true
 }
 
+function Get-CAInvPolicyOtherControlCount {
+    <#
+    .SYNOPSIS
+    How many controls a policy asks for besides these built-in ones: other built-in controls, a strength, terms of use and custom controls.
+    .DESCRIPTION
+    With operator OR, each of them meets the grant without the control that a check looks for, so nobody is stopped by that control.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([AllowNull()] [object] $Policy, [Parameter(Mandatory)] [string[]] $Control)
+    Write-CAInvTrace 'helper Get-CAInvPolicyOtherControlCount'
+    @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ -and $_ -notin $Control }).Count +
+        [int][bool](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.authenticationStrength.id' -Default '') +
+        @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ }).Count +
+        @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ }).Count
+}
+
 function Test-CAInvPolicyBlocks {
     [CmdletBinding()]
     [OutputType([bool])]

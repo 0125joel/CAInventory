@@ -18,12 +18,11 @@ function Test-MpCAInvIdentity20 {
             $device = @($controls | Where-Object { $_ -in $deviceClaims })
             if ($device.Count -eq 0) { continue }
             $operator = [string](Get-CAInvProperty -InputObject $policy -Path 'grantControls.operator' -Default 'AND')
-            $strength = [bool](Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength.id' -Default '')
-            if ($operator -eq 'OR' -and ($strength -or $controls.Count -ne $device.Count)) { continue }
+            if ($operator -eq 'OR' -and (Get-CAInvPolicyOtherControlCount -Policy $policy -Control $deviceClaims) -gt 0) { continue }
             [pscustomobject]@{ Policy = $policy; Claims = $device; Operator = $operator }
         })
         # Learn: a policy for an authentication context does not touch the sign-in of a guest. Excluding guests from it would grant them the context without a control.
-        $stepUp = @($devicePolicies | Where-Object { Test-CAInvPolicyOnlyStepUp $_.Policy })
+        $stepUp = @($devicePolicies | Where-Object { (Test-CAInvPolicyOnlyStepUp $_.Policy) -or (Test-CAInvPolicyNoTarget $_.Policy) })
         $devicePolicies = @($devicePolicies | Where-Object { $_ -notin $stepUp })
         # Reach: the external users each device policy applies to. Unknown means a group or role could not be read,
         # or the policy is limited to specific external tenants.
@@ -66,12 +65,12 @@ function Test-MpCAInvIdentity20 {
         $rows = @(
             foreach ($row in @($reach | Where-Object { $_.Reached.Count -gt 0 })) {
                 $joiner = if ($row.Operator -eq 'OR') { ' or ' } else { ' and ' }
-                [pscustomobject]@{ Policy = (Get-CAInvPolicyRow -Policy $row.Policy).Policy; Requires = (@($row.Claims | ForEach-Object { $labels[[string]$_] }) -join $joiner); 'External users reached' = $row.Reached.Count; Trust = $trustLabels[$row.Trust] }
+                [pscustomobject]@{ Policy = (Get-CAInvPolicyRow -Policy $row.Policy).Policy; State = (Get-CAInvPolicyRow -Policy $row.Policy).State; Requires = (@($row.Claims | ForEach-Object { $labels[[string]$_] }) -join $joiner); 'External users reached' = $row.Reached.Count; Trust = $trustLabels[$row.Trust] }
             }
             foreach ($row in @($reach | Where-Object { $_.Unknown.Count -gt 0 })) {
                 $joiner = if ($row.Operator -eq 'OR') { ' or ' } else { ' and ' }
                 $reasons = (@($row.Unknown | ForEach-Object { $_.Reason } | Sort-Object -Unique) -join ', ')
-                [pscustomobject]@{ Policy = (Get-CAInvPolicyRow -Policy $row.Policy).Policy; Requires = (@($row.Claims | ForEach-Object { $labels[[string]$_] }) -join $joiner); 'External users reached' = "$($row.Unknown.Count) not known: $reasons"; Trust = '' }
+                [pscustomobject]@{ Policy = (Get-CAInvPolicyRow -Policy $row.Policy).Policy; State = (Get-CAInvPolicyRow -Policy $row.Policy).State; Requires = (@($row.Claims | ForEach-Object { $labels[[string]$_] }) -join $joiner); 'External users reached' = "$($row.Unknown.Count) not known: $reasons"; Trust = '' }
             }
         )
         $expected = 'External users are excluded from managed-device requirements, or their home tenants are trusted for compliant or hybrid joined devices in the cross-tenant access settings.'
@@ -81,7 +80,9 @@ function Test-MpCAInvIdentity20 {
         $unknownReasons = @($reach | ForEach-Object { $_.Unknown } | ForEach-Object { $_.Reason } | Sort-Object -Unique)
         $unknownCount = @($reach | ForEach-Object { $_.Unknown } | ForEach-Object { [string]$_.User.id } | Select-Object -Unique).Count
         $facts = [ordered]@{}
-        if ($stepUp.Count -gt 0) { $facts['Not counted'] = "$(Get-CAInvStepUpNote @($stepUp | ForEach-Object Policy)) An external user it applies to needs a managed device for that step." }
+        if ($stepUp.Count -gt 0) { $facts['Not counted'] = "$(Get-CAInvStepUpNote @($stepUp | ForEach-Object Policy))$(if (@($stepUp | Where-Object { Test-CAInvPolicyOnlyStepUp $_.Policy }).Count -gt 0) { ' An external user it applies to needs a managed device for that step.' })" }
+        $limitNote = Get-CAInvPolicyLimitNote @($reach | Where-Object { $_.Reached.Count -gt 0 } | ForEach-Object { $_.Policy })
+        if ($limitNote) { $facts['Applies to part of the sign-ins'] = $limitNote }
         if ($unknownCount -gt 0) { $facts['Not known'] = "For $(Format-CAInvCount $unknownCount 'external user') a group, role or specific external tenant could not be resolved." }
         $raw = [ordered]@{ policies = @(Get-CAInvPolicyEvidence @(@($devicePolicies) + $stepUp | ForEach-Object Policy)); externalUsers = @(Get-CAInvGuestEvidenceUser $external) }
         if ($default) { $raw['trustDefault'] = @($default); $raw['trustPartners'] = @($partners) }
@@ -90,8 +91,9 @@ function Test-MpCAInvIdentity20 {
         function Get-ReachedCount($Entries) { @($Entries | ForEach-Object { $_.Reached } | ForEach-Object { [string]$_.id } | Select-Object -Unique).Count }
         if ($none.Count -gt 0) {
             $noneRules = @($none | ForEach-Object { $_.Policy })
-            $limitNote = Get-CAInvPolicyLimitNote $noneRules
-            if ($limitNote) { $facts['Applies to part of the sign-ins'] = $limitNote }
+            # A report-only policy of the target set stops nobody yet.
+            $timing = Get-CAInvPolicyTiming $noneRules
+            $when = switch ($timing.When) { 'Now' { if ($none.Count -eq 1) { ' that is on' } else { ' that are on' } } 'Mixed' { ", of which $($timing.On) $(if ($timing.On -eq 1) { 'is' } else { 'are' }) on" } default { ", $($timing.Once)" } }
             $fix = Format-CAInvFix -Goal "stop asking external users for a managed device in $(Format-CAInvFixName @($noneRules | ForEach-Object displayName))." -Steps @(
                 'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
                 'Under **Users** > **Exclude**, select **Guest or external users** with the values below, then save.'
@@ -100,7 +102,7 @@ function Test-MpCAInvIdentity20 {
                 'External users then reach these resources from any device. Make sure that they must do MFA (`MP.CA.Inv.Identity-21`).'
                 'Trusting the devices of a partner instead keeps users of other tenants blocked, and the check then asks for a review.'
             ) -Link $link
-            return Complete-CAInvTest -Passed $false -Summary "$(Get-ReachedCount $none) of $($external.Count) external users cannot meet the managed-device requirement of $(Format-CAInvCount $none.Count 'policy' 'policies') that $(if ($none.Count -eq 1) { 'is' } else { 'are' }) on." -UserTable @(Get-CAInvGuestReachUserRow -Reach $none) -Expected $expected -AffectedObjects $noneRules -AffectedObjectType ConditionalAccess -Fix $fix @common
+            return Complete-CAInvTest -Passed $false -Summary "$(Get-ReachedCount $none) of $($external.Count) external users cannot meet the managed-device requirement of $(Format-CAInvCount $none.Count 'policy' 'policies')$when." -UserTable @(Get-CAInvGuestReachUserRow -Reach $none) -Expected $expected -AffectedObjects $noneRules -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($partnerOnly.Count -gt 0) {
             $partnerRules = @($partnerOnly | ForEach-Object { $_.Policy })
@@ -111,7 +113,7 @@ function Test-MpCAInvIdentity20 {
                 'All trusted: this is fine. The check keeps asking, because a user object does not name the home tenant.'
                 "Not all trusted: add the trust, or exclude **Guest or external users** from $(Format-CAInvFixName @($partnerRules | ForEach-Object displayName))."
             ) -Link $link
-            return Complete-CAInvTest -Investigate -Summary "$(Get-ReachedCount $partnerOnly) of $($external.Count) external users must use a managed device. Only some partners are trusted for that device claim." -UserTable @(Get-CAInvGuestReachUserRow -Reach $partnerOnly) -Expected $expected -AffectedObjects $partnerRules -AffectedObjectType ConditionalAccess -Fix $fix @common
+            return Complete-CAInvTest -Investigate -Summary "$(Get-ReachedCount $partnerOnly) of $($external.Count) external users must use a managed device$(switch (($timing = Get-CAInvPolicyTiming $partnerRules).When) { 'Later' { " $($timing.Once)" } 'Mixed' { ', or will once every policy is on' } }). Only some partners are trusted for that device claim." -UserTable @(Get-CAInvGuestReachUserRow -Reach $partnerOnly) -Expected $expected -AffectedObjects $partnerRules -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($defaultOnly.Count -gt 0) {
             $defaultRules = @($defaultOnly | ForEach-Object { $_.Policy })
@@ -120,7 +122,7 @@ function Test-MpCAInvIdentity20 {
                 'It is fine when you trust compliant or hybrid joined devices from every tenant on purpose. Check that one user in the table can sign in.'
                 "Otherwise clear the trust there, add it per partner under **Organizational settings**, and exclude the other external users from $(Format-CAInvFixName @($defaultRules | ForEach-Object displayName))."
             ) -WatchOut 'Clearing the default trust blocks external users of tenants that you did not add.' -Link $link
-            return Complete-CAInvTest -Investigate -Summary "$(Get-ReachedCount $defaultOnly) of $($external.Count) external users must use a managed device. Only your default settings trust that claim, for every tenant." -UserTable @(Get-CAInvGuestReachUserRow -Reach $defaultOnly) -Expected $expected -AffectedObjects $defaultRules -AffectedObjectType ConditionalAccess -Fix $fix @common
+            return Complete-CAInvTest -Investigate -Summary "$(Get-ReachedCount $defaultOnly) of $($external.Count) external users must use a managed device$(switch (($timing = Get-CAInvPolicyTiming $defaultRules).When) { 'Later' { " $($timing.Once)" } 'Mixed' { ', or will once every policy is on' } }). Only your default settings trust that claim, for every tenant." -UserTable @(Get-CAInvGuestReachUserRow -Reach $defaultOnly) -Expected $expected -AffectedObjects $defaultRules -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($unknownCount -gt 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'Guest scope not read' -Summary "Not measured: for $unknownCount of $($external.Count) external users it is not known whether a managed-device policy applies." -Fix (Get-CAInvGuestUnknownFix -Reason $unknownReasons) @common
