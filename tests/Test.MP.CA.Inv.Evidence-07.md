@@ -1,29 +1,33 @@
-Counts the users with active risk (Identity Protection, requires P2). Risk-based CA policies rely on these signals; without P2 they don't exist and every risk-based control is meaningless.
+Checks that no user has high risk in Microsoft Entra ID Protection that nobody handled. High means Microsoft is highly confident that the account is compromised. As long as nobody acts, an attacker can keep using it.
 
-**Review question:** Have these risk signals been handled?
+**Review question:** Has the open risk of medium and low level been looked at too?
 
 **How to read the result**
-- **Passed:** no returned risky user has an active risk state (anything other than none, dismissed, remediated or confirmed safe).
-- **Investigate:** one or more users have active risk, or a risky user has no risk state.
-- **Skipped:** Entra ID P2 is not detected. Also when a Graph read fails.
+- **Passed:** no existing user has open high risk. Users with medium or low risk can still be listed; look at them too, because a policy for high risk does not reach them.
+- **Failed:** one or more users are at risk with level high, or are confirmed compromised and not remediated yet.
+- **Skipped:** Entra ID P2 is not detected, a Graph read fails, or Graph returns no usable risk state or level for a user and no other user has proven high risk.
 
-**Needs:** Graph (`subscribedSkus`, `identityProtection/riskyUsers`); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
+The column **Counts** says per user whether the risk decides the result. A deleted account does not: an administrator can no longer dismiss its risk.
 
-**Not proven:** the result is a point-in-time observation.
+**Needs:** Graph (`subscribedSkus`, `identityProtection/riskyUsers`). No Log Analytics or ARM.
+
+**Not proven:** the result is a point-in-time observation. A risk that was dismissed counts as handled, also when nobody investigated it. After you act on a user it can take some time before ID Protection shows it.
 
 ## How to fix
 
-1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **ID Protection** > **Risky users** and open each user in the result.
-2. Look at the risk detections and the recent sign-ins, and ask the user whether they recognize them.
-3. **Compromised:** confirm it, reset the password, revoke the sessions, and check the registered methods, mailbox rules and app consents.
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **ID Protection** > **Risky users** and open each user with **Yes** under Counts.
+2. Look at the risk detections and the recent sign-ins, and ask the user whether they recognize them. Do not use email or Teams for that, because the account may be compromised.
+3. **Compromised:** choose **Confirm user compromised**, reset the password, revoke the sessions, and check the registered methods, mailbox rules and app consents. The user keeps counting until the risk is remediated, for example by the password reset.
 4. **A false alarm:** choose **Confirm user safe**. ID Protection then learns from it.
 5. **Real but harmless**, such as a planned penetration test: choose **Dismiss user risk**. Never dismiss it only to get rid of the result.
 
-**A user has no risk state:** run the test again later. If it stays empty, look at that user in the portal.
+**No usable risk state or level:** run the test again later. If it stays empty, look at that user in the portal.
+
+**A deleted account:** nothing to do for this result. To remove it from the report, open a Microsoft support case.
 
 To have most risks solved without an administrator, use the risk policies of `MP.CA.Inv.Evidence-09`.
 
-See [Remediate risks and unblock users](https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-remediate-unblock).
+See [Investigate risk](https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-investigate-risk) and [Remediate risks and unblock users](https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-remediate-unblock).
 
 <!--- Results --->
 %TestResult%

@@ -793,9 +793,9 @@
       "layer": 6,
       "domain": "6.22",
       "category": "Identity Protection",
-      "title": "Risky users",
-      "reviewQuestion": "Have these risk signals been handled?",
-      "description": "Counts the users with active risk (Identity Protection, requires P2). Risk-based CA policies rely on these signals; without P2 they don't exist and every risk-based control is meaningless.",
+      "title": "No user with open high risk",
+      "reviewQuestion": "Has the open risk of medium and low level been looked at too?",
+      "description": "Checks that no user has high risk that nobody handled (ID Protection, requires P2). High means Microsoft is highly confident that the account is compromised.",
       "reliability": "high",
       "licenseRequirement": [
         "EntraIdP2"
