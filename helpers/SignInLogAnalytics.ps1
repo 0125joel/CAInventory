@@ -239,8 +239,11 @@ AADNonInteractiveUserSignInLogs
     if ($null -eq $latest) {
         return New-CAInvImpactFallback NotEligible "workspace $workspaceName holds no non-interactive sign-ins in the window" $workspaceName
     }
-    # The same one-day tolerance the page uses for AvailableFrom: a quiet first hour is not missing data.
-    if (($earliestAll - $start.UtcDateTime).TotalDays -gt 1) {
+    # Graph keeps 30 days with Entra ID P1 and 7 without. Unknown counts as 7: an empty answer must mean no sign-ins.
+    $graphDays = try { if ((Get-CAInvLicense).EntraIdP1) { 30 } else { 7 } } catch { 7 }
+    # An export that started in the window leaves a gap from the window start (Get-CAInvExportStart). Only a source that keeps
+    # the whole window can fill it; the one-day tolerance is the one the page uses for AvailableFrom.
+    if ($graphDays -lt $Days -and ($earliestAll - $start.UtcDateTime).TotalDays -gt 1) {
         return New-CAInvImpactFallback NotEligible "workspace $workspaceName holds non-interactive sign-ins only from $($earliestAll.ToString('yyyy-MM-dd HH:mm', $culture)) UTC, after the window start" $workspaceName
     }
     if ($skew -gt 86400) {
@@ -284,8 +287,6 @@ AADNonInteractiveUserSignInLogs
     $completeFrom = Get-CAInvExportStart -FirstRecord $earliestAll -WindowStart $start.UtcDateTime -Days $Days -Retention $table.Retention
     $startBins = 0
     if ($null -ne $completeFrom) { $startBins = [Math]::Min($tailBin, [Math]::Max(0, [int][Math]::Ceiling(($completeFrom - $start.UtcDateTime).TotalMinutes / 5))) }
-    # Graph keeps 30 days with Entra ID P1 and 7 without. Unknown counts as 7: an empty answer must mean no sign-ins.
-    $graphDays = try { if ((Get-CAInvLicense).EntraIdP1) { 30 } else { 7 } } catch { 7 }
     $gaps = @(Get-CAInvImpactGap -Bins $bins -BinCount $tailBin -ActiveHours $graphHours -FirstBin -576 -StartBins $startBins -Start $start -Now $end -GraphDays $graphDays)
     if ($gaps.Count -gt 100) {
         return New-CAInvImpactFallback NotEligible "workspace $workspaceName misses non-interactive sign-ins in $($gaps.Count) separate periods" $workspaceName
@@ -328,7 +329,10 @@ AADNonInteractiveUserSignInLogs
     for ($b = [Math]::Max(0, $tailBin - 12); $b -lt $tailBin; $b++) { if ([long]$bins[$b] -gt 0) { $recent.Add([long]$bins[$b]) } }
     $tailRate = if ($recent.Count) { 24 * (($recent | Measure-Object -Sum).Sum / $recent.Count) } else { 0 }
     $tailExpected = [double][Math]::Max([double]$tailHeld, $tailRate)
-    $hunting = Get-CAInvHuntingPeriod -Gap $gaps -Start $start -Rate ($workspaceBins / [Math]::Max(1, @($gapBin | Select-Object -First $tailBin | Where-Object { -not $_ }).Count)) -Minimum $HuntingMinimum
+    $rate = $workspaceBins / [Math]::Max(1, @($gapBin | Select-Object -First $tailBin | Where-Object { -not $_ }).Count)
+    # The time before an export started expects nothing by itself; the usual rate sizes its Graph pieces.
+    if ($startBins -gt 0) { $gaps[0].Expected = [Math]::Max([double]$gaps[0].Expected, $rate * ($gaps[0].To - $gaps[0].From)) }
+    $hunting = Get-CAInvHuntingPeriod -Gap $gaps -Start $start -Rate $rate -Minimum $HuntingMinimum
     $ranges = [System.Collections.Generic.List[object]]::new()
     for ($i = 0; $i -lt $gaps.Count; $i++) {
         # Of a period that Defender reads, Graph reads only the checks.
@@ -522,7 +526,8 @@ function Get-CAInvHuntingPeriod {
             }
         })
     $found = @($found | Sort-Object -Property Expected -Descending | Select-Object -First 10)
-    if (($found | Measure-Object -Property Expected -Sum).Sum -lt $Minimum) { return $out }
+    $sum = [double]($found | Measure-Object -Property Expected -Sum).Sum
+    if ($sum -lt $Minimum) { Write-CAInvTrace "hunting not used: periods=$(@($Gap).Count) expected=$([long]$sum) minimum=$Minimum"; return $out }
     if (-not (Test-CAInvHuntingScope)) { Write-CAInvTrace 'hunting not used: no ThreatHunting.Read.All'; return $out }
     try {
         Assert-CAInvSignInTenant
