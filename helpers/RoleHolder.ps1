@@ -152,14 +152,14 @@ function Get-CAInvPolicyReachesNobody {
     Learn (concept-conditional-access-users-groups): None means that no users are selected, custom roles are not supported
     (Get-CAInvPolicyRoleKind), and the exclude action overrides the include action. So a policy reaches nobody when
     everything it includes is None, a custom or deleted role, or something that it also excludes. Unknown means that a role
-    definition that decides this could not be read. The members of groups and roles are not read: a policy for an empty
+    definition that decides this could not be read, or that Graph did not return the user conditions. The members of groups and roles are not read: a policy for an empty
     group gives No. A policy for workload or agent identities reaches no user, so it gives Yes.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)] [object] $Policy)
     $users = Get-CAInvProperty -InputObject $Policy -Path 'conditions.users' -Default $null
-    if (-not $users) { throw "Policy '$(Get-CAInvProperty -InputObject $Policy -Path 'displayName' -Default '')' has no user conditions, so it is not known whom it applies to." }
+    if (-not $users) { return 'Unknown' }
     $left = @{}
     foreach ($kind in 'Users', 'Groups', 'Roles') {
         $excluded = @(Get-CAInvScopeValue -Users $users -Name "exclude$kind")

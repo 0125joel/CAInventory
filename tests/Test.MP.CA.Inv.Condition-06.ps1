@@ -23,6 +23,7 @@ function Test-MpCAInvCondition06 {
                 default { $Item.Mode, 'Mode not recognized by this check.' }
             }
             if ($Item.Nobody -eq 'Yes') { $meaning = 'Nothing: the policy applies to nobody.' }
+            if ($Item.Nobody -eq 'Unknown') { $meaning += ' It is not known whether the policy applies to anybody.' }
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'CAE mode' = $label; 'What it means' = $meaning }
         }
         # Only policies that are on change sessions; report-only and off policies are listed but never decide.
@@ -34,18 +35,22 @@ function Test-MpCAInvCondition06 {
         $other = @($review | Where-Object { $_.Mode -notin 'disabled', 'strictLocation', 'strictEnforcement' })
         $table = @($modes | ForEach-Object { Get-ModeRow $_ })
         $otherText = "$(Format-CAInvCount $other.Count 'policy' 'policies') that $(if ($other.Count -eq 1) { 'is' } else { 'are' }) on $(if ($other.Count -eq 1) { 'uses' } else { 'use' }) a CAE mode this check does not recognize."
+        $doubtText = 'It is not known whether the policy applies to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy.'
         if ($off.Count -gt 0) {
             $summary = "$(Format-CAInvCount $off.Count 'policy' 'policies') that $(if ($off.Count -eq 1) { 'is' } else { 'are' }) on $(if ($off.Count -eq 1) { 'turns' } else { 'turn' }) Continuous Access Evaluation off, so revoked sessions stay valid until their tokens expire."
             if ($other.Count -gt 0) { $summary += " $otherText" }
+            $summary += Format-CAInvUnreadNote -Reasons @($offUnknown | ForEach-Object { $doubtText }) -Singular 'policy' -Plural 'policies'
             $affected = @($off | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.DisplayName } })
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $table -Expected 'No policy that is on turns Continuous Access Evaluation off.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $review
         }
-        if ($offUnknown.Count -gt 0) { throw 'The definition of a role in a policy that turns Continuous Access Evaluation off could not be read, so it is not known whether the policy applies to anybody.' }
+        if ($offUnknown.Count -gt 0) { throw $doubtText }
         if ($other.Count -gt 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'CAE mode not recognized' -Summary $otherText
         }
         $summary = 'No policy that is on and applies to anybody changes Continuous Access Evaluation, so the default applies: CAE is on with standard location enforcement.'
         if ($strict.Count -gt 0) { $summary = "$(Format-CAInvCount $strict.Count 'policy' 'policies') that $(if ($strict.Count -eq 1) { 'is' } else { 'are' }) on $(if ($strict.Count -eq 1) { 'enforces' } else { 'enforce' }) strict location, which blocks users whose traffic leaves through an address that is not in a named location." }
+        $strictUnknown = @($strict | Where-Object Nobody -eq 'Unknown').Count
+        if ($strictUnknown -gt 0) { $summary += " For $(Format-CAInvCount $strictUnknown 'policy' 'policies') it is not known whether $(if ($strictUnknown -eq 1) { 'it applies' } else { 'they apply' }) to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy." }
         $inactive = $modes.Count - $on.Count
         if ($inactive -gt 0) { $summary += " $(Format-CAInvCount $inactive 'policy' 'policies') in report-only or off $(if ($inactive -eq 1) { 'sets' } else { 'set' }) a CAE mode; it takes effect only once turned on." }
         Complete-CAInvTest -Passed $true -Summary $summary -Table $table -Evidence $modes

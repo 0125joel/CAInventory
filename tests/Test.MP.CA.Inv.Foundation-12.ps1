@@ -37,11 +37,29 @@ function Test-MpCAInvFoundation12 {
         }
         # Set when only a role definition that could not be read keeps another policy from covering the app.
         $roleDoubt = @{ Hit = $false }
+        function Test-SameIdentity($Other, $Policy) {
+            # The workload and agent identities of the policy must all be in the other policy; without any, both are for users.
+            $wide = Get-CAInvProperty $Other 'conditions.clientApplications' $null
+            $own = Get-CAInvProperty $Policy 'conditions.clientApplications' $null
+            if (-not $wide -or -not $own) { return -not $wide -and -not $own }
+            foreach ($kind in @{ Name = 'ServicePrincipals'; All = 'ServicePrincipalsInMyTenant'; Filter = 'servicePrincipalFilter' }, @{ Name = 'AgentIdServicePrincipals'; All = 'All'; Filter = 'agentIdServicePrincipalFilter' }) {
+                $wideFilter, $ownFilter = @($wide, $own | ForEach-Object { ConvertTo-Json -InputObject (Get-CAInvProperty $_ $kind.Filter $null) -Depth 5 -Compress })
+                $wideIds = @(Get-CAInvProperty $wide "include$($kind.Name)" @() | Where-Object { $_ })
+                $ownIds = @(Get-CAInvProperty $own "include$($kind.Name)" @() | Where-Object { $_ })
+                if ($ownIds.Count -eq 0 -and $ownFilter -eq 'null') { continue }
+                if ($wideFilter -ne 'null' -and $wideFilter -ne $ownFilter) { return $false }
+                if ($kind.All -notin $wideIds -and (@($ownIds | Where-Object { $_ -notin $wideIds }).Count -gt 0 -or $wideFilter -ne $ownFilter)) { return $false }
+                $ownOut = @(Get-CAInvProperty $own "exclude$($kind.Name)" @())
+                if (@(Get-CAInvProperty $wide "exclude$($kind.Name)" @() | Where-Object { $_ -and $_ -notin $ownOut }).Count -gt 0) { return $false }
+            }
+            $true
+        }
         function Test-SameUsers($Other, $Policy) {
             # The other policy must reach everyone the excluding policy reaches: all users or the same scope, and no exclusion of its own.
             # A policy for workload or agent identities and one for users never reach the same identities.
-            $identities = @($Other, $Policy | ForEach-Object { ConvertTo-Json -InputObject (Get-CAInvProperty $_ 'conditions.clientApplications' $null) -Depth 5 -Compress })
-            if ($identities[0] -ne $identities[1]) { return $false }
+            if (-not (Test-SameIdentity $Other $Policy)) { return $false }
+            # All users does not include the user accounts of agents (Microsoft Learn).
+            if ('AllAgentIdUsers' -in @(Get-CAInvProperty $Policy 'conditions.users.includeUsers' @()) -and 'AllAgentIdUsers' -notin @(Get-CAInvProperty $Other 'conditions.users.includeUsers' @())) { return $false }
             # A custom role in a policy includes and excludes nobody (Microsoft Learn), so it makes no difference.
             $kinds = [System.Collections.Generic.List[string]]::new()
             foreach ($field in 'excludeUsers', 'excludeGroups', 'excludeRoles') {
@@ -120,7 +138,7 @@ function Test-MpCAInvFoundation12 {
                     elseif ($baseline) { $gap = $true; 'Gap: the MFA baseline for all users must apply to every app' }
                     elseif ($accepted.Names.Contains($appKey) -or ($name -and $accepted.Names.Contains($name))) { 'Accepted in CAInventory.AcceptedFindings' }
                     elseif ($covering.Count -gt 0) { "Covered: $($covering[0].displayName) asks the same for this app" }
-                    elseif ($coverDoubt -or $nobody -eq 'Unknown') { $unread = $true; 'Not known: the definition of a role in a policy could not be read' }
+                    elseif ($coverDoubt -or $nobody -eq 'Unknown') { $unread = $true; 'Not known: a role definition could not be read, or Graph did not return the user conditions of the policy' }
                     else { $gap = $true; 'Gap: no other policy asks the same for this app' }
                 [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; State=$policy.state; Promoted=[bool](Get-CAInvProperty $policy 'caiInvPromoted' $false); AppId=$appKey; Application=$name; Gap=$gap; Unread=$unread; Judgement=$judgement }
             }
@@ -140,7 +158,7 @@ function Test-MpCAInvFoundation12 {
             $appCount = @($gaps.AppId | Select-Object -Unique).Count
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $affected.Count 'policy' 'policies') that $(if ($affected.Count -eq 1) { 'is' } else { 'are' }) on $(if ($affected.Count -eq 1) { 'excludes' } else { 'exclude' }) $(Format-CAInvCount $appCount 'application') without another policy that asks the same, so sign-ins to $(if ($appCount -eq 1) { 'it' } else { 'them' }) skip that requirement.$($accepted.Note)" -Table $rows -Expected "No MFA baseline for all users excludes an app unless another policy is itself a complete baseline (Microsoft Learn: a baseline MFA policy targeting all users and all resources without any app exclusions; CIS Microsoft 365 Foundations Benchmark v7.0.0, 5.2.2.2), and every other excluded app is covered by another policy. To accept an exclusion outside the MFA baseline that you made on purpose, add 'MP.CA.Inv.Foundation-12|<app id or name>=yyyy-MM-dd' to CAInventory.AcceptedFindings." -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $exclusions
         }
-        if (@($exclusions | Where-Object Unread).Count -gt 0) { throw 'The definition of a role that a policy uses could not be read, so it is not known whether another policy covers each excluded app.' }
+        if (@($exclusions | Where-Object Unread).Count -gt 0) { throw 'A role definition could not be read, or Graph did not return the user conditions of a policy, so it is not known whether each excluded app is covered.' }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $exclusions.Count 'app exclusion') $(if ($exclusions.Count -eq 1) { 'exists' } else { 'exist' }), and none of them is a gap; the table says why.$($accepted.Note)" -Table $rows -Evidence $exclusions
     }
     catch { Complete-CAInvTest -Investigate -Summary "Application exclusion data unavailable: $($_.Exception.Message)" }

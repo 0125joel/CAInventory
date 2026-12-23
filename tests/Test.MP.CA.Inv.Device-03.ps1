@@ -54,7 +54,11 @@ function Test-MpCAInvDevice03 {
                 $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
                 $coversAll = $include.Count -eq 0 -or 'all' -in $include
                 if ($nobody[[string]$policy.id] -eq 'Unknown') {
-                    if ($platform -eq 'unknown' -or (($coversAll -or $platform -in $include) -and $platform -notin $exclude)) { $perhaps.Add($policy); $roleDoubt = $true }
+                    if ($platform -eq 'unknown' -or (($coversAll -or $platform -in $include) -and $platform -notin $exclude)) {
+                        $perhaps.Add($policy)
+                        $roleDoubt = $true
+                        if ($platform -eq 'unknown' -and -not ($coversAll -and $exclude.Count -eq 0)) { $platformDoubt = $true }
+                    }
                 }
                 elseif ($platform -eq 'unknown') {
                     if ($coversAll -and $exclude.Count -eq 0) { $certain.Add($policy) } else { $perhaps.Add($policy); $platformDoubt = $true }
@@ -91,9 +95,9 @@ function Test-MpCAInvDevice03 {
                 if (@($unclear | Where-Object { $null -eq $_.InUse }).Count -gt 0) { 'a last sync date' }
             )
             $noData = @($unclear | Where-Object { $_.State -ne 'noncompliant' -or $null -eq $_.InUse -or ($_.PlatformDoubt -and $_.Policies.Count -eq 0) }).Count
-            $roleNote = if (@($unclear | Where-Object { $_.RoleDoubt -and $_.Policies.Count -eq 0 }).Count -gt 0) { ' The definition of a role in a policy could not be read, so it is not known whether that policy applies to anybody.' } else { '' }
+            $roleNote = if (@($unclear | Where-Object { $_.RoleDoubt -and $_.Policies.Count -eq 0 }).Count -gt 0) { ' It is not known whether a policy that requires a compliant device applies to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy.' } else { '' }
             $summary += if ($missing.Count -gt 0) { " No device is proven to be blocked, but Intune does not report $($missing -join ', ') for $(Format-CAInvCount $noData 'device') that a policy may require to be compliant." } else { ' No device is proven to be blocked.' }
-            return Complete-CAInvTest -Skipped -SkipReason $(if ($missing.Count -gt 0) { 'Device data not known' } else { 'Role definition not read' }) -Summary "$summary$roleNote" -Table $rows -MaxRows 50 -Evidence $evidence
+            return Complete-CAInvTest -Skipped -SkipReason $(if ($missing.Count -gt 0) { 'Device data not known' } else { 'Users of a policy not known' }) -Summary "$summary$roleNote" -Table $rows -MaxRows 50 -Evidence $evidence
         }
         $why = if ($requiring.Count -eq 0) { 'No policy that is on and applies to anybody requires a compliant device, so none of the others is blocked.' } else { "None of the others is a noncompliant device that was used in the last $recentDays days on a platform where a policy requires a compliant device." }
         Complete-CAInvTest -Passed $true -Summary "$summary $why" -Table $rows -MaxRows 50 -Evidence $evidence

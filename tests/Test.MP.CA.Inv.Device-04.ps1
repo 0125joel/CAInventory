@@ -44,7 +44,7 @@ function Test-MpCAInvDevice04 {
                     $names[[string]$item]
                 })
                 $open = @($target | Sort-Object -Unique | Where-Object { $_ -notin $excluded -and -not $coverage[$_] })
-                if ($open.Count -gt 0 -and $nobody -eq 'Unknown') { throw 'The definition of a role in the policy could not be read, so it is not known whether the policy applies to anybody.' }
+                if ($open.Count -gt 0 -and $nobody -eq 'Unknown') { throw 'It is not known whether the policy applies to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy.' }
                 foreach ($platform in $open) {
                     [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
                 }

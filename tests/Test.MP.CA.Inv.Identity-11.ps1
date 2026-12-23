@@ -65,9 +65,11 @@ function Test-MpCAInvIdentity11 {
                     elseif ($type -like '*group') {
                         try {
                             foreach ($member in @((Get-CAInvGroupMemberSet -GroupId $principalId).Ids)) { [void]$eligibleIds.Add([string]$member) }
-                            # The same read with the type of each member: a user in the group is eligible like a direct one.
+                            # The same read with the type of each member: a user in the group, or a member without a type, counts like a direct one.
                             foreach ($member in @((Read-CAInvIdentityMembership -GroupIds @($principalId) -WithType)[$principalId])) {
-                                if ([string](Get-CAInvProperty -InputObject $member -Path 'type' -Default '') -like '*.user') { $direct.Add([string]$member.id) }
+                                $memberType = [string](Get-CAInvProperty -InputObject $member -Path 'type' -Default '')
+                                $memberId = [string](Get-CAInvProperty -InputObject $member -Path 'id' -Default $member)
+                                if (-not $memberType -or $memberType -like '*.user') { $direct.Add($memberId) }
                             }
                         }
                         catch {
@@ -114,8 +116,9 @@ function Test-MpCAInvIdentity11 {
                 # A policy that applies to such a user anyway leaves nothing open. Without the user object the guest type is not known.
                 foreach ($user in $unsure) {
                     $notRead = [bool](Get-CAInvProperty -InputObject $user -Path 'NotRead' -Default $false)
+                    $typeUnknown = $notRead -or -not (Get-CAInvProperty -InputObject $user -Path 'userType' -Default '')
                     $reached = @(for ($n = 0; $n -lt $scopes.Count; $n++) {
-                        if ($notRead -and ($scopes[$n].ExcludeAllGuests -or (Get-CAInvProperty -InputObject @($enforcing)[$n] -Path 'conditions.users.excludeGuestsOrExternalUsers' -Default $null))) { continue }
+                        if ($typeUnknown -and ($scopes[$n].ExcludeAllGuests -or (Get-CAInvProperty -InputObject @($enforcing)[$n] -Path 'conditions.users.excludeGuestsOrExternalUsers' -Default $null))) { continue }
                         (Test-CAInvUserInScope -Scope $scopes[$n] -UserId ([string]$user.id) -GuestType (Get-CAInvUserGuestType -User $user) -Groups $scopeGroups -Roles $scopeRoles).State
                     }) -contains 'Covered'
                     if (-not $reached) { $unread++ }

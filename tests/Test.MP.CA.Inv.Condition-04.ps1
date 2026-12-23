@@ -33,7 +33,7 @@ function Test-MpCAInvCondition04 {
             $row = Get-CAInvPolicyRow -Policy $_
             $names = @(Get-CoveredApp $_ | ForEach-Object { $_.Name })
             $reach = Get-CAInvPolicyReachesNobody -Policy $_
-            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody: a role definition could not be read)' })" } elseif ($reach -eq 'Yes') { 'Nobody: the policy includes nobody, or only custom, deleted or excluded roles, users or groups' } else { 'None of the three apps' }) }
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy)' })" } elseif ($reach -eq 'Yes') { 'Nobody: the policy includes nobody, or only custom, deleted or excluded roles, users or groups' } else { 'None of the three apps' }) }
         })
         $expected = 'Policies that are on require token protection for Exchange Online, SharePoint Online and Teams, on Windows devices that are registered or joined to Entra ID. A pilot group is enough to start.'
         if ($enabled.Count -gt 0) {
@@ -48,7 +48,7 @@ function Test-MpCAInvCondition04 {
             # Passed may not rest on a policy of which it is not known whether it targets anybody.
             $sure = @($counting | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_) -ne 'Unknown' })
             $unsure = @($apps | Where-Object { $app = $_; @($sure | Where-Object { $covered[[string]$_.id].Id -contains $app.Id }).Count -eq 0 })
-            if ($unsure.Count -gt 0) { throw 'The definition of a role that a policy with token protection targets could not be read, so it is not known whether the policy applies to anybody.' }
+            if ($unsure.Count -gt 0) { throw 'It is not known whether a policy with token protection applies to anybody: a role definition could not be read, or Graph did not return the user conditions of the policy.' }
             return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $sure.Count 'policy' 'policies') $(if ($sure.Count -eq 1) { 'uses' } else { 'use' }) token protection for Exchange Online, SharePoint Online and Teams, so a sign-in token stolen from a user of $(if ($sure.Count -eq 1) { 'this policy' } else { 'these policies' }) cannot be replayed from another device. Which users that are is not judged." -Table $rows -AffectedObjects $sure -AffectedObjectType ConditionalAccess -Evidence $sure
         }
         $summary = 'No policy that is on uses token protection, so a stolen sign-in token can be replayed from another device.'

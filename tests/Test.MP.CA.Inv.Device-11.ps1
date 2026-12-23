@@ -28,9 +28,6 @@ function Test-MpCAInvDevice11 {
                 $mode = 'migration'
             }
             else { $mode = 'enforced' }
-            if (-not (Get-CAInvProperty $policy 'conditions.users')) {
-                throw "Relevant policy '$($policy.displayName)' has no user conditions."
-            }
             $relevant.Add([pscustomobject]@{ Policy=$policy; Mode=$mode; Nobody=Get-CAInvPolicyReachesNobody -Policy $policy })
         }
         if ($relevant.Count -eq 0) {
@@ -67,6 +64,7 @@ function Test-MpCAInvDevice11 {
                 $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform='-'; Result='Not checked'; 'In scope'=''; 'Not covered'=''; Detail='The policy applies to nobody, so it blocks nobody.' })
                 continue
             }
+            if (-not (Get-CAInvProperty $policy 'conditions.users')) { $unread.Add("Relevant policy '$($policy.displayName)' has no user conditions."); continue }
             $audience = $null
             try { $platforms = @(Get-CAInvCaMobilePlatforms -Policy $policy) }
             catch {
@@ -114,8 +112,8 @@ function Test-MpCAInvDevice11 {
                     $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Needs review'; 'In scope'=$coverage.TargetCount; 'Not covered'=$coverage.GuestAmbiguousCount; Detail='The policy names external tenants, so the home tenant of these external users decides whether it applies to them; the home tenant is not read.' })
                 }
                 elseif ($coverage.Nobody) {
-                    $notes.Add("$label applies to no enabled user; outside this check.")
-                    $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Not checked'; 'In scope'=0; 'Not covered'=0; Detail='The policy applies to no enabled user, so it blocks nobody.' })
+                    $notes.Add("$label applies to no enabled user with an account in this tenant; outside this check.")
+                    $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Not checked'; 'In scope'=0; 'Not covered'=0; Detail='The policy applies to no enabled user with an account in this tenant.' })
                     $empty++
                 }
                 else { $checked.Add($label) }
@@ -151,7 +149,7 @@ function Test-MpCAInvDevice11 {
         }
         if ($checked.Count -eq 0) {
             if ($empty -gt 0 -or @($relevant | Where-Object Nobody -eq 'Yes').Count -gt 0) {
-                return Complete-CAInvTest -Skipped -SkipReason 'No policy in scope applies to anybody' -Summary 'No policy that requires app protection on iOS or Android applies to an enabled user, so there is no audience to compare.' -Table @($reviewRows) -Evidence $notes.ToArray()
+                return Complete-CAInvTest -Skipped -SkipReason 'No policy in scope applies to anybody' -Summary 'No policy that requires app protection on iOS or Android applies to an enabled user with an account in this tenant, so there is no audience to compare.' -Table @($reviewRows) -Evidence $notes.ToArray()
             }
             return Complete-CAInvTest -Skipped -SkipReason 'No iOS or Android policy in scope.' -Summary 'Policies requiring app protection only target platforms other than iOS and Android; this check does not assess Windows app protection.' -Evidence $notes.ToArray()
         }
