@@ -47,13 +47,13 @@ function Test-MpCAInvIdentity11 {
             $narrowing = @{}
             foreach ($policy in $enforcing) { $narrowing[[string]$policy.id] = @(Get-CAInvPolicyNarrowing -Policy $policy | ForEach-Object Label) }
             # All users without any exclusion reaches every eligible user, so nothing more has to be read.
-            $whole = @($enforcing | Where-Object { $narrowing[[string]$_.id].Count -eq 0 } | Where-Object {
+            $whole = @($enforcing | Where-Object {
                 $users = Get-CAInvProperty -InputObject $_ -Path 'conditions.users' -Default $null
                 @(Get-CAInvScopeValue -Users $users -Name 'includeUsers') -contains 'All' -and
                     @('excludeUsers', 'excludeGroups', 'excludeRoles' | ForEach-Object { Get-CAInvScopeValue -Users $users -Name $_ }).Count -eq 0 -and
                     -not (Get-CAInvProperty -InputObject $users -Path 'excludeGuestsOrExternalUsers' -Default $null)
             })
-            if ($whole.Count -gt 0) { return [pscustomobject]@{ Status = 'Enforced'; Excluded = @() } }
+            if (@($whole | Where-Object { $narrowing[[string]$_.id].Count -eq 0 }).Count -gt 0 -or (Get-CAInvPolicyConditionGap -Policies $whole) -eq 'Closed') { return [pscustomobject]@{ Status = 'Enforced'; Excluded = @() } }
             try {
                 $eligibleIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
                 # Eligible users or groups that could not be read never hide a user who is certainly not reached.
@@ -104,7 +104,7 @@ function Test-MpCAInvIdentity11 {
                 }
                 $roleIds = @([string]$Target.id, [string](Get-CAInvProperty -InputObject $Target -Path 'templateId' -Default '') | Where-Object { $_ })
                 $scopes = @(foreach ($policy in $enforcing) { ConvertTo-CAInvUserScope -Policy $policy -Groups $scopeGroups -Roles $scopeRoles })
-                $onRole = @($scopes | Where-Object { @($_.IncludeRoles | Where-Object { $_ -in $roleIds }).Count -gt 0 }).Count -gt 0
+                $onRole = @($scopes | Where-Object { (Test-CAInvPolicyRequiresMfa -Policy $_.Policy) -and @($_.IncludeRoles | Where-Object { $_ -in $roleIds }).Count -gt 0 }).Count -gt 0
                 # During activation the user does not hold this role yet, also when it is active from an earlier time (Microsoft Learn),
                 # so in a policy it neither includes nor excludes anyone. Other roles count through their active holders.
                 foreach ($scope in $scopes) {
@@ -142,11 +142,12 @@ function Test-MpCAInvIdentity11 {
                     $notRead = [bool](Get-CAInvProperty -InputObject $user -Path 'NotRead' -Default $false)
                     $typeUnknown = $notRead -or -not (Get-CAInvProperty -InputObject $user -Path 'userType' -Default '')
                     $reached = @(for ($n = 0; $n -lt $scopes.Count; $n++) {
-                        if ($narrowing[[string]$scopes[$n].Policy.id].Count -gt 0) { continue }
+                        if ([string]$scopes[$n].Policy.id -in $blind) { continue }
                         if ($typeUnknown -and ($scopes[$n].ExcludeAllGuests -or (Get-CAInvProperty -InputObject @($enforcing)[$n] -Path 'conditions.users.excludeGuestsOrExternalUsers' -Default $null))) { continue }
-                        (Test-CAInvUserInScope -Scope $scopes[$n] -UserId ([string]$user.id) -GuestType (Get-CAInvUserGuestType -User $user) -Groups $scopeGroups -Roles $scopeRoles).State
-                    }) -contains 'Covered'
-                    if (-not $reached) { $unread++ }
+                        if ((Test-CAInvUserInScope -Scope $scopes[$n] -UserId ([string]$user.id) -GuestType (Get-CAInvUserGuestType -User $user) -Groups $scopeGroups -Roles $scopeRoles).State -eq 'Covered') { [string]$scopes[$n].Policy.id }
+                    })
+                    $closed = @($reached | Where-Object { $narrowing[$_].Count -eq 0 }).Count -gt 0 -or ($reached.Count -gt 1 -and (Get-Gap $reached) -eq 'Closed')
+                    if (-not $closed) { $unread++ }
                 }
                 if ($open.Count -eq 0) { return [pscustomobject]@{ Status = $(if ($unread -gt 0) { 'ReachUnknown' } elseif ($partial -gt 0) { 'ConditionsUnknown' } else { 'Enforced' }); Excluded = @() } }
                 [pscustomobject]@{
@@ -238,7 +239,7 @@ function Test-MpCAInvIdentity11 {
                     'NoStepUp' { 'Set, but no enabled policy that targets it requires MFA or an authentication strength; no MFA safety net' }
                     'ReachesNobody' { 'Set, but every enabled policy that enforces it applies to nobody (it includes nobody, or only accounts of agents or custom, deleted or excluded roles, users or groups); no MFA safety net' }
                     'NotReached' { "Set, but no enforcing policy applies to eligible users: $(@($open | Select-Object -First 20) -join ', ')$(if ($open.Count -gt 20) { " and $($open.Count - 20) more" })$unreadNote" }
-                    'NobodyEligible' { 'Set, and an enabled Conditional Access policy enforces it; no enabled user is eligible for this role, so whom the policy reaches was not tested' }
+                    'NobodyEligible' { 'Set, and an enabled Conditional Access policy targets it with MFA or a block; no enabled user is eligible for this role, so whom the policy reaches, and whether a condition limits it, was not tested' }
                     'ConditionsUnknown' { 'Set, but every enforcing Conditional Access policy for some eligible users has a condition; whether these policies together cover every activation is not known' }
                     'ReachUnknown' { 'Set, but it could not be read whether the enforcing Conditional Access policy applies to every eligible user' }
                     default { 'No' }
@@ -280,7 +281,7 @@ function Test-MpCAInvIdentity11 {
                     else { "$lead, and remove the eligible assignment for $(Format-CAInvNameList -Names @($group.Group.Role)), direct or through a group: an emergency account needs only a permanently active Global Administrator assignment." }
             }
             if (@($notReached | Where-Object OthersNotReached -gt 0).Count -gt 0) {
-                $advice += "Bring $(if ($advice.Count -gt 0) { 'every other user' } else { 'each user' }) that the table names under the policy, or remove the eligible assignment."
+                $advice += "Bring $(if ($advice.Count -gt 0) { 'every other user' } else { 'each user' }) that the table names under a policy that requires MFA, or remove the eligible assignment."
                 if (-not $emergency.Complete) { $advice += 'If one of them is an emergency account, keep it outside the policy and remove the eligible assignment; for Global Administrator, make the assignment permanently active instead.' }
             }
             $adviceText = if ($advice.Count -gt 0) { " $($advice -join ' ')" } else { '' }
@@ -293,7 +294,7 @@ function Test-MpCAInvIdentity11 {
                 $parts += "$(Format-Roles $notReached 'uses' 'use') an authentication context whose enforcing Conditional Access policies do not apply to every eligible user ($(@($notReached | ForEach-Object { "$($_.Role): $(Format-CAInvNameList -Names @($_.EligibleUsersNotReached))" }) -join '; ')), so they can activate without that verification and without the MFA safety net"
                 $notChecked = [int]($notReached | Measure-Object EligibleUnread -Sum).Sum
                 if ($notChecked -gt 0) { $parts += "$(Format-CAInvCount $notChecked 'other eligible user or group' 'other eligible users or groups') could not be checked" }
-                if (@($notReached | Where-Object ConditionLimits).Count -gt 0) { $parts += 'A policy with a condition, such as a location, asks for MFA only when that condition is met' }
+                if (@($notReached | Where-Object ConditionLimits).Count -gt 0) { $parts += 'A policy with a condition, such as a location, applies only when that condition is met' }
                 if (@($notReached | Where-Object PolicyOnThisRole).Count -gt 0) { $parts += 'A policy that includes the role itself does not apply during activation, because the user does not hold the role yet: include all users or the eligible users, except emergency accounts' }
             }
             if ($noJustification.Count -gt 0) { $parts += "$(Format-Roles $noJustification 'does' 'do') not require a justification" }

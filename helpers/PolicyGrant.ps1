@@ -273,7 +273,8 @@ function Get-CAInvPolicyConditionGap {
     [OutputType([string])]
     param([AllowEmptyCollection()] [object[]] $Policies = @())
     $all = @($Policies | Where-Object { $_ })
-    if ($all.Count -eq 0) { return 'Open' }
+    # One policy with a condition always leaves the sign-ins that do not meet it.
+    if ($all.Count -le 1) { return 'Open' }
     $paths = @{
         ClientApps = @('clientAppTypes'); ServicePrincipalRisk = @('servicePrincipalRiskLevels'); InsiderRisk = @('insiderRiskLevels'); AgentIdRisk = @('agentIdRiskLevels')
         DeviceFilter = @('devices', 'deviceStates'); AuthenticationFlows = @('authenticationFlows'); userFilter = @('users.userFilter')
@@ -297,6 +298,8 @@ function Get-CAInvPolicyConditionGap {
     })
     $platforms = @(@($parts | Where-Object { $_.Platforms } | ForEach-Object { $_.Platforms.In; $_.Platforms.Out } | Where-Object { $_ -ne 'all' }) + 'other' | Sort-Object -Unique)
     $places = @($parts | Where-Object { $_.Locations } | ForEach-Object { $_.Locations.In; $_.Locations.Out } | Where-Object { $_ -ne 'All' } | Sort-Object -Unique)
+    # Locations that stand in the same lists of every policy make no difference to each other, so one of them is enough.
+    $places = @($places | Group-Object { $place = $_; @($parts | ForEach-Object { if ($_.Locations) { "$($place -in $_.Locations.In)$($place -in $_.Locations.Out)" } }) -join '|' } | ForEach-Object { $_.Group[0] })
     $levels = 'none', 'low', 'medium', 'high'
     $userLevels = if (@($parts | Where-Object { $_.UserRisk }).Count -gt 0) { $levels } else { @('any') }
     $signInLevels = if (@($parts | Where-Object { $_.SignInRisk }).Count -gt 0) { $levels } else { @('any') }
@@ -307,6 +310,7 @@ function Get-CAInvPolicyConditionGap {
         # The policies that this platform and these risk levels leave: one of them has to apply through its other conditions.
         $left = @($parts | Where-Object { ($null -eq $_.Platforms -or (Test-CAInvConditionMet -Set $_.Platforms -Value $platform)) -and ($null -eq $_.UserRisk -or $userLevel -in $_.UserRisk) -and ($null -eq $_.SignInRisk -or $signInLevel -in $_.SignInRisk) })
         if ($left.Count -eq 0) { return 'Open' }
+        $byPlatform = @($parts | Where-Object { $_.Platforms -and -not (Test-CAInvConditionMet -Set $_.Platforms -Value $platform) }).Count -gt 0
         for ($met = 0; $met -lt (1 -shl $others.Count); $met++) {
             $unmet = @(for ($n = 0; $n -lt $others.Count; $n++) { if (-not ($met -band (1 -shl $n))) { $others[$n] } })
             $still = @($left | Where-Object { $part = $_; @($part.Other.Keys | Where-Object { "$_|$($part.Other[$_])" -in $unmet }).Count -eq 0 })
@@ -318,6 +322,8 @@ function Get-CAInvPolicyConditionGap {
             $anyOpen = $true
             # Two different conditions of one kind may leave no sign-in that meets neither.
             if (@($unmet | ForEach-Object { ($_ -split '\|')[0] } | Group-Object | Where-Object Count -gt 1).Count -gt 0) { continue }
+            # A device filter can describe the platform too, so the two together may leave no sign-in either.
+            if ($byPlatform -and @($unmet | Where-Object { $_ -like 'DeviceFilter|*' }).Count -gt 0) { continue }
             # Outside every named location, or inside one of them whatever it overlaps with.
             if ($open -contains 0) { return 'Open' }
             for ($n = 0; $n -lt $places.Count; $n++) {
