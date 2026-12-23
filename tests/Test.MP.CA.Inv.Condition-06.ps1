@@ -8,7 +8,11 @@ function Test-MpCAInvCondition06 {
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies' -ApiVersion beta -Headers @{ Prefer = 'include-unknown-enum-members' })
         $modes = @(foreach ($policy in $policies) {
             $mode = [string](Get-CAInvProperty $policy 'sessionControls.continuousAccessEvaluation.mode' '')
-            if ($mode) { [pscustomobject]@{ Id = $policy.id; DisplayName = $policy.displayName; State = $policy.state; Mode = $mode } }
+            if ($mode) {
+                # Only a policy that is on can decide, so only then it matters whether it applies to anybody.
+                $nobody = if ($policy.state -eq 'enabled') { Get-CAInvPolicyReachesNobody -Policy $policy } else { 'No' }
+                [pscustomobject]@{ Id = $policy.id; DisplayName = $policy.displayName; State = $policy.state; Mode = $mode; Nobody = $nobody }
+            }
         })
         function Get-ModeRow($Item) {
             $row = Get-CAInvPolicyRow -Policy ([pscustomobject]@{ displayName = $Item.DisplayName; state = $Item.State })
@@ -18,11 +22,14 @@ function Test-MpCAInvCondition06 {
                 'strictEnforcement' { 'Strict enforcement', 'Microsoft does not document what this mode does; review it as strictly as strict location enforcement.' }
                 default { $Item.Mode, 'Mode not recognized by this check.' }
             }
+            if ($Item.Nobody -eq 'Yes') { $meaning = 'Nothing: the policy applies to nobody.' }
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'CAE mode' = $label; 'What it means' = $meaning }
         }
         # Only policies that are on change sessions; report-only and off policies are listed but never decide.
-        $review = @($modes | Where-Object { $_.State -eq 'enabled' })
-        $off = @($review | Where-Object Mode -eq 'disabled')
+        $on = @($modes | Where-Object { $_.State -eq 'enabled' })
+        $review = @($on | Where-Object Nobody -ne 'Yes')
+        $off = @($review | Where-Object { $_.Mode -eq 'disabled' -and $_.Nobody -eq 'No' })
+        $offUnknown = @($review | Where-Object { $_.Mode -eq 'disabled' -and $_.Nobody -eq 'Unknown' })
         $strict = @($review | Where-Object { $_.Mode -in 'strictLocation', 'strictEnforcement' })
         $other = @($review | Where-Object { $_.Mode -notin 'disabled', 'strictLocation', 'strictEnforcement' })
         $table = @($modes | ForEach-Object { Get-ModeRow $_ })
@@ -33,12 +40,13 @@ function Test-MpCAInvCondition06 {
             $affected = @($off | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.DisplayName } })
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $table -Expected 'No policy that is on turns Continuous Access Evaluation off.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $review
         }
+        if ($offUnknown.Count -gt 0) { throw 'The definition of a role in a policy that turns Continuous Access Evaluation off could not be read, so it is not known whether the policy applies to anybody.' }
         if ($other.Count -gt 0) {
             return Complete-CAInvTest -Skipped -SkipReason 'CAE mode not recognized' -Summary $otherText
         }
-        $summary = 'No policy that is on changes Continuous Access Evaluation, so the default applies: CAE is on with standard location enforcement.'
+        $summary = 'No policy that is on and applies to anybody changes Continuous Access Evaluation, so the default applies: CAE is on with standard location enforcement.'
         if ($strict.Count -gt 0) { $summary = "$(Format-CAInvCount $strict.Count 'policy' 'policies') that $(if ($strict.Count -eq 1) { 'is' } else { 'are' }) on $(if ($strict.Count -eq 1) { 'enforces' } else { 'enforce' }) strict location, which blocks users whose traffic leaves through an address that is not in a named location." }
-        $inactive = $modes.Count - $review.Count
+        $inactive = $modes.Count - $on.Count
         if ($inactive -gt 0) { $summary += " $(Format-CAInvCount $inactive 'policy' 'policies') in report-only or off $(if ($inactive -eq 1) { 'sets' } else { 'set' }) a CAE mode; it takes effect only once turned on." }
         Complete-CAInvTest -Passed $true -Summary $summary -Table $table -Evidence $modes
     }

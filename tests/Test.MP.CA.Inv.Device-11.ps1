@@ -59,6 +59,7 @@ function Test-MpCAInvDevice11 {
         # A policy and platform that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
         $partly = [System.Collections.Generic.List[string]]::new()
+        $empty = 0
         foreach ($item in $relevant) {
             $policy = $item.Policy
             if ($item.Nobody -eq 'Yes') {
@@ -82,14 +83,6 @@ function Test-MpCAInvDevice11 {
                 if ($platformError.ContainsKey($platform)) { $unread.Add($platformError[$platform]); continue }
                 $protection = @($byPlatform[$platform])
                 $label = "$($policy.displayName) ($platform)"
-                if ($protection.Count -eq 0) {
-                    if ($item.Nobody -eq 'Unknown') { $unread.Add('The definition of a role in the policy could not be read, so it is not known whether the policy applies to anybody.'); continue }
-                    if ($item.Mode -eq 'migration') {
-                        $findings.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Not covered'; 'In scope'='all'; 'Not covered'='all'; Detail='No app protection policy is assigned for this platform. The policy accepts an approved client app or app protection, and not every approved client app supports app protection.' })
-                    }
-                    else { $findings.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Users blocked'; 'In scope'='all'; 'Not covered'='all'; Detail='No app protection policy is assigned for this platform.' }) }
-                    continue
-                }
                 try {
                     if (-not $audience) { $audience = Get-CAInvPolicyAudience -Policy $policy -TenantUsers $tenantUsers }
                     $coverage = Test-CAInvAppProtectionAudience -Policy $policy -Protections $protection -TenantUsers $tenantUsers -Audience $audience
@@ -106,9 +99,11 @@ function Test-MpCAInvDevice11 {
                 if ($coverage.Uncovered.Count -gt 0) {
                     $findings.Add([pscustomobject]@{
                         Policy=$policy.displayName; Platform=$platform; Result=$(if ($item.Mode -eq 'migration') { 'Not covered' } else { 'Users blocked' }); 'In scope'=$coverage.TargetCount
-                        'Not covered'=$coverage.Uncovered.Count; Detail=@($coverage.Uncovered | Select-Object -First 10)
+                        'Not covered'=$coverage.Uncovered.Count; Detail=$(if ($protection.Count -gt 0) { , @($coverage.Uncovered | Select-Object -First 10) }
+                            elseif ($item.Mode -eq 'migration') { 'No app protection policy is assigned for this platform. The policy accepts an approved client app or app protection, and not every approved client app supports app protection.' }
+                            else { 'No app protection policy is assigned for this platform.' })
                     })
-                    foreach ($userId in @($coverage.Uncovered | Select-Object -First 10)) { $uncoveredIds.Add([string]$userId) }
+                    if ($protection.Count -gt 0) { foreach ($userId in @($coverage.Uncovered | Select-Object -First 10)) { $uncoveredIds.Add([string]$userId) } }
                     if ($coverage.Unread) {
                         $partly.Add($coverage.Unread)
                         $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Note'; 'In scope'=''; 'Not covered'=''; Detail="Not every user of this policy could be checked: $($coverage.Unread)" })
@@ -117,6 +112,11 @@ function Test-MpCAInvDevice11 {
                 elseif ($coverage.GuestAmbiguousCount -gt 0) {
                     $uncertain.Add("$label has $($coverage.GuestAmbiguousCount) uncovered external user(s) whose home tenant decides whether the policy applies to them; the home tenant is not read.")
                     $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Needs review'; 'In scope'=$coverage.TargetCount; 'Not covered'=$coverage.GuestAmbiguousCount; Detail='The policy names external tenants, so the home tenant of these external users decides whether it applies to them; the home tenant is not read.' })
+                }
+                elseif ($coverage.Nobody) {
+                    $notes.Add("$label applies to no enabled user; outside this check.")
+                    $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Not checked'; 'In scope'=0; 'Not covered'=0; Detail='The policy applies to no enabled user, so it blocks nobody.' })
+                    $empty++
                 }
                 else { $checked.Add($label) }
             }
@@ -150,8 +150,8 @@ function Test-MpCAInvDevice11 {
             return Complete-CAInvTest -Investigate -Summary "App protection coverage could not be decided for $(Format-CAInvCount @($reviewRows | Where-Object Result -eq 'Needs review').Count 'policy and platform' 'policies and platforms'); the table says why." -Table @($reviewRows) -Expected 'Every user a policy requires app protection for is in the audience of an assigned iOS or Android app protection policy.' -Evidence @($uncertain.ToArray() + $notes.ToArray())
         }
         if ($checked.Count -eq 0) {
-            if (@($relevant | Where-Object Nobody -eq 'Yes').Count -gt 0) {
-                return Complete-CAInvTest -Skipped -SkipReason 'No policy in scope applies to anybody' -Summary 'No policy that requires app protection on iOS or Android applies to anybody, so there is no audience to compare.' -Table @($reviewRows) -Evidence $notes.ToArray()
+            if ($empty -gt 0 -or @($relevant | Where-Object Nobody -eq 'Yes').Count -gt 0) {
+                return Complete-CAInvTest -Skipped -SkipReason 'No policy in scope applies to anybody' -Summary 'No policy that requires app protection on iOS or Android applies to an enabled user, so there is no audience to compare.' -Table @($reviewRows) -Evidence $notes.ToArray()
             }
             return Complete-CAInvTest -Skipped -SkipReason 'No iOS or Android policy in scope.' -Summary 'Policies requiring app protection only target platforms other than iOS and Android; this check does not assess Windows app protection.' -Evidence $notes.ToArray()
         }

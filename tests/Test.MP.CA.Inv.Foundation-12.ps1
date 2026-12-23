@@ -39,6 +39,9 @@ function Test-MpCAInvFoundation12 {
         $roleDoubt = @{ Hit = $false }
         function Test-SameUsers($Other, $Policy) {
             # The other policy must reach everyone the excluding policy reaches: all users or the same scope, and no exclusion of its own.
+            # A policy for workload or agent identities and one for users never reach the same identities.
+            $identities = @($Other, $Policy | ForEach-Object { ConvertTo-Json -InputObject (Get-CAInvProperty $_ 'conditions.clientApplications' $null) -Depth 5 -Compress })
+            if ($identities[0] -ne $identities[1]) { return $false }
             # A custom role in a policy includes and excludes nobody (Microsoft Learn), so it makes no difference.
             $kinds = [System.Collections.Generic.List[string]]::new()
             foreach ($field in 'excludeUsers', 'excludeGroups', 'excludeRoles') {

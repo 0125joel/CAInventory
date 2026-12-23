@@ -63,7 +63,13 @@ function Test-MpCAInvIdentity11 {
                     $type = [string](Get-CAInvProperty -InputObject $principal -Path '@odata.type' -Default '')
                     if (-not $type) { $unread++ }
                     elseif ($type -like '*group') {
-                        try { foreach ($member in @((Get-CAInvGroupMemberSet -GroupId $principalId).Ids)) { [void]$eligibleIds.Add([string]$member) } }
+                        try {
+                            foreach ($member in @((Get-CAInvGroupMemberSet -GroupId $principalId).Ids)) { [void]$eligibleIds.Add([string]$member) }
+                            # The same read with the type of each member: a user in the group is eligible like a direct one.
+                            foreach ($member in @((Read-CAInvIdentityMembership -GroupIds @($principalId) -WithType)[$principalId])) {
+                                if ([string](Get-CAInvProperty -InputObject $member -Path 'type' -Default '') -like '*.user') { $direct.Add([string]$member.id) }
+                            }
+                        }
                         catch {
                             if (-not (Test-CAInvReadError $_)) { throw }
                             $unread++
@@ -109,7 +115,7 @@ function Test-MpCAInvIdentity11 {
                 foreach ($user in $unsure) {
                     $notRead = [bool](Get-CAInvProperty -InputObject $user -Path 'NotRead' -Default $false)
                     $reached = @(for ($n = 0; $n -lt $scopes.Count; $n++) {
-                        if ($notRead -and (Get-CAInvProperty -InputObject @($enforcing)[$n] -Path 'conditions.users.excludeGuestsOrExternalUsers' -Default $null)) { continue }
+                        if ($notRead -and ($scopes[$n].ExcludeAllGuests -or (Get-CAInvProperty -InputObject @($enforcing)[$n] -Path 'conditions.users.excludeGuestsOrExternalUsers' -Default $null))) { continue }
                         (Test-CAInvUserInScope -Scope $scopes[$n] -UserId ([string]$user.id) -GuestType (Get-CAInvUserGuestType -User $user) -Groups $scopeGroups -Roles $scopeRoles).State
                     }) -contains 'Covered'
                     if (-not $reached) { $unread++ }

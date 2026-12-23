@@ -4,7 +4,7 @@ Compares per platform who falls under a CA policy that enforces app protection w
 
 **How to read the result**
 - **Passed:** every non-disabled CA policy that requires app protection has its measured target users inside an assigned app protection policy on each iOS and Android platform in scope. A policy that accepts an approved client app instead also needs that coverage.
-- **Failed:** a combination has uncovered target users or no assigned protection. This includes a policy that accepts an approved client app instead, when its users are uncovered or no app protection policy is assigned for the platform. What could not be read does not hide this: a user counts as uncovered when the policy certainly applies and no app protection policy can cover the user, also when another group or role is unread. The result says what was not checked.
+- **Failed:** a combination has uncovered target users. Without an assigned app protection policy that is every enabled user in scope. This includes a policy that accepts an approved client app instead, when its users are uncovered. What could not be read does not hide this: a user counts as uncovered when the policy certainly applies and no app protection policy can cover the user, also when another group or role is unread. The result says what was not checked.
 - **Skipped:** the Intune Plan 1 capability was not detected, no policy is on or in report-only that requires app protection, or the policies requiring app protection apply to nobody or only target platforms other than iOS and Android. Also when data cannot be read that can change the result and no gap is proven.
 - **Investigate:** uncovered external users when the policy includes or excludes guests only for a list of external tenants, because their home tenant decides and is not read.
 
@@ -12,7 +12,7 @@ A user whose guest type the policy excludes (internal guest, B2B collaboration g
 
 **Needs:** Graph `subscribedSkus`, `identity/conditionalAccess/policies`, `users` (with `accountEnabled`), `groups/{id}/transitiveMembers`, active role assignments for targeted roles (`roleManagement/directory/roleAssignmentScheduleInstances`, or `roleManagement/directory/roleAssignments` in a tenant without Entra ID P2 or Governance), and the iOS and Android `managedAppProtections` with assignments; `CAInventory.TenantId` (optional).
 
-**A policy that applies to nobody** does not count: everything it includes is None, a custom or deleted role, or a user, group, role or guest type that it also excludes (Microsoft Learn: None selects no users, and an exclusion overrides an inclusion). It blocks nobody.
+**A policy that applies to nobody** does not count: everything it includes is None, a custom or deleted role, or a user, group, role or guest type that it also excludes (Microsoft Learn: None selects no users, and an exclusion overrides an inclusion). A policy without an enabled user in scope, for example with an empty group, does not count either. Both block nobody.
 
 **Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
 

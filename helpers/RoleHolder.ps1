@@ -159,6 +159,7 @@ function Get-CAInvPolicyReachesNobody {
     [OutputType([string])]
     param([Parameter(Mandatory)] [object] $Policy)
     $users = Get-CAInvProperty -InputObject $Policy -Path 'conditions.users' -Default $null
+    if (-not $users) { throw "Policy '$(Get-CAInvProperty -InputObject $Policy -Path 'displayName' -Default '')' has no user conditions, so it is not known whom it applies to." }
     $left = @{}
     foreach ($kind in 'Users', 'Groups', 'Roles') {
         $excluded = @(Get-CAInvScopeValue -Users $users -Name "exclude$kind")

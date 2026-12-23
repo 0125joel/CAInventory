@@ -110,7 +110,7 @@ function Get-CAInvPolicyAudience {
             }) | Select-Object -First 1
         if ($why) { $maybe[$id] = [string]$why } else { $tenant.Add($id) }
     }
-    $lost = @($scope.IncludeUsers | Where-Object { -not $known.Contains($_) })
+    $lost = @($scope.IncludeUsers | Where-Object { -not $known.Contains($_) -and -not $scope.ExcludeUsers.Contains($_) })
     [pscustomobject]@{
         Certain = $certain.ToArray(); Maybe = $maybe; Tenant = $tenant.ToArray()
         Unread = $(if ($lost.Count -gt 0) { "Included user '$($lost[0])' did not resolve in the tenant population." } else { '' })
@@ -188,5 +188,6 @@ function Test-CAInvAppProtectionAudience {
     [pscustomobject]@{
         Uncovered = $uncovered; TargetCount = @($Audience.Certain).Count; Unread = $unread
         GuestAmbiguousCount = $guestAmbiguous.Count; MissingGroups = @($missingGroups)
+        Nobody = @($Audience.Certain).Count + @($Audience.Tenant).Count + $Audience.Maybe.Count -eq 0
     }
 }
