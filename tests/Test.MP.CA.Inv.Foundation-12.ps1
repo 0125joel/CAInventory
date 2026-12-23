@@ -10,7 +10,8 @@ function Test-MpCAInvFoundation12 {
         # What a policy asks for, to tell whether another policy asks the same of the excluded app.
         function Get-PolicyDemand($Policy) {
             $strength = [string](Get-CAInvProperty $Policy 'grantControls.authenticationStrength.id' '')
-            @(Get-CAInvProperty $Policy 'grantControls.builtInControls' @()) + @(Get-CAInvProperty $Policy 'grantControls.termsOfUse' @()) + @(if ($strength) { $strength }) | Where-Object { $_ }
+            @(Get-CAInvProperty $Policy 'grantControls.builtInControls' @()) + @(Get-CAInvProperty $Policy 'grantControls.termsOfUse' @()) +
+                @(Get-CAInvProperty $Policy 'grantControls.customAuthenticationFactors' @()) + @(if ($strength) { $strength }) | Where-Object { $_ }
         }
         # transferMethods is a flags enum: Graph returns one string such as 'deviceCodeFlow,authenticationTransfer'.
         function Get-TransferMethod($Policy) {

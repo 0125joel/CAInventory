@@ -32,6 +32,15 @@ This rule holds for every check. A control is the last step of a policy, not the
 - **Conditions:** a policy with a condition, a user action or chosen apps still counts in these checks, because people cannot meet it there. The result says that it applies only there. `Device-09` and `Device-11` leave out a policy that does not reach iOS or Android, because they read only app protection for those platforms.
 - **Limit:** whether people can meet such a policy at the step that asks for it is not judged.
 
+## A choice between controls
+
+This rule holds for the checks that ask whether a policy requires MFA or an authentication strength: `Auth-19`, `Condition-14`, `Device-07`, `Evidence-09`, `Foundation-09`, `Foundation-12`, `Foundation-16`, `Foundation-17`, `Identity-11`, `Identity-13`, `Identity-21`, `Identity-22` and `Identity-23`.
+
+- **Purpose:** a policy counts as requiring MFA only when nobody can meet it without MFA.
+- **Source:** Microsoft Learn, [Grant controls](https://learn.microsoft.com/entra/identity/conditional-access/concept-conditional-access-grant): with "Require one of the selected controls", one control is enough. [Custom controls](https://learn.microsoft.com/entra/identity/conditional-access/controls) cannot be used to satisfy an MFA claim, and do not work for Intune enrollment, PIM or joining a device.
+- **Proof:** the operator and every control in `grantControls` of the policy: built-in controls, the strength, terms of use and custom controls.
+- **Result:** with the operator OR, any other control next to MFA is a way around it, so the policy does not count. That includes a control that Graph does not name. With AND the policy counts.
+
 ## A policy that applies to nobody
 
 This rule holds for the checks that say what a policy as a whole does for users: `Condition-04`, `Condition-06`, `Device-03`, `Device-04`, `Device-09`, `Device-11`, `Foundation-12` and `Identity-11`.

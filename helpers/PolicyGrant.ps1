@@ -11,9 +11,9 @@ function Test-CAInvPolicyRequiresMfa {
     .SYNOPSIS
     True when the grant controls always require MFA or an authentication strength.
     .DESCRIPTION
-    With operator OR, any other selected control (compliant device, approved app, terms of use) is an
+    With operator OR, any other selected control (compliant device, approved app, terms of use, custom control) is an
     alternative that satisfies the policy without MFA, so the policy only counts when MFA or the strength is
-    the single control. Block is not MFA: use Test-CAInvPolicyBlocks for that.
+    the single control. Learn (Custom controls): a custom control cannot satisfy an MFA claim. Block is not MFA: use Test-CAInvPolicyBlocks for that.
     With -PhishingResistant only an authentication strength counts, and its id must be in -StrengthIds.
     #>
     [CmdletBinding()]
@@ -29,6 +29,7 @@ function Test-CAInvPolicyRequiresMfa {
     $otherControls = @($controls | Where-Object { $_ -ne 'mfa' })
     $termsOfUse = @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ })
     if ($termsOfUse.Count -gt 0) { $otherControls += 'termsOfUse' }
+    $otherControls += @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ })
 
     if ($PhishingResistant) {
         if (-not $strengthId -or $strengthId -notin $StrengthIds) { return $false }

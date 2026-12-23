@@ -78,8 +78,10 @@ function Test-MpCAInvCondition14 {
                     if ($missing -match 'MFA') {
                         # Learn: a compliant device does not block Intune enrollment. Another control, such as a hybrid joined device, can.
                         $others = @(Get-CAInvProperty $target 'grantControls.builtInControls' @() | Where-Object { $_ -and $_ -ne 'mfa' })
-                        $both = if ([string](Get-CAInvProperty $target 'grantControls.operator' '') -eq 'OR' -and ($others.Count -gt 0 -or @(Get-CAInvProperty $target 'grantControls.termsOfUse' @() | Where-Object { $_ }).Count -gt 0)) {
-                            if (@($others | Where-Object { $_ -ne 'compliantDevice' }).Count -eq 0) { ', and choose **Require all the selected controls**' }
+                        # Learn (Custom controls): a custom control does not work during Intune enrollment, so requiring it as well locks people out.
+                        $custom = @(Get-CAInvProperty $target 'grantControls.customAuthenticationFactors' @() | Where-Object { $_ })
+                        $both = if ([string](Get-CAInvProperty $target 'grantControls.operator' '') -eq 'OR' -and ($others.Count + $custom.Count -gt 0 -or @(Get-CAInvProperty $target 'grantControls.termsOfUse' @() | Where-Object { $_ }).Count -gt 0)) {
+                            if ($custom.Count -eq 0 -and @($others | Where-Object { $_ -ne 'compliantDevice' }).Count -eq 0) { ', and choose **Require all the selected controls**' }
                             else { ', and clear the other controls: a phone or a new device often cannot meet them during enrollment' }
                         }
                         "Under **Grant**, select **Require multifactor authentication** or an authentication strength$both."
