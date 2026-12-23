@@ -107,10 +107,12 @@ function Test-MpCAInvIdentity11 {
                     $scope.IncludeRoles = @($scope.IncludeRoles | Where-Object { $_ -notin $roleIds })
                     $scope.ExcludeRoles = @($scope.ExcludeRoles | Where-Object { $_ -notin $roleIds })
                 }
+                # Without its user conditions a policy may or may not apply to a user whom no other policy reaches.
+                $noConditions = @($enforcing | Where-Object { -not (Get-CAInvProperty -InputObject $_ -Path 'conditions.users' -Default $null) }).Count -gt 0
                 $open = @(foreach ($user in @($eligible | Sort-Object userPrincipalName)) {
                     $states = @(foreach ($scope in $scopes) { (Test-CAInvUserInScope -Scope $scope -UserId ([string]$user.id) -GuestType (Get-CAInvUserGuestType -User $user) -Groups $scopeGroups -Roles $scopeRoles).State })
                     if ($states -contains 'Covered') { continue }
-                    if ($states -contains 'Unknown') { $unread++; continue }
+                    if ($noConditions -or $states -contains 'Unknown') { $unread++; continue }
                     [pscustomobject]@{ Name = [string]$(if ($user.userPrincipalName) { $user.userPrincipalName } else { $user.id }); Excluded = $states -contains 'Excluded'; Emergency = (Test-EmergencyAccount ([string]$user.id)) }
                 })
                 # A policy that applies to such a user anyway leaves nothing open. Without the user object the guest type is not known.
