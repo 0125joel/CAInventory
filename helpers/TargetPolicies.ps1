@@ -302,15 +302,16 @@ function Resolve-CAInvTargetSetOutcome {
     $cited = @($AffectedObjects | Where-Object { $_ -and [string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '') -in $reportOnlyIds })
     $named = if ($cited.Count -gt 0) { $cited } else { $reportOnly }
     $names = @($named | ForEach-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'displayName' -Default '') } | Sort-Object -Unique)
-    $list = (@($names | Select-Object -First 10) -join ', ') + $(if ($names.Count -gt 10) { " and $($names.Count - 10) more" })
-    $advice = if ($Use.CheckId -eq 'Foundation-10') { 'and Microsoft can switch its managed policies on by itself, so decide to switch it On, leave it in report-only or set it Off' }
-    else { 'so switch it to On to enforce it' }
-    $still = "Still in report-only: $list. A report-only policy only logs what it would do, $advice."
+    $list = (@($names | Select-Object -First 5) -join ', ') + $(if ($names.Count -gt 5) { " and $($names.Count - 5) more; ``MP.CA.Inv.Foundation-06`` lists them all" })
+    $advice = if ($Use.CheckId -eq 'Foundation-10') { 'Microsoft can switch its managed policies on by itself, so decide to switch each one On, leave it in report-only or set it Off.' }
+    else { "Switch $(if ($names.Count -eq 1) { 'it' } else { 'them' }) to On to enforce this." }
+    # A paragraph of its own, so the conclusion stays one or two sentences.
+    $still = "`n`n**Still in report-only:** $list. $advice"
     # A second run that ended in a verdict other than Passed proves that the policies that are On do not carry it.
     # With nothing On and no setting outside Conditional Access, nothing can carry it.
     $notEnforced = (-not $anyOn -and -not $settingCanPass) -or $real.Status -in @('Gap', 'Review required')
-    $outcome.Summary = if ($notEnforced) { "By design, not enforced yet: $Summary $still" }
-    else { "By design: $Summary Whether the policies that are On already enforce it could not be confirmed: $($real.Summary) $still" }
+    $outcome.Summary = if ($notEnforced) { "By design, not enforced yet: $Summary$still" }
+    else { "By design: $Summary Whether the policies that are On already enforce it could not be confirmed: $($real.Summary)$still" }
     $outcome
 }
 
