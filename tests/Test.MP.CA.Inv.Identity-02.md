@@ -15,5 +15,19 @@ An account whose name resembles a service, shared, or test account. Those call f
 
 **Not proven:** That no service accounts exist. The check only recognizes names that contain svc, service, sa-, admin-svc, shared, room, equip, test, automation, noreply or no-reply.
 
+## How to fix
+
+Find out for each account in the table who uses it and for what.
+
+- **A person uses it:** give it a normal name, or accept it.
+- **A script or application uses it:** replace it with a managed identity or a service principal. Those do not have to do MFA and need no password that a person knows.
+- **Several people share it:** give each of them their own account. For a room or device, use a resource account.
+- **It cannot be replaced yet:** leave it out of the policies for people and give it its own policy, for example one that blocks it outside a trusted location.
+- **Nobody uses it:** disable it, and delete it later.
+
+**You checked an item and it is as intended:** record it in `CAInventory.AcceptedFindings`, for example `MP.CA.Inv.Identity-02|<user id or user principal name>=yyyy-MM-dd`. It is valid for 365 days.
+
+**No account was found:** if you are sure there are none, record that with `MP.CA.Inv.Identity-02=yyyy-MM-dd` in `CAInventory.ManualConfirmations`.
+
 <!--- Results --->
 %TestResult%

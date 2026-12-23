@@ -11,5 +11,17 @@ For a federated domain, federatedIdpMfaBehavior determines whether Entra trusts 
 
 **Not proven:** This is not a full CA policy assessment. Microsoft Graph does not return `SupportsMfa`, so when `federatedIdpMfaBehavior` is empty the effective behavior cannot be read here; check it with `Get-EntraDomainFederationSettings`.
 
+## How to fix
+
+First find out who does MFA for the users of the domain in the table.
+
+- **Entra ID should do MFA:** set `federatedIdpMfaBehavior` to `rejectMfaByFederatedIdp` on the federation configuration of the domain, with `Update-MgDomainFederationConfiguration`. Check first that these users have a method in Entra ID, because from then on they have to use it.
+- **An MFA provider behind the federation does it, and that is what you want:** accept the domain, see below.
+- **Federation is no longer needed:** move the domain to cloud authentication.
+
+**You checked an item and it is as intended:** record it in `CAInventory.AcceptedFindings`, for example `MP.CA.Inv.Auth-18|<domain>=yyyy-MM-dd`. It is valid for 365 days.
+
+See [Migrate from federation to cloud authentication](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/migrate-from-federation-to-cloud-authentication).
+
 <!--- Results --->
 %TestResult%

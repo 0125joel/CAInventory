@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition03 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-03',Title='Session controls',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-session',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-03',Title='Sign-in frequency for administrators',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-session',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -10,7 +10,7 @@ function Test-MpCAInvCondition03 {
             $policy = $_
             @($controls | Where-Object { Get-CAInvProperty $policy "sessionControls.$_.isEnabled" $false }).Count -gt 0
         })
-        $expected = 'Decide how long a session should last and set sign-in frequency or a persistent browser session in the policies that need it.'
+        $expected = 'An enabled policy for all resources makes every administrator sign in again within 4 hours (24 hours without Entra ID P2).'
         if ($withControls.Count -eq 0) {
             return Complete-CAInvTest -Passed $false -Summary 'No policy sets a session control, so every session lasts as long as the defaults allow.' -Expected $expected
         }

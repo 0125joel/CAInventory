@@ -1,5 +1,5 @@
 function Test-MpCAInvGovern05 {
-    [MaesterTest(Id='MP.CA.Inv.Govern-05',Title='Finding with an unknown CheckId',Product='entra',Feature='conditional-access',Area='infrastructure',ResourceType='Tenant',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='None',Tag='Govern',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Govern-05',Title='Check catalog of the pack is complete',Product='entra',Feature='conditional-access',Area='infrastructure',ResourceType='Tenant',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='None',Tag='Govern',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

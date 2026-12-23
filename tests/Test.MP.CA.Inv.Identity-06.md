@@ -1,4 +1,4 @@
-A group that excludes users in CA but has no owner. Without an owner, nobody is accountable for who ends up in the exclusion. This is considered the biggest hidden risk in CA standardization, and rightly so.
+Checks that every group excluded from an enabled policy has at least two owners. Everyone in such a group skips the policy. Without an owner nobody watches who is in it, and with one owner that stops when the person leaves. Microsoft advises at least two owners.
 
 **How to read the result**
 - **Passed:** Every existing group excluded from an enabled CA policy has at least two owners, and Graph returns the owners of every one of them.
@@ -8,6 +8,18 @@ A group that excludes users in CA but has no owner. Without an owner, nobody is 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}` with `onPremisesSyncEnabled`, `mailEnabled` and `groupTypes`, `groups/{id}/owners` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
 **Not proven:** Groups that no longer exist are not checked. Groups synced from on-premises and groups managed in Exchange are not checked, because Graph does not return their owners (Learn, List group owners).
+
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Groups** > **All groups** and open the group in the table.
+2. Select **Owners** > **Add owners** and add people until there are at least two. Choose people who can decide who may skip the policy.
+3. Let them check the current members and remove whoever no longer belongs there.
+
+**Owners not available in Graph:** for a group that comes from on-premises Active Directory or Exchange, write down elsewhere who is responsible, or use a cloud security group for the exclusion.
+
+**An owner can add members, and so let people skip the policy.** `MP.CA.Inv.Identity-08` checks how the group is protected.
+
+See [Manage groups and group membership](https://learn.microsoft.com/en-us/entra/fundamentals/how-to-manage-groups).
 
 <!--- Results --->
 %TestResult%

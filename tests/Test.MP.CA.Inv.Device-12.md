@@ -11,5 +11,25 @@ Checks whether access from unknown or unsupported device platforms is blocked fo
 
 **Not proven:** The result is a point-in-time view of the users, group members and role assignments at run time. Dynamic groups update with a processing delay, so a new user can be outside a group for a while. Eligible role assignments count only once activated, as Conditional Access sees them; administrative-unit scoped and custom roles are not supported by Conditional Access itself. Disabled accounts are not counted. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them. Guest types are recognized from the user object (userType, #EXT# in the user principal name, an external user state, creationType Invitation); B2B direct connect, service provider and other external users have no user object and are judged per guest type. Workload identities (service principals and agents) are out of scope. That the excluded platforms match the platforms you support. The platform condition is based on user agent strings and can be spoofed, so it does not replace device compliance or app protection policies.
 
+## How to fix
+
+**No policy counts:** In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and create a policy:
+
+1. **Users:** include **All users**, exclude your emergency accounts.
+2. **Target resources:** **All resources**.
+3. **Conditions** > **Device platforms**: include **Any device**, exclude the platforms you support. Set no other condition.
+4. **Grant:** **Block access**.
+5. Start with **Report-only**, look at the policy impact, then set the policy to **On**. A policy in Report-only does not count.
+
+This policy alone is not enough: the platform is read from what the browser or app says about itself, and that can be faked. Combine it with a requirement for a managed device or app protection.
+
+**A policy exists but does not count:** In Report-only or off, set it to **On** after testing. If the table has a column Narrowed by, remove the condition it names, because the policy now applies to only part of the sign-ins. The policy must also cover all resources and block access.
+
+**Some users are not covered:** the table says per user which exclusion or missing assignment causes it. Remove that exclusion or include the user, for example through a group that the policy includes. A custom role, or a role on an administrative unit, does not bring anyone under a policy: include those users or a group instead.
+
+If the result says that no emergency accounts are configured, set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so the check knows which accounts may be left out.
+
+See [Block unsupported platforms](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-device-unknown-unsupported).
+
 <!--- Results --->
 %TestResult%

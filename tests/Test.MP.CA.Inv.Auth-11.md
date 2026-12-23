@@ -8,5 +8,13 @@ Summarizes the userRegistrationDetails report: how many users are MFA-registered
 
 **Not proven:** The report has latency. A phishing-resistant method is recognized by the same rule as Auth-12: the built-in strength, the methods policy and, for administrators only, the key restrictions of their passkeys. A user whose method cannot be established is counted apart; when the users cannot be read, that includes the administrators with a method.
 
+## How to fix
+
+Nothing to fix: this check only counts or lists, it does not judge.
+
+`MP.CA.Inv.Auth-12` judges the administrators without a phishing-resistant method and names them. `MP.CA.Inv.Identity-03` judges the members who cannot do MFA.
+
+**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+
 <!--- Results --->
 %TestResult%

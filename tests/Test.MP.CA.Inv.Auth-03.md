@@ -9,5 +9,16 @@ A Temporary Access Pass is a temporary code that lets someone without a register
 
 **Not proven:** Lifetime and the excluded targets are only shown; they do not change the verdict. Whether a policy on security info registration exists is left to `MP.CA.Inv.Identity-22`. TAP is not phishing-resistant, so bootstrapping has to be finished before a phishing-resistant policy is enabled.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Authentication methods** > **Policies** > **Temporary Access Pass**.
+2. **Not turned on:** set **Enable** to on.
+3. **Not for everyone:** under **Include**, select **All users**.
+4. **A code works more than once:** under **Configure**, set **Require one-time use** to **Yes**.
+
+With one-time use, a person has to finish registering within 10 minutes after signing in with the code. Tell your service desk, because they give out the codes. They must check who is asking before they do.
+
+See [Configure Temporary Access Pass](https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-temporary-access-pass).
+
 <!--- Results --->
 %TestResult%

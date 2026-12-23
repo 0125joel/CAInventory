@@ -9,5 +9,14 @@ Checks whether the guest role level is set to the most restricted level (Restric
 
 **Not proven:** Only the guest role identifier is checked.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **External Identities** > **External collaboration settings**.
+2. Under **Guest user access**, select **Guest user access is restricted to properties and memberships of their own directory objects (most restrictive)** and save.
+
+Guests can then no longer look up other people, groups or group members. Tell the teams that work with guests, and test the apps that guests use to find people.
+
+See [Configure external collaboration settings](https://learn.microsoft.com/en-us/entra/external-id/external-collaboration-settings-configure).
+
 <!--- Results --->
 %TestResult%

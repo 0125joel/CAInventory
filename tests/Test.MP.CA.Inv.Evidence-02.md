@@ -11,5 +11,18 @@ Exclusions are visible and deliberate; uncovered surface is invisible and usuall
 
 **Not proven:** results cover observed interactive traffic only. A sign-in before the first factor never reaches Conditional Access. Microsoft exempts some sign-ins from Conditional Access to avoid a circular dependency, for example for device registration; the log does not mark those, so they can show up as a gap.
 
+## How to fix
+
+The table shows per app who signed in without a policy, and the policy results show why:
+
+- **Report-only or off:** the policy exists, but does nothing yet. Set it to **On** after testing.
+- **Not applied:** a policy was looked at, but did not fit this sign-in. Look at its users, apps and conditions. A policy for all users and all resources (`MP.CA.Inv.Foundation-09`) closes most of these gaps.
+- **Not applied because of an app exclusion:** the app is excluded from a policy for all resources. See `MP.CA.Inv.Foundation-12`.
+- **No policy at all:** create a policy that covers this app and these users.
+
+Check one sign-in in the sign-in logs under the tab **Conditional Access** to see it for yourself. Some sign-ins of Microsoft itself, for example for device registration, are exempt and stay in the table.
+
+**Policies are on, but none is shown:** the account that runs the test may not read them. Give it what **Needs** lists.
+
 <!--- Results --->
 %TestResult%

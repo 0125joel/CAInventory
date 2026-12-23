@@ -9,5 +9,17 @@ Checks whether the tenant has moved management of authentication methods from th
 
 **Not proven:** Only the migration state is read; no method settings are checked.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Authentication methods** > **Policies** and select **Manage migration**.
+2. Set the state to **Migration in progress**. The new and the old policies then both count, so nobody loses a method.
+3. Turn on the methods in the new policy that people use now. Compare it with the old settings under **Users** > **Per-user MFA** > **service settings** and under **Password reset**.
+4. Test signing in and resetting a password.
+5. Set the state to **Migration Complete**. From then on only the new policy counts.
+
+You can go back to **Migration in progress** when something was missed.
+
+See [Migrate to the Authentication methods policy](https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-authentication-methods-manage).
+
 <!--- Results --->
 %TestResult%

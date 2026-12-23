@@ -15,5 +15,17 @@ To accept an account, add `MP.CA.Inv.Identity-04|user@domain=yyyy-MM-dd` to `CAI
 
 **Not proven:** This is not a complete service-account inventory.
 
+## How to fix
+
+Decide for each account in the table whether the policy for all users fits it.
+
+- **A person signs in with it:** keep it in the policy and make sure it can do MFA, then accept it.
+- **A script or application uses it:** replace it with a managed identity or a service principal. Until then, exclude it and give it its own policy, for example one that blocks it outside a trusted location.
+- **Nobody uses it:** disable it.
+
+**You checked an item and it is as intended:** record it in `CAInventory.AcceptedFindings`, for example `MP.CA.Inv.Identity-04|<user id or user principal name>=yyyy-MM-dd`. It is valid for 365 days.
+
+**No account was found:** if you are sure that none is in scope, record that with `MP.CA.Inv.Identity-04=yyyy-MM-dd` in `CAInventory.ManualConfirmations`.
+
 <!--- Results --->
 %TestResult%

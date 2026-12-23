@@ -11,5 +11,16 @@ Determines whether the log-dependent controls carry meaning: is the effective wi
 
 **Not proven:** retention and diagnostic settings alone cannot prove complete collection or queryable history. Evidence-10 looks for gaps in the logs. Only the `SignInLogs` category (interactive sign-ins) is checked; `NonInteractiveUserSignInLogs` is not.
 
+## How to fix
+
+The result says which part is missing.
+
+- **No workspace receives the sign-in logs, or SignInLogs is missing:** in the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Monitoring & health** > **Diagnostic settings** and send **SignInLogs** to a Log Analytics workspace. Select **NonInteractiveUserSignInLogs** too: other checks use it.
+- **Logs are not kept long enough:** raise the retention of the workspace, or lower `CAInventory.LookbackDays`. See `MP.CA.Inv.Evidence-05`.
+
+**Skipped because Azure is not connected:** connect with an account that may read the diagnostic settings and the workspace (see **Needs**), and run the test again.
+
+See [Configure diagnostic settings](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-configure-diagnostic-settings).
+
 <!--- Results --->
 %TestResult%

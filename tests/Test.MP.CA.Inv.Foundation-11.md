@@ -9,5 +9,13 @@ A tenant can hold at most 240 Conditional Access policies. Report-only and disab
 
 **Not proven:** The 192-policy warning is CAInventory's own 80 percent margin, not a Microsoft requirement; only the 240 limit is Microsoft's. The check does not judge whether the policies could be merged.
 
+## How to fix
+
+Make room: every policy counts, also when it is off or in Report-only.
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies**.
+2. Delete policies that are off and no longer needed, and old Report-only tests. Export them first if you want to keep the settings.
+3. Combine policies that have the same conditions and controls and differ only in users or apps.
+
 <!--- Results --->
 %TestResult%

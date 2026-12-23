@@ -1,5 +1,5 @@
 function Test-MpCAInvFoundation05 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-05',Title='CA references a non-existent group',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Foundation',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-05',Title='Every group used in a CA policy exists',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='ConditionalAccessPolicy',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Foundation',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

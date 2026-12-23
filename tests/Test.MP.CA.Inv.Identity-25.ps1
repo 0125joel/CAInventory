@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity25 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-25',Title='Guests with a privileged role',Product='entra',Feature='roles',Area='privileged-access',ResourceType='DirectoryRole',Severity='High',UserImpact='Low',ImplementationCost='Medium',Mitre='T1078.004',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/fundamentals/zero-trust-protect-tenants',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-25',Title='No guest holds a privileged role',Product='entra',Feature='roles',Area='privileged-access',ResourceType='DirectoryRole',Severity='High',UserImpact='Low',ImplementationCost='Medium',Mitre='T1078.004',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/fundamentals/zero-trust-protect-tenants',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -100,5 +100,5 @@ function Test-MpCAInvIdentity25 {
         }
         Complete-CAInvTest -Passed $true -Summary "No guest holds a privileged role.$note" -Table $rows
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Guests with a privileged role could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Whether a guest holds a privileged role could not be checked: $($_.Exception.Message)" }
 }

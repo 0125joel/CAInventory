@@ -11,5 +11,17 @@ Cross-checks the users within an enabled 'All users' CA policy (minus explicit e
 
 **Not proven:** Registration capability is not enforcement assurance. Sync identities and confirmed direct, group or role exclusions are left out of the check.
 
+## How to fix
+
+The table lists the members who signed in last first. Start there.
+
+- **The account is used:** ask the person to register a method at [aka.ms/mysecurityinfo](https://aka.ms/mysecurityinfo). Someone without any method can start with a Temporary Access Pass (`MP.CA.Inv.Auth-03`). A registration campaign helps for larger groups.
+- **The account is no longer used:** disable it. The check counts only enabled members.
+- **It is a service account:** see `MP.CA.Inv.Identity-04`.
+
+The report that this check reads runs behind, so someone who registered today can still be listed.
+
+See [Combined security information registration](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-registration-mfa-sspr-combined).
+
 <!--- Results --->
 %TestResult%

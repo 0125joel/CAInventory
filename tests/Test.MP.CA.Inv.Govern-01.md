@@ -11,5 +11,21 @@ Aggregates the exclusions in the CA policies: user, group, role and application 
 
 **Not proven:** exception owner, reason and approval are not read; an accepted object only records that you reviewed it. MP.CA.Inv.Foundation-12 judges the excluded applications, and MP.CA.Inv.Emergency-03 whether the emergency accounts are excluded.
 
+## How to fix
+
+Go through the exclusions in the table that nothing accounts for. For each one:
+
+- **No longer needed:** remove it from the policy.
+- **Needed, and a group:** set up an access review that covers everyone in the group and repeats. The check then counts it as accounted for.
+- **Needed, and a single user:** put the user in a group with a review. That is easier to manage than loose users.
+- **Needed, and a role:** everyone who gets the role later skips the policy too. Exclude a group with a review instead, or accept the role.
+- **Checked and written down:** record the owner, the reason and the end date in your own documentation, and accept it.
+
+**You checked an item and it is as intended:** record it in `CAInventory.AcceptedFindings`, for example `MP.CA.Inv.Govern-01|<id or name>=yyyy-MM-dd`. It is valid for 365 days.
+
+If the result says that no emergency accounts are configured, set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so the check knows which accounts may be left out.
+
+See [Manage users excluded from Conditional Access policies](https://learn.microsoft.com/en-us/entra/id-governance/conditional-access-exclusion).
+
 <!--- Results --->
 %TestResult%

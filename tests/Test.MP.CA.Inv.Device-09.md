@@ -11,5 +11,16 @@ A CA policy counts as requiring app protection when the user cannot meet the gra
 
 **Not proven:** assignment coverage of the CA audience; that is a separate check.
 
+## How to fix
+
+1. In the [Microsoft Intune admin center](https://intune.microsoft.com), go to **Apps** > **Protection**.
+2. Create a policy for iOS/iPadOS and one for Android, or open the one in the table.
+3. Under **Apps**, choose the apps, for example **Core Microsoft Apps**. A policy without apps protects nothing.
+4. Under **Assignments**, include the users that the Conditional Access policy applies to.
+
+Users are blocked until this is done. If that is a problem now, set the Conditional Access policy to Report-only for the moment.
+
+See [Create app protection policies](https://learn.microsoft.com/en-us/intune/app-management/protection/create-policy).
+
 <!--- Results --->
 %TestResult%

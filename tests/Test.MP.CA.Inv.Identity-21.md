@@ -15,5 +15,23 @@ The other four types (B2B collaboration member users, B2B direct connect users, 
 
 **Not proven:** The result is a point-in-time view of the users, group members and role assignments at run time. Dynamic groups update with a processing delay, so a new user can be outside a group for a while. Eligible role assignments count only once activated, as Conditional Access sees them; administrative-unit scoped and custom roles are not supported by Conditional Access itself. Disabled accounts are not counted. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them. Guest types are recognized from the user object (userType, #EXT# in the user principal name, an external user state, creationType Invitation); B2B direct connect, service provider and other external users have no user object and are judged per guest type. Workload identities (service principals and agents) are out of scope. Whether a guest can actually satisfy the control is not tested: the home tenant's MFA claim is only accepted when cross-tenant MFA trust is on (see Identity-14). The other four external user types are not looked at here; see Identity-23. How long guest sessions last is checked by `MP.CA.Inv.Identity-26`.
 
+## How to fix
+
+**No policy counts:** In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and create a policy:
+
+1. **Users** > **Guest or external users**: select **B2B collaboration guest users** and **Other external users**, for all external organizations. A policy for all users works too.
+2. **Target resources:** **All resources**, without exclusions.
+3. **Conditions:** leave them empty.
+4. **Grant:** **Require multifactor authentication**. Do not use an authentication strength here: it does not reach guests who sign in with a one-time passcode, Google or a Microsoft account.
+5. Start with **Report-only**, look at the policy impact, then set the policy to **On**. A policy in Report-only does not count.
+
+**A policy exists but does not count:** the table says why, for example a condition or only some tenants.
+
+**Some users are not covered:** the table says per user which exclusion or missing assignment causes it. Remove that exclusion or include the user, for example through a group that the policy includes. A custom role, or a role on an administrative unit, does not bring anyone under a policy: include those users or a group instead.
+
+If the result says that no emergency accounts are configured, set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so the check knows which accounts may be left out.
+
+See [Authentication and Conditional Access for external users](https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access).
+
 <!--- Results --->
 %TestResult%

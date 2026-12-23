@@ -13,5 +13,18 @@ The result shows each account's UPN domain.
 
 **Not proven:** only the UPN domain suffix is checked; the rationale is avoiding custom-domain federation and DNS dependencies.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Users** and open the account in the table.
+2. Change the user principal name to your .onmicrosoft.com domain.
+3. Update `CAInventory.EmergencyAccountUpn` if you use it. With `CAInventory.EmergencyAccountId` nothing changes.
+4. Update the written procedure, and sign in once to test the account and its key.
+
+A passkey can still show the old name. If signing in fails, register the key again.
+
+**No emergency accounts configured:** set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. The pack never guesses which accounts these are.
+
+See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
+
 <!--- Results --->
 %TestResult%

@@ -9,5 +9,15 @@ Resolves every application excluded via Conditional Access to its service princi
 
 **Not proven:** Foreign-owned apps are not applicable to local ownership and are not checked.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Enterprise apps** > **All applications** and open the app in the table.
+2. Select **Owners** > **Add** and choose someone who can decide whether the exclusion is still needed. Microsoft advises at least two owners where possible.
+3. Ask that owner whether the exclusion is still needed. If not, remove it from the policy.
+
+The check reads the owners of the enterprise app (the service principal), not those of the app registration.
+
+See [Assign enterprise application owners](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-app-owners).
+
 <!--- Results --->
 %TestResult%

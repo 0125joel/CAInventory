@@ -11,5 +11,17 @@ Checks whether the compliant network condition (Global Secure Access) is enabled
 
 **Not proven:** whether the policies that use the compliant network location cover the users and resources you intend, and whether your traffic actually goes through Global Secure Access; the policy list is context, and reviewing it stays a review item. Report-only and disabled policies are not listed.
 
+## How to fix
+
+**Signaling is off:**
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Global Secure Access** > **Settings** > **Session management** > **Adaptive access**.
+2. Turn on **Enable Conditional Access Signaling for Microsoft Entra ID**.
+3. Check that the clients send their traffic through Global Secure Access before a policy requires the compliant network. Everyone else is blocked by such a policy.
+
+**You do not use Global Secure Access:** nothing to fix. Without the compliant network location the check is Skipped.
+
+See [Compliant network check](https://learn.microsoft.com/en-us/entra/global-secure-access/how-to-compliant-network).
+
 <!--- Results --->
 %TestResult%

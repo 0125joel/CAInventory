@@ -11,5 +11,26 @@ Checks whether enabled CA policies enforce Token Protection (sessionControls.sec
 
 **Not proven:** which users the policies target is not judged: Microsoft advises to start with a pilot group, so user coverage is not judged. Whether the devices and clients support token protection is not checked, and neither are the platforms and client apps a policy limits itself to.
 
+## How to fix
+
+Start small: apps that do not support token protection are blocked.
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and create a policy:
+   - **Users:** a pilot group.
+   - **Target resources** > **Select resources**: **Office 365 Exchange Online**, **Office 365 SharePoint Online** and **Microsoft Teams Services**.
+   - **Conditions** > **Device platforms**: **Windows**.
+   - **Conditions** > **Client apps**: only **Mobile apps and desktop clients**. If you leave browsers in, sign-ins in the browser can be blocked.
+   - **Session:** **Require token protection for sign-in sessions**.
+2. Start with **Report-only** and look in the sign-in logs for sign-ins that would be blocked.
+3. Set the policy to **On**, and add more people step by step.
+
+**The policy is off or in Report-only:** it does not count. Set it to **On** after testing.
+
+**The policy applies to nobody:** it includes only custom or deleted roles. Include users or a group instead.
+
+**One app is missing:** add it to the policy. The table shows which apps each policy covers.
+
+See [Deploy token protection on Windows](https://learn.microsoft.com/en-us/entra/identity/conditional-access/deployment-guide-token-protection-windows).
+
 <!--- Results --->
 %TestResult%

@@ -11,5 +11,19 @@ The window you can actually use for usage analysis. If there's a readable Log An
 
 **Not proven:** retention does not establish log collection or queryable history.
 
+## How to fix
+
+Choose one of these:
+
+- **Keep logs longer:** in the [Azure portal](https://portal.azure.com), open the Log Analytics workspace and raise the retention of the tables `SigninLogs`, `AADNonInteractiveUserSignInLogs` and `AuditLogs`. Older logs do not come back; the window grows from now on.
+- **No workspace yet:** send the logs to one (`MP.CA.Inv.Evidence-04`).
+- **You need less:** lower `CAInventory.LookbackDays` to the days you really have.
+
+**Several workspaces:** name the one to use in the settings, see `docs/configuration.md`.
+
+**Skipped because Azure is not connected:** connect with an account that may read the diagnostic settings and the workspace (see **Needs**), and run the test again.
+
+See [Manage data retention in a Log Analytics workspace](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure).
+
 <!--- Results --->
 %TestResult%

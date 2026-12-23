@@ -11,5 +11,16 @@ Checks that every assigned compliance policy that requires a device threat level
 
 **Not proven:** whether the MTD app is installed and active on each device, or whether the heartbeat is recent enough. A compliance policy for another platform than Android, iOS, Windows or macOS counts as not covered. App protection policies with a threat level are not checked here, and neither is app protection use of the connector. Whether the assigned groups contain devices is not checked.
 
+## How to fix
+
+1. In the [Microsoft Intune admin center](https://intune.microsoft.com), go to **Tenant administration** > **Connectors and tokens** > **Mobile Threat Defense**.
+2. Add the connector, or open it. For Microsoft Defender for Endpoint, also turn on the connection with Intune in the Defender portal.
+3. Turn on the connection for the platforms that the result names.
+4. Check the status. It should be **Enabled** and have a recent synchronization.
+
+**You do not use threat levels:** remove the threat level from the compliance policy.
+
+See [Enable the Mobile Threat Defense connector](https://learn.microsoft.com/en-us/intune/device-security/mobile-threat-defense/enable-connector).
+
 <!--- Results --->
 %TestResult%

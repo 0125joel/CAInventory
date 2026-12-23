@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity06 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-06',Title='CA exclusion group without an owner',Product='entra',Feature='groups',Area='identity-lifecycle',ResourceType='Group',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-06',Title='Every CA exclusion group has at least two owners',Product='entra',Feature='groups',Area='identity-lifecycle',ResourceType='Group',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -60,7 +60,7 @@ function Test-MpCAInvIdentity06 {
         $noOwner = @($readable | Where-Object OwnerCount -lt 2)
         if ($noOwner.Count -gt 0) {
             $rows = @(@($noOwner | ForEach-Object { [pscustomobject]@{ Group = $_.Name; Owners = $_.OwnerCount } }) + $notReturnedRows + $deletedRows)
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $noOwner.Count 'group') excluded from enabled policies $(if ($noOwner.Count -eq 1) { 'has' } else { 'have' }) fewer than two owners, so continuity of who decides on $(if ($noOwner.Count -eq 1) { 'its' } else { 'their' }) members depends on one person or nobody.$notReturnedNote$deletedNote$(Format-CAInvUnreadNote -Reasons $unread -Singular 'excluded group' -Plural 'excluded groups')" -Table $rows -Expected 'Every group excluded from an enabled policy has at least two owners (Microsoft Learn).' -AffectedObjects @($noOwner | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $evidence
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $noOwner.Count 'group') excluded from enabled policies $(if ($noOwner.Count -eq 1) { 'has' } else { 'have' }) fewer than two owners, so one person or nobody watches who is in $(if ($noOwner.Count -eq 1) { 'it' } else { 'them' }) and skips those policies.$notReturnedNote$deletedNote$(Format-CAInvUnreadNote -Reasons $unread -Singular 'excluded group' -Plural 'excluded groups')" -Table $rows -Expected 'Every group excluded from an enabled policy has at least two owners (Microsoft Learn).' -AffectedObjects @($noOwner | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $evidence
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
         # Learn: Graph does not return the owners of these groups, so they are not proven to have fewer than two.

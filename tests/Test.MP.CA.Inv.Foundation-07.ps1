@@ -1,5 +1,5 @@
 function Test-MpCAInvFoundation07 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-07',Title="'All users' without exclusions",Product='entra',Feature='conditional-access',Area='privileged-access',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Foundation',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-07',Title='Every ''All users'' policy has an exclusion',Product='entra',Feature='conditional-access',Area='privileged-access',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Foundation',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

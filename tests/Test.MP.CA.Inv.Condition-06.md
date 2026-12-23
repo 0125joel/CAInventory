@@ -9,5 +9,14 @@ Continuous Access Evaluation revokes a session almost immediately when an accoun
 
 **Not proven:** whether your egress IP addresses are really dedicated and all in named locations. Policies in report-only or off are listed but never need a decision.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and open each policy in the table.
+2. Under **Session** > **Customize continuous access evaluation**, clear **Disable** and save. If the policy did nothing else, delete it.
+
+**Strict location** is a stronger option, not a requirement. Use it only when all traffic of these users leaves through IP addresses that you know and have in a named location. Others are blocked. Test it with a small group first.
+
+See [Strict location enforcement](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation-strict-enforcement).
+
 <!--- Results --->
 %TestResult%

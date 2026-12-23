@@ -9,5 +9,14 @@ Resilience defaults are on by default on every Conditional Access policy and kee
 
 **Not proven:** outage behavior, which was not tested.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and open each policy in the table.
+2. Under **Session**, clear **Disable resilience defaults** and save.
+
+Do this for policies in Report-only or off too, before someone turns them on. If someone chose this on purpose, ask why: during an outage of Microsoft Entra ID, these users cannot get back into sessions they already had.
+
+See [Resilience defaults](https://learn.microsoft.com/en-us/entra/identity/conditional-access/resilience-defaults).
+
 <!--- Results --->
 %TestResult%

@@ -9,5 +9,16 @@ A method that is on and registered, but shows no observable usage within the win
 
 **Not proven:** This is not proof of complete log collection. Infrequent use, incomplete collection and the migration state of the methods policy must be considered before a method is phased out. The sign-in log writes "OATH verification code" for both hardware and software OATH tokens, so that use counts as Software OATH. Gaps in Log Analytics are found with the non-interactive table: a silent period counts as a gap only when Graph has a non-interactive sign-in in it, or could not be asked. A short outage, a partial loss of sign-ins, and any period before the first non-interactive record in the workspace, unless the export started then, is not seen. The first 24 hours after the export started count as a gap. Azure Monitor does not guarantee that every log record arrives.
 
+## How to fix
+
+Decide for each method in the table:
+
+- **Still needed**, for example as a backup or because someone uses it once a year: leave it on. The result stays Investigate, which is not an error.
+- **Not needed:** ask the people who registered it whether they have another method. Then in the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Authentication methods** > **Policies**, open the method and turn it off, first for a small group.
+
+Never turn off the only strong method of an emergency account.
+
+See [Manage authentication methods](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-methods-manage).
+
 <!--- Results --->
 %TestResult%

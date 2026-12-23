@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition15 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-15',Title='Sessions on unmanaged devices',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre=('T1539','T1550.004'),Control='cis-m365:5.2.2.13',Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-persistent-browser',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-15',Title='Sessions limited on unmanaged devices',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre=('T1539','T1550.004'),Control='cis-m365:5.2.2.13',Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-persistent-browser',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -222,5 +222,5 @@ function Test-MpCAInvCondition15 {
         })
         Complete-CAInvTest -Investigate -Summary "Sessions on unmanaged devices need a judgement. $text$offText$factText" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $slim
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Sessions on unmanaged devices could not be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Whether sessions on unmanaged devices are limited could not be checked: $($_.Exception.Message)" }
 }

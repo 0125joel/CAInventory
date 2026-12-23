@@ -11,5 +11,15 @@ The account Entra Connect or Cloud Sync uses to synchronize carries the Director
 
 **Not proven:** Grant controls are not evaluated. Applications and agents that hold the role are left out.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and open each policy in the table.
+2. Under **Users** > **Exclude** > **Directory roles**, select **Directory Synchronization Accounts**.
+3. Save, and check that the next synchronization succeeds.
+
+Exclude the role and not the account. The account can be replaced when Entra Connect is installed again, and the role then still fits.
+
+If a person holds this role, remove it from that person: the role is meant only for the synchronization service, and this exclusion would let the person skip the policy.
+
 <!--- Results --->
 %TestResult%

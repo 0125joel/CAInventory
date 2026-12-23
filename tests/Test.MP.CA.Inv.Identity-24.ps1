@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity24 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-24',Title='App protection or approved client app required from external users',Product='entra',Feature='conditional-access',Area='external-access',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='High',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-24',Title='No app protection or approved client app required from external users',Product='entra',Feature='conditional-access',Area='external-access',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='High',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -60,5 +60,5 @@ function Test-MpCAInvIdentity24 {
         }
         Complete-CAInvTest -Passed $true -Summary "No enabled policy that requires an approved client app or app protection policy applies to any of your $(Format-CAInvCount $external.Count 'external user')."
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Guest app-protection exposure could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Whether external users need app protection or an approved client app could not be checked: $($_.Exception.Message)" }
 }

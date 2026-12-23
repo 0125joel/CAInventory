@@ -11,5 +11,25 @@ Checks whether every user who actively holds one of the 14 admin roles Microsoft
 
 **Not proven:** The result is a point-in-time view of the users, group members and role assignments at run time. Dynamic groups update with a processing delay, so a new user can be outside a group for a while. Eligible role assignments count only once activated, as Conditional Access sees them; administrative-unit scoped and custom roles are not supported by Conditional Access itself. Disabled accounts are not counted. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them. Guest types are recognized from the user object (userType, #EXT# in the user principal name, an external user state, creationType Invitation); B2B direct connect, service provider and other external users have no user object and are judged per guest type. Workload identities (service principals and agents) are out of scope. Admins who hold only a role outside the list of 14 are not measured. Microsoft also enforces MFA on the Azure portal, Entra admin center, Intune admin center and Microsoft 365 admin center regardless of Conditional Access (mandatory MFA); that enforcement is separate from this policy and ignores CA exclusions. The group does not cover the backend services the portals call.
 
+## How to fix
+
+**No policy counts:** In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and create a policy:
+
+1. **Users** > **Directory roles:** the admin roles the table names. Exclude your emergency accounts.
+2. **Target resources** > **Select resources**: **Microsoft Admin Portals**.
+3. **Conditions:** leave them empty.
+4. **Grant:** **Require multifactor authentication** or, better, the phishing-resistant authentication strength.
+5. Start with **Report-only**, look at the policy impact, then set the policy to **On**. A policy in Report-only does not count.
+
+If Microsoft already made this policy in your tenant and it is in Report-only, you can also exclude your emergency accounts in it and set it to **On**.
+
+**A policy exists but does not count:** In Report-only or off, set it to **On** after testing. If the table has a column Narrowed by, remove the condition it names, because the policy now applies to only part of the sign-ins. If another control is offered as an alternative to MFA, change the grant.
+
+**Some users are not covered:** the table says per user which exclusion or missing assignment causes it. Remove that exclusion or include the user, for example through a group that the policy includes. A custom role, or a role on an administrative unit, does not bring anyone under a policy: include those users or a group instead.
+
+If the result says that no emergency accounts are configured, set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so the check knows which accounts may be left out.
+
+See [Require MFA for administrators accessing Microsoft admin portals](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-old-require-mfa-admin-portals).
+
 <!--- Results --->
 %TestResult%

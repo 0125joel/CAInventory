@@ -9,5 +9,14 @@ The Microsoft Entra service limits page lists the scenarios that support nested 
 
 **Not proven:** How the campaign handles nested members is not documented, so a Failed result means the outcome cannot be relied on, not that nested members are proven to be left out or included. A pass only means none were found.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Authentication methods** > **Registration campaign** and note the groups that the campaign includes and excludes.
+2. For each group in the table, add the nested members as direct members, or select the nested group itself in the campaign.
+3. Remove groups that no longer exist from the campaign, or replace them. A deleted excluded group keeps nobody out any more.
+4. Look at the excluded groups first. Someone who should be left out, such as an emergency account, may be asked to register now.
+
+See [Run a registration campaign](https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-mfa-registration-campaign).
+
 <!--- Results --->
 %TestResult%

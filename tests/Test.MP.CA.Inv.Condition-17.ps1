@@ -94,14 +94,15 @@ function Test-MpCAInvCondition17 {
         }
         $provenCount = if ($provenCoverage) { $provenCoverage.Covered } else { 0 }
         $open = @($coverage.Uncovered).Count
-        $openText = if ($open -gt 0) { " $(Format-CAInvCount $open 'user') $(if ($open -eq 1) { 'has' } else { 'have' }) no restriction at all." } else { '' }
+        $openText = if ($open -gt 0) { " $(Format-CAInvCount $open 'user') $(if ($open -eq 1) { 'has' } else { 'have' }) no restriction at all: $(Format-CAInvNameList -Names @($coverage.Uncovered | ForEach-Object { Format-CAInvUserName $_.User } | Sort-Object))." } else { '' }
         $found = "$provenCount of $(Format-CAInvCount $coverage.Total 'user') $(if ($provenCount -eq 1) { 'is' } else { 'are' }) proven covered.$openText$elsewhereText$inactiveText"
         $rows = @($all | ForEach-Object { Get-RestrictionRow $_ })
         $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Condition-17'
         if ($confirmation.Valid) {
             return Complete-CAInvTest -Passed $true -Summary "$found A person confirmed on $($confirmation.Date) that downloads on unmanaged devices are restricted. The confirmation is valid until $($confirmation.Expires).$(Get-CAInvSessionControlFact)" -Table $rows -AffectedObjects $all -AffectedObjectType ConditionalAccess -Evidence $all
         }
-        Complete-CAInvTest -Investigate -Summary "$found Confirm the rest.$($confirmation.Note)$(Get-CAInvSessionControlFact)" -Table $rows -Expected $expected -AffectedObjects $all -AffectedObjectType ConditionalAccess -Evidence $all
+        $ask = "$(if ($open -gt 0) { " Give $(if ($open -eq 1) { 'this user' } else { 'these users' }) a restriction." })$(if ($unclear.Count -gt 0) { ' Graph cannot prove every policy in the table: check what its Confirm column names.' })"
+        Complete-CAInvTest -Investigate -Summary "$found$ask$($confirmation.Note)$(Get-CAInvSessionControlFact)" -Table $rows -Expected $expected -AffectedObjects $all -AffectedObjectType ConditionalAccess -Evidence $all
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Download restrictions could not be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Whether downloads on unmanaged devices are restricted could not be checked: $($_.Exception.Message)" }
 }

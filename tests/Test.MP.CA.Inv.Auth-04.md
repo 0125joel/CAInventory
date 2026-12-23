@@ -8,5 +8,13 @@ Inventories the authentication strength policies and their allowed combinations,
 
 **Not proven:** Policies that use a strength are counted in every state (on, report-only and off), so a reference does not establish enforcement.
 
+## How to fix
+
+Nothing to fix: this check only counts or lists, it does not judge.
+
+A policy can require only a strength that people can meet. `MP.CA.Inv.Auth-07` shows which methods in use fit no strength.
+
+**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+
 <!--- Results --->
 %TestResult%

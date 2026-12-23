@@ -8,5 +8,13 @@ Counts the Entra device objects and the Intune managed devices. Baseline context
 
 **Not proven:** compliance or enrollment health; the test only counts the devices.
 
+## How to fix
+
+Nothing to fix: this check only counts or lists, it does not judge.
+
+A device in Entra ID that Intune does not manage can never be compliant. If the numbers are far apart, look at that before a policy requires a compliant device.
+
+**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+
 <!--- Results --->
 %TestResult%

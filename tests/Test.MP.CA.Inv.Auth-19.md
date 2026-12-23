@@ -11,5 +11,25 @@ Checks that every user who actively holds one of the directory roles Microsoft r
 
 **Not proven:** The result is a point-in-time view of the users, group members and role assignments at run time. Dynamic groups update with a processing delay, so a new user can be outside a group for a while. Eligible role assignments count only once activated, as Conditional Access sees them; administrative-unit scoped and custom roles are not supported by Conditional Access itself. Disabled accounts are not counted. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them. Guest types are recognized from the user object (userType, #EXT# in the user principal name, an external user state, creationType Invitation); B2B direct connect, service provider and other external users have no user object and are judged per guest type. Workload identities (service principals and agents) are out of scope. Administrators who hold only a role outside the list of 14 are not measured. That administrators have registered a phishing-resistant method is assessed by `Auth-12`.
 
+## How to fix
+
+Check first that every administrator has a phishing-resistant method (`MP.CA.Inv.Auth-12`). Without one, this policy locks them out.
+
+**No policy counts:** In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and create a policy:
+
+1. **Users** > **Directory roles:** the roles the table names. Exclude your emergency accounts.
+2. **Target resources:** **All resources**, without exclusions.
+3. **Conditions:** leave them empty.
+4. **Grant:** **Require authentication strength** > **Phishing-resistant MFA**, not as one option next to another control.
+5. Start with **Report-only**, look at the policy impact, then set the policy to **On**. A policy in Report-only does not count.
+
+**A policy exists but does not count:** In Report-only or off, set it to **On** after testing. If the table has a column Narrowed by, remove the condition it names, because the policy now applies to only part of the sign-ins. The policy must also cover all resources, and its strength may accept only phishing-resistant methods.
+
+**Some users are not covered:** the table says per user which exclusion or missing assignment causes it. Remove that exclusion or include the user, for example through a group that the policy includes. A custom role, or a role on an administrative unit, does not bring anyone under a policy: include those users or a group instead.
+
+If the result says that no emergency accounts are configured, set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so the check knows which accounts may be left out.
+
+See [Require phishing-resistant MFA for administrators](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-admin-phish-resistant-mfa).
+
 <!--- Results --->
 %TestResult%

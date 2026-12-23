@@ -8,5 +8,13 @@ Counts the risk detections within the window (Identity Protection, P2). Context 
 
 **Not proven:** the detections are inventoried only; this is not a security verdict or retention guarantee.
 
+## How to fix
+
+Nothing to fix: this check only counts or lists, it does not judge.
+
+`MP.CA.Inv.Evidence-07` shows which users still have an open risk, and `MP.CA.Inv.Evidence-09` whether policies act on risk.
+
+**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+
 <!--- Results --->
 %TestResult%

@@ -38,7 +38,7 @@ function Test-MpCAInvCondition14 {
                 State              = $row.State
                 Resources          = if (Test-NamesEnrollment $Policy) { 'Microsoft Intune Enrollment' } else { 'All resources' }
                 'Compliant device' = if (Test-CompliantDevice $Policy) { 'Yes' } else { 'No' }
-                Missing            = Get-Missing $Policy
+                Missing            = if ((Get-Missing $Policy) -eq 'nothing' -and -not (Test-CAInvPolicyEnabled $Policy)) { 'only that the policy is on' } else { Get-Missing $Policy }
             }
         }
         $onApp = @($policies | Where-Object { Test-CAInvPolicyIncludesApplication -Policy $_ -Application $enrollment })
@@ -59,7 +59,7 @@ function Test-MpCAInvCondition14 {
                 $summary = "$summary $($finding.Summary)"
             }
             elseif ($relevant.Count -eq 0) { $summary = "$summary No policy that targets the app or all resources requires MFA or sign-in frequency every time." }
-            else { $summary = "$summary No policy that is on has both MFA and every time for all modern sign-ins; the table says what each one misses." }
+            else { $summary = "$summary No policy that is on has both MFA and sign-in frequency every time for all modern sign-ins; the table says what each one misses." }
             foreach ($policy in @($relevant | Where-Object { (Test-NamesEnrollment $_) -and (Test-CAInvPolicyEnabled $_) -and $_ -notin $narrowed })) {
                 $summary = "$summary '$($policy.displayName)' is missing: $(Get-Missing $policy)."
             }
@@ -77,5 +77,5 @@ function Test-MpCAInvCondition14 {
         $allNote = if ($byName.Count -eq 0) { ' Only policies for all resources cover the app; CIS asks for a policy that names Microsoft Intune Enrollment.' } else { '' }
         Complete-CAInvTest -Passed $true -Summary "MFA every time, or a block, applies to Intune enrollment for every user, through $(Format-CAInvCount $qualifying.Count 'policy' 'policies').$($coverage.Note)$compliantNote$allNote$(Get-CAInvExcludedApplicationNote -Policies $qualifying)" -Table $(if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | ForEach-Object { Get-EnrollmentRow $_ }) }) -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Intune enrollment protection could not be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Whether Intune enrollment asks for MFA every time could not be checked: $($_.Exception.Message)" }
 }

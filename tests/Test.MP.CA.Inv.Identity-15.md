@@ -8,5 +8,13 @@ Inventories cross-tenant settings, external identity providers, and the number o
 
 **Not proven:** This is an inventory: it does not approve the trust settings or the design.
 
+## How to fix
+
+Nothing to fix: this check only counts or lists, it does not judge.
+
+`MP.CA.Inv.Identity-14` judges the trust in partner tenants, `MP.CA.Inv.Identity-16` the access level of guests, and `MP.CA.Inv.Identity-21` whether guests have to do MFA.
+
+**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+
 <!--- Results --->
 %TestResult%

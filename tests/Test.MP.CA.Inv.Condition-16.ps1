@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition16 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-16',Title='Idle session timeout for Microsoft 365 web apps',Product='microsoft-365',RelatedProduct='entra',Feature='organization-settings',Area='authentication',ResourceType='Tenant',Severity='Low',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Control=('cis-m365:1.3.2','nist-800-53-r5:AC-12'),Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/microsoft-365/admin/manage/idle-session-timeout-web-apps',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-16',Title='Idle session timeout of 3 hours or less for Microsoft 365 web apps',Product='microsoft-365',RelatedProduct='entra',Feature='organization-settings',Area='authentication',ResourceType='Tenant',Severity='Low',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Control=('cis-m365:1.3.2','nist-800-53-r5:AC-12'),Service='Graph',Tag='Condition',HelpUrl='https://learn.microsoft.com/en-us/microsoft-365/admin/manage/idle-session-timeout-web-apps',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

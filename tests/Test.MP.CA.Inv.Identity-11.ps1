@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity11 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-11',Title='PIM activation policy (MFA/justification)',Product='entra',Feature='privileged-identity-management',Area='privileged-access',ResourceType='DirectoryRole',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='T1078.004',Control=('mcsb-v2:IM-6','mcsb-v2:PA-2'),Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-change-default-settings',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-11',Title='Activating an admin role in PIM requires MFA and a justification',Product='entra',Feature='privileged-identity-management',Area='privileged-access',ResourceType='DirectoryRole',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='T1078.004',Control=('mcsb-v2:IM-6','mcsb-v2:PA-2'),Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-change-default-settings',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -18,6 +18,20 @@ function Test-MpCAInvIdentity11 {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $scopeGroups = @{}
         $scopeRoles = @{}
+        # The configured emergency accounts change the advice only, never the verdict, so a failed lookup is not an error here.
+        $emergency = @{ Read = $false; Ids = @(); Complete = $false }
+        function Test-EmergencyAccount($UserId) {
+            if (-not $emergency.Read) {
+                $emergency.Read = $true
+                try {
+                    $found = Resolve-CAInvEmergencyAccount
+                    $emergency.Ids = @($found.Accounts | ForEach-Object { [string]$_.id })
+                    $emergency.Complete = $emergency.Ids.Count -gt 0 -and @($found.Missing).Count -eq 0 -and -not $found.ReadError
+                }
+                catch { $emergency.Complete = $false }
+            }
+            $UserId -in $emergency.Ids
+        }
         function Get-ContextState($Target, $Claim) {
             $targeting = @($policies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @()) -contains $Claim })
             if ($targeting.Count -eq 0) { return [pscustomobject]@{ Status = 'NoPolicy'; Excluded = @() } }
@@ -89,7 +103,7 @@ function Test-MpCAInvIdentity11 {
                     $states = @(foreach ($scope in $scopes) { (Test-CAInvUserInScope -Scope $scope -UserId ([string]$user.id) -GuestType (Get-CAInvUserGuestType -User $user) -Groups $scopeGroups -Roles $scopeRoles).State })
                     if ($states -contains 'Covered') { continue }
                     if ($states -contains 'Unknown') { $unread++; continue }
-                    [pscustomobject]@{ Name = [string]$(if ($user.userPrincipalName) { $user.userPrincipalName } else { $user.id }); Excluded = $states -contains 'Excluded' }
+                    [pscustomobject]@{ Name = [string]$(if ($user.userPrincipalName) { $user.userPrincipalName } else { $user.id }); Excluded = $states -contains 'Excluded'; Emergency = (Test-EmergencyAccount ([string]$user.id)) }
                 })
                 # A policy that applies to such a user anyway leaves nothing open. Without the user object the guest type is not known.
                 foreach ($user in $unsure) {
@@ -102,8 +116,9 @@ function Test-MpCAInvIdentity11 {
                 }
                 if ($open.Count -eq 0) { return [pscustomobject]@{ Status = $(if ($unread -gt 0) { 'ReachUnknown' } else { 'Enforced' }); Excluded = @() } }
                 [pscustomobject]@{
-                    Status = 'NotReached'; Unread = $unread; OnRole = $onRole -and @($open | Where-Object { -not $_.Excluded }).Count -gt 0
-                    Excluded = @($open | ForEach-Object { "$($_.Name) ($(if ($_.Excluded) { 'excluded' } else { 'not included' }))" })
+                    Status = 'NotReached'; Unread = $unread; OnRole = $onRole -and @($open | Where-Object { -not $_.Excluded -and -not $_.Emergency }).Count -gt 0
+                    Excluded = @($open | ForEach-Object { "$($_.Name) ($(if ($_.Excluded) { 'excluded' } else { 'not included' })$(if ($_.Emergency) { ', emergency account' }))" })
+                    Emergency = @($open | Where-Object Emergency | ForEach-Object Name); Others = @($open | Where-Object { -not $_.Emergency }).Count
                 }
             }
             catch {
@@ -161,6 +176,8 @@ function Test-MpCAInvIdentity11 {
                 ContextStatus=$contextState.Status
                 ContextEnforcedByCa=($contextState.Status -eq 'Enforced')
                 EligibleUsersNotReached=@($contextState.Excluded)
+                EmergencyNotReached=@(Get-CAInvProperty -InputObject $contextState -Path 'Emergency' -Default @())
+                OthersNotReached=[int](Get-CAInvProperty -InputObject $contextState -Path 'Others' -Default 0)
                 EligibleUnread=[int](Get-CAInvProperty -InputObject $contextState -Path 'Unread' -Default 0)
                 PolicyOnThisRole=[bool](Get-CAInvProperty -InputObject $contextState -Path 'OnRole' -Default $false)
                 Justification=($enabled -contains 'Justification')
@@ -216,6 +233,21 @@ function Test-MpCAInvIdentity11 {
             $notOn = @($noStepUp | Where-Object { $_.ContextStatus -in @('PolicyNotOn', 'NoStepUp') })
             $notReached = @($noStepUp | Where-Object ContextStatus -eq 'NotReached')
             $parts = @()
+            # Learn: an emergency account holds Global Administrator permanently active; that it needs no other role is our own conclusion.
+            $advice = @()
+            foreach ($group in @($notReached | Where-Object { $_.EmergencyNotReached.Count -gt 0 } | Group-Object { $_.Approval -ne 'NotJudged' })) {
+                $accounts = @($group.Group.EmergencyNotReached | Sort-Object -Unique)
+                $one = $accounts.Count -eq 1
+                $lead = "$(Format-CAInvNameList -Names $accounts) $(if ($one) { 'is a configured emergency account. Keep it' } else { 'are configured emergency accounts. Keep them' }) outside the policy"
+                # Only Global Administrator is judged on approval.
+                $advice += if ($group.Group[0].Approval -ne 'NotJudged') { "$lead, and make the Global Administrator assignment permanently active instead of eligible." }
+                    else { "$lead, and remove the eligible assignment for $(Format-CAInvNameList -Names @($group.Group.Role)), direct or through a group: an emergency account needs only a permanently active Global Administrator assignment." }
+            }
+            if (@($notReached | Where-Object OthersNotReached -gt 0).Count -gt 0) {
+                $advice += "Bring $(if ($advice.Count -gt 0) { 'every other user' } else { 'each user' }) that the table names under the policy, or remove the eligible assignment."
+                if (-not $emergency.Complete) { $advice += 'If one of them is an emergency account, keep it outside the policy and remove the eligible assignment; for Global Administrator, make the assignment permanently active instead.' }
+            }
+            $adviceText = if ($advice.Count -gt 0) { " $($advice -join ' ')" } else { '' }
             if ($nothing.Count -gt 0) { $parts += "$(Format-Roles $nothing 'requires' 'require') neither MFA nor an authentication context, so a compromised account can activate $(if ($nothing.Count -eq 1) { 'it' } else { 'them' }) without extra verification" }
             if ($fallback.Count -gt 0) { $parts += "$(Format-Roles $fallback 'uses' 'use') an authentication context that no Conditional Access policy targets, so no policy enforces the authentication context set in PIM; Entra falls back to plain MFA only as a safety net for that configuration mistake" }
             if ($notOn.Count -gt 0) { $parts += "$(Format-Roles $notOn 'uses' 'use') an authentication context whose Conditional Access policies are off, report-only or require no MFA or authentication strength, so the MFA safety net does not apply and activation needs no MFA" }
@@ -225,12 +257,12 @@ function Test-MpCAInvIdentity11 {
                 $parts += "$(Format-Roles $notReached 'uses' 'use') an authentication context whose enforcing Conditional Access policies do not apply to every eligible user ($(@($notReached | ForEach-Object { "$($_.Role): $(Format-CAInvNameList -Names @($_.EligibleUsersNotReached))" }) -join '; ')), so they activate without that verification and without the MFA safety net"
                 $notChecked = [int]($notReached | Measure-Object EligibleUnread -Sum).Sum
                 if ($notChecked -gt 0) { $parts += "$(Format-CAInvCount $notChecked 'other eligible user or group' 'other eligible users or groups') could not be checked" }
-                if (@($notReached | Where-Object PolicyOnThisRole).Count -gt 0) { $parts += 'A policy that includes the role itself does not apply during activation, because the user does not hold the role yet: include all users or the eligible users' }
+                if (@($notReached | Where-Object PolicyOnThisRole).Count -gt 0) { $parts += 'A policy that includes the role itself does not apply during activation, because the user does not hold the role yet: include all users or the eligible users, except emergency accounts' }
             }
             if ($noJustification.Count -gt 0) { $parts += "$(Format-Roles $noJustification 'does' 'do') not require a justification" }
             if ($noApproval.Count -gt 0) { $parts += 'Global Administrator can be activated without approval' }
             if ($noApprover.Count -gt 0) { $parts += 'Global Administrator requires approval, but no approver is selected' }
-            return Complete-CAInvTest -Passed $false -Summary "When someone activates a privileged role in PIM: $($parts -join '. ').$unknownText$unreadableText" -Table $rows -Expected "Every recommended privileged role requires MFA, or an authentication context enforced by an enabled Conditional Access policy that applies to every eligible user, and a justification on activation.$(if ($gaJudged) { ' Global Administrator also requires approval, with at least one approver selected.' }) Change this under the role settings in PIM." -Evidence $rawData
+            return Complete-CAInvTest -Passed $false -Summary "When someone activates a privileged role in PIM: $($parts -join '. ').$adviceText$unknownText$unreadableText" -Table $rows -Expected "Every recommended privileged role requires MFA, or an authentication context enforced by an enabled Conditional Access policy that applies to every eligible user, and a justification on activation.$(if ($gaJudged) { ' Global Administrator also requires approval, with at least one approver selected.' }) Change this under the role settings in PIM, or in the Conditional Access policy behind the authentication context." -Evidence $rawData
         }
         if ($unknown.Count -gt 0) {
             return Complete-CAInvTest -Skipped -Summary "Every role policy we could read requires step-up verification and a justification, but for $(Format-CAInvCount $unknown.Count 'role') it could not be read whether the enforcing Conditional Access policy applies to every eligible user.$unreadableText" -Table $rows -Expected 'The eligible users of every role can be read and a Conditional Access policy that enforces the authentication context applies to each of them.' -Evidence $rawData

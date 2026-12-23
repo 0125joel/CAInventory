@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity08 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-08',Title='CA group is not protected against self-addition',Product='entra',Feature='groups',Area='access-control',ResourceType='Group',Severity='Medium',UserImpact='Medium',ImplementationCost='High',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-08',Title='CA groups are protected against self-addition',Product='entra',Feature='groups',Area='access-control',ResourceType='Group',Severity='Medium',UserImpact='Medium',ImplementationCost='High',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

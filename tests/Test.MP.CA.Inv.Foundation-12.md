@@ -12,5 +12,16 @@ Lists the applications excluded from a CA policy, by name and not just their app
 
 **Not proven:** another policy counts as cover only when it has no narrowing condition, no application filter and no exclusion that the first policy does not have. For a filter exclusion it must target All resources and exclude no app. A policy that requires an authentication strength asks at least as much as one that requires MFA, unless the strength is not proven to satisfy MFA; MFA never replaces a strength. Cover by several policies together is not recognized. A policy that includes `Office365` covers Exchange Online, SharePoint Online and Teams, and a policy that excludes `Office365` does not; no other member of the suite is known here.
 
+## How to fix
+
+The column Judgement says why an exclusion is a gap. For each app:
+
+- **The exclusion is not needed:** remove the app from **Target resources** > **Exclude** in the policy.
+- **The app cannot meet this requirement:** create a second policy for that app and the same users that asks at least as much.
+- **The exclusion is in the MFA baseline for all users:** remove it, or make another policy a complete baseline. This one cannot be accepted.
+- **You decided to keep the exclusion in another policy:** record it in `CAInventory.AcceptedFindings`, for example `MP.CA.Inv.Foundation-12|<app id or name>=yyyy-MM-dd`. It is valid for 365 days.
+
+Test in Report-only before you remove an exclusion. An excluded app is often there because sign-ins failed.
+
 <!--- Results --->
 %TestResult%

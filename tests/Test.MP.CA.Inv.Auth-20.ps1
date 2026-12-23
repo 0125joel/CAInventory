@@ -13,9 +13,9 @@ function Test-MpCAInvAuth20 {
             return Complete-CAInvTest -Passed $true -Summary 'Administrators cannot use self-service password reset.' -Table $rows -Evidence $policies
         }
         if ($value -eq $true) {
-            return Complete-CAInvTest -Passed $false -Summary 'Administrators can use self-service password reset, which bypasses the controlled password process for privileged accounts.' -Table $rows -Expected $expected -Evidence $policies
+            return Complete-CAInvTest -Passed $false -Summary 'Administrators can use self-service password reset. Whoever controls the reset methods of an administrator, such as a phone number and an email address, can set a new password for that account.' -Table $rows -Expected $expected -Evidence $policies
         }
         Complete-CAInvTest -Skipped -SkipReason 'allowedToUseSSPR not returned' -Summary 'The allowedToUseSSPR setting is missing from the authorization policy, so the administrator setting cannot be judged.' -Table $rows
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Administrator SSPR data unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Whether administrators can use self-service password reset could not be checked: $($_.Exception.Message)" }
 }

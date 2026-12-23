@@ -8,5 +8,13 @@ Counts the Conditional Access-related policy changes within the window. During a
 
 **Not proven:** the changes are only inventoried; review them against the change process. No changes is not evidence of change-control effectiveness.
 
+## How to fix
+
+Nothing to fix: this check only counts or lists, it does not judge.
+
+Compare the changes with your own change process: is each one known, who made it and why? Changes that nobody knows need an investigation. To get a more secure way of changing policies, see `MP.CA.Inv.Identity-13`.
+
+**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+
 <!--- Results --->
 %TestResult%

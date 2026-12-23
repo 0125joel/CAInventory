@@ -8,5 +8,13 @@ Counts the non-human identities and shows which ones Conditional Access can reac
 
 **Not proven:** This is a count only: it does not show whether a policy targets these identities. Whether an app registered here is single-tenant is not read (that is on the application object), so the first row is an upper bound.
 
+## How to fix
+
+Nothing to fix: this check only counts or lists, it does not judge.
+
+For the apps that are registered in your tenant you can create a Conditional Access policy for workload identities, for example to block them outside known locations. That needs Workload Identities Premium. For managed identities and other apps, limit what they may do: review their roles and permissions.
+
+**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+
 <!--- Results --->
 %TestResult%

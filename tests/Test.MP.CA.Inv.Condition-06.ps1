@@ -1,5 +1,5 @@
 function Test-MpCAInvCondition06 {
-    [MaesterTest(Id='MP.CA.Inv.Condition-06',Title='Continuous Access Evaluation per policy',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag=('Condition','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation-strict-enforcement',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Condition-06',Title='Continuous Access Evaluation is not turned off',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag=('Condition','Rollout'),HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation-strict-enforcement',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

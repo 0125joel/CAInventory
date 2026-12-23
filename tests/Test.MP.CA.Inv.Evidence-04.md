@@ -9,5 +9,18 @@ Checks whether Entra sign-in and audit logs flow to a destination you keep via d
 
 **Not proven:** that logs really arrive, or how long they are kept (Evidence-06 looks at the workspace). Whether logs really arrive at a destination that exists is not checked. Some categories stay empty without the matching license.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Monitoring & health** > **Diagnostic settings**.
+2. **No setting:** select **Add diagnostic setting**, select all log categories and choose a destination, such as a Log Analytics workspace.
+3. **A category is missing:** edit the setting and select the categories that the result names.
+4. **The destination no longer exists:** choose one that does. Until then, those logs are lost.
+
+Storing logs costs money. The non-interactive sign-ins and the Microsoft Graph activity logs are usually the largest.
+
+**Skipped because Azure is not connected:** connect with an account that may read the diagnostic settings and the workspace (see **Needs**), and run the test again.
+
+See [Configure diagnostic settings](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-configure-diagnostic-settings).
+
 <!--- Results --->
 %TestResult%

@@ -9,5 +9,16 @@ Counts how many Intune-managed devices are compliant. Based solely on /deviceMan
 
 **Not proven:** whether the user of the device is in scope of the policy; devices that are not managed by Intune are not counted.
 
+## How to fix
+
+1. In the [Microsoft Intune admin center](https://intune.microsoft.com), go to **Devices** > **All devices** and open a device from the table. **Device compliance** shows which setting is not met.
+2. Solve it on the device, for example with an update or by turning on encryption. Then let the device sync.
+3. If many devices fail on the same setting, look at the setting: is it right, and did people get enough time?
+4. Remove devices that nobody uses any more.
+
+Do this before you extend the policy that requires a compliant device to more people.
+
+See [Monitor device compliance](https://learn.microsoft.com/en-us/intune/device-security/compliance/monitor-policy).
+
 <!--- Results --->
 %TestResult%

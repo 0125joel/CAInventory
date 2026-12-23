@@ -9,5 +9,21 @@ Checks that only the emergency accounts have a permanent Global Administrator as
 
 **Not proven:** Whether a group membership is permanent: PIM for Groups can make it temporary and this check does not read that. Emergency-access readiness is assessed separately.
 
+## How to fix
+
+For each administrator in the table:
+
+1. Check that the person can do MFA and can activate a role in PIM.
+2. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Assignments**, and give an eligible assignment. If a smaller role is enough, give that one instead of Global Administrator.
+3. Let the person activate it once, then remove the permanent assignment.
+
+Keep your emergency accounts permanent: they must work when PIM does not.
+
+**A group holds the role:** use PIM for Groups to make the membership eligible, or give the people their own eligible assignment. This check cannot read whether a membership is temporary, so the result stays Skipped while users hold the role this way.
+
+If the result says that no emergency accounts are configured, set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so the check knows which accounts may be left out.
+
+See [Plan a PIM deployment](https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-deployment-plan).
+
 <!--- Results --->
 %TestResult%

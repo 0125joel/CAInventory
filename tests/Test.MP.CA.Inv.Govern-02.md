@@ -10,5 +10,17 @@ The governance questions (design owner, change process, naming/documentation, te
 
 **Not proven:** the test reads no data; the governance points must be confirmed from the manual governance register.
 
+## How to fix
+
+Agree on these points and write them down:
+
+1. **Owner:** who decides about the design of the policies.
+2. **Changes:** how a change is asked for, checked by a second person and recorded.
+3. **Names and documentation:** what a policy is called, and where its purpose is written down.
+4. **Testing:** how a policy is tested in Report-only before it goes on.
+5. **Going back:** how to undo a change, and what to do when people are locked out.
+
+When all five are in place, record it in `CAInventory.ManualConfirmations`: `MP.CA.Inv.Govern-02=yyyy-MM-dd`, with the date of the check. It is valid for 365 days.
+
 <!--- Results --->
 %TestResult%

@@ -1,5 +1,5 @@
 function Test-MpCAInvEvidence10 {
-    [MaesterTest(Id='MP.CA.Inv.Evidence-10',Title='No gaps in the sign-in logs',Product='entra',RelatedProduct='azure',Feature='monitoring',Area='logging-and-detection',ResourceType='AzureResource',Severity='Medium',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Control='nist-800-53-r5:AU-4',Service='Azure',Tag='Evidence',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Evidence-10',Title='No gaps in the sign-in logs',Product='entra',RelatedProduct='azure',Feature='monitoring',Area='logging-and-detection',ResourceType='AzureResource',Severity='Medium',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Control='nist-800-53-r5:AU-4',Service='Azure',Tag='Evidence',HelpUrl='https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -79,7 +79,7 @@ function Test-MpCAInvEvidence10 {
             $context += " Not checked: $(Format-CAInvCount $others.Count 'other workspace') that also $(if ($others.Count -eq 1) { 'receives' } else { 'receive' }) sign-in logs ($($others -join ', '))."
         }
 
-        $expected = 'The workspace reports no stop or drop of ingestion, and there is no silent period in which Graph does hold sign-ins. Raise or remove the daily cap, or repair the diagnostic setting.'
+        $expected = 'The workspace reports no stop or drop of ingestion, and there is no silent period in which Graph does hold sign-ins. Raise or remove the daily cap, send less data when the rate limit dropped it, or repair the diagnostic setting.'
         $gapCount = $stops.Count + $silent.Count
         if ($gapCount -gt 0) {
             $causes = @(

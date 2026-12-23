@@ -16,5 +16,23 @@ A user whose guest type the policy excludes (internal guest, B2B collaboration g
 
 **Not proven:** nested group interpretation and collection completeness remain limitations. Whether an approved client app gives the same protection as app protection is not checked. Whether a disabled account is enabled again later is not judged. B2B direct connect users and service providers have no user object, so they are not counted. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them.
 
+## How to fix
+
+The table shows per policy and platform which users have no app protection policy. Those users are blocked, or will be once the policy is on.
+
+1. In the [Microsoft Intune admin center](https://intune.microsoft.com), go to **Apps** > **Protection** and open the policy for iOS/iPadOS or Android.
+2. Under **Assignments**, include the missing users. The simplest is to assign it to the same groups as the Conditional Access policy.
+3. Check excluded groups: someone in an excluded group does not get the policy.
+
+**People should not fall under the requirement:** exclude them from the Conditional Access policy instead.
+
+**No app protection policy is assigned for the platform:** create one, choose the apps and assign it. This also goes for a policy that accepts an approved client app instead.
+
+**Investigate:** the policy excludes guests of a list of tenants only, and this check cannot read the home tenant of a guest. Compare the guests in the table with that list, or exclude guests of all external organizations.
+
+**Guests:** an external user usually cannot meet this requirement. `MP.CA.Inv.Identity-24` checks that you do not ask it of them.
+
+See [Create app protection policies](https://learn.microsoft.com/en-us/intune/app-management/protection/create-policy).
+
 <!--- Results --->
 %TestResult%

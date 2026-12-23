@@ -95,5 +95,5 @@ function Test-MpCAInvCondition13 {
         }
         Complete-CAInvTest -Passed $true -Summary "Authentication transfer is blocked for every $(if ($acceptedNote) { 'other ' })user on all resources, through $(Format-CAInvCount $qualifying.Count 'policy' 'policies').$($coverage.Note)$acceptedNote$($accepted.Note)$(Get-CAInvExcludedApplicationNote -Policies $qualifying)$(Get-TransferFact)" -Table $(if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($qualifying | ForEach-Object { Get-FlowRow $_ }) }) -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $qualifying
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Authentication flows could not be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Whether authentication transfer is blocked could not be checked: $($_.Exception.Message)" }
 }

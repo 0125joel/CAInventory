@@ -11,5 +11,24 @@ Summarizes the session controls from the CA policies (sign-in frequency, persist
 
 **Not proven:** That the limit fits the organization: the check applies the Zero Trust Assessment limit. A point-in-time view of the users, group members and role assignments at run time. Eligible role assignments count only once activated, as Conditional Access sees them; administrative-unit scoped and custom roles are not supported by Conditional Access itself. Disabled accounts are not counted. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them. Administrators who hold only a role outside the list of 14 are not measured. Other session controls (app enforced restrictions, Defender for Cloud Apps) are listed but not judged. Only enabled policies count; a policy that is off or report-only applies no session control.
 
+## How to fix
+
+**No policy counts:** In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and create a policy:
+
+1. **Users** > **Directory roles:** the roles the table names. Exclude your emergency accounts.
+2. **Target resources:** **All resources**.
+3. **Conditions:** leave them empty.
+4. **Session** > **Sign-in frequency:** 4 hours or less, or **Every time**. Without Entra ID P2 the limit is 24 hours.
+5. **Session** > **Persistent browser session:** **Never persistent**. CIS asks for this too; it does not change the result.
+6. Start with **Report-only**, look at the policy impact, then set the policy to **On**. A policy in Report-only does not count.
+
+**A policy exists but does not count:** the column Counted says why.
+
+**Some users are not covered:** the table says per user which exclusion or missing assignment causes it. Remove that exclusion or include the user, for example through a group that the policy includes. A custom role, or a role on an administrative unit, does not bring anyone under a policy: include those users or a group instead.
+
+If the result says that no emergency accounts are configured, set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so the check knows which accounts may be left out.
+
+See [Adaptive session lifetime policies](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime).
+
 <!--- Results --->
 %TestResult%

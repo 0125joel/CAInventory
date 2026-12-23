@@ -6,7 +6,15 @@ Summarizes the sign-ins within the window: total, failed, and with CA applied. T
 
 **Needs:** Graph (`auditLogs/signIns`). Maester setting `CAInventory.LookbackDays` (default 90); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
 
-**Not proven:** a Passed result does not prove complete retention.
+**Not proven:** the numbers do not show that the log is complete.
+
+## How to fix
+
+Nothing to fix: this check only counts or lists, it does not judge.
+
+If no sign-ins were returned, check that the tenant has Entra ID P1 and that `CAInventory.LookbackDays` is right.
+
+**Skipped because data could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
 
 <!--- Results --->
 %TestResult%

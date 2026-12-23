@@ -17,7 +17,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 
 | Setting | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered permanent Global Administrator gives Skipped, because it may be one. |
+| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered permanent Global Administrator gives Skipped, because it may be one. `Identity-11` uses them for its advice. |
 | `EmergencyAccountId` | list | `[]` | Object IDs of the emergency accounts, instead of UPNs. |
 | `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-09`, `Auth-15`, `Condition-17`, `Emergency-06`, `Govern-02`, `Identity-02` and `Identity-04`. The test passes for 365 days, `Emergency-06` for 90 days. |
 | `AcceptedFindings` | list | `[]` | `TestId\|object=yyyy-MM-dd` for `Auth-09`, `Identity-02` and `Identity-04` (user id or user principal name), `Auth-18` (federated domain), `Condition-13` (`All users`, or a user or excluded group, id or name), `Device-08` (platform), `Device-13`, `Device-14` and `Identity-26` (app id), `Foundation-12` (app id or name), `Govern-01` (id or name of an excluded user, group or role) and `Identity-14` (partner tenant id). Valid for 365 days. The result keeps naming what you accepted. One example per type: [configuration](https://github.com/0125joel/CAInventory/blob/main/docs/configuration.md#accepted-findings). |

@@ -14,5 +14,23 @@ The safest choice for an emergency account is its own FIDO2 security key, or a c
 
 **Not proven:** registered capability and key restrictions only, not key custody or regular-admin method diversity. Without attestation an AAGUID is not guaranteed (Learn), so the check trusts the AAGUID that Graph returns, and a passkey without attestation still counts. The registration report does not say which key belongs to which kind of passkey: when the key restrictions allow one of several, the table names every registered kind of that type. Learn lists `methodsRegistered` values only as examples; the classification is Microsoft's. `passKeyDeviceBoundAuthenticatorHardware` is not documented by Learn. Learn does not describe nested groups for method targets; the pack counts nested members. Learn does not say that Platform Credential for macOS depends on the Passkey (FIDO2) method, so the check does not look at that dependency. A Temporary Access Pass is for bootstrapping only. Registration reports have latency and cannot show key-vendor diversity; compare emergency methods with the methods of regular admins by hand.
 
+## How to fix
+
+The table gives the reason per account.
+
+- **No phishing-resistant method:** register a FIDO2 security key for the account, or a certificate if you have a PKI. Give each account its own key.
+- **The method is turned off, not targeted or excluded:** in the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Authentication methods** > **Policies**, open **Passkey (FIDO2)** and include the account.
+- **The key is not allowed:** add its model to the key restrictions, or use a key that is allowed.
+- **The certificate counts as single-factor:** change the authentication binding of certificate-based authentication, or use a security key.
+
+- **The rules decide per certificate:** look which rule applies to the certificate of this account, or register a security key so that nothing is left to judge.
+- **A method value the pack does not know:** look at the methods of the account in the Entra admin center and decide whether one of them is phishing-resistant.
+
+Do not use the phone or laptop of an employee for this. Sign in once with the new method to test it.
+
+**No emergency accounts configured:** set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. The pack never guesses which accounts these are.
+
+See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
+
 <!--- Results --->
 %TestResult%

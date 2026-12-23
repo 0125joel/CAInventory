@@ -8,5 +8,11 @@ Lists the registered method types per member user. Sensitive in nature: the per-
 
 **Not proven:** Only method types are listed; phone numbers and other method data are not included.
 
+## How to fix
+
+Nothing to fix: this check only lists, it does not judge.
+
+It is off by default, because the list shows per person which methods they have. To use it, set `CAInventory.IncludeSensitiveMethodDetails` to true and treat the report as confidential. To judge methods you do not need this list: `MP.CA.Inv.Auth-12` and `MP.CA.Inv.Auth-13` do that without it.
+
 <!--- Results --->
 %TestResult%

@@ -17,5 +17,28 @@ Some users cannot meet the requirement without inbound MFA trust in your cross-t
 
 **Not proven:** The result is a point-in-time view of the users, group members and role assignments at run time. Dynamic groups update with a processing delay, so a new user can be outside a group for a while. Eligible role assignments count only once activated, as Conditional Access sees them; administrative-unit scoped and custom roles are not supported by Conditional Access itself. Disabled accounts are not counted. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them. Guest types are recognized from the user object (userType, #EXT# in the user principal name, an external user state, creationType Invitation); B2B direct connect, service provider and other external users have no user object and are judged per guest type. Workload identities (service principals and agents) are out of scope. B2B collaboration members are usually Entra accounts (cross-tenant sync, multitenant organization), but Microsoft does not guarantee it. A member invited with Gmail or an email one-time passcode is not reached by an authentication strength. SMS and voice in the resource tenant are governed by the authentication methods policy, which is not checked here. Whether service provider (GDAP) users can meet the strength is not tested. A Temporary Access Pass is in neither column of Microsoft's external-user method table, so whether it works for external users is not tested. A strength that accepts federated MFA from an external identity provider counts, although that provider may itself use SMS. How long guest sessions last is checked by `MP.CA.Inv.Identity-26`.
 
+## How to fix
+
+**No policy counts:**
+
+1. Choose a strength without SMS and voice: the built-in **Phishing-resistant MFA** or **Passwordless MFA** strength, or a custom one. You create a custom strength under **Entra ID** > **Authentication methods** > **Authentication strengths**.
+2. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and create a policy:
+   - **Users** > **Guest or external users**: **B2B collaboration member users**, **B2B direct connect users**, **Local guest users** and **Service provider users**, for all external organizations.
+   - **Target resources:** **All resources**, without exclusions.
+   - **Conditions:** leave them empty.
+   - **Grant:** **Require authentication strength** with the strength from step 1.
+3. Decide on MFA trust before you turn it on. A passkey counts only in the home tenant of the external user. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **External Identities** > **Cross-tenant access settings** and accept MFA from the tenants you trust. Without that trust these users are blocked.
+4. Start with **Report-only**, look at the policy impact, then set the policy to **On**. A policy in Report-only does not count.
+
+If you deliberately follow the Microsoft advice for guests, the built-in Multifactor authentication strength, this check keeps failing. It asks for more than Microsoft does.
+
+**A policy exists but does not count:** the table says why per type of external user, for example only some tenants, not all resources, a condition, plain MFA, or a strength that still accepts SMS or voice. Correct that in the policy. In Report-only or off, set it to **On** after testing.
+
+**Some users are not covered:** the table says per user which exclusion or missing assignment causes it. Remove that exclusion or include the user, for example through a group that the policy includes. A custom role, or a role on an administrative unit, does not bring anyone under a policy: include those users or a group instead.
+
+If the result says that no emergency accounts are configured, set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so the check knows which accounts may be left out.
+
+See [Require authentication strength for external users](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-guests-mfa-strength).
+
 <!--- Results --->
 %TestResult%

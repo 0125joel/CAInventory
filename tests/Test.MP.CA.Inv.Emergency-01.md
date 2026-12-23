@@ -13,5 +13,21 @@ CIS Microsoft 365 Foundations Benchmark 1.1.2 asks for two emergency access acco
 
 The result lists the configured accounts and any such candidates in a table.
 
+## How to fix
+
+**Fewer than two accounts:**
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Users** and create the account on your .onmicrosoft.com domain. Do not synchronize it from Active Directory.
+2. Assign Global Administrator permanently, not eligible in PIM.
+3. Register a security key (FIDO2) for it, and keep the key in a safe place that does not depend on one person.
+4. Exclude the account from the policies that can block it.
+5. Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so that all checks know the account.
+
+**An account does not exist:** correct the id or user principal name in the settings. If someone deleted the account, restore it within 30 days or create a new one.
+
+**The accounts exist but are not configured:** only step 5 is needed.
+
+See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
+
 <!--- Results --->
 %TestResult%

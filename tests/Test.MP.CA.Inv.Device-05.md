@@ -9,5 +9,14 @@ Checks whether devices with no assigned compliance policy are marked 'not compli
 
 **Not proven:** that any individual device has a compliance policy; the test reads the tenant setting only.
 
+## How to fix
+
+Do `MP.CA.Inv.Device-02` first. If you switch this setting while devices have no compliance policy, a policy that requires a compliant device blocks them straight away.
+
+1. In the [Microsoft Intune admin center](https://intune.microsoft.com), go to **Endpoint security** > **Device compliance** > **Compliance policy settings**.
+2. Set **Mark devices with no compliance policy assigned as** to **Not compliant**.
+
+See [Compliance policy settings](https://learn.microsoft.com/en-us/intune/device-security/compliance/overview).
+
 <!--- Results --->
 %TestResult%

@@ -12,5 +12,19 @@ The result lists what to confirm: credential vault and four-eyes access, privile
 
 **Not proven:** Graph cannot approve these procedures; the configured accounts are context only.
 
+## How to fix
+
+Check every item in the table with the people who would need it in an emergency:
+
+1. The key or certificate is stored safely, and never depends on one person.
+2. There is a trusted computer to use it on, and the place is reachable at night and at the weekend.
+3. The steps are written down, and people can read them when the tenant cannot be reached.
+4. The accounts hold Global Administrator permanently.
+5. The procedure was really tested in the last 90 days.
+
+When all of this is right, record it in `CAInventory.ManualConfirmations`: `MP.CA.Inv.Emergency-06=yyyy-MM-dd`, with the date of the check. It is valid for 90 days.
+
+See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
+
 <!--- Results --->
 %TestResult%

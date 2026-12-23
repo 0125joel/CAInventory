@@ -3,7 +3,7 @@ Reads who may register and join devices and whether MFA is required for that. Mi
 **How to read the result**
 - **Passed:** every enabled user, member or guest, is covered by an enabled CA policy on the register-device user action that requires MFA and has no narrowing condition, the legacy setting is `notRequired`, and the quota is 10 or less (or none is returned). A user is covered when at least one such policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways. A user that no policy covers is allowed only as a configured emergency account (`CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`) or as a holder of Directory Synchronization Accounts. The table lists each policy with whether it requires MFA.
 - **Failed:** the table shows the legacy setting, the matching CA policies and the device limit. Failed when the legacy setting is `required` and an enabled policy targets device registration (Microsoft Learn says such a policy is then not properly enforced). Failed when the legacy setting is `required` and no policy exists: MFA is enforced by the legacy setting only, and Microsoft recommends the policy instead. Failed when the legacy setting is `notRequired` and no enabled policy targets device registration. Failed when the legacy setting is `notRequired` and enabled policies target device registration but none requires MFA. Failed when policies require MFA on the user action but every one of them applies to only part of the sign-ins (a device platform, location, client app, risk or device filter condition); the table lists what narrows each one. Failed when any enabled user is not covered by a policy that requires MFA: the summary says how many of how many users are covered and names them, and the table lists why. Failed when the device limit per user is above 10.
-- **Skipped:** The MFA value is missing or unrecognized, or data cannot be read. The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered. Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account. Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Skipped:** The MFA value is missing or unrecognized, or data cannot be read. The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered. Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account. Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant of a user cannot be read.
 
 **Device limit:** Microsoft's Zero Trust Assessment (test 21837) asks for a limit of 10 devices per user or fewer. The Microsoft default is 50. A limit above 10 is Failed. The source is named here and in the result.
 
@@ -12,6 +12,28 @@ Reads who may register and join devices and whether MFA is required for that. Mi
 **Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
 
 **Not proven:** The result is a point-in-time view of the users, group members and role assignments at run time. Dynamic groups update with a processing delay. Eligible role assignments count only once activated; administrative-unit scoped and custom roles are not supported by Conditional Access itself. Disabled accounts are not counted. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them. Guest types are recognized from the user object; B2B direct connect, service provider and other external users have no user object and are judged per guest type. Workload identities are out of scope. Other conditions of a policy that do not narrow it (such as an excluded application) are not judged.
+
+## How to fix
+
+**No policy counts:** In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Policies** and create a policy:
+
+1. **Users:** include **All users**, exclude your emergency accounts.
+2. **Target resources** > **User actions**: **Register or join devices**.
+3. **Conditions:** leave them empty.
+4. **Grant:** **Require multifactor authentication**, not as one option next to another control.
+5. Start with **Report-only**, look at the policy impact, then set the policy to **On**. A policy in Report-only does not count.
+
+**The legacy setting is on:** go to **Entra ID** > **Devices** > **Device settings** and set **Require multifactor authentication to register or join devices with Microsoft Entra ID** to **No**. Do this right after the policy is on, not before. With both on, Microsoft says the policy is not properly enforced.
+
+**The device limit is above 10:** on the same page, lower **Maximum number of devices**. Look first at people who set up devices for others: they need another way, such as a device enrollment manager account.
+
+**A policy exists but does not count:** In Report-only or off, set it to **On** after testing. If the table has a column Narrowed by, remove the condition it names, because the policy now applies to only part of the sign-ins. If it asks for no MFA, or offers another control as an alternative, change the grant.
+
+**Some users are not covered:** the table says per user which exclusion or missing assignment causes it. Remove that exclusion or include the user, for example through a group that the policy includes. A custom role, or a role on an administrative unit, does not bring anyone under a policy: include those users or a group instead.
+
+If the result says that no emergency accounts are configured, set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`, so the check knows which accounts may be left out.
+
+See [Require MFA for device registration](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-device-registration).
 
 <!--- Results --->
 %TestResult%

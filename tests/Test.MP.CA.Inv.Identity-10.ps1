@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity10 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-10',Title='Privileged user in an exclusion group',Product='entra',Feature='conditional-access',Area='privileged-access',ResourceType='User',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-10',Title='No administrator in a CA exclusion group',Product='entra',Feature='conditional-access',Area='privileged-access',ResourceType='User',Severity='High',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

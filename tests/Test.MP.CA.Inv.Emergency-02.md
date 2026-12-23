@@ -11,5 +11,17 @@ The result shows per account whether it is cloud-only, enabled and permanently a
 
 **Not proven:** only the configured accounts are assessed, and only for synchronization, enabled state and permanent Global Administrator assignment.
 
+## How to fix
+
+The table shows per account what is missing.
+
+- **Synchronized from on-premises:** create a new cloud-only account on your .onmicrosoft.com domain, set it up as an emergency account, and take the synchronized one out of that role.
+- **Disabled:** enable the account and test that it can sign in.
+- **No permanent Global Administrator:** go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Assignments** and give an active assignment without an end date.
+
+**No emergency accounts configured:** set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. The pack never guesses which accounts these are.
+
+See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
+
 <!--- Results --->
 %TestResult%

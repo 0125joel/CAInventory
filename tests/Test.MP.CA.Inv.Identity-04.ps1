@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity04 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-04',Title="Service account (heuristic) within 'All users' scope",Product='entra',Feature='conditional-access',Area='access-control',ResourceType='User',Severity='Medium',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-04',Title='Possible service accounts in ''All users'' policies reviewed',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='User',Severity='Medium',UserImpact='Medium',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()

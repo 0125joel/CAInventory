@@ -13,5 +13,15 @@ The compliant network location (`All Compliant Network locations`) is left out: 
 
 **Not proven:** policies in any state count as references, so a location used only by a disabled policy still passes. Whether a trusted location is marked trusted for a good reason is not checked. Whether the tenant has a trusted location at all is not judged.
 
+## How to fix
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Conditional Access** > **Named locations**.
+2. Find out for each location in the table what it was meant for.
+   - **Still needed:** use it in the policy it was made for.
+   - **An office or network of your own:** mark the IP range as trusted, if you really manage that network. A trusted location also helps ID Protection, so it does not need a policy.
+   - **No longer needed:** delete it.
+
+See [Network assignment](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-assignment-network).
+
 <!--- Results --->
 %TestResult%

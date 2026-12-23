@@ -14,5 +14,16 @@ Checks every enabled CA policy that requires a compliant or hybrid joined device
 
 **Not proven:** Partner trust does not establish device-trust coverage for every guest home tenant. App protection policies and approved client apps for external users are judged by MP.CA.Inv.Identity-24. A policy limited to specific external tenants is not resolved and is Skipped. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them.
 
+## How to fix
+
+Choose per policy in the table:
+
+- **You do not manage the devices of guests, which is the normal situation:** exclude **Guest or external users** from the policy. Then make sure that guests do have to do MFA (`MP.CA.Inv.Identity-21`).
+- **You trust the device management of a partner:** In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **External Identities** > **Cross-tenant access settings** > **Organizational settings**, open the inbound access of the partner, select **Trust settings** and accept compliant or hybrid joined devices, whichever the policy asks for. Other guests stay blocked.
+
+**Investigate:** compare the home tenants of your guests with the partners you trust. A guest from another tenant cannot meet the policy. If your default settings accept the claim, you trust the device management of every tenant. Limit that to partners you know, unless you want this.
+
+See [Conditional Access for external users](https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access).
+
 <!--- Results --->
 %TestResult%

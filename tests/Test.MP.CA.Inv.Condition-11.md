@@ -9,5 +9,15 @@ Only when Condition-09 actually finds legacy usage: a breakdown of which users, 
 
 **Not proven:** complete log collection or retention; the breakdown only shows what Graph returns, and the non-interactive log only what that log holds for the window.
 
+## How to fix
+
+This table is your list of work for `MP.CA.Inv.Condition-09`: it has no verdict of its own.
+
+1. Start with the rows with the most sign-ins and the most recent date.
+2. Move the user or app to a client with modern authentication. `MP.CA.Inv.Condition-09` says how for each kind of source.
+3. Block legacy authentication when the list is empty (`MP.CA.Inv.Condition-10`).
+
+**No breakdown because sign-ins could not be read:** give the account or app that runs the test what **Needs** lists, and run the test again.
+
 <!--- Results --->
 %TestResult%

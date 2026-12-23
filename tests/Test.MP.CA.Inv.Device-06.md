@@ -11,5 +11,14 @@ If a device doesn't report its compliance status within the configured period, I
 
 **Not proven:** that a stricter period is right for the tenant. No published norm gives a value below 30 days, so this check does not ask for one.
 
+## How to fix
+
+1. In the [Microsoft Intune admin center](https://intune.microsoft.com), go to **Endpoint security** > **Device compliance** > **Compliance policy settings**.
+2. Set **Compliance status validity period (days)** to 30 or less.
+
+Devices that have been offline for longer then count as not compliant until they sync again. Think of people on long leave and of spare devices.
+
+See [Compliance policy settings](https://learn.microsoft.com/en-us/intune/device-security/compliance/overview).
+
 <!--- Results --->
 %TestResult%

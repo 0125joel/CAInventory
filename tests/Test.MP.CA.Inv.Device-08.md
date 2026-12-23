@@ -9,5 +9,18 @@ Checks whether personal (BYOD) device enrollment is blocked per platform. No blo
 
 **Not proven:** full target coverage. Restrictions for groups are counted in the result but not judged: they can allow or block what the default does not. Only the `iosRestriction`, `androidRestriction`, `androidForWorkRestriction`, `windowsRestriction` and `macOSRestriction` blocks of the default restriction are read; the Windows Home, Windows Mobile, visionOS and tvOS blocks are not read.
 
+## How to fix
+
+Check first that devices of the organization are recognized as such, for example through Autopilot, Apple Business Manager or a list of corporate identifiers. Otherwise you block those too.
+
+1. In the [Microsoft Intune admin center](https://intune.microsoft.com), go to **Devices** > **Enrollment** and open the **Device platform restriction** settings.
+2. Open the default restriction, **All Users**.
+3. Set **Personally owned** to **Block** for each platform in the result. Block a platform completely if you do not use it.
+4. Do people need work data on their own phone? Use app protection policies. Those do not need enrollment.
+
+**You checked an item and it is as intended:** record it in `CAInventory.AcceptedFindings`, for example `MP.CA.Inv.Device-08|<platform, for example iOS>=yyyy-MM-dd`. It is valid for 365 days.
+
+See [Create device platform restrictions](https://learn.microsoft.com/en-us/intune/device-enrollment/create-platform-restrictions).
+
 <!--- Results --->
 %TestResult%

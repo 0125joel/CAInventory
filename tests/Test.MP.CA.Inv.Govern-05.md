@@ -9,5 +9,12 @@ Tests the check catalog itself, in two parts. First: does every native test carr
 
 **Not proven:** only native test definitions are checked, not the tenant.
 
+## How to fix
+
+This is about the pack itself. Nothing in your tenant is wrong.
+
+- **You use the pack as it was released:** install it again, or update it to the latest version. If the result stays Failed, report it to the maintainers of the pack.
+- **You changed the pack:** the table names each problem. Make the id, title and severity in the test the same as in `config/checkids.json`, and use only sections, categories and layers that exist in `config/`.
+
 <!--- Results --->
 %TestResult%

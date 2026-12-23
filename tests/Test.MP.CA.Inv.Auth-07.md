@@ -11,5 +11,15 @@ A method with demonstrable usage that does not appear in the allowedCombinations
 
 **Not proven:** It does not establish that the strength is enforced or that all usage was collected. The comparison uses all returned authentication strengths, not only those a policy enforces. Gaps in Log Analytics are found with the non-interactive table: a silent period counts as a gap only when Graph has a non-interactive sign-in in it, or could not be asked. A short outage, a partial loss of sign-ins, and any period before the first non-interactive record in the workspace, unless the export started then, is not seen. The first 24 hours after the export started count as a gap. Azure Monitor does not guarantee that every log record arrives.
 
+## How to fix
+
+The table lists methods that people use now and that no authentication strength accepts.
+
+1. Find out who uses the method: in the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Monitoring & health** > **Sign-in logs**.
+2. Help these people register a method that does count, such as a passkey, Windows Hello for Business or Microsoft Authenticator.
+3. Require the strength only when they have moved. Start with a policy in Report-only to see who would be stopped.
+
+See [Authentication strengths](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strengths).
+
 <!--- Results --->
 %TestResult%

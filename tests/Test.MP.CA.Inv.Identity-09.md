@@ -11,5 +11,20 @@ Counts the people who hold the Global Administrator role: permanent, active time
 
 **Not proven:** Eligible group membership through PIM for Groups is not expanded; only current members of an assigned group are counted. Whether a user is a person or a shared account is not checked, and service principals are not counted. Agents are not looked for: Microsoft does not allow the Global Administrator role for them (Learn, Authorization in Microsoft Entra Agent ID).
 
+## How to fix
+
+**Five or more:**
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com), go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Assignments** and look at Global Administrator.
+2. Ask for each person which work needs this role, and give a smaller role that fits, such as Exchange Administrator or User Administrator.
+3. Look also at groups that hold the role: every member counts.
+4. Remove the Global Administrator assignment. An eligible assignment counts too, so making it eligible does not lower the number.
+
+**Only one:** add a second one. Microsoft advises two emergency accounts that hold this role permanently.
+
+Keep the two emergency accounts in your count: they are part of the two to four.
+
+See [Best practices for Microsoft Entra roles](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/best-practices).
+
 <!--- Results --->
 %TestResult%

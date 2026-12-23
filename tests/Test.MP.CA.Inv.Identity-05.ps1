@@ -80,12 +80,12 @@ function Test-MpCAInvIdentity05 {
         $accountCount = @($evidence | ForEach-Object { [string]$_.Principal } | Select-Object -Unique).Count
         $policyCount = @($evidence | ForEach-Object { [string]$_.Policy } | Select-Object -Unique).Count
         $accountText = "$(Format-CAInvCount $accountCount 'synchronization account') $(if ($accountCount -eq 1) { 'is' } else { 'are' })"
-        $expected = 'Every account with the Directory Synchronization Accounts role is excluded from every policy that restricts sign-in. Exclude the role itself, not the replaceable account.'
+        $expected = 'Every account with the Directory Synchronization Accounts role is excluded from every enabled policy that includes it and targets apps. Exclude the role itself, not the replaceable account.'
         if ($evidence.Count -gt 0) {
-            return Complete-CAInvTest -Passed $false -Summary "$accountText not excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') that $(if ($policyCount -eq 1) { 'restricts' } else { 'restrict' }) sign-in, so directory synchronization can be blocked.$(Format-CAInvUnreadNote -Reasons $unread -Singular 'policy check')" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
+            return Complete-CAInvTest -Passed $false -Summary "$accountText not excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') that $(if ($policyCount -eq 1) { 'applies' } else { 'apply' }) to all users, the account or its role or group, so directory synchronization can be blocked.$(Format-CAInvUnreadNote -Reasons $unread -Singular 'policy check')" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $holders.Count 'synchronization account') $(if ($holders.Count -eq 1) { 'is' } else { 'are' }) excluded from, or not included in, every enabled policy that restricts sign-in." -Evidence $holders
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $holders.Count 'synchronization account') $(if ($holders.Count -eq 1) { 'is' } else { 'are' }) excluded from, or not included in, every enabled policy that targets apps." -Evidence $holders
     }
     catch { Complete-CAInvTest -Investigate -Summary "Sync-account exclusion data unavailable: $($_.Exception.Message)" }
 }

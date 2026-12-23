@@ -15,5 +15,14 @@ Adds three pages to the Maester report: **Rollout waves** (per wave and per poli
 
 **Privacy:** The Registration & methods page lists every member user with admin status, methods and last sign-in, including admins without a phishing-resistant method. The Policy impact page lists users per policy. Treat the Maester report as confidential. Maester leaves the pages out when you use `-RedactUserIdentity`.
 
+## How to fix
+
+Nothing to fix: this row adds the report pages.
+
+- **Open the pages** from the CAInventory pack menu (Reports), or with the buttons on this result.
+- **A wave cannot open yet:** the Rollout waves page names the conditions and the checks behind them. Fix those checks.
+- **No report:** set `CAInventory.AttachReport` to true. The pages are also left out when you run with `-RedactUserIdentity`.
+- **Investigate:** the result says why the report could not be built. Solve that and run the test again.
+
 <!--- Results --->
 %TestResult%

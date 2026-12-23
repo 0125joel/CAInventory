@@ -15,5 +15,16 @@ Checks whether heuristically recognized old-school service/shared accounts fall 
 
 **Not proven:** Accounts are recognized by name only (user name or display name containing svc, service, sa-, admin-svc, shared, room, equip, test, automation, noreply or no-reply), so the list is not exhaustive.
 
+## How to fix
+
+Decide for each account in the table whether a person can answer a request to register a method.
+
+- **Service or shared account:** in the [Microsoft Entra admin center](https://entra.microsoft.com), go to **Entra ID** > **Authentication methods** > **Registration campaign**, select **Edit** and exclude it as a user, or as a direct member of an excluded group. A nested member may not be excluded.
+- **A normal account of one person:** leave it in the campaign and accept it.
+
+**You checked an item and it is as intended:** record it in `CAInventory.AcceptedFindings`, for example `MP.CA.Inv.Auth-09|<user id or user principal name>=yyyy-MM-dd`. It is valid for 365 days.
+
+**No account was found:** if you are sure that none is in scope, record it in `CAInventory.ManualConfirmations`: `MP.CA.Inv.Auth-09=yyyy-MM-dd`, with the date of the check. It is valid for 365 days.
+
 <!--- Results --->
 %TestResult%
