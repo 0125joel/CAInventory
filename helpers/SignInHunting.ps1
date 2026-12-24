@@ -48,7 +48,7 @@ function New-CAInvHuntingSignInQuery {
     The counterpart of New-CAInvImpactSignInQuery: the same groups and policy entries, and a total from the same data.
     Leaves out the ten minutes that start every {step} seconds from {first} on: Graph reads those, as a check.
     Defender holds some sign-ins twice, so each RequestId (the sign-in id of Graph) counts once. The query travels in
-    the address of a GET request, which refuses a line break and a backslash (measured: 400), so tab and line feed come from
+    the address of a GET request, which refuses a line break, a backslash and a / in it (measured: 400), so tab and line feed come from
     make_string and the text is one line, without spaces it does not need. Seen is the newest sign-in of a group, and the oldest
     of all in the total. EntraIdSignInEvents has no failure reason text and no token protection code.
     #>
@@ -73,7 +73,8 @@ function Measure-CAInvHuntingSignIn {
     Counts the non-interactive sign-ins Defender holds in each check of a period. Throws a short text when it cannot be asked.
     .DESCRIPTION
     The checks are the ten minutes that start every -Step seconds from -First on, before -To. Returns a hashtable: the
-    number of the check (0 is the first) and its sign-ins; a check without sign-ins has no key.
+    number of the check (0 is the first) and its sign-ins; a check without sign-ins has no key. The query gives the second
+    at which a check starts, not its number: Graph refuses a query with a / in this address (measured: 400).
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -82,7 +83,7 @@ function Measure-CAInvHuntingSignIn {
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
     $culture = [cultureinfo]::InvariantCulture
     $query = ('EntraIdSignInEvents|where Timestamp>=datetime({first}) and Timestamp<datetime({to})|where LogonType has "nonInteractiveUser"|extend M=datetime_diff("second",Timestamp,datetime({first}))' +
-        '|where M % {step}<600|summarize by RequestId,K=M/{step}|summarize N=count() by K').
+        '|where M % {step}<600|summarize by RequestId,K=bin(M,{step})|summarize N=count() by K').
         Replace('{first}', $First.UtcDateTime.ToString($format, $culture)).Replace('{to}', $To.UtcDateTime.ToString($format, $culture)).Replace('{step}', [string]$Step)
     $text = try { Invoke-MgGraphRequest -Method GET -Uri ("beta/security/getRunHuntingQuery(query='" + [uri]::EscapeDataString($query) + "')") -OutputType Json -ErrorAction Stop }
     catch { throw (Get-CAInvHuntingError -ErrorRecord $_ -Name (Get-CAInvHuntingStatusName)) }
@@ -92,7 +93,7 @@ function Measure-CAInvHuntingSignIn {
     foreach ($row in @($answer.results)) {
         $check = 0; $count = 0L
         if (-not [int]::TryParse([string]$row.K, [ref]$check) -or -not [long]::TryParse([string]$row.N, [ref]$count)) { throw 'Defender gave no count' }
-        $counts[$check] = $count
+        $counts[[int]($check / $Step)] = $count
     }
     $counts
 }
