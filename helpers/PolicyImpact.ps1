@@ -303,6 +303,7 @@ function Get-CAInvImpactReason {
     if ($controls -contains 'approvedApplication' -or $controls -contains 'compliantApplication') { $possible.Add('No app protection policy or approved client app') }
     if ($controls -contains 'mfa' -or $Feature.HasStrength) { $possible.Add('MFA or authentication strength not met in this session') }
     if ($Feature.HasTerms) { $possible.Add('Terms of use not accepted') }
+    if ($Feature.HasCustom) { $possible.Add('Custom control not met') }
     if ($controls -contains 'passwordChange') { $possible.Add('Password change required') }
 
     if ($Feature.Operator -eq 'OR') {
@@ -370,12 +371,11 @@ function Get-CAInvPolicyImpact {
                 Operator     = [string](Get-CAInvProperty -InputObject $policy -Path 'grantControls.operator' -Default 'AND')
                 HasStrength  = $null -ne (Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength')
                 HasTerms     = @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ }).Count -gt 0
+                HasCustom    = @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ }).Count -gt 0
                 UsesLocation = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.locations.includeLocations' -Default @() | Where-Object { $_ }).Count -gt 0
                 # Token protection is the only control: then a failure is the token protection result.
                 TokenOnly    = [bool](Get-CAInvProperty -InputObject $policy -Path 'sessionControls.secureSignInSession.isEnabled' -Default $false) -and
-                    @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ }).Count -eq 0 -and
-                    $null -eq (Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength') -and
-                    @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ }).Count -eq 0
+                    @(Get-CAInvPolicyControl -Policy $policy).Count -eq 0
             }
         }
     }

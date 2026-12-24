@@ -246,6 +246,58 @@ function Format-CAInvUserName {
     [string]$User.id
 }
 
+function Get-CAInvDecidingPolicy {
+    <#
+    .SYNOPSIS
+    Which policies in -Judge a coverage result that is Passed really needs.
+    .DESCRIPTION
+    -Policies and -Slices are what Get-CAInvUserCoverage was asked with; they hold the policies in -Judge. A policy that the
+    others make up for is left out, starting with the last one. Empty when none is needed, for example because every user
+    whom they cover may be left out (an emergency account).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Policies,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Judge,
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Slices
+    )
+    Write-CAInvTrace 'helper Get-CAInvDecidingPolicy'
+    $groups = @{}
+    $roles = @{}
+    $scopes = [ordered]@{}
+    foreach ($policy in @(@($Policies) + @($Slices | Where-Object { $_ } | ForEach-Object { $_.Policies }) | Where-Object { $_ })) {
+        if (-not $scopes.Contains([string]$policy.id)) { $scopes[[string]$policy.id] = ConvertTo-CAInvUserScope -Policy $policy -Groups $groups -Roles $roles }
+    }
+    # Users with the same policies are one pattern, so every user is looked at once. Who may be left out does not count.
+    $allowed = @()
+    try { $allowed = @((Get-CAInvUserCoverage -Policies @() -Users $Users).Allowed | ForEach-Object Id) }
+    # Every user counts then. That can keep a policy that is not needed, never the other way around.
+    catch { if (-not (Test-CAInvReadError $_)) { throw } }
+    $patterns = @{}
+    foreach ($user in @($Users | Where-Object { $_ -and [string]$_.id -notin $allowed })) {
+        $asked = @{ UserId = [string]$user.id; GuestType = Get-CAInvUserGuestType -User $user; Groups = $groups; Roles = $roles }
+        $covering = @(foreach ($id in $scopes.Keys) { if ((Test-CAInvUserInScope -Scope $scopes[$id] @asked).State -eq 'Covered') { $id } })
+        $patterns[$covering -join '|'] = $covering
+    }
+    $plain = @($Policies | Where-Object { $_ } | ForEach-Object { [string]$_.id })
+    $parts = @($Slices | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ Ids = @($_.Policies | ForEach-Object { [string]$_.id }) } })
+    function Test-Enough([string[]] $Without) {
+        foreach ($pattern in $patterns.Values) {
+            $left = @($pattern | Where-Object { $_ -notin $Without })
+            if (@($left | Where-Object { $_ -in $plain }).Count -gt 0) { continue }
+            if ($parts.Count -eq 0) { return $false }
+            foreach ($part in $parts) { if (@($left | Where-Object { $_ -in $part.Ids }).Count -eq 0) { return $false } }
+        }
+        $true
+    }
+    $without = @()
+    for ($n = $Judge.Count - 1; $n -ge 0; $n--) {
+        if (Test-Enough @($without + [string]$Judge[$n].id)) { $without += [string]$Judge[$n].id }
+    }
+    @($Judge | Where-Object { [string]$_.id -notin $without })
+}
+
 function Get-CAInvUserOverlap {
     <#
     .SYNOPSIS
@@ -305,7 +357,8 @@ function Get-CAInvUserCoverage {
     adds a Roles column. -GuestTypeColumn adds a first column with the guest type of each user.
     -Slices (Get-CAInvPlatformSlice) are policies that each apply to some device platforms: a user is also covered when
     every slice has a policy that covers the user. In a slice with Doubt (Get-CAInvPolicySlice) a user without a policy
-    is Unknown instead of uncovered.
+    is Unknown instead of uncovered. DoubtVia says what is not known: 'application' (the default), 'location' or
+    'combination' (more combinations of locations than the check compares).
     A custom role in a policy includes and excludes nobody (Get-CAInvPolicyRoleHolder). When it is not known whether a role
     is custom, a user for whom it decides is Unknown.
     .OUTPUTS
@@ -367,7 +420,7 @@ function Get-CAInvUserCoverage {
                 if ($unread.Count -eq 0) {
                     $app = [string](Get-CAInvProperty -InputObject $slice -Path 'Doubt' -Default '')
                     if (-not $app) { $complete = $false; break }
-                    if (-not $doubt) { $doubt = [pscustomobject]@{ State = 'Unknown'; Via = 'application'; Id = $app } }
+                    if (-not $doubt) { $doubt = [pscustomobject]@{ State = 'Unknown'; Via = [string](Get-CAInvProperty -InputObject $slice -Path 'DoubtVia' -Default 'application'); Id = $app } }
                     continue
                 }
                 $doubt = $unread[0]
@@ -486,6 +539,8 @@ function Get-CAInvUserCoverage {
                     'role definition' { "Holds role $name, whose definition could not be read. Conditional Access does not apply to a custom role" }
                     'tenant' { "A policy includes or excludes $($typeNames[$u.Id]) only for specific external tenants, and the home tenant of a user cannot be read" }
                     'sync' { 'Could not read whether the user holds Directory Synchronization Accounts' }
+                    'location' { 'Covered at some locations. Which locations are trusted is not known' }
+                    'combination' { 'Covered at each location on its own. The policies name locations in more combinations than this check can compare' }
                     'application' { "Application $name is excluded by a policy. If it is part of Office 365, no policy that meets this check covers it for this user" }
                 }
             }
@@ -574,10 +629,15 @@ function Get-CAInvUserCoverage {
         $parts.Add("$(@($customUsed | ForEach-Object { "'$_'" }) -join ', ') $(if ($customUsed.Count -eq 1) { 'includes' } else { 'include' }) a custom role that an uncovered user holds. Conditional Access does not support custom roles, so include the user or a group instead.")
     }
     if ($unknownItems.Count -gt 0) {
-        $reasons = @($unknownItems | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique | ForEach-Object {
-                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'role definition' { 'the definition of a role they hold' } 'tenant' { 'the home tenant of external users' } 'application' { 'whether an excluded application is part of Office 365' } 'sync' { "Directory Synchronization Accounts holders$(if ($syncError) { " ($syncError)" })" } }
+        $vias = @($unknownItems | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique)
+        $reasons = @($vias | Where-Object { $_ -ne 'combination' } | ForEach-Object {
+                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'role definition' { 'the definition of a role they hold' } 'tenant' { 'the home tenant of external users' } 'application' { 'whether an excluded application is part of Office 365' } 'location' { 'which locations are trusted' } 'sync' { "Directory Synchronization Accounts holders$(if ($syncError) { " ($syncError)" })" } }
             })
-        $parts.Add("For $(Format-CAInvCount $unknownItems.Count 'user') it is not known whether $(if ($unknownItems.Count -eq 1) { 'the user is' } else { 'they are' }) covered, because $($reasons -join ' and ') could not be read.")
+        $why = @(
+            if ($reasons.Count -gt 0) { "$($reasons -join ' and ') could not be read" }
+            if ($vias -contains 'combination') { 'the policies name locations in more combinations than this check can compare' }
+        ) -join ', and '
+        $parts.Add("For $(Format-CAInvCount $unknownItems.Count 'user') it is not known whether $(if ($unknownItems.Count -eq 1) { 'the user is' } else { 'they are' }) covered, because $why.")
     }
     if ($open.Count -gt 50) { $parts.Add("The table shows the first 50 of $($open.Count).") }
 

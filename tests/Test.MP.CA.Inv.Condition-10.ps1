@@ -9,9 +9,10 @@ function Test-MpCAInvCondition10 {
         # Microsoft's template targets all resources. For Exchange ActiveSync, Learn says Exchange Online should be the only app, so that counts too.
         # Excluded users and groups are not judged.
         function Get-CoveredType($Policy) {
-            $whole = (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application 'All') -and
-                @(Get-CAInvProperty $Policy 'conditions.applications.excludeApplications' @() | Where-Object { $_ }).Count -eq 0
-            $exchange = Test-CAInvPolicyIncludesApplication -Policy $Policy -Application '00000002-0000-0ff1-ce00-000000000000'
+            $target = Get-CAInvPolicyTarget -Policy $Policy
+            $whole = $target.All -and -not $target.LeavesOut
+            # An application filter that leaves apps out can leave out Exchange Online too.
+            $exchange = (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application '00000002-0000-0ff1-ce00-000000000000') -and -not (Test-CAInvPolicyFiltersAppsOut $Policy)
             @(@(Get-CAInvProperty $Policy 'conditions.clientAppTypes' @()) | Where-Object { $_ -in $legacyTypes -and ($whole -or ($_ -eq 'exchangeActiveSync' -and $exchange)) } | Sort-Object -Unique)
         }
         $blocking = @($policies | Where-Object {

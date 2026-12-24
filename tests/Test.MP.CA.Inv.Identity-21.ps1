@@ -29,8 +29,7 @@ function Test-MpCAInvIdentity21 {
         $requiring = @($policies | Where-Object {
                 (Test-CAInvPolicyEnabled -Policy $_) -and
                 ((Test-CAInvPolicyBlocks -Policy $_) -or ((Test-CAInvPolicyRequiresMfa -Policy $_) -and @(Get-CAInvProperty -InputObject $_ -Path 'grantControls.builtInControls' -Default @()) -contains 'mfa')) -and
-                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
-                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()).Count -eq 0
+                (Get-CAInvPolicyTarget -Policy $_).All -and -not (Get-CAInvPolicyTarget -Policy $_).LeavesOut
             })
         $qualifying = @($requiring | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
         $narrowed = @($requiring | Where-Object { $_ -notin $qualifying })

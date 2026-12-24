@@ -150,28 +150,19 @@ function Test-CAInvPolicyKeepsUnmanagedOut {
     [CmdletBinding()]
     [OutputType([bool])]
     param([AllowNull()] [object] $Policy)
-    if (Test-CAInvPolicyBlocks $Policy) { return $true }
-    $controls = @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ })
-    $managed = @($controls | Where-Object { $_ -in 'compliantDevice', 'domainJoinedDevice' })
-    if ($managed.Count -eq 0) { return $false }
-    if ([string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default 'AND') -ne 'OR') { return $true }
-    $other = $controls.Count - $managed.Count
-    foreach ($path in 'grantControls.termsOfUse', 'grantControls.customAuthenticationFactors') {
-        $other += @(Get-CAInvProperty -InputObject $Policy -Path $path -Default @() | Where-Object { $_ }).Count
-    }
-    if ([string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.authenticationStrength.id' -Default '')) { $other++ }
-    $other -eq 0
+    (Test-CAInvPolicyBlocks $Policy) -or (Test-CAInvPolicyRequiresControl -Policy $Policy -Control 'compliantDevice', 'domainJoinedDevice')
 }
 
 function Test-CAInvPolicyFiltersAppsOut {
     <#
     .SYNOPSIS
-    True when an application filter excludes apps from the policy; the policy does not show which ones.
+    True when an application filter can leave apps out of the policy; the policy does not show which ones.
+    A filter with a mode that this pack does not know is read the same way, because it can leave apps out too.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
     param([AllowNull()] [object] $Policy)
-    [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.applicationFilter.mode' -Default '') -eq 'exclude'
+    [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.applicationFilter.mode' -Default '') -notin '', 'include'
 }
 
 function ConvertTo-CAInvPlatformMap {
@@ -214,6 +205,71 @@ function Get-CAInvPlatformSlice {
             [pscustomobject]@{ Platform = $platform; Policies = $map[$platform] }
         })
     $slices
+}
+
+function Get-CAInvPolicyCollision {
+    <#
+    .SYNOPSIS
+    The policies in -First that meet a policy in -Second in one browser session that no policy in -Keeper stops.
+    .DESCRIPTION
+    Microsoft Learn (howto-conditional-access-session-lifetime): all tabs in a browser session share a single session
+    token, so they all share the persistence state. Two policies therefore meet when both apply to the same user on the
+    same device platform, also on different applications or at different locations. Which applications -First and -Second
+    are for, and every other condition, is not compared: they then count as meeting.
+    A policy in -Keeper stops a sign-in, for example because it lets only managed devices in, but not to an application that
+    it leaves out. A user whom keepers stop everywhere else can only open such an application, so a policy that leaves that
+    application out as well does not apply there. A keeper with an application filter, or one that leaves out Office365 (of
+    which not every member is known), does not show what it leaves out, so it stops nothing here. The caller passes only
+    keepers that nothing but users, platforms and applications limits.
+    A user whose groups or roles cannot be read counts as reached: a collision is then not ruled out.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $First,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Second,
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Keeper,
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Users
+    )
+    Write-CAInvTrace 'helper Get-CAInvPolicyCollision'
+    if ($First.Count -eq 0 -or $Second.Count -eq 0) { return }
+    $excludes = 'conditions.applications.excludeApplications'
+    $stops = @($Keeper | Where-Object { $_ -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and @(Get-CAInvProperty -InputObject $_ -Path $excludes -Default @()) -notcontains 'Office365' })
+    $policies = @(@($First | ForEach-Object { @{ Policy = $_; Role = 'First' } }) + @($Second | ForEach-Object { @{ Policy = $_; Role = 'Second' } }) + @($stops | ForEach-Object { @{ Policy = $_; Role = 'Keeper' } }))
+    $map = ConvertTo-CAInvPlatformMap -Policies @($policies | ForEach-Object { $_.Policy })
+    # The empty name is every application that no keeper leaves out.
+    $named = @($stops | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path $excludes -Default @() } | Where-Object { $_ } | Select-Object -Unique)
+    $applications = @(@('') + $named + @(Get-CAInvSharedApplication -Application $named))
+    $groups = @{}
+    $roles = @{}
+    foreach ($item in $policies) {
+        $leftOut = @(Get-CAInvProperty -InputObject $item.Policy -Path $excludes -Default @() | Where-Object { $_ })
+        $item.Applies = @(foreach ($application in $applications) {
+                $names = @(@($application) + @(Get-CAInvApplicationGroup -Application $application) | Where-Object { $_ })
+                @($names | Where-Object { $_ -in $leftOut }).Count -eq 0
+            })
+        $item.Platforms = @($map.Keys | Where-Object { @($map[$_]) -contains $item.Policy })
+        $item.Scope = ConvertTo-CAInvUserScope -Policy $item.Policy -Groups $groups -Roles $roles
+    }
+    # Users to whom the same policies apply are looked at once.
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    $found = [System.Collections.Generic.List[object]]::new()
+    foreach ($user in @($Users | Where-Object { $_ })) {
+        $asked = @{ UserId = [string]$user.id; GuestType = Get-CAInvUserGuestType -User $user; Groups = $groups; Roles = $roles }
+        $states = @(foreach ($item in $policies) { (Test-CAInvUserInScope -Scope $item.Scope @asked).State })
+        if (-not $seen.Add($states -join ',')) { continue }
+        foreach ($platform in $map.Keys) {
+            $here = @(for ($n = 0; $n -lt $policies.Count; $n++) {
+                    # A keeper stops only a user whom it surely applies to.
+                    $counts = if ($policies[$n].Role -eq 'Keeper') { $states[$n] -eq 'Covered' } else { $states[$n] -in 'Covered', 'Unknown' }
+                    if ($counts -and $policies[$n].Platforms -contains $platform) { $policies[$n] }
+                })
+            $open = @(for ($n = 0; $n -lt $applications.Count; $n++) { if (@($here | Where-Object { $_.Role -eq 'Keeper' -and $_.Applies[$n] }).Count -eq 0) { $n } })
+            $reached = @($here | Where-Object { $item = $_; $item.Role -ne 'Keeper' -and @($open | Where-Object { $item.Applies[$_] }).Count -gt 0 })
+            if (@($reached | Where-Object { $_.Role -eq 'Second' }).Count -eq 0) { continue }
+            foreach ($item in @($reached | Where-Object { $_.Role -eq 'First' })) { if ($item.Policy -notin $found) { $found.Add($item.Policy) } }
+        }
+    }
+    $found.ToArray()
 }
 
 function Get-CAInvUnmanagedSignInKql {
@@ -268,11 +324,13 @@ function Get-CAInvAcceptedAppText {
         [AllowEmptyCollection()] [string[]] $Recommended = @()
     )
     Write-CAInvTrace 'helper Get-CAInvAcceptedAppText'
-    # Accepting the suite accepts its members (Get-CAInvPolicySlice).
-    $suite = @(if ($Accepted.Names.Contains('Office365')) { Get-CAInvOfficeSuiteApp })
-    $apps = @($Policies | Where-Object { $_ } | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } |
-            Where-Object { $_ -and $_ -notin $Recommended -and ($Accepted.Names.Contains([string]$_) -or $_ -in $suite) } | Sort-Object -Unique)
-    "$(if ($apps.Count -gt 0) { " Accepted in CAInventory.AcceptedFindings: $(@($apps | ForEach-Object { if ($Accepted.Names.Contains([string]$_)) { $_ } else { "$_ (part of Office365)" } }) -join ', ')." })$($Accepted.Note)"
+    # Accepting a group of apps accepts its members (Get-CAInvPolicySlice).
+    $partOf = @{}
+    foreach ($name in $Accepted.Names) { foreach ($member in @(Get-CAInvApplicationMember -Group $name)) { $partOf[$member] = $name } }
+    $excluded = @($Policies | Where-Object { $_ } | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() })
+    $apps = @(@($excluded) + @(Get-CAInvSharedApplication -Application $excluded | Where-Object { $Accepted.Names.Contains([string]$_) }) |
+            Where-Object { $_ -and $_ -notin $Recommended -and ($Accepted.Names.Contains([string]$_) -or $partOf.ContainsKey([string]$_)) } | Sort-Object -Unique)
+    "$(if ($apps.Count -gt 0) { " Accepted in CAInventory.AcceptedFindings: $(@($apps | ForEach-Object { if ($Accepted.Names.Contains([string]$_)) { $_ } else { "$_ (part of $($partOf[[string]$_]))" } }) -join ', ')." })$($Accepted.Note)"
 }
 
 function Get-CAInvPolicySlice {
@@ -289,8 +347,8 @@ function Get-CAInvPolicySlice {
     application is part of it is not known. When a policy that excludes Office365 covers such an application, it comes
     twice: once as an application outside the suite, and once as part of it, where the policies for Office365 count and
     that policy does not. The second slice has the application in Doubt and can have no policies: a user it leaves open is
-    not measured, instead of uncovered. Microsoft admin portals, Azure management and -IgnoreApplication are not part of
-    the suite.
+    not measured, instead of uncovered. Microsoft admin portals and Azure management as a whole, and -IgnoreApplication, are
+    not part of the suite. An app that two excluded groups share comes as a resource of its own (Get-CAInvSharedApplication).
     -Missing receives the labels of the slices without a policy. A platform that is open for every resource, and a
     resource that is open on several platforms, comes once.
     .OUTPUTS
@@ -307,18 +365,21 @@ function Get-CAInvPolicySlice {
     )
     Write-CAInvTrace 'helper Get-CAInvPolicySlice'
     $Policies = @($Policies | Where-Object { $_ })
-    # Leaving the suite out leaves its members out.
-    if ($IgnoreApplication -contains 'Office365') { $IgnoreApplication = @($IgnoreApplication) + @(Get-CAInvOfficeSuiteApp) }
+    # Leaving a group of apps out leaves its members out.
+    $IgnoreApplication = @($IgnoreApplication) + @($IgnoreApplication | ForEach-Object { Get-CAInvApplicationMember -Group $_ })
     $platforms = if ($Platform) { ConvertTo-CAInvPlatformMap -Policies $Policies } else { [ordered]@{ '' = $Policies } }
     $resources = [ordered]@{}
+    $sharedApp = @{}
     $asOffice = [ordered]@{}
-    $notOffice = @('Office365', 'MicrosoftAdminPortals', '797f4846-ba00-4fd7-ba43-dac1f8f63013') + @($IgnoreApplication)
+    $notOffice = @('Office365', 'MicrosoftAdminPortals', '797f4846-ba00-4fd7-ba43-dac1f8f63013', 'c44b4083-3bb0-49c1-b47d-974e53cbdf3c') + @($IgnoreApplication)
     if ($Application) {
         $all = @($Policies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' })
         $resources['all other resources'] = $all
         $excluded = @($Policies | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } |
                 Where-Object { $_ -and $_ -notin $IgnoreApplication } | Sort-Object -Unique)
-        foreach ($app in $excluded) {
+        # An app that is part of two of these can be left out by every policy, although each group is still in one of them.
+        $shared = @(Get-CAInvSharedApplication -Application $excluded | Where-Object { $_ -notin $IgnoreApplication })
+        foreach ($app in @($excluded) + $shared) {
             # A filter that excludes apps can leave this one out too, which the policy does not show.
             $proving = @($Policies | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app) -and -not (Test-CAInvPolicyFiltersAppsOut $_) })
             # When the whole suite may be left out, it does not matter whether the app is part of it.
@@ -335,7 +396,9 @@ function Get-CAInvPolicySlice {
                         })
                 }
             }
-            $resources[[string]$app] = $proving
+            $label = if ($app -in $shared) { Format-CAInvSharedApplication -Application $app } else { [string]$app }
+            if ($app -in $shared) { $sharedApp[$label] = $app }
+            $resources[$label] = $proving
         }
         if (@($Policies | Where-Object { Test-CAInvPolicyFiltersAppsOut $_ }).Count -gt 0) {
             $resources['apps matched by an application filter'] = @($all | Where-Object { -not (Test-CAInvPolicyFiltersAppsOut $_) })
@@ -369,9 +432,15 @@ function Get-CAInvPolicySlice {
     if ($Missing) {
         # A platform that is open for every resource comes once; the rest comes once per resource, with its platforms.
         $whole = @($platforms.Keys | Where-Object { $os = $_; $os -and @($open | Where-Object Platform -eq $os).Count -eq $resources.Count })
+        # When a whole group of apps is open, its apps are not named again.
+        $named = @($open | Where-Object { $_.Platform -notin $whole } | Where-Object {
+                $item = $_
+                $groups = @(if ($sharedApp[$item.Resource]) { Get-CAInvApplicationGroup -Application $sharedApp[$item.Resource] })
+                @($open | Where-Object { $_.Platform -eq $item.Platform -and $_.Resource -in $groups }).Count -eq 0
+            })
         $Missing.Value = @(
             $whole
-            foreach ($group in @($open | Where-Object { $_.Platform -notin $whole } | Group-Object -Property Resource)) {
+            foreach ($group in @($named | Group-Object -Property Resource)) {
                 $first = $group.Group[0]
                 if ($group.Count -eq 1) { $first.Label }
                     elseif ($group.Count -eq $platforms.Count) { $first.Resource }
@@ -389,11 +458,11 @@ function Get-CAInvUnmanagedAccessPolicy {
     .DESCRIPTION
     A user covered by one of the Proven policies has no session on an unmanaged device, so a check about such sessions
     counts the user as covered. -Application holds 'All' or appIds (Test-CAInvPolicyIncludesApplication); the policy must
-    include each of them. An application filter that excludes apps can leave out a given appId, which the policy does
-    not show, so such a policy is Unclear.
+    include each of them. An application filter can leave out or add a given appId, which the policy does not show, so
+    such a policy is Unclear.
     .OUTPUTS
     Proven (applies to every unmanaged device), Unclear (Get-CAInvUnmanagedDeviceReach gives Part or Unknown, or an
-    application filter excludes apps) and Narrowed (another condition limits it to part of the sign-ins).
+    application filter decides) and Narrowed (another condition limits it to part of the sign-ins).
     ProvenPlatform and UnclearPlatform are the Narrowed ones that only device platforms limit, for Get-CAInvPlatformSlice.
     #>
     [CmdletBinding()]
@@ -404,9 +473,10 @@ function Get-CAInvUnmanagedAccessPolicy {
     Write-CAInvTrace 'helper Get-CAInvUnmanagedAccessPolicy'
     $matching = @($Policies | Where-Object {
             $_ -and (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) -and (Test-CAInvPolicyKeepsUnmanagedOut $_) -and
-            @(foreach ($app in $Application) { Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app }) -notcontains $false
+            @(foreach ($app in $Application) { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app) -or ($app -ne 'All' -and (Test-CAInvPolicyMayIncludeApplication -Policy $_ -Application $app)) }) -notcontains $false
         } | ForEach-Object {
-            $hidden = @($Application | Where-Object { $_ -ne 'All' }).Count -gt 0 -and (Test-CAInvPolicyFiltersAppsOut $_)
+            $policy = $_
+            $hidden = @($Application | Where-Object { $_ -ne 'All' -and (Test-CAInvPolicyMayIncludeApplication -Policy $policy -Application $_) }).Count -gt 0
             [pscustomobject]@{
                 Policy = $_; Reach = (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach; Hidden = $hidden
                 Narrow = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter).Count -gt 0

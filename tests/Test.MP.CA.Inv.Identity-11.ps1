@@ -236,7 +236,7 @@ function Test-MpCAInvIdentity11 {
             $row = Get-CAInvPolicyRow -Policy $_
             $limits = @(Get-CAInvPolicyNarrowing -Policy $_ | ForEach-Object Label)
             $counted = if ([string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -ne 'enabled') { "No, $($row.State.ToLowerInvariant())" }
-                elseif (-not ((Test-CAInvPolicyRequiresMfa -Policy $_) -or (Test-CAInvPolicyBlocks -Policy $_))) { 'No, requires no MFA or strength' }
+                elseif (-not ((Test-CAInvPolicyRequiresMfa -Policy $_) -or (Test-CAInvPolicyBlocks -Policy $_))) { if (Test-CAInvPolicyWeakStrength -Policy $_) { 'No, the authentication strength is not MFA' } else { 'No, does not require MFA' } }
                 elseif ($limits.Count -gt 0) { "Only under a condition: $($limits -join ', ')" }
                 else { 'Yes' }
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Context = @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @() | Where-Object { $_ -in $claims }) -join ', '; Counted = $counted }
@@ -258,7 +258,7 @@ function Test-MpCAInvIdentity11 {
                     'Enforced' { 'Yes, enforced' }
                     'NoPolicy' { 'Set, but no Conditional Access policy targets it' }
                     'PolicyNotOn' { 'Set, but every policy for it is off or report-only' }
-                    'NoStepUp' { 'Set, but its policy requires no MFA or strength' }
+                    'NoStepUp' { 'Set, but its policy does not require MFA' }
                     'ReachesNobody' { 'Set, but its policy applies to nobody' }
                     'NotReached' { "Set, but no enforcing policy applies to eligible users: $($open.Count)$unreadNote" }
                     'NobodyEligible' { 'Set; no enabled user is eligible, so reach is not tested' }
@@ -314,7 +314,7 @@ function Test-MpCAInvIdentity11 {
                 $watch.Add('Check that the eligible users have an MFA method before the policy asks for it.')
             }
             if ($notOn.Count -gt 0) {
-                $steps.Add("Open $(Format-CAInvFixName (Get-PolicyName $notOn)), let it require MFA or an authentication strength, not as one option next to another control, and set it to **On**.")
+                $steps.Add("Open $(Format-CAInvFixName (Get-PolicyName $notOn)), let it require MFA or an authentication strength that is MFA, not as one option next to another control, and set it to **On**.")
                 if (@($notOn | Where-Object ContextStatus -eq 'PolicyNotOn').Count -gt 0) { $watch.Add('While the policy is off or in Report-only, activation asks for no MFA at all.') }
             }
             if ($nobody.Count -gt 0) {
@@ -351,7 +351,7 @@ function Test-MpCAInvIdentity11 {
             ) -join ', '
             if ($nothing.Count -gt 0) { $facts['No verification'] = "Neither MFA nor an authentication context is required for $(Format-CAInvCount $nothing.Count 'role'), so a compromised account can activate without extra verification." }
             if ($fallback.Count -gt 0) { $facts['Context without a policy'] = 'No policy enforces the authentication context set in PIM. Entra falls back to plain MFA only as a safety net for that configuration mistake.' }
-            if ($notOn.Count -gt 0) { $facts['Policy not enforcing'] = 'The policies are off, report-only or require no MFA or authentication strength. The MFA safety net does not apply, so activation needs no MFA.' }
+            if ($notOn.Count -gt 0) { $facts['Policy not enforcing'] = 'The policies are off, report-only or require no MFA and no authentication strength that is MFA. The MFA safety net does not apply, so activation needs no MFA.' }
             if ($nobody.Count -gt 0) { $facts['Policy reaches nobody'] = 'The enforcing policies apply to nobody. The MFA safety net does not apply, so activation needs no MFA.' }
             if ($notReached.Count -gt 0) {
                 $facts['Users not reached'] = 'The accounts in the account table can activate without that verification and without the MFA safety net.'

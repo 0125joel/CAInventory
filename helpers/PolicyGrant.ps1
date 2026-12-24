@@ -6,14 +6,63 @@ function Test-CAInvPolicyEnabled {
     return [string](Get-CAInvProperty -InputObject $Policy -Path 'state' -Default '') -eq 'enabled'
 }
 
+function Get-CAInvPolicyControl {
+    <#
+    .SYNOPSIS
+    Every control a policy asks for under Grant, also one this pack does not know: the one list that all checks use.
+    .DESCRIPTION
+    Built-in controls by name and 'authenticationStrength'. Terms of use and custom controls as 'termsOfUse=<id>' and
+    'customAuthenticationFactors=<name>', because an admin chooses the name of a custom control and it can be 'mfa'. A property
+    that Microsoft adds later is returned as 'grantControls.<name>=<value>', so it is seen as another way to meet the grant.
+    A strength that Microsoft marks as one factor (requirementsSatisfied 'none', for example only a QR code) is returned as
+    'authenticationStrength=<id>': it is a way in, but no proof of MFA.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()] [object] $Policy)
+    $grant = Get-CAInvProperty -InputObject $Policy -Path 'grantControls' -Default $null
+    if ($null -eq $grant) { return }
+    foreach ($value in @(Get-CAInvProperty -InputObject $grant -Path 'builtInControls' -Default @() | Where-Object { $_ })) { [string]$value }
+    foreach ($name in 'termsOfUse', 'customAuthenticationFactors') {
+        foreach ($value in @(Get-CAInvProperty -InputObject $grant -Path $name -Default @() | Where-Object { $_ })) { "$name=$value" }
+    }
+    $strength = [string](Get-CAInvProperty -InputObject $grant -Path 'authenticationStrength.id' -Default '')
+    if ($strength) { if ([string](Get-CAInvProperty -InputObject $grant -Path 'authenticationStrength.requirementsSatisfied' -Default '') -notin '', 'mfa') { "authenticationStrength=$strength" } else { 'authenticationStrength' } }
+    $names = if ($grant -is [System.Collections.IDictionary]) { @($grant.Keys) } else { @($grant.PSObject.Properties.Name) }
+    foreach ($name in $names) {
+        if ($name -in 'operator', 'builtInControls', 'termsOfUse', 'customAuthenticationFactors' -or $name -like '*@odata*') { continue }
+        # A strength without an id is something this pack cannot judge, so it is no proof of a strength.
+        if ($name -eq 'authenticationStrength' -and $strength) { continue }
+        $value = Get-CAInvProperty -InputObject $grant -Path $name -Default $null
+        if (Test-CAInvConditionSet -Value $value) { "grantControls.$name=$(ConvertTo-Json -InputObject $value -Depth 9 -Compress)" }
+    }
+}
+
+function Test-CAInvPolicyRequiresControl {
+    <#
+    .SYNOPSIS
+    True when nobody meets the grant of this policy without one of these controls: the one rule for every check.
+    .DESCRIPTION
+    With 'Require all the selected controls' one of them among the chosen controls is enough. With 'Require one of the selected
+    controls' every chosen control is a way in, so all of them have to be in -Control. Terms of use, a custom control, or a
+    control or operator this pack does not know, is a way in as well.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy, [Parameter(Mandatory)] [string[]] $Control)
+    $chosen = @(Get-CAInvPolicyControl -Policy $Policy)
+    $wanted = @($chosen | Where-Object { $_ -in $Control })
+    if ($wanted.Count -eq 0) { return $false }
+    [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default '') -eq 'AND' -or $wanted.Count -eq $chosen.Count
+}
+
 function Test-CAInvPolicyRequiresMfa {
     <#
     .SYNOPSIS
-    True when the grant controls always require MFA or an authentication strength.
+    True when the grant controls always require MFA or an authentication strength (Test-CAInvPolicyRequiresControl).
     .DESCRIPTION
-    With operator OR, any other selected control (compliant device, approved app, terms of use, custom control) is an
-    alternative that satisfies the policy without MFA, so the policy only counts when MFA or the strength is
-    the single control. Learn (Custom controls): a custom control cannot satisfy an MFA claim. Block is not MFA: use Test-CAInvPolicyBlocks for that.
+    Learn (Custom controls): a custom control cannot satisfy an MFA claim. Learn (authenticationStrengthPolicy): a strength does
+    so only when requirementsSatisfied is not 'none'. Block is not MFA: use Test-CAInvPolicyBlocks for that.
     With -PhishingResistant only an authentication strength counts, and its id must be in -StrengthIds.
     #>
     [CmdletBinding()]
@@ -23,43 +72,9 @@ function Test-CAInvPolicyRequiresMfa {
         [switch] $PhishingResistant,
         [string[]] $StrengthIds = @()
     )
-    $controls = @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ })
-    $strengthId = [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.authenticationStrength.id' -Default '')
-    $operator = [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default 'AND')
-    $otherControls = @($controls | Where-Object { $_ -ne 'mfa' })
-    $termsOfUse = @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ })
-    if ($termsOfUse.Count -gt 0) { $otherControls += 'termsOfUse' }
-    $otherControls += @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ })
-
-    if ($PhishingResistant) {
-        if (-not $strengthId -or $strengthId -notin $StrengthIds) { return $false }
-        $required = $true
-        $alternatives = $otherControls.Count + [int]($controls -contains 'mfa')
-    }
-    else {
-        $required = ($controls -contains 'mfa') -or [bool]$strengthId
-        $alternatives = $otherControls.Count + [int](($controls -contains 'mfa') -and [bool]$strengthId)
-    }
-    if (-not $required) { return $false }
-    if ($operator -eq 'OR' -and $alternatives -gt 0) { return $false }
-    return $true
-}
-
-function Get-CAInvPolicyOtherControlCount {
-    <#
-    .SYNOPSIS
-    How many controls a policy asks for besides these built-in ones: other built-in controls, a strength, terms of use and custom controls.
-    .DESCRIPTION
-    With operator OR, each of them meets the grant without the control that a check looks for, so nobody is stopped by that control.
-    #>
-    [CmdletBinding()]
-    [OutputType([int])]
-    param([AllowNull()] [object] $Policy, [Parameter(Mandatory)] [string[]] $Control)
-    Write-CAInvTrace 'helper Get-CAInvPolicyOtherControlCount'
-    @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ -and $_ -notin $Control }).Count +
-        [int][bool](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.authenticationStrength.id' -Default '') +
-        @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ }).Count +
-        @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ }).Count
+    $strength = Test-CAInvPolicyRequiresControl -Policy $Policy -Control 'authenticationStrength'
+    if ($PhishingResistant) { return $strength -and [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.authenticationStrength.id' -Default '') -in $StrengthIds }
+    $strength -or (Test-CAInvPolicyRequiresControl -Policy $Policy -Control 'mfa')
 }
 
 function Test-CAInvPolicyBlocks {
@@ -73,11 +88,14 @@ function Get-CAInvSignInFrequencyHour {
     <#
     .SYNOPSIS
     The sign-in frequency of a policy in hours: 0 for every time, $null when there is none, it is off or it cannot be read.
+    Also $null for an interval this pack does not know: the number next to it then says nothing.
     #>
     [CmdletBinding()]
     param([AllowNull()] [object] $Policy)
     if (-not (Get-CAInvProperty $Policy 'sessionControls.signInFrequency.isEnabled' $false)) { return $null }
-    if ([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.frequencyInterval' '') -eq 'everyTime') { return 0 }
+    $interval = [string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.frequencyInterval' '')
+    if ($interval -eq 'everyTime') { return 0 }
+    if ($interval -notin '', 'timeBased') { return $null }
     $number = 0.0
     if (-not [double]::TryParse([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.value' ''), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) { return $null }
     switch ([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.type' '')) {
@@ -85,6 +103,54 @@ function Get-CAInvSignInFrequencyHour {
         'days' { return $number * 24 }
     }
     $null
+}
+
+function Test-CAInvPolicyWeakStrength {
+    <#
+    .SYNOPSIS
+    True when the policy asks for an authentication strength that does not grant the MFA claim (requirementsSatisfied is not mfa).
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy)
+    @(Get-CAInvPolicyControl -Policy $Policy | Where-Object { $_ -like 'authenticationStrength=*' }).Count -gt 0
+}
+
+function Get-CAInvWeakStrengthNote {
+    <#
+    .SYNOPSIS
+    Names the policies of which the authentication strength is not MFA, as a sentence for a fact; '' when there are none.
+    With -Step the step for How to fix. Learn (authentication strengths): MFA and a strength cannot be used together in one policy.
+    -Other is the sentence for a policy that also accepts another control, because MFA next to it proves nothing either.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
+        [switch] $Step,
+        [string] $Other = 'Clear the other controls that are chosen, or choose **Require all the selected controls**.'
+    )
+    $found = @($Policies | Where-Object { $_ -and (Test-CAInvPolicyWeakStrength -Policy $_) -and -not (Test-CAInvPolicyRequiresMfa -Policy $_) })
+    $weak = @($found | ForEach-Object { [string]$_.displayName } | Select-Object -Unique)
+    if ($weak.Count -eq 0) { return '' }
+    $names = Format-CAInvFixName $weak
+    if ($Step) {
+        $choice = @($found | Where-Object { -not (Test-CAInvPolicyRequiresControl -Policy $_ -Control @(Get-CAInvPolicyControl -Policy $_ | Where-Object { $_ -like 'authenticationStrength=*' })) }).Count -gt 0
+        return "In $names, under **Grant**, clear **Require authentication strength**: the strength that is chosen is not MFA. Then select **Require multifactor authentication**, or a strength that is MFA.$(if ($choice) { " $Other" })"
+    }
+    "$names $(if ($weak.Count -eq 1) { 'asks' } else { 'ask' }) for an authentication strength that is not MFA, so $(if ($weak.Count -eq 1) { 'it does' } else { 'they do' }) not count."
+}
+
+function Test-CAInvSignInFrequencyKnown {
+    <#
+    .SYNOPSIS
+    False when the policy sets a sign-in frequency with an interval that this pack does not know, so nobody can say how long it is.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy)
+    -not (Get-CAInvProperty $Policy 'sessionControls.signInFrequency.isEnabled' $false) -or
+        [string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.frequencyInterval' '') -in '', 'timeBased', 'everyTime'
 }
 
 function Test-CAInvPolicyModernClients {
@@ -216,27 +282,91 @@ function Get-CAInvNarrowedFinding {
     }
 }
 
-function Get-CAInvOfficeSuiteApp {
+function Get-CAInvApplicationMember {
     <#
     .SYNOPSIS
-    The app ids that are known to be part of the Office 365 suite: Exchange Online, SharePoint Online and Teams.
+    The app ids that are known to be part of a group of apps in Conditional Access: Office365, MicrosoftAdminPortals or
+    797f4846-ba00-4fd7-ba43-dac1f8f63013 (Windows Azure Service Management API). Nothing for every other app.
+    .DESCRIPTION
+    The groups overlap: the Azure portal is in the last two, the Office 365 portal and Protection Center are in the first
+    two. Sources: Microsoft Learn, 'Conditional Access: Target resources' (names and app ids of the admin portals, the Azure
+    portal in the management API) and 'Apps included in Conditional Access Office 365 app suite' (names only, so only the
+    apps of which the id is known are here).
     #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Group)
+    switch ($Group) {
+        'Office365' {
+            # Exchange Online, SharePoint Online, Teams, the Office 365 portal and Protection Center.
+            '00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe'
+            '00000006-0000-0ff1-ce00-000000000000', '80ccca67-54bd-44ab-8625-4b79c4dc7775'
+        }
+        'MicrosoftAdminPortals' {
+            # Exchange admin center, the Azure portal, the Office 365 portal and Protection Center.
+            '497effe9-df71-4043-a8bb-14cf78c4b63b', 'c44b4083-3bb0-49c1-b47d-974e53cbdf3c'
+            '00000006-0000-0ff1-ce00-000000000000', '80ccca67-54bd-44ab-8625-4b79c4dc7775'
+        }
+        '797f4846-ba00-4fd7-ba43-dac1f8f63013' { 'c44b4083-3bb0-49c1-b47d-974e53cbdf3c' }
+    }
+}
+
+function Get-CAInvApplicationGroup {
+    # The groups of apps that this app is known to be part of (Get-CAInvApplicationMember). A policy that names the group holds the app.
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([AllowNull()] [AllowEmptyString()] [string] $Application)
+    foreach ($group in 'Office365', 'MicrosoftAdminPortals', '797f4846-ba00-4fd7-ba43-dac1f8f63013') {
+        if ($Application -in @(Get-CAInvApplicationMember -Group $group)) { $group }
+    }
+}
+
+function Get-CAInvSharedApplication {
+    <#
+    .SYNOPSIS
+    The apps that are part of two or more of these groups, and that the list does not name itself.
+    .DESCRIPTION
+    One policy leaves out Microsoft Admin Portals and another one the Windows Azure Service Management API. Each group is
+    then still in one of the policies, but the Azure portal is in neither. So it needs a look of its own.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([AllowEmptyCollection()] [AllowNull()] [string[]] $Application)
+    @($Application | Where-Object { $_ } | Sort-Object -Unique | ForEach-Object { Get-CAInvApplicationMember -Group $_ } |
+            Group-Object | Where-Object { $_.Count -gt 1 -and $_.Name -notin $Application } | ForEach-Object Name)
+}
+
+function Format-CAInvSharedApplication {
+    # The name in a result of an app that two groups share (Get-CAInvSharedApplication).
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $Application)
+    $name = switch ($Application) {
+        'c44b4083-3bb0-49c1-b47d-974e53cbdf3c' { 'Azure portal' }
+        '00000006-0000-0ff1-ce00-000000000000' { 'Microsoft Office 365 Portal' }
+        '80ccca67-54bd-44ab-8625-4b79c4dc7775' { 'Protection Center' }
+        default { 'App' }
+    }
+    "$name ($Application, part of two groups of apps that policies leave out)"
+}
+
+function Get-CAInvOfficeSuiteApp {
+    # The app ids that are known to be part of the Office 365 suite.
     [CmdletBinding()]
     [OutputType([string[]])]
     param()
     Write-CAInvTrace 'helper Get-CAInvOfficeSuiteApp'
-    '00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe'
+    Get-CAInvApplicationMember -Group 'Office365'
 }
 
 function Test-CAInvPolicyIncludesApplication {
     <#
     .SYNOPSIS
     True when the policy targets the application value (an appId or a keyword such as MicrosoftAdminPortals),
-    either directly, through 'All' or through the Office365 suite, and does not exclude it.
+    either directly, through 'All' or through a group of apps, and does not exclude it.
     .DESCRIPTION
-    Office365 is a suite: including it includes its members and excluding it excludes them. Only three members
-    are known here (Exchange Online, SharePoint Online and Teams), so the suite is known for those three only.
-    Source: Microsoft Learn, 'Apps included in Conditional Access Office 365 app suite'.
+    Office365 is a group of apps: including it includes its members and excluding it excludes them. The same goes for
+    Microsoft Admin Portals and the Windows Azure Service Management API. Get-CAInvApplicationMember holds the known members.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -246,9 +376,10 @@ function Test-CAInvPolicyIncludesApplication {
     )
     $include = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.includeApplications' -Default @())
     $exclude = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.excludeApplications' -Default @())
-    $inSuite = $Application -in @(Get-CAInvOfficeSuiteApp)
-    if ($exclude -contains 'Office365' -and ($inSuite -or $Application -in @('All', 'Office365'))) { return $false }
-    $included = $include -contains 'All' -or $include -contains $Application -or ($inSuite -and $include -contains 'Office365')
+    $groups = @(Get-CAInvApplicationGroup -Application $Application)
+    if ($exclude -contains 'Office365' -and $Application -in @('All', 'Office365')) { return $false }
+    if (@($groups | Where-Object { $_ -in $exclude }).Count -gt 0) { return $false }
+    $included = $include -contains 'All' -or $include -contains $Application -or @($groups | Where-Object { $_ -in $include }).Count -gt 0
     return $included -and $exclude -notcontains $Application
 }
 
@@ -269,7 +400,7 @@ function Get-CAInvExcludedApplicationNote {
     )
     $count = @($Policies | Where-Object {
         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ -and $_ -notin $IgnoreApplication }).Count -gt 0 -or
-        [string](Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.applicationFilter.mode' -Default '') -eq 'exclude'
+        (Test-CAInvPolicyFiltersAppsOut $_)
     }).Count
     if ($count -eq 0) { return '' }
     " $count of these policies $(if ($count -eq 1) { 'excludes' } else { 'exclude' }) applications; MP.CA.Inv.Foundation-12 judges those."

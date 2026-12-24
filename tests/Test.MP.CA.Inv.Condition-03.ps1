@@ -36,6 +36,7 @@ function Test-MpCAInvCondition03 {
             $parts = [System.Collections.Generic.List[string]]::new()
             if (Get-CAInvProperty $Policy 'sessionControls.signInFrequency.isEnabled' $false) {
                 if ([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.frequencyInterval' '') -eq 'everyTime') { $parts.Add('Sign-in frequency: every time') }
+                elseif (-not (Test-KnownInterval $Policy)) { $parts.Add('Sign-in frequency: an interval this check does not know') }
                 else {
                     $value = Get-CAInvProperty $Policy 'sessionControls.signInFrequency.value' ''
                     $type = Get-CAInvProperty $Policy 'sessionControls.signInFrequency.type' ''
@@ -51,16 +52,11 @@ function Test-MpCAInvCondition03 {
             $parts -join '; '
         }
         function Test-WithinLimit($Policy, $Hours) {
-            if (-not (Get-CAInvProperty $Policy 'sessionControls.signInFrequency.isEnabled' $false)) { return $false }
-            if ([string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.frequencyInterval' '') -eq 'everyTime') { return $true }
-            $value = [string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.value' '')
-            $type = [string](Get-CAInvProperty $Policy 'sessionControls.signInFrequency.type' '')
-            $number = 0.0
-            if (-not [double]::TryParse($value, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) { return $false }
-            if ($type -eq 'hours') { return $number -le $Hours }
-            if ($type -eq 'days') { return $number * 24 -le $Hours }
-            $false
+            $every = Get-CAInvSignInFrequencyHour -Policy $Policy
+            $null -ne $every -and $every -le $Hours
         }
+        # An interval that Microsoft adds later has no known meaning yet, so the number next to it is no proof.
+        function Test-KnownInterval($Policy) { Test-CAInvSignInFrequencyKnown -Policy $Policy }
         function Test-AllResources($Policy) { @(Get-CAInvProperty $Policy 'conditions.applications.includeApplications' @()) -contains 'All' }
         function Test-EverySignIn($Policy) { (Test-CAInvPolicyModernClients -Policy $Policy) -and -not (Test-CAInvPolicyBlocks -Policy $Policy) -and @(Get-CAInvPolicyNarrowing -Policy $Policy).Count -eq 0 }
         # Only an enabled policy applies its session controls; off and report-only policies are shown but not counted.
@@ -89,6 +85,7 @@ function Test-MpCAInvCondition03 {
         function Get-Counted($Policy) {
             if (-not (Test-CAInvPolicyEnabled -Policy $Policy)) { return 'No, the policy is not on' }
             if (-not (Get-CAInvProperty $Policy 'sessionControls.signInFrequency.isEnabled' $false)) { return 'No, no sign-in frequency' }
+            if (-not (Test-KnownInterval $Policy)) { return 'No, the interval is not known' }
             if (-not (Test-WithinLimit $Policy $limit)) { return "No, longer than $limit hours" }
             if (-not (Test-EverySignIn $Policy)) { return 'No, only part of the sign-ins' }
             if (-not (Test-AllResources $Policy)) { return 'No, not all resources' }
@@ -103,6 +100,35 @@ function Test-MpCAInvCondition03 {
         if ($off -gt 0) { $facts['Not counted'] = "$(Format-CAInvCount $off 'policy' 'policies') with a session control $(if ($off -eq 1) { 'is' } else { 'are' }) off or report-only." }
         $affected = @($qualifying + $narrowed)
         $settings['Session, sign-in frequency'] = "$limit hours or less, or Every time"
+        # Policies that would count if their interval were within the limit. Graph does not say how long it is, so a person looks.
+        $unknown = @($on | Where-Object { -not (Test-KnownInterval $_) -and (Test-AllResources $_) -and (Test-EverySignIn $_) })
+        if ($qualifying.Count + $unknown.Count -gt 0) {
+            $roleConfig = Read-CAInvConfig -Name 'admin-roles'
+            $roleIds = Get-CAInvProperty -InputObject $roleConfig -Path 'phishingResistantRoleTemplateIds.ids' -Default $null
+            $roleMap = [ordered]@{}
+            foreach ($property in @($roleIds.PSObject.Properties)) { $roleMap[[string]$property.Value] = [string]$property.Name }
+            if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'Role list not read' -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Table $rows -Evidence $slim -Fix 'Nothing to fix in your tenant: a file of the pack is missing or damaged. Install the pack again.' }
+            $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap
+            if ($holders.Unread.Count -gt 0) { $facts['Not read'] = "The holders of $($holders.Unread -join ', '), so it is not known whether they are covered." }
+            $coverage = if ($qualifying.Count -gt 0) { Get-CAInvUserCoverage -Policies $qualifying -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles }
+            # An interval that is not known decides only when it can cover every administrator that no other policy covers.
+            if ($unknown.Count -gt 0 -and (-not $coverage -or $coverage.Verdict -ne 'Passed')) {
+                $maybe = Get-CAInvUserCoverage -Policies @($qualifying + $unknown) -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
+                $maybeRaw = @([pscustomobject]@{ policies = $slim; administrators = @($maybe.Evidence) })
+                if ($maybe.Verdict -eq 'Passed' -and $holders.Unread.Count -gt 0) {
+                    return Complete-CAInvTest -Skipped -Summary "Not measured: the holders of $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read, and a policy has an interval that this check does not know." -PolicyTable $rows -Table $maybe.ShortRows -MaxRows 60 -Fact $facts -Expected $expectedAdmins -AffectedObjects $unknown -AffectedObjectType ConditionalAccess -Evidence $maybeRaw -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
+                }
+                if ($maybe.Verdict -eq 'Passed') {
+                    $judge = @(Get-CAInvDecidingPolicy -Policies @($qualifying + $unknown) -Judge $unknown -Users $holders.Users)
+                    # None is needed when only emergency accounts are left, but then no policy proves the limit either.
+                    if ($judge.Count -eq 0) { $judge = @($unknown) }
+                    return Complete-CAInvIntervalReview -Policy $judge -Lead "administrators have to sign in again within $limit hours" -Limit "$limit hours or less, or Every time" -PolicyTable $rows -Table $maybe.ShortRows -Fact $facts -Expected $expectedAdmins -Evidence $maybeRaw -Link $link
+                }
+                if ($maybe.Verdict -eq 'Skipped') {
+                    return Complete-CAInvUserCoverage -Coverage $maybe -Lead "Not every administrator has a sign-in session of $limit hours or less." -Expected $expectedAdmins -AffectedObjects @($qualifying + $unknown) -PolicyTable $rows -Fact $facts -EvidencePolicy $withControls -Link $link -Permission $permission
+                }
+            }
+        }
 
         if ($qualifying.Count -eq 0 -and $narrowed.Count -gt 0) {
             $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Singular 'limits the sign-in session of administrators' -Plural 'limit the sign-in session of administrators'
@@ -110,7 +136,7 @@ function Test-MpCAInvCondition03 {
         }
         if ($qualifying.Count -eq 0) {
             $ready = @($withControls | Where-Object { -not (Test-CAInvPolicyEnabled -Policy $_) -and (Test-WithinLimit $_ $limit) -and (Test-AllResources $_) -and (Test-EverySignIn $_) } | ForEach-Object displayName)
-            $tooLong = @($on | Where-Object { (Get-CAInvProperty $_ 'sessionControls.signInFrequency.isEnabled' $false) -and -not (Test-WithinLimit $_ $limit) -and (Test-AllResources $_) -and (Test-EverySignIn $_) } | ForEach-Object displayName)
+            $tooLong = @($on | Where-Object { (Get-CAInvProperty $_ 'sessionControls.signInFrequency.isEnabled' $false) -and (Test-KnownInterval $_) -and -not (Test-WithinLimit $_ $limit) -and (Test-AllResources $_) -and (Test-EverySignIn $_) } | ForEach-Object displayName)
             $fix = if ($ready.Count -eq 0 -and $tooLong.Count -gt 0) {
                 Format-CAInvFix -Goal "shorten the sign-in frequency of $(Format-CAInvFixName $tooLong)." -Steps @(
                     'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
@@ -123,19 +149,11 @@ function Test-MpCAInvCondition03 {
         }
 
         # Excluded applications do not disqualify a policy, but they are outside its session limit.
-        $excludingApps = @($qualifying | Where-Object { @(Get-CAInvProperty $_ 'conditions.applications.excludeApplications' @()).Count -gt 0 })
-        if ($excludingApps.Count -gt 0) { $facts['Excluded applications'] = "$(Format-CAInvCount $excludingApps.Count 'counted policy' 'counted policies') $(if ($excludingApps.Count -eq 1) { 'excludes' } else { 'exclude' }) applications." }
+        $excludingApps = @($qualifying | Where-Object { (Get-CAInvPolicyTarget -Policy $_).LeavesOut })
+        if ($excludingApps.Count -gt 0) { $facts['Excluded applications'] = "$(Format-CAInvCount $excludingApps.Count 'counted policy' 'counted policies') $(if ($excludingApps.Count -eq 1) { 'excludes' } else { 'exclude' }) applications, by name or with a filter. The limit does not hold there." }
         $persistent = @($qualifying | Where-Object { [string](Get-CAInvProperty $_ 'sessionControls.persistentBrowser.mode' '') -eq 'never' -and (Get-CAInvProperty $_ 'sessionControls.persistentBrowser.isEnabled' $false) })
         $cisText = if ($persistent.Count -eq 0) { 'CIS also asks for a browser session that is never persistent for administrators; no counted policy sets that.' } else { '' }
 
-        $roleConfig = Read-CAInvConfig -Name 'admin-roles'
-        $roleIds = Get-CAInvProperty -InputObject $roleConfig -Path 'phishingResistantRoleTemplateIds.ids' -Default $null
-        $roleMap = [ordered]@{}
-        foreach ($property in @($roleIds.PSObject.Properties)) { $roleMap[[string]$property.Value] = [string]$property.Name }
-        if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'Role list not read' -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Table $rows -Evidence $slim -Fix 'Nothing to fix in your tenant: a file of the pack is missing or damaged. Install the pack again.' }
-        $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap
-        $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
-        if ($holders.Unread.Count -gt 0) { $facts['Not read'] = "The holders of $($holders.Unread -join ', '), so it is not known whether they are covered." }
         if ($coverage.Verdict -ne 'Passed') {
             $roles = @($coverage.Uncovered | ForEach-Object { $holders.Roles[$_.Id] -split ', ' } | Where-Object { $_ } | Sort-Object -Unique)
             if ($roles.Count -gt 0) { $facts['Roles with uncovered holders'] = "$($roles -join ', ')." }

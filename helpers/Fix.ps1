@@ -147,7 +147,8 @@ function Get-CAInvUnknownStep {
     $vias = @($Coverage.Unknown | Where-Object { $_ } | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique)
     if ($vias -contains 'application') { 'Look at the application that the table names. If it is part of Office 365, add a policy for it, or stop excluding it.' }
     if ($vias -contains 'tenant') { 'Check by hand the external users in the table: a policy includes or excludes them only for specific tenants, and Graph does not give their home tenant.' }
-    if (@($vias | Where-Object { $_ -notin 'application', 'tenant' }).Count -gt 0) {
+    if ($vias -contains 'combination') { 'Use one policy for every location, or name fewer locations in the policies: this check cannot compare this many combinations.' }
+    if (@($vias | Where-Object { $_ -notin 'application', 'tenant', 'combination' }).Count -gt 0) {
         "Give the account or app that runs Maester these Microsoft Graph permissions: $(@($Permission | ForEach-Object { '`{0}`' -f $_ }) -join ', ')."
     }
 }

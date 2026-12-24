@@ -38,9 +38,9 @@ A grant or session control is the last step of a policy, not the first. Peel a p
 
 1. **State:** on, report-only or off.
 2. **Who:** the users, groups, roles and guest types it includes and excludes.
-3. **Where:** apps, a user action or an authentication context (**Target resources**). A policy for only an authentication context applies when an app or action asks for that context, not at a normal sign-in (`Test-CAInvPolicyOnlyStepUp`).
+3. **Where:** apps, a user action or an authentication context (**Target resources**). A policy for only an authentication context applies when an app or action asks for that context, not at a normal sign-in. A policy with None as target applies nowhere. `Get-CAInvPolicyTarget` reads this step for every check, also whether apps are left out by name or with an application filter.
 4. **When:** the conditions, such as platform, location, client app and risk.
-5. **What it asks:** the grant and session controls.
+5. **What it asks:** the grant and session controls. `Test-CAInvPolicyRequiresControl` decides for every check whether someone can get in without a control. Never compare the operator (AND, OR) in a check yourself.
 
 Only then say what it does to someone. So a check that looks for a control, such as a compliant device, first decides where the policy applies. The same goes for a step in **How to fix**: when no policy applies to a requested authentication context, Microsoft Entra ID grants it without a control, so never advise to exclude someone from such a policy without another policy for the same context.
 

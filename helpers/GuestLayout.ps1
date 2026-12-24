@@ -135,14 +135,14 @@ function Get-CAInvGuestMfaPolicyRow {
         $reasons = @(
             if (-not $on) { $row.State.ToLowerInvariant() }
             if (-not $blocks) {
-                if (-not (Test-CAInvPolicyRequiresMfa -Policy $policy)) { 'another control is enough' }
+                if (-not (Test-CAInvPolicyRequiresMfa -Policy $policy)) { if (Test-CAInvPolicyWeakStrength -Policy $policy) { 'the authentication strength is not MFA' } else { 'another control is enough' } }
                 elseif ($PhoneFree) {
                     if (-not $strength) { 'Require MFA still allows SMS and voice' }
                     elseif ($strength -notin $StrengthIds) { 'the strength allows SMS or voice' }
                 }
                 elseif ($controls -notcontains 'mfa') { 'an authentication strength does not count here' }
             }
-            if ($apps -notcontains 'All' -or @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @()).Count -gt 0) { 'not all resources' }
+            if ($apps -notcontains 'All' -or (Get-CAInvPolicyTarget -Policy $policy).LeavesOut) { 'not all resources' }
             if ($limits.Count -gt 0) { "narrowed by $(@($limits | ForEach-Object Label) -join ', ')" }
         )
         if ($guestPath -and $reasons.Count -eq 1 -and -not $on) { $ready.Add([string]$policy.displayName) }

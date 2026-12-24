@@ -22,13 +22,10 @@ function Test-MpCAInvDevice11 {
             if ('compliantApplication' -notin $controls) { continue }
             $operator = [string](Get-CAInvProperty $policy 'grantControls.operator' '')
             if ($operator -notin @('AND', 'OR')) { throw 'A policy requiring app protection has an unknown grant operator.' }
-            if ($operator -eq 'OR' -and (Get-CAInvPolicyOtherControlCount -Policy $policy -Control 'compliantApplication') -gt 0) {
-                # Only an approved client app next to it: the migration that Learn describes. Any other control meets the grant on its own.
-                $migration = (Get-CAInvPolicyOtherControlCount -Policy $policy -Control 'compliantApplication', 'approvedApplication') -eq 0
-                if (-not $migration) { continue }
-                $mode = 'migration'
-            }
-            else { $mode = 'enforced' }
+            # With OR, only an approved client app may stand next to it: the migration that Learn describes. Any other control meets the grant on its own.
+            if (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantApplication') { $mode = 'enforced' }
+            elseif (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantApplication', 'approvedApplication') { $mode = 'migration' }
+            else { continue }
             # First where the policy applies, then what it asks: one for only an authentication context never meets a normal sign-in.
             if ((Test-CAInvPolicyOnlyStepUp $policy) -or (Test-CAInvPolicyNoTarget $policy)) { $stepUp.Add($policy); continue }
             $relevant.Add([pscustomobject]@{ Policy=$policy; Mode=$mode; Nobody=Get-CAInvPolicyReachesNobody -Policy $policy -People; Platforms='Known' })

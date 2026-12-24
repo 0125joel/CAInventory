@@ -14,6 +14,7 @@ Microsoft's Zero Trust Assessment (test 21941) and CIS Microsoft 365 Foundations
   - Device platforms, client apps and a device filter are allowed, because Microsoft's deployment guide uses them.
   - The table has a column 'Token protection for' with the apps each policy covers.
 - **Failed:** no enabled policy has token protection turned on. This includes the case where the field is missing and the case where there are no policies at all. Also Failed when token protection is on but not for all three apps; the summary names the apps that no enabled policy covers.
+- **Investigate:** the three apps are covered, but for at least one of them that depends on an application filter that leaves apps out or adds apps. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). The pack does not read those attributes, so a person has to compare them with the filter.
 - **Skipped:** Data cannot be read. Also when policies exist in v1.0, but the second read for token protection (beta) returned none.
 
 **Needs:** Graph `identity/conditionalAccess/policies` (always read from beta: the v1.0 list leaves out policies that use beta-only settings); `CAInventory.TenantId` (optional, checked against the connected tenant).

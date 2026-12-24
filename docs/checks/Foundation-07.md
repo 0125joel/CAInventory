@@ -1,6 +1,6 @@
 # Foundation-07: Every 'All users' policy has an exclusion
 
-Finds enabled policies that include all users and exclude nobody. Your emergency accounts then fall under the policy too, so one mistake in it can lock everyone out, with no account left to repair it. The check looks only at policies that can stop a normal sign-in: policies in report-only, policies for legacy authentication only, and policies that apply only to an authentication context or user action do not count.
+Finds enabled policies that include all users and exclude nobody. Your emergency accounts then fall under the policy too, so one mistake in it can lock everyone out, with no account left to repair it. The check looks only at policies that can stop a normal sign-in: policies in report-only, policies for legacy authentication only, and policies that apply only to an authentication context, a user action or no resource at all (None) do not count.
 
 **Review question:** Is it deliberate that this policy excludes no one?
 

@@ -93,7 +93,8 @@ function Test-MpCAInvCondition16 {
                         Policy = $row.Policy; State = $row.State
                         Judge = @(
                             if ($reach.Reach -ne 'All') { "whether the device filter keeps every unmanaged device in scope ($($reach.Mode): $($reach.Rule))" }
-                            if (Test-CAInvPolicyFiltersAppsOut $_) { 'whether the application filter excludes Exchange, SharePoint or Teams' }
+                            $policy = $_
+                            if (@($services | Where-Object { Test-CAInvPolicyMayIncludeApplication -Policy $policy -Application $_ }).Count -gt 0) { 'whether the application filter keeps Exchange, SharePoint and Teams in the policy' }
                         ) -join '; '
                     }
                 })

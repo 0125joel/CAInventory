@@ -21,7 +21,7 @@ function Test-MpCAInvFoundation09 {
             [pscustomobject]@{
                 Policy = $policy
                 Reasons = $reasons
-                SkipsApps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @()).Count -gt 0 -or $filterMode -eq 'exclude'
+                SkipsApps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @()).Count -gt 0 -or (Test-CAInvPolicyFiltersAppsOut $policy)
                 Requires = if (Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength.id' -Default '') { 'Authentication strength' } else { 'MFA' }
             }
         })
@@ -36,7 +36,7 @@ function Test-MpCAInvFoundation09 {
                 [pscustomobject]@{ Policy = (Get-CAInvPolicyRow -Policy $_.Policy).Policy; Requires = $_.Requires; 'Why not baseline' = $text }
             })
             $summary = if ($notBaseline.Count) { "$(Format-CAInvCount $notBaseline.Count 'MFA policy' 'MFA policies') $(if ($notBaseline.Count -eq 1) { 'is' } else { 'are' }) on, but none covers All resources on every sign-in, so there is no MFA baseline." }
-                else { 'No policy that is on requires MFA or an authentication strength, so there is no MFA baseline.' }
+                else { 'No policy that is on requires MFA, so there is no MFA baseline.' }
             $narrowedForAll = @($notBaseline | Where-Object { $_.Reasons -notcontains 'does not target All resources' -and @(Get-CAInvProperty $_.Policy 'conditions.users.includeUsers' @()) -contains 'All' } | ForEach-Object { [string]$_.Policy.displayName })
             # Which policy would be the baseline once it is on; only shown in the fix.
             $ready = @()
@@ -57,7 +57,10 @@ function Test-MpCAInvFoundation09 {
                     'Conditions' = 'None'
                     'Grant' = '**Require multifactor authentication** or an authentication strength'
                 }) -Narrowed $narrowedForAll -Ready $ready -WatchOut 'Exclude your emergency accounts before you switch the policy on.' -Link $link
-            $facts = [ordered]@{ 'Policies' = if ($rows.Count -eq 0) { 'No policy that is on requires MFA or an authentication strength.' } }
+            $facts = [ordered]@{
+                'Policies' = if ($rows.Count -eq 0) { 'No policy that is on requires MFA.' }
+                'Authentication strength' = Get-CAInvWeakStrengthNote -Policies @($policies | Where-Object { Test-CAInvPolicyEnabled $_ })
+            }
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact $facts -Expected $expected -AffectedObjects @($notBaseline | ForEach-Object Policy) -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix $fix
         }
         $complete = @($baseline | Where-Object { $_ -notin $skipsApps })
@@ -81,7 +84,7 @@ function Test-MpCAInvFoundation09 {
                     $name = @($spCache[$appKey]) -join ', '
                     [pscustomobject]@{ Policy = $policyName; 'Excluded application' = $(if ($name) { $name } else { "Not found in this tenant ($appKey)" }) }
                 }
-                if ([string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.mode' '') -eq 'exclude') {
+                if (Test-CAInvPolicyFiltersAppsOut $policy) {
                     [pscustomobject]@{ Policy = $policyName; 'Excluded application' = "Apps that match the filter: $([string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.rule' ''))" }
                 }
             })

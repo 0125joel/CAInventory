@@ -27,7 +27,7 @@ function Test-MpCAInvDevice04 {
                 if ('compliantDevice' -notin $controls) { continue }
                 $operator = [string](Get-CAInvProperty $policy 'grantControls.operator' '')
                 if ($operator -notin @('AND', 'OR')) { throw 'A policy requiring device compliance has an unknown grant operator.' }
-                if ($operator -eq 'OR' -and (Get-CAInvPolicyOtherControlCount -Policy $policy -Control 'compliantDevice') -gt 0) { continue }
+                if (-not (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantDevice')) { continue }
                 if (Test-CAInvPolicyNoTarget $policy) { $stepUp.Add($policy); continue }
                 $nobody = Get-CAInvPolicyReachesNobody -Policy $policy
                 # A policy that applies to nobody blocks nobody.

@@ -32,8 +32,7 @@ function Test-MpCAInvAuth19 {
         $requiring = @($policies | Where-Object {
                 (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
                 (Test-CAInvPolicyRequiresMfa -Policy $_ -PhishingResistant -StrengthIds $strengthIds) -and
-                (Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
-                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()).Count -eq 0
+                (Get-CAInvPolicyTarget -Policy $_).All -and -not (Get-CAInvPolicyTarget -Policy $_).LeavesOut
             })
         # A policy that applies to only part of the sign-ins (risk, location, platform and so on) does not count.
         # Which users a policy targets does not matter: every active holder of these roles must end up covered.
@@ -52,7 +51,7 @@ function Test-MpCAInvAuth19 {
                 $reasons = @(
                     if (-not (Test-CAInvPolicyEnabled -Policy $policy)) { $row.State.ToLowerInvariant() }
                     if (-not (Test-CAInvPolicyRequiresMfa -Policy $policy -PhishingResistant -StrengthIds $strengthIds)) { 'another control is enough' }
-                    if (@(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @()).Count -gt 0) { 'excludes resources' }
+                    if ((Get-CAInvPolicyTarget -Policy $policy).LeavesOut) { 'excludes resources' }
                     $labels = @(Get-CAInvPolicyNarrowing -Policy $policy | ForEach-Object Label)
                     if ($labels.Count -gt 0) { "narrowed by $($labels -join ', ')" }
                     elseif (-not (Test-CAInvPolicyModernClients -Policy $policy)) { 'not for modern clients' }

@@ -14,7 +14,7 @@ There is a second way to pass. When every user can only get in from a managed de
 
 **What counts for the managed device**
 - A policy that is on, for all resources, that blocks access or accepts only a compliant or hybrid joined device. A policy that excludes Exchange, SharePoint or Teams does not count, because the timeout is about those web apps.
-- A device filter must keep every unmanaged device in scope.
+- A device filter must keep every unmanaged device in scope. An application filter must keep Exchange, SharePoint and Teams in the policy; the pack does not read the attributes that such a filter matches, so a person has to look.
 - Policies per device platform count together when they leave no platform out, such as a managed device on Windows and iOS and a block on every other platform. Any other policy for part of the sign-ins does not count and is named.
 - Only configured emergency accounts and holders of Directory Synchronization Accounts may be left out; the table lists them as Allowed.
 

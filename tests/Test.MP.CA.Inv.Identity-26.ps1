@@ -12,6 +12,7 @@ function Test-MpCAInvIdentity26 {
 
         function Get-LimitText($Policy) {
             if (Test-CAInvPolicyBlocks -Policy $Policy) { return 'Block' }
+            if (-not (Test-CAInvSignInFrequencyKnown -Policy $Policy)) { return 'Not known' }
             $hours = Get-CAInvSignInFrequencyHour -Policy $Policy
             if ($hours -eq 0) { 'Every time' } else { "$hours hours" }
         }
@@ -20,6 +21,7 @@ function Test-MpCAInvIdentity26 {
         foreach ($policy in @($policies | Where-Object { $_ })) {
             $blocks = Test-CAInvPolicyBlocks -Policy $policy
             $hours = Get-CAInvSignInFrequencyHour -Policy $policy
+            if (-not $blocks -and -not (Test-CAInvSignInFrequencyKnown -Policy $policy)) { $other.Add([pscustomobject]@{ Policy = $policy; Reason = 'No, the interval is not known' }); continue }
             if (-not $blocks -and $null -eq $hours) { continue }
             $narrow = @(Get-CAInvPolicyNarrowing -Policy $policy)
             $platformOnly = $narrow.Count -gt 0 -and @(Get-CAInvPolicyNarrowing -Policy $policy -Allow Platforms).Count -eq 0
@@ -81,6 +83,58 @@ function Test-MpCAInvIdentity26 {
             'Target resources' = 'All resources'
             'Session'          = 'Sign-in frequency: Periodic reauthentication, 1 day'
         }
+        $coverage = if ($proof.Count -gt 0) { Get-CAInvUserCoverage -Policies $plain -Users $guests -Slices $slices -Narrowed $narrowed -GuestTypeColumn }
+        $facts = [ordered]@{}
+        if ($acceptedText) { $facts['Accepted'] = $acceptedText.Trim() }
+        $policyRows = @(
+            foreach ($policy in $proof) { Get-LimitRow $policy $(if ($policy -in $plain) { 'Yes' } else { 'Yes, together with the other policies' }) }
+            foreach ($item in $other) { Get-LimitRow $item.Policy $item.Reason }
+        )
+        $judged = @($proof) + @($other | ForEach-Object Policy)
+        # Policies that would count if their interval is within 24 hours. They decide only when no other policy covers every guest.
+        # They can also count together with other policies, per platform and per resource, the same as above.
+        $unsure = @($other | Where-Object Reason -eq 'No, the interval is not known' | ForEach-Object Policy | Where-Object {
+                (Test-CAInvPolicyEnabled -Policy $_) -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow Platforms).Count -eq 0
+            })
+        if ($unsure.Count -gt 0 -and (-not $coverage -or $coverage.Verdict -ne 'Passed')) {
+            $either = @(@($countable | ForEach-Object Policy) + $unsure)
+            $perPlatform = @($either | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -gt 0 }).Count -gt 0
+            $maybeSlices = @(Get-CAInvPolicySlice -Policies $either -Platform:$perPlatform -Application -IgnoreApplication @($recommended + @($accepted.Names)))
+            $maybePlain = @(@($plain) + @($unsure | Where-Object {
+                        @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and
+                        @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
+                        @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ }).Count -eq 0
+                    }))
+            $used = @($maybePlain) + @($maybeSlices | ForEach-Object { $_.Policies })
+            $unsure = @($unsure | Where-Object { $_ -in $used })
+            # A block for one resource is not in the table until it counts together with these policies.
+            $beside = @($countable | ForEach-Object Policy | Where-Object { $_ -in $used -and $_ -notin $judged })
+            $judged = @($judged) + $beside
+            $acceptedText = Get-CAInvAcceptedAppText -Policies $either -Accepted $accepted -Recommended $recommended
+            if ($unsure.Count -gt 0 -and $acceptedText) { $facts['Accepted'] = $acceptedText.Trim() }
+        }
+        if ($unsure.Count -gt 0 -and (-not $coverage -or $coverage.Verdict -ne 'Passed')) {
+            $maybe = Get-CAInvUserCoverage -Policies $maybePlain -Users $guests -Slices $maybeSlices -Narrowed $narrowed -GuestTypeColumn
+            if ($maybe.Verdict -eq 'Passed') {
+                # Which of them decide, and which other policies count only together with those.
+                $support = @($countable | ForEach-Object Policy | Where-Object { $_ -in $used -and $_ -notin $proof })
+                $needed = @(Get-CAInvDecidingPolicy -Policies $maybePlain -Judge @($support + $unsure) -Users $guests -Slices $maybeSlices)
+                # None is needed when only emergency accounts are left, but then no policy proves the limit either.
+                if ($needed.Count -eq 0) { $needed = @($support + $unsure) }
+                $judge = @($unsure | Where-Object { $_ -in $needed })
+                $policyRows = @(
+                    foreach ($policy in $proof) { Get-LimitRow $policy $(if ($policy -in $plain) { 'Yes' } else { 'Yes, together with the other policies' }) }
+                    foreach ($item in $other) {
+                        Get-LimitRow $item.Policy $(if ($item.Policy -in $judge) { 'To judge, the interval is not known' } elseif ($item.Policy -in $support -and $item.Policy -in $needed) { 'Yes, if the policies to judge count' } else { $item.Reason })
+                    }
+                    foreach ($policy in @($beside | Where-Object { $_ -in $needed })) { Get-LimitRow $policy 'Yes, if the policies to judge count' }
+                )
+                return Complete-CAInvIntervalReview -Policy $judge -Lead 'every guest has to sign in again within 24 hours' -Limit 'Periodic reauthentication, 1 day or less, or Every time' -PolicyTable $policyRows -Table $maybe.ShortRows -Fact $facts -Expected $expected -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $judged); guests = @(Get-CAInvGuestEvidenceUser $guests); coverage = @($maybe.Evidence) }) -Link $link
+            }
+            if ($maybe.Verdict -eq 'Skipped') {
+                return Complete-CAInvUserCoverage -Guest -Coverage $maybe -Lead 'Not every guest has to sign in again within 24 hours.' -Expected $expected -AffectedObjects @(@($proof) + $unsure) -PolicyTable $policyRows -Fact $facts -EvidencePolicy $judged -Link $link -Permission $permission
+            }
+        }
         if ($proof.Count -eq 0) {
             # Name only the policies that reach a guest, or that may because a group or role cannot be read.
             $reaching = @($other | Where-Object { Test-ReachesGuest $_.Policy 'Covered', 'Unknown' })
@@ -140,14 +194,6 @@ function Test-MpCAInvIdentity26 {
             $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence @($other | ForEach-Object Policy)); guests = @(Get-CAInvGuestEvidenceUser $guests) })
             return Complete-CAInvTest -Passed $false -Summary $lead -PolicyTable $policyRows -Fact $facts -Expected $expected -AffectedObjects @($reaching | ForEach-Object Policy) -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix
         }
-        $coverage = Get-CAInvUserCoverage -Policies $plain -Users $guests -Slices $slices -Narrowed $narrowed -GuestTypeColumn
-        $facts = [ordered]@{}
-        if ($acceptedText) { $facts['Accepted'] = $acceptedText.Trim() }
-        $policyRows = @(
-            foreach ($policy in $proof) { Get-LimitRow $policy $(if ($policy -in $plain) { 'Yes' } else { 'Yes, together with the other policies' }) }
-            foreach ($item in $other) { Get-LimitRow $item.Policy $item.Reason }
-        )
-        $judged = @($proof) + @($other | ForEach-Object Policy)
         if ($coverage.Verdict -ne 'Passed') {
             # Guests are never added to a policy that blocks.
             $blockFix = if (@($proof | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) }).Count -eq 0) {

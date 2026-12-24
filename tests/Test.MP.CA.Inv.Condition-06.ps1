@@ -11,7 +11,7 @@ function Test-MpCAInvCondition06 {
             $mode = [string](Get-CAInvProperty $policy 'sessionControls.continuousAccessEvaluation.mode' '')
             if ($mode) {
                 # Only a policy that is on can decide, so only then it matters whether it applies to anybody.
-                $nobody = if ($policy.state -eq 'enabled') { Get-CAInvPolicyReachesNobody -Policy $policy } else { 'No' }
+                $nobody = if ($policy.state -ne 'enabled') { 'No' } elseif (Test-CAInvPolicyNoTarget $policy) { 'Yes' } else { Get-CAInvPolicyReachesNobody -Policy $policy }
                 [pscustomobject]@{ Id = $policy.id; DisplayName = $policy.displayName; State = $policy.state; Mode = $mode; Nobody = $nobody }
             }
         })
@@ -23,7 +23,7 @@ function Test-MpCAInvCondition06 {
                 'strictEnforcement' { 'Strict enforcement', 'Not documented by Microsoft; review as strict location' }
                 default { $Item.Mode, 'Mode not recognized by this check' }
             }
-            if ($Item.Nobody -eq 'Yes') { $meaning = 'None: applies to nobody' }
+            if ($Item.Nobody -eq 'Yes') { $meaning = 'None: applies to nobody or to no resource' }
             if ($Item.Nobody -eq 'Unknown') { $meaning += ' (not known whether it applies)' }
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'CAE mode' = $label; 'Effect' = $meaning }
         }

@@ -2,7 +2,7 @@
 
 Checks whether the emergency account is explicitly excluded from every CA policy that can block or restrict a sign-in. Without that exclusion, a policy can block the account at exactly the moment you need it.
 
-These policies do not need the exclusion: policies in report-only, because they block nothing; policies that act only on an authentication context or a user action; and policies that do not include the account, for example because they apply only to guests, agents, workload identities or a group the account is not in.
+These policies do not need the exclusion: policies in report-only, because they block nothing; policies that act only on an authentication context or a user action; policies with None as target resource; and policies that do not include the account, for example because they apply only to guests, agents, workload identities or a group the account is not in.
 
 **How to read the result**
 - **Passed:** every configured emergency account is excluded, directly, through a role it holds or through a group (including nested membership), from every enabled sign-in-restricting policy that includes it (all users, the account itself, a group it is a member of, or any directory role).

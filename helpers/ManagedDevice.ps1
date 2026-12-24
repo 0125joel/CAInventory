@@ -222,7 +222,8 @@ function ConvertFrom-CAInvOpenSlice {
     The platforms and the resource behind the labels that Get-CAInvPolicySlice gives in -Missing.
     .DESCRIPTION
     A label is a platform, a resource, 'windows, app1' or 'app1 on android, iOS'. -Policies are the policies of the slices:
-    a resource is one that they exclude, or one of the two fixed names of Get-CAInvPolicySlice.
+    a resource is one that they exclude, an app that two excluded groups share, or one of the two fixed names of
+    Get-CAInvPolicySlice.
     .OUTPUTS
     Label, Platform (empty for every platform), Resource (empty for every resource) and IsApp.
     #>
@@ -232,16 +233,19 @@ function ConvertFrom-CAInvOpenSlice {
         [AllowNull()] [AllowEmptyCollection()] [object[]] $Policies
     )
     Write-CAInvTrace 'helper ConvertFrom-CAInvOpenSlice'
-    $known = @('all other resources', 'apps matched by an application filter') +
-        @($Policies | Where-Object { $_ } | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } | Where-Object { $_ } | Select-Object -Unique)
+    $excluded = @($Policies | Where-Object { $_ } | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } | Where-Object { $_ } | Select-Object -Unique)
+    # The name in the label, and the resource it stands for.
+    $known = [ordered]@{}
+    foreach ($name in @('all other resources', 'apps matched by an application filter') + $excluded) { $known[[string]$name] = [string]$name }
+    foreach ($app in @(Get-CAInvSharedApplication -Application $excluded)) { $known[(Format-CAInvSharedApplication -Application $app)] = $app }
     $ignoreCase = [System.StringComparison]::OrdinalIgnoreCase
     foreach ($text in @($Label | Where-Object { $_ })) {
         $resource = ''
         $platform = @($text)
-        foreach ($name in $known) {
-            if ($text -eq $name) { $resource = $name; $platform = @(); break }
-            if ($text.StartsWith("$name on ", $ignoreCase)) { $resource = $name; $platform = @($text.Substring($name.Length + 4) -split ', '); break }
-            if ($text.EndsWith(", $name", $ignoreCase)) { $resource = $name; $platform = @($text.Substring(0, $text.Length - $name.Length - 2)); break }
+        foreach ($name in $known.Keys) {
+            if ($text -eq $name) { $resource = $known[$name]; $platform = @(); break }
+            if ($text.StartsWith("$name on ", $ignoreCase)) { $resource = $known[$name]; $platform = @($text.Substring($name.Length + 4) -split ', '); break }
+            if ($text.EndsWith(", $name", $ignoreCase)) { $resource = $known[$name]; $platform = @($text.Substring(0, $text.Length - $name.Length - 2)); break }
         }
         [pscustomobject]@{ Label = $text; Platform = $platform; Resource = [string]$resource; IsApp = $resource -and $resource -ne 'all other resources' }
     }
@@ -264,7 +268,9 @@ function Get-CAInvOpenAppPolicy {
         $filtered = Test-CAInvPolicyFiltersAppsOut $policy
         $hit = @($Slice | Where-Object {
                 $item = $_
-                $item.IsApp -and ($excluded -contains $item.Resource -or ($filtered -and $item.Resource -eq 'apps matched by an application filter')) -and
+                # Leaving a group of apps out leaves this app out as well.
+                $names = @($item.Resource) + @(Get-CAInvApplicationGroup -Application $item.Resource)
+                $item.IsApp -and (@($names | Where-Object { $_ -in $excluded }).Count -gt 0 -or ($filtered -and $item.Resource -eq 'apps matched by an application filter')) -and
                 ($item.Platform.Count -eq 0 -or @($item.Platform | Where-Object { @($map[$_]) -contains $policy }).Count -gt 0)
             })
         if ($hit.Count -gt 0) { $policy }
@@ -387,7 +393,13 @@ function Get-CAInvManagedDeviceFix {
     $whole = @(if ($apps.Count -gt 0) { $behind } else { Get-CAInvManagedDeviceWhole -Result $Result })
     $excluding = @(Get-CAInvOpenAppPolicy -Slice $appSlices -Policies $whole)
     if ($excluding.Count -eq 0) { $excluding = $whole }
-    $appStep = "Open $(Format-CAInvFixName @($excluding | ForEach-Object displayName)) and remove the exclusion of $(Format-CAInvFixName $apps), or require a managed device for it in a policy of its own."
+    # A policy can leave an app out through a group of apps: name what the policies leave out.
+    $leftOut = @($excluding | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() })
+    $exclusions = @(foreach ($app in $apps) {
+            $names = @(@($app) + @(Get-CAInvApplicationGroup -Application $app) | Where-Object { $_ -in $leftOut })
+            if ($names.Count -gt 0) { $names } else { $app }
+        }) | Select-Object -Unique
+    $appStep = "Open $(Format-CAInvFixName @($excluding | ForEach-Object displayName)) and remove the exclusion of $(Format-CAInvFixName $exclusions), or require a managed device for it in a policy of its own."
 
     if ($whole.Count -gt 0 -and $platforms.Count -eq 0) {
         # Users who are only kept out by what is open need no step of their own.

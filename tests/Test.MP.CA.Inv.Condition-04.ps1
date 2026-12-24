@@ -28,14 +28,22 @@ function Test-MpCAInvCondition04 {
             if ((Get-CAInvPolicyReachesNobody -Policy $Policy -People) -eq 'Yes') { return @() }
             # Learn's own recipe limits the policy to Windows and to desktop apps, and excludes devices with a filter. Any other condition leaves sign-ins without it.
             if (@(Get-Limit $Policy).Count -gt 0) { return @() }
-            @($apps | Where-Object { Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $_.Id })
+            @($apps | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $_.Id) -or (Test-CAInvPolicyMayIncludeApplication -Policy $Policy -Application $_.Id) })
+        }
+        # The apps that the policy itself shows, without those that only its application filter decides.
+        function Get-ShownApp($Policy) { @(Get-CoveredApp $Policy | Where-Object { -not (Test-CAInvPolicyMayIncludeApplication -Policy $Policy -Application $_.Id) }) }
+        function Get-AppText($Policy) {
+            $shown = @(Get-ShownApp $Policy | ForEach-Object Name)
+            $filter = @(Get-CoveredApp $Policy | ForEach-Object Name | Where-Object { $_ -notin $shown })
+            $shown
+            if ($filter.Count -gt 0) { "$($filter -join ', ') (only if its application filter keeps $(if ($filter.Count -eq 1) { 'it' } else { 'them' }) in)" }
         }
         function Join-Name($Names) { if ($Names.Count -le 1) { $Names -join '' } else { "$(@($Names | Select-Object -SkipLast 1) -join ', ') and $($Names[-1])" } }
         $covered = @{}
         foreach ($policy in $enabled) { $covered[[string]$policy.id] = @(Get-CoveredApp $policy) }
         $rows = @($withTokenProtection | Sort-Object @{ Expression = { $_.state -ne 'enabled' } }, displayName | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_
-            $names = @(Get-CoveredApp $_ | ForEach-Object { $_.Name })
+            $names = @(Get-AppText $_)
             $reach = Get-CAInvPolicyReachesNobody -Policy $_ -People
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody)' })" } elseif ($reach -eq 'Yes') { 'Nobody: includes no person' } elseif (@(Get-Limit $_).Count -gt 0) { "Not every sign-in: only under a condition ($(@(Get-Limit $_) -join ', '))" } else { 'None of the three apps' }) }
         })
@@ -114,14 +122,19 @@ function Test-MpCAInvCondition04 {
             $sure = @($counting | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Unknown' })
             $unsure = @($apps | Where-Object { $app = $_; @($sure | Where-Object { $covered[[string]$_.id].Id -contains $app.Id }).Count -eq 0 })
             if ($unsure.Count -gt 0) { throw 'It is not known whether a policy with token protection applies to anybody: its user conditions, a role definition or the accounts of agents could not be judged.' }
+            # Passed may not rest on a policy that only an application filter keeps on one of the apps.
+            $filtered = @($apps | Where-Object { $app = $_; @($sure | Where-Object { @(Get-ShownApp $_ | ForEach-Object Id) -contains $app.Id }).Count -eq 0 })
+            if ($filtered.Count -gt 0) {
+                return Complete-CAInvAppFilterReview -Policy @($sure | Where-Object { $policy = $_; @($filtered | Where-Object { $covered[[string]$policy.id].Id -contains $_.Id }).Count -gt 0 }) -Lead 'Token protection is on for Exchange Online, SharePoint Online and Teams' -Resource (Join-Name @($filtered | ForEach-Object Name)) -Table $rows -Fact $facts -Expected $expected -Evidence $evidence -Link $link
+            }
             $facts['Users'] = 'Which users the policies target is not judged.'
             return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $sure.Count 'policy' 'policies') $(if ($sure.Count -eq 1) { 'uses' } else { 'use' }) token protection for Exchange Online, SharePoint Online and Teams, so a stolen sign-in token of these users cannot be replayed elsewhere." -Table $rows -Fact $facts -AffectedObjects $sure -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix 'Nothing to fix.'
         }
         $summary = 'No policy that is on uses token protection, so a stolen sign-in token can be replayed from another device.'
         if ($withTokenProtection.Count -gt 0) { $summary += " $(Format-CAInvCount $withTokenProtection.Count 'policy' 'policies') $(if ($withTokenProtection.Count -eq 1) { 'has' } else { 'have' }) it but $(if ($withTokenProtection.Count -eq 1) { 'is' } else { 'are' }) not on." }
         # Policies that are not on and together would cover the three apps once they are on.
-        $ready = @($withTokenProtection | Where-Object { @(Get-CoveredApp $_).Count -gt 0 })
-        $readyApps = @($ready | ForEach-Object { Get-CoveredApp $_ } | ForEach-Object Id | Select-Object -Unique)
+        $ready = @($withTokenProtection | Where-Object { @(Get-ShownApp $_).Count -gt 0 })
+        $readyApps = @($ready | ForEach-Object { Get-ShownApp $_ } | ForEach-Object Id | Select-Object -Unique)
         $readyNames = @(if ($readyApps.Count -eq $apps.Count) { $ready | ForEach-Object displayName })
         $fix = Get-CAInvPolicyFix -Goal 'create a token protection policy for a pilot group.' -Ready $readyNames -Settings $settings -WatchOut @($watch, $browserNote) -Link $link
         Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact $facts -Expected $expected -AffectedObjects $withTokenProtection -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix

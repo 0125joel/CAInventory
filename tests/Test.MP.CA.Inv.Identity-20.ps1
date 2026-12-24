@@ -18,7 +18,7 @@ function Test-MpCAInvIdentity20 {
             $device = @($controls | Where-Object { $_ -in $deviceClaims })
             if ($device.Count -eq 0) { continue }
             $operator = [string](Get-CAInvProperty -InputObject $policy -Path 'grantControls.operator' -Default 'AND')
-            if ($operator -eq 'OR' -and (Get-CAInvPolicyOtherControlCount -Policy $policy -Control $deviceClaims) -gt 0) { continue }
+            if (-not (Test-CAInvPolicyRequiresControl -Policy $policy -Control $deviceClaims)) { continue }
             [pscustomobject]@{ Policy = $policy; Claims = $device; Operator = $operator }
         })
         # Learn: a policy for an authentication context does not touch the sign-in of a guest. Excluding guests from it would grant them the context without a control.

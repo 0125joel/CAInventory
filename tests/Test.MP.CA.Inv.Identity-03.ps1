@@ -7,8 +7,8 @@ function Test-MpCAInvIdentity03 {
         $allPolicies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $policies = @($allPolicies | Where-Object {
             $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeUsers' -Default @()) -contains 'All' -and
-                # First where the policy applies: one for only an authentication context never meets a normal sign-in.
-                -not (Test-CAInvPolicyOnlyStepUp $_)
+                # First where the policy applies: one for only an authentication context, or with target None, never meets a normal sign-in.
+                -not (Test-CAInvPolicyOnlyStepUp $_) -and -not (Test-CAInvPolicyNoTarget $_)
         })
         if ($policies.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on targets all users at sign-in, so there is nothing to cross-check.' -Evidence @(Get-CAInvPolicyEvidence $allPolicies) -Fix 'Nothing to fix: no policy that is on targets all users.' }
         # Learn: a policy for all users does not apply to the user account of an agent.

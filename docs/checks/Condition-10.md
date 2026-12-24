@@ -10,8 +10,8 @@ Checks whether there is an enabled CA policy that blocks legacy authentication (
 - **Skipped:** Data cannot be read. Also when a policy blocks legacy authentication but no sign-ins were returned in either log, when the blocking policy has no date, or when the policy changed less than 7 days ago and all legacy sign-ins are from before it (the 7 days are CAInventory's own margin). Run the check again after 7 days. Also when the non-interactive sign-in log cannot be read, so legacy use after the block is not established (reason 'Non-interactive sign-ins not read'), or when that log returned no sign-ins at all (reason 'No non-interactive sign-ins returned').
 
 **What counts**
-- A policy counts only when it applies to all resources, with no excluded application (Microsoft's template: All resources).
-- For `exchangeActiveSync` a policy that includes Exchange Online also counts, because Microsoft Learn says Exchange Online should be the only app in an Exchange ActiveSync policy. A policy that falls out because of this is shown with 'part of the resources' in the column Counted.
+- A policy counts only when it applies to all resources, with no excluded application, by name or with an application filter (Microsoft's template: All resources).
+- For `exchangeActiveSync` a policy that includes Exchange Online also counts when no application filter leaves apps out, because Microsoft Learn says Exchange Online should be the only app in an Exchange ActiveSync policy. A policy that falls out because of this is shown with 'part of the resources' in the column Counted.
 - Microsoft's template blocks both client types.
 
 From the non-interactive log only the sign-ins with a legacy client are read, from Graph, so the read stays short in a large tenant. A workspace is not needed.

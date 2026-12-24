@@ -21,16 +21,8 @@ function Test-MpCAInvDevice03 {
         }
         # Policies that block a device that is not compliant: with OR, another control is a way around it.
         $requiring = @(Read-CAInvGraph 'identity/conditionalAccess/policies' | Where-Object {
-            $controls = @(Get-CAInvProperty $_ 'grantControls.builtInControls' @())
-            $others = @($controls | Where-Object { $_ -and $_ -ne 'compliantDevice' }).Count + @(Get-CAInvProperty $_ 'grantControls.termsOfUse' @() | Where-Object { $_ }).Count +
-                [int][bool](Get-CAInvProperty $_ 'grantControls.authenticationStrength.id' '')
-            # The policy must target Resources (formerly cloud apps), not an authentication context or user actions.
-            $targetsApps = @(Get-CAInvProperty $_ 'conditions.applications.includeApplications' @() | Where-Object { $_ -and $_ -ne 'None' }).Count -gt 0
-            $targetsContext = @(Get-CAInvProperty $_ 'conditions.applications.includeAuthenticationContextClassReferences' @() | Where-Object { $_ }).Count -gt 0
-            $targetsActions = @(Get-CAInvProperty $_ 'conditions.applications.includeUserActions' @() | Where-Object { $_ }).Count -gt 0
-            (Test-CAInvPolicyEnabled $_) -and 'compliantDevice' -in $controls -and
-                $targetsApps -and -not $targetsContext -and -not $targetsActions -and
-                -not ([string](Get-CAInvProperty $_ 'grantControls.operator' '') -eq 'OR' -and $others -gt 0)
+            # The policy must target resources, by name or by filter, not an authentication context or user actions.
+            (Test-CAInvPolicyEnabled $_) -and (Get-CAInvPolicyTarget -Policy $_).Kind -eq 'Apps' -and (Test-CAInvPolicyRequiresControl -Policy $_ -Control 'compliantDevice')
         })
         # A policy that applies to nobody blocks no device.
         $nobody = @{}

@@ -50,8 +50,8 @@ function Get-CAInvGuestPolicyReach {
         if (-not $everyone -and $includeTypes.Count -eq 0) { continue }
 
         $why = [System.Collections.Generic.List[string]]::new()
-        $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
-        if ($apps -notcontains 'All' -or @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @()).Count -gt 0) { $why.Add('not all resources') }
+        $target = Get-CAInvPolicyTarget -Policy $policy
+        if (-not $target.All -or $target.LeavesOut) { $why.Add('not all resources') }
         $groups = [ordered]@{
             'only at some risk levels'                                = @('UserRisk', 'SignInRisk', 'ServicePrincipalRisk', 'InsiderRisk', 'AgentIdRisk')
             'limited by a platform, location or device condition'     = @('Platforms', 'Locations', 'DeviceFilter')

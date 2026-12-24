@@ -9,18 +9,13 @@ function Test-MpCAInvDevice09 {
         $license = Get-CAInvLicense
         if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' -Fix (Get-CAInvLicenseFix -License 'Microsoft Intune Plan 1') }
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
-        # With OR and another control, a user can meet the grant without app protection, so the policy does not depend on it.
-        function Test-RequiresAppProtection($Policy) {
-            if (@(Get-CAInvProperty $Policy 'grantControls.builtInControls' @()) -notcontains 'compliantApplication') { return $false }
-            (Get-CAInvPolicyOtherControlCount -Policy $Policy -Control 'compliantApplication') -eq 0 -or [string](Get-CAInvProperty $Policy 'grantControls.operator' '') -eq 'AND'
-        }
         $nobody = @{}
         $stepUp = [System.Collections.Generic.List[object]]::new()
         $otherPlatform = [System.Collections.Generic.List[object]]::new()
         # A policy that could not be judged never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
         $mam = @(foreach ($policy in $policies) {
-            if ($policy.state -eq 'disabled' -or -not (Test-RequiresAppProtection $policy)) { continue }
+            if ($policy.state -eq 'disabled' -or -not (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantApplication')) { continue }
             # First where the policy applies, then what it asks: one for only an authentication context never meets a normal sign-in.
             if ((Test-CAInvPolicyOnlyStepUp $policy) -or (Test-CAInvPolicyNoTarget $policy)) { $stepUp.Add($policy); continue }
             # A policy that applies to nobody blocks nobody.

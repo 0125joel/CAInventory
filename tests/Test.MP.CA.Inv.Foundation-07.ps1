@@ -10,10 +10,9 @@ function Test-MpCAInvFoundation07 {
         $why = @{}
         $exposed = @(foreach ($policy in $policies) {
             if ($policy.state -ne 'enabled') { continue }
-            $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
-            $stepUps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @()) +
-                @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeUserActions' -Default @())
-            if ($apps.Count -eq 0 -and $stepUps.Count -gt 0) { $why[[string]$policy.id] = 'Only a user action or authentication context'; continue }
+            $kind = (Get-CAInvPolicyTarget -Policy $policy).Kind
+            if ($kind -in 'Action', 'Context') { $why[[string]$policy.id] = 'Only a user action or authentication context'; continue }
+            if ($kind -eq 'None') { $why[[string]$policy.id] = 'Targets no resource (None)'; continue }
             $clientAppTypes = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.clientAppTypes' -Default @())
             if ($clientAppTypes.Count -gt 0) {
                 $legacyOnly = @('exchangeActiveSync','other')

@@ -8,7 +8,7 @@ Judges every enabled user who actively holds one of the 14 directory roles that 
 - **Skipped:** The policies, strengths, role list, users, group members or role holders could not be read, and nothing proves a gap. Also when nobody holds one of the roles, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
 
 **What counts**
-- The policy is on, targets all resources without an exclusion, and requires an authentication strength with only phishing-resistant methods: FIDO2, Windows Hello for Business or certificate-based multifactor. The built-in strength and a custom one both count. A policy that accepts another control instead does not count.
+- The policy is on, targets all resources without an exclusion (by name or with an application filter), and requires an authentication strength with only phishing-resistant methods: FIDO2, Windows Hello for Business or certificate-based multifactor. The built-in strength and a custom one both count. A policy that accepts another control instead does not count.
 - A policy with a platform, location, client app, risk, device filter or authentication flow condition applies to only part of the sign-ins and does not count.
 - It does not matter which users a policy targets, as long as every administrator ends up covered. An exclusion wins from an inclusion within one policy.
 - Only configured emergency accounts and holders of Directory Synchronization Accounts may be left out; the table lists them as Allowed.

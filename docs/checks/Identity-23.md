@@ -12,7 +12,7 @@ This is stricter than Microsoft's own guidance. For guests, Microsoft recommends
 - **Skipped:** The policies or authentication strengths cannot be read. Also when a read that decides whether a user is covered fails (users, group members, role holders), unless another user is proven not covered. Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant is not on the user object. Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment: set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
 
 **What counts**
-- The policy is on and blocks, or requires a strength in which no combination has `sms` or `voice`, on all resources without exclusions.
+- The policy is on and blocks, or requires a strength in which no combination has `sms` or `voice`, on all resources without exclusions by name or with an application filter.
 - Plain Require MFA and the built-in Multifactor authentication strength do not count: both still accept SMS and voice.
 - No risk, platform, location, device, client app or authentication flow condition narrows it.
 - A user is covered when at least one counted policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the guest type) and does not exclude the user in one of those ways. The exclude action overrides the include action (Microsoft Learn).

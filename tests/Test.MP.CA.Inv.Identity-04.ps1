@@ -7,8 +7,8 @@ function Test-MpCAInvIdentity04 {
         $allPolicies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $policies = @($allPolicies | Where-Object {
             $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeUsers' -Default @()) -contains 'All' -and
-                # First where the policy applies: one for only an authentication context never meets a normal sign-in.
-                -not (Test-CAInvPolicyOnlyStepUp $_)
+                # First where the policy applies: one for only an authentication context, or with target None, never meets a normal sign-in.
+                -not (Test-CAInvPolicyOnlyStepUp $_) -and -not (Test-CAInvPolicyNoTarget $_)
         })
         if ($policies.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on targets all users at sign-in, so there is nothing to cross-check.' -Evidence @(Get-CAInvPolicyEvidence $allPolicies) -Fix 'Nothing to fix: no policy that is on targets all users.' }
         # Learn: a policy for all users does not apply to the user account of an agent.
@@ -96,8 +96,7 @@ function Test-MpCAInvIdentity04 {
             $names = Format-CAInvFixName @($open | ForEach-Object userPrincipalName)
             # A block needs nothing from the account and stays; only a grant it cannot meet, such as MFA, needs the exclusion.
             $unmet = @($policies | Where-Object {
-                    -not (Test-CAInvPolicyBlocks $_) -and (@(Get-CAInvProperty $_ 'grantControls.builtInControls' @() | Where-Object { $_ }).Count -gt 0 -or
-                        (Get-CAInvProperty $_ 'grantControls.authenticationStrength.id' '') -or @(Get-CAInvProperty $_ 'grantControls.termsOfUse' @() | Where-Object { $_ }).Count -gt 0)
+                    -not (Test-CAInvPolicyBlocks $_) -and @(Get-CAInvPolicyControl -Policy $_).Count -gt 0
                 } | ForEach-Object displayName)
             $until = if ($unmet.Count -gt 0) { "Until then, exclude it under **Users** > **Exclude** only from $(Format-CAInvFixName $unmet), which it cannot meet, and give it its own policy, for example one that blocks it outside a trusted location. Keep it in the policies that block, and accept it." }
                 else { 'Keep it in the policies that block, which need no exclusion, and accept it.' }

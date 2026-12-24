@@ -9,9 +9,12 @@ function Test-MpCAInvFoundation12 {
         $spCache = @{}
         # What a policy asks for, to tell whether another policy asks the same of the excluded app.
         function Get-PolicyDemand($Policy) {
-            $strength = [string](Get-CAInvProperty $Policy 'grantControls.authenticationStrength.id' '')
-            @(Get-CAInvProperty $Policy 'grantControls.builtInControls' @()) + @(Get-CAInvProperty $Policy 'grantControls.termsOfUse' @()) +
-                @(Get-CAInvProperty $Policy 'grantControls.customAuthenticationFactors' @()) + @(if ($strength) { $strength }) | Where-Object { $_ }
+            foreach ($control in @(Get-CAInvPolicyControl -Policy $Policy)) {
+                if ($control -eq 'authenticationStrength') { [string](Get-CAInvProperty $Policy 'grantControls.authenticationStrength.id' '') }
+                # Two policies with a control that Graph does not name can ask for two different things.
+                elseif ($control -eq 'unknownFutureValue') { "not known, in policy $([string](Get-CAInvProperty $Policy 'id' ''))" }
+                else { $control }
+            }
         }
         # transferMethods is a flags enum: Graph returns one string such as 'deviceCodeFlow,authenticationTransfer'.
         function Get-TransferMethod($Policy) {
@@ -20,8 +23,7 @@ function Test-MpCAInvFoundation12 {
         function Test-PolicyWhole($Policy) { (Test-CAInvPolicyModernClients $Policy) -and @(Get-CAInvPolicyNarrowing -Policy $Policy).Count -eq 0 }
         # An authentication strength that is not 'none' also asks for MFA, but MFA never satisfies a demand for a strength.
         function Get-ProvenStrength($Policy) {
-            $id = [string](Get-CAInvProperty $Policy 'grantControls.authenticationStrength.id' '')
-            if ($id -and [string](Get-CAInvProperty $Policy 'grantControls.authenticationStrength.requirementsSatisfied' '') -ne 'none') { $id }
+            if (@(Get-CAInvPolicyControl -Policy $Policy) -contains 'authenticationStrength') { [string](Get-CAInvProperty $Policy 'grantControls.authenticationStrength.id' '') }
         }
         function Test-InNeed($Value, $Need, $Strength) { $Value -in $Need -or ($Strength -and $Value -eq $Strength -and 'mfa' -in $Need) }
         function Test-SameDemand($Other, $Policy) {
@@ -29,8 +31,8 @@ function Test-MpCAInvFoundation12 {
             $have = @(Get-PolicyDemand $Other)
             $need = @(Get-PolicyDemand $Policy)
             $strength = Get-ProvenStrength $Other
-            # With OR one control is enough, so only the same or a smaller choice asks at least as much.
-            if ([string](Get-CAInvProperty $Other 'grantControls.operator' 'AND') -eq 'OR' -and $have.Count -gt 1) {
+            # With OR one control is enough, so only the same or a smaller choice asks at least as much. An operator that is not known is read as OR.
+            if ([string](Get-CAInvProperty $Other 'grantControls.operator' '') -ne 'AND' -and $have.Count -gt 1) {
                 return [string](Get-CAInvProperty $Policy 'grantControls.operator' 'AND') -eq 'OR' -and @($have | Where-Object { -not (Test-InNeed $_ $need $strength) }).Count -eq 0
             }
             if ([string](Get-CAInvProperty $Policy 'grantControls.operator' 'AND') -eq 'OR') { return @($have | Where-Object { Test-InNeed $_ $need $strength }).Count -gt 0 }
@@ -41,9 +43,8 @@ function Test-MpCAInvFoundation12 {
         $keywords = @{ Office365 = 'Office 365'; MicrosoftAdminPortals = 'Microsoft Admin Portals' }
         $exclusions = @(foreach ($policy in $policies) {
             $ownExcluded = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ })
-            $filterMode = [string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.mode' '')
             $targets = @(foreach ($appId in $ownExcluded) { [pscustomobject]@{ Key = [string]$appId; Filter = $false } })
-            if ($filterMode -eq 'exclude') { $targets += [pscustomobject]@{ Key = "filter: $([string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.rule' ''))"; Filter = $true } }
+            if (Test-CAInvPolicyFiltersAppsOut $policy) { $targets += [pscustomobject]@{ Key = "filter: $([string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.rule' ''))"; Filter = $true } }
             foreach ($target in $targets) {
                 $appKey = $target.Key
                 if ($target.Filter) { $name = "Apps that match the filter: $($appKey -replace '^filter: ', '')" }

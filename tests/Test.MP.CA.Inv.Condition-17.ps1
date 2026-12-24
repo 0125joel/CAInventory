@@ -17,18 +17,19 @@ function Test-MpCAInvCondition17 {
         }
         $access = Get-CAInvUnmanagedAccessPolicy -Policies $policies -Application $files
         $restrictingAny = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-Restriction $_) -and (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -ne 'None' })
-        $restricting = @($restrictingAny | Where-Object { Test-CAInvPolicyIncludesApplication -Policy $_ -Application $files })
+        # An application filter can leave these files out or add them. The policy does not show which, so a person looks.
+        $restricting = @($restrictingAny | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $files) -or (Test-CAInvPolicyMayIncludeApplication -Policy $_ -Application $files) })
         # A restriction on other apps leaves these files open: named, not counted.
         $elsewhere = @($restrictingAny | Where-Object { $_ -notin $restricting })
         $elsewhereText = if ($elsewhere.Count -gt 0) { "$(Format-CAInvCount $elsewhere.Count 'policy restricts' 'policies restrict') other resources, not SharePoint and OneDrive." } else { '' }
         $blocking = @($restricting | Where-Object {
-            (Get-DefenderType $_) -eq 'blockDownloads' -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and
+            (Get-DefenderType $_) -eq 'blockDownloads' -and -not (Test-CAInvPolicyMayIncludeApplication -Policy $_ -Application $files) -and
             (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -eq 'All' -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter, ClientApps).Count -eq 0
         })
         $proven = @($blocking) + @($access.Proven | Where-Object { $_ -notin $blocking })
         # Policies per device platform count together when no platform is left out.
         $blockingPlatform = @($restricting | Where-Object {
-            $_ -notin $blocking -and (Get-DefenderType $_) -eq 'blockDownloads' -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and
+            $_ -notin $blocking -and (Get-DefenderType $_) -eq 'blockDownloads' -and -not (Test-CAInvPolicyMayIncludeApplication -Policy $_ -Application $files) -and
             (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -eq 'All' -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter, ClientApps, Platforms).Count -eq 0
         })
         $slices = @(Get-CAInvPlatformSlice -Policies @($blockingPlatform + @($access.ProvenPlatform | Where-Object { $_ -notin $blockingPlatform })))
@@ -59,7 +60,7 @@ function Test-MpCAInvCondition17 {
                 if ($Policy -notin $proven) {
                     if ($type -eq 'mcasConfigured') { 'the session policy in the Defender portal' }
                     if ($enforced) { 'the unmanaged device settings in the SharePoint and Exchange admin center' }
-                    if (Test-CAInvPolicyFiltersAppsOut $Policy) { 'that the application filter does not exclude SharePoint and OneDrive' }
+                    if (Test-CAInvPolicyMayIncludeApplication -Policy $Policy -Application $files) { 'that the application filter keeps SharePoint and OneDrive in the policy' }
                     if ($filter.Reach -ne 'All') { 'which unmanaged devices the device filter leaves in scope' }
                     $labels = @(Get-CAInvPolicyNarrowing -Policy $Policy -Allow DeviceFilter, ClientApps | ForEach-Object Label)
                     if ($labels.Count -gt 0) { "the sign-ins left out by $($labels -join ', ')" }

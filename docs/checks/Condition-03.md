@@ -12,11 +12,11 @@ The check judges the outcome per administrator, not the policy design.
   - The limit is 4 hours, or 24 hours when the tenant has no Entra ID P2.
   - A sign-in frequency is within the limit when it is `everyTime`, or in hours up to the limit, or in days times 24 up to the limit; a value or type that is missing does not count.
   - A counting policy is enabled, applies to all modern sign-ins, includes All resources, sets no narrowing condition (platform, location, client app other than all modern clients, risk, device filter, authentication flow) and does not block.
-  - Excluded applications do not disqualify a policy, but a fact says how many counting policies exclude applications.
+  - Excluded applications do not disqualify a policy, but a fact says how many counting policies exclude applications, by name or with an application filter. The limit does not hold for those applications.
   - A user is covered when at least one counting policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways; Microsoft Learn: the exclude action overrides the include action in a policy.
   - The policies may target any users: one all-users policy, a policy per persona or any other design passes when every administrator ends up covered.
   - A user that no counting policy covers is allowed only as a configured emergency account (`CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`) or as a holder of Directory Synchronization Accounts; the table lists them as Allowed.
-  - The finding lists every policy that sets a session control, with the column Counted: Yes, or why not ('No, the policy is not on', 'No, longer than N hours', 'No, only part of the sign-ins', 'No, not all resources', 'No, no sign-in frequency').
+  - The finding lists every policy that sets a session control, with the column Counted: Yes, or why not ('No, the policy is not on', 'No, longer than N hours', 'No, only part of the sign-ins', 'No, not all resources', 'No, no sign-in frequency', 'No, the interval is not known').
   - Policies that are off or report-only are listed but never counted.
   - When no counting policy sets a persistent browser session to never, a fact adds that CIS also asks for that.
 - **Failed:**
@@ -25,6 +25,7 @@ The check judges the outcome per administrator, not the policy design.
   - Also when the only policies that would count are narrowed to part of the sign-ins; the table then lists what narrows each one.
   - Also when any administrator is not covered; the summary says how many of how many users are covered, and the table lists each uncovered user with why ('Not included by any policy that meets this check', or 'Excluded by' the policy and the user, group, role or guest type it excludes through).
   - A fact also names the roles with uncovered holders.
+- **Investigate:** every administrator is covered, but for some only by a policy with an interval that this check does not know, for example a new option of Microsoft. A person has to read the setting in the portal and compare it with the limit.
 - **Skipped:**
   - The policies, the licenses or the role list could not be read or is empty, or the active holders of a listed role could not be read; a fact names those roles.
   - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.

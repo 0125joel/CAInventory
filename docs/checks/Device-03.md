@@ -5,11 +5,11 @@ Counts how many Intune-managed devices are compliant. Based solely on /deviceMan
 Microsoft and CIS give no percentage that is good enough. This check therefore fails on a device that is in use, not compliant and on a platform where a policy requires compliance. That line and the 30 days are this pack's own choice, not a norm.
 
 **How to read the result**
-- **Passed:** every managed device is compliant, or none of the others is a `noncompliant` device that was used in the last 30 days on a platform where a policy that is on requires a compliant device. One table lists the policies that require a compliant device, one the devices that are not compliant. A policy counts only when it targets Resources (formerly cloud apps); a policy that targets an authentication context or user actions does not block every device.
+- **Passed:** every managed device is compliant, or none of the others is a `noncompliant` device that was used in the last 30 days on a platform where a policy that is on requires a compliant device. One table lists the policies that require a compliant device, one the devices that are not compliant. A policy counts only when it targets Resources (formerly cloud apps), by name or with an application filter; a policy that targets an authentication context or user actions does not block every device.
 - **Failed:** a device with state `noncompliant` synchronized in the last 30 days, and a policy that is on requires a compliant device on its platform.
   - The platform comes from the start of the operating system name (Windows, iOS or iPadOS, Android, macOS, Linux).
   - For a device with another or no operating system, a policy counts for certain only when it includes all platforms and excludes none.
-  - A policy that offers another control with OR does not count, because the user has another way in.
+  - A policy that offers another control with OR, such as MFA, terms of use or a custom control, does not count, because the user has another way in.
   - `inGracePeriod` does not count either: Microsoft keeps access open until the grace period ends.
   - The conclusion gives the compliant percentage, rounded down.
   - The device table lists the blocked devices first, says why each is or is not blocked and shows the first 50.

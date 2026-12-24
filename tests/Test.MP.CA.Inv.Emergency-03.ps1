@@ -9,10 +9,8 @@ function Test-MpCAInvEmergency03 {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $restricting = @(foreach ($policy in $policies) {
             if ($policy.state -ne 'enabled') { continue }
-            $apps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
-            $stepUps = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @()) +
-                @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeUserActions' -Default @())
-            if ($apps.Count -eq 0 -and $stepUps.Count -gt 0) { continue }
+            # First where the policy applies: a user action, an authentication context or target None does not stop a sign-in.
+            if ((Get-CAInvPolicyTarget -Policy $policy).Kind -in 'Action', 'Context', 'None') { continue }
             $policy
         })
         if ($restricting.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on restricts sign-in, so there is nothing to exclude the emergency accounts from.' -Evidence ([pscustomobject]@{ Policies = @(Get-CAInvPolicyEvidence $policies); Accounts = $accounts }) -Fix 'Nothing to fix: no policy that is on restricts sign-in.' }

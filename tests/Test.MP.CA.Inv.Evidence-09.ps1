@@ -16,12 +16,8 @@ function Test-MpCAInvEvidence09 {
 
         # Microsoft recommends one policy per condition: remediation at high user risk, MFA at medium and high sign-in risk.
         function Test-Remediation($Policy) {
-            $controls = @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ })
-            $operator = [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default 'AND')
-            # With OR, another control, a strength, terms of use or a custom factor satisfies the policy without remediation.
-            $others = @('grantControls.termsOfUse', 'grantControls.customAuthenticationFactors', 'grantControls.authenticationStrength.id' |
-                    ForEach-Object { Get-CAInvProperty -InputObject $Policy -Path $_ -Default @() } | Where-Object { $_ }).Count
-            (@($controls | Where-Object { $_ -in @('riskRemediation', 'passwordChange') }).Count -gt 0) -and ($operator -ne 'OR' -or $controls.Count + $others -le 1)
+            # With OR, any other control meets the policy without remediation.
+            (Test-CAInvPolicyRequiresControl -Policy $Policy -Control 'riskRemediation') -or (Test-CAInvPolicyRequiresControl -Policy $Policy -Control 'passwordChange')
         }
         function New-Part($Label, $Risk, $Level, $Candidates, $Allow, $Need) {
             # A policy that anything but its own risk narrows leaves risky sign-ins open, so it does not count.
@@ -43,16 +39,11 @@ function Test-MpCAInvEvidence09 {
         $userPart = New-Part 'user risk' 'User risk' 'high user risk' @($userRiskPolicies | Where-Object {
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.userRiskLevels' -Default @()) -contains 'high' -and (Test-Remediation $_)
             }) 'UserRisk' 'requires risk remediation or a password change at high user risk'
-        # With OR, a custom factor is a way in without MFA.
-        $stopping = @($signInRiskPolicies | Where-Object {
-                (Test-CAInvPolicyBlocks -Policy $_) -or ((Test-CAInvPolicyRequiresMfa -Policy $_) -and
-                    ([string](Get-CAInvProperty -InputObject $_ -Path 'grantControls.operator' -Default 'AND') -ne 'OR' -or
-                    @(Get-CAInvProperty -InputObject $_ -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ }).Count -eq 0))
-            })
+        $stopping = @($signInRiskPolicies | Where-Object { (Test-CAInvPolicyBlocks -Policy $_) -or (Test-CAInvPolicyRequiresMfa -Policy $_) })
         $signInParts = @(foreach ($level in 'high', 'medium') {
                 New-Part "$level sign-in risk" "Sign-in risk, $level" "$level sign-in risk" @($stopping | Where-Object {
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.signInRiskLevels' -Default @()) -contains $level
-                    }) 'SignInRisk' "requires MFA, an authentication strength or a block at $level sign-in risk"
+                    }) 'SignInRisk' "requires MFA, an authentication strength that is MFA, or a block at $level sign-in risk"
             })
         $highSignIn = @($signInParts[0].Counted)
         $signInCounted = @($signInParts | ForEach-Object { $_.Counted } | Sort-Object id -Unique)
@@ -62,7 +53,7 @@ function Test-MpCAInvEvidence09 {
             $same.Label = 'medium and high sign-in risk'
             $same.Risk = 'Sign-in risk, medium and high'
             $same.Level = 'medium and high sign-in risk'
-            $same.Need = 'requires MFA, an authentication strength or a block at medium and high sign-in risk'
+            $same.Need = 'requires MFA, an authentication strength that is MFA, or a block at medium and high sign-in risk'
             $same.Narrowed = @(@($same.Narrowed) + @($signInParts[1].Narrowed) | Sort-Object id -Unique)
             $signInParts = @($same)
         }
@@ -168,7 +159,7 @@ function Test-MpCAInvEvidence09 {
         }
         $leftOut = @($signInCounted | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } | Where-Object { $_ -in @(Get-CAInvLearnAppExclusion) } | Sort-Object -Unique)
         # Recommendations, not part of the verdict.
-        $notEveryTime = @($signInCounted | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) -and (Get-CAInvSignInFrequencyHour -Policy $_) -ne 0 })
+        $notEveryTime = @($signInCounted | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) -and (Test-CAInvSignInFrequencyKnown -Policy $_) -and (Get-CAInvSignInFrequencyHour -Policy $_) -ne 0 })
         $notResistant = @($highSignIn | Where-Object {
                 if (Test-CAInvPolicyBlocks -Policy $_) { return $false }
                 $strengthIds = @('00000000-0000-0000-0000-000000000004')
@@ -200,7 +191,7 @@ function Test-MpCAInvEvidence09 {
                 $requires += if ($strength) { "Strength: $strength" } else { 'Authentication strength' }
             }
             $hours = Get-CAInvSignInFrequencyHour -Policy $Policy
-            $frequency = if ($null -eq $hours) { 'Not set' } elseif ($hours -eq 0) { 'Every time' } else { "$hours hours" }
+            $frequency = if (-not (Test-CAInvSignInFrequencyKnown -Policy $Policy)) { 'Not known' } elseif ($null -eq $hours) { 'Not set' } elseif ($hours -eq 0) { 'Every time' } else { "$hours hours" }
             $meets = if ($Policy.id -in @($combined.id)) { 'No, it combines both risks' }
                 elseif ($Policy.id -in @($overriding | ForEach-Object id)) { 'No, it blocks the remediation' }
                 elseif ($Policy.id -in @($parts | ForEach-Object { $_.Counted.id })) { 'Yes' }
@@ -210,7 +201,8 @@ function Test-MpCAInvEvidence09 {
                 elseif ($signIn.Count -eq 0 -and $user -notcontains 'high') { 'No, not at high user risk' }
                 elseif ($user.Count -eq 0 -and @($signIn | Where-Object { $_ -in 'high', 'medium' }).Count -eq 0) { 'No, low sign-in risk only' }
                 elseif ($signIn.Count -eq 0 -and (Test-CAInvPolicyBlocks -Policy $Policy)) { 'No, it blocks instead of remediating' }
-                elseif ([string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default 'AND') -eq 'OR' -and $requires.Count -gt 1) { 'No, another control also satisfies it (OR)' }
+                elseif ($signIn.Count -gt 0 -and (Test-CAInvPolicyWeakStrength -Policy $Policy)) { 'No, the authentication strength is not MFA' }
+                elseif ([string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default '') -ne 'AND' -and @(Get-CAInvPolicyControl -Policy $Policy).Count -gt 1) { 'No, another control also satisfies it (OR)' }
                 elseif ($signIn.Count -eq 0) { 'No, no risk remediation' }
                 else { 'No, it requires no MFA or block' }
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Applies to' = $levels -join '; '; Requires = $requires -join ', '; 'Sign-in frequency' = $frequency; 'Meets recommendation' = $meets }
@@ -307,16 +299,18 @@ function Test-MpCAInvEvidence09 {
             $someApps = @($someApps | Select-Object -Unique)
             $blockers = @(if ($userPart.Counted.Count -eq 0) { @($fullBlocks) + @($partBlocks) | ForEach-Object displayName })
             $uncovered = @($measured | Where-Object { $_.Coverage.Verdict -eq 'Failed' } | ForEach-Object { $_.Counted } | ForEach-Object displayName | Select-Object -Unique)
-            $hasMfa = @($wrongSignIn | Where-Object {
+            $weak = @($wrongSignIn | Where-Object { Test-CAInvPolicyWeakStrength -Policy $_ })
+            $hasMfa = @($wrongSignIn | Where-Object { $_ -notin $weak } | Where-Object {
                     @(Get-CAInvProperty -InputObject $_ -Path 'grantControls.builtInControls' -Default @()) -contains 'mfa' -or (Get-CAInvProperty -InputObject $_ -Path 'grantControls.authenticationStrength.id' -Default '')
                 })
             $orMfa = @($hasMfa | ForEach-Object displayName | Select-Object -Unique)
-            $noMfa = @($wrongSignIn | Where-Object { $_ -notin $hasMfa } | ForEach-Object displayName | Select-Object -Unique)
+            $noMfa = @($wrongSignIn | Where-Object { $_ -notin $hasMfa -and $_ -notin $weak } | ForEach-Object displayName | Select-Object -Unique)
             $steps = @(
                 if ($create.Count -gt 0) { 'Go to **Entra ID** > **Conditional Access** > **Policies** > **New policy** and create the missing policy with the values below. Check **Policy impact** in **Report-only**, then set it to **On**.' }
                 if ($narrowed.Count -gt 0) { "Leave $(Format-CAInvFixName $narrowed) as it is. Create a second policy next to it with the values below, without the condition that the policy table names. Check **Policy impact** in **Report-only**, then set it to **On**." }
                 elseif ($create.Count -gt 0 -and $waiting.Count -gt 0) { "Check whether $(Format-CAInvFixName @($waiting | ForEach-Object displayName)) already has these values; then switch it on instead." }
                 if ($wrongUser.Count -gt 0) { "In $(Format-CAInvFixName @($wrongUser | ForEach-Object displayName)), under **Grant**, select **Require risk remediation**, keep the authentication strength that comes with it, and remove the other controls. Choose **Require all the selected controls**." }
+                Get-CAInvWeakStrengthNote -Policies $weak -Step
                 if ($orMfa.Count -gt 0) { "In $(Format-CAInvFixName $orMfa), under **Grant**, keep only the MFA control or the authentication strength and remove the other controls." }
                 if ($noMfa.Count -gt 0) { "In $(Format-CAInvFixName $noMfa), under **Grant**, add **Require multifactor authentication** and choose **Require all the selected controls**." }
                 if (@(@($wrongUser) + @($wrongSignIn) | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeUsers' -Default @()).Count + @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeGroups' -Default @()).Count -gt 0 }).Count -gt 0) { 'Check whom these policies exclude: only emergency accounts and guests should be left out.' }
