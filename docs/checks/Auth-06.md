@@ -3,10 +3,10 @@
 Finds methods that are on and registered but show no sign-in in the window. They are candidates to phase out, at low severity. Always review them: occasional use can fall outside the window.
 
 **How to read the result**
-- **Passed:** Every method that is on and registered was used at least once in the window, and no usage is unmapped. The table lists them.
+- **Passed:** Every method that is on and registered was used at least once in the window. A sign-in value that the pack does not know changes nothing then. The table lists the methods.
 - **Investigate:** One or more such methods had no use. A person decides for each whether it can be turned off. No norm asks for this, so it is not a Failed result.
+- **Investigate (unknown value):** The pack does not know a sign-in value, and a method that is on and registered has no known use. The finding names the value. Missing sign-ins still give Skipped first.
 - **Skipped (no source):** no Azure context matches `CAInventory.TenantId` (or the Graph tenant when unset), Log Analytics is not reachable through Azure or `CA.Inv.LogAnalytics`, or no diagnostic workspace with the interactive and non-interactive sign-in categories is available. A workspace that no longer exists counts as absent, and the reason names it. Also when the inputs could not be read.
-- **Skipped (unknown value):** The pack does not know a sign-in value, so non-use is not proven. The finding names the value.
 - **Skipped (`Log Analytics misses sign-ins` or `Log Analytics gaps not checked`):** A candidate has no sign-ins, but sign-ins can be missing. The finding names the periods.
 
 **Needs:**

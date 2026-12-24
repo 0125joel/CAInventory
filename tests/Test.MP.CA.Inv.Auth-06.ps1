@@ -5,33 +5,40 @@ function Test-MpCAInvAuth06 {
     param()
     try {
         $matrix = Read-CAInvMethodMatrix
-        $candidates = @($matrix.Rows | Where-Object { $_.State -eq 'enabled' -and $_.RegisteredUsers -gt 0 -and $null -ne $_.Observed -and $_.Observed -eq 0 })
+        # A sign-in value this pack does not know leaves a method without sign-ins unknown ($null). A method with a sign-in was used either way.
+        $unknown = $matrix.UnknownMethods.Count -gt 0
+        $candidates = @($matrix.Rows | Where-Object { $_.State -eq 'enabled' -and $_.RegisteredUsers -gt 0 -and ($_.Observed -eq 0 -or ($unknown -and $null -eq $_.Observed)) })
         $days = $matrix.Window.Effective
         $coverage = Get-CAInvProperty $matrix 'Coverage' $null
         $gapNote = Format-CAInvMethodGapNote -Coverage $coverage
         $raw = Get-CAInvAuthMethodEvidence -Matrix $matrix
         $facts = [ordered]@{ 'Missing sign-ins' = ([string]$gapNote).Trim() }
         if ($matrix.UnknownMethods.Count -gt 0) { $facts['Unknown sign-in values'] = (@($matrix.UnknownMethods | ForEach-Object { ConvertTo-CAInvMarkdownCell $_ }) -join ', ') }
-        $unknownFix = 'Nothing to fix in your tenant: the pack does not know a value that Microsoft returned. Report the values in the finding at https://github.com/0125joel/CAInventory/issues.'
         if ($candidates.Count -gt 0) {
             $rows = @(foreach ($row in $candidates) {
                 [pscustomobject]@{
                     Method             = (Get-CAInvMethodLabel $row.Method)
                     Status             = 'On'
                     'Registered users' = $row.RegisteredUsers
-                    'Sign-ins'         = "0 in $days days"
+                    'Sign-ins'         = $(if ($unknown -and $null -eq $row.Observed) { 'Not known' } else { "0 in $days days" })
                 }
             })
             $lead = "$(Format-CAInvCount $candidates.Count 'method is' 'methods are') on and registered, but"
-            # A sign-in value this pack does not know may be one of these methods, so their non-use is not proven.
-            if ($matrix.UnknownMethods.Count -gt 0) {
-                return Complete-CAInvTest -Skipped -SkipReason 'Unknown sign-in values' -Summary "$lead non-use is not proven: this pack does not know these sign-in values." -Table $rows -Fact $facts -Evidence $raw -Fix $unknownFix
-            }
             # Sign-ins that Log Analytics misses (not read from Graph either) could hold the use: non-use is not proven.
             $gapsUnknown = [string](Get-CAInvProperty $coverage 'GapError' '') -ne ''
             if ($gapsUnknown -or @(Get-CAInvProperty $coverage 'Missing' @()).Count -gt 0) {
                 $reason = if ($gapsUnknown) { 'Log Analytics gaps not checked' } else { 'Log Analytics misses sign-ins' }
                 return Complete-CAInvTest -Skipped -SkipReason $reason -Summary "$lead sign-ins of the last $days days can be missing, so non-use is not proven." -Table $rows -Fact $facts -Evidence $raw -Fix (Get-CAInvAuthGapFix -Coverage $coverage)
+            }
+            # Read, but a value that is not known: a human judges (decision 2026-12-24).
+            if ($unknown) {
+                $values = (@($matrix.UnknownMethods | ForEach-Object { "'$(ConvertTo-CAInvMarkdownCell $_)'" }) -join ', ')
+                $fix = Format-CAInvFix -Goal 'find out which method the unknown sign-in value stands for.' -Steps @(
+                    'Look up a sign-in with this value under **Authentication Details**: in your Log Analytics workspace (`SigninLogs`), or for recent days under **Entra ID** > **Monitoring & health** > **Sign-in logs**.'
+                    'Does it stand for a method in the table? Then that method is in use.'
+                    'Report the value at https://github.com/0125joel/CAInventory/issues, so a newer version of the pack knows it.'
+                )
+                return Complete-CAInvTest -Investigate -Summary "This pack does not know the sign-in $(if ($matrix.UnknownMethods.Count -eq 1) { 'value' } else { 'values' }) $values, so it cannot tell whether $(Format-CAInvCount $candidates.Count 'method that is on was' 'methods that are on were') used." -Table $rows -Expected 'Every method that is on is still needed. Turn off what nobody uses.' -Fact $facts -Evidence $raw -Fix $fix
             }
             # Package 5 (decision 2026-12-19): a method that is on, registered and not used in the window is Investigate, not Passed.
             $names = Format-CAInvFixName @($rows | ForEach-Object Method)
@@ -41,9 +48,6 @@ function Test-MpCAInvAuth06 {
                 '**Still needed**, for example as a backup: leave it on. The result stays Investigate, which is not an error.'
             ) -WatchOut 'Never turn off the only strong method of an emergency account.' -Link ([ordered]@{ 'Manage authentication methods' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-methods-manage' })
             return Complete-CAInvTest -Investigate -Summary "$lead had no sign-in in the last $days days. Decide for each whether it can be turned off." -Table $rows -Expected 'Every method that is on is still needed. Turn off what nobody uses.' -Fact $facts -Evidence $raw -Fix $fix
-        }
-        if ($matrix.UnknownMethods.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Unknown sign-in values' -Summary 'Unused methods cannot be identified, because this pack does not know these sign-in values.' -Fact $facts -Evidence $raw -Fix $unknownFix
         }
         $used = @(foreach ($row in @($matrix.Rows | Where-Object { $_.State -eq 'enabled' -and $_.RegisteredUsers -gt 0 })) {
             [pscustomobject]@{ Method = (Get-CAInvMethodLabel $row.Method); Status = 'On'; 'Registered users' = $row.RegisteredUsers; 'Sign-ins' = $row.Observed }
