@@ -13,6 +13,8 @@ function Test-MpCAInvAuth06 {
         $gapNote = Format-CAInvMethodGapNote -Coverage $coverage
         $raw = Get-CAInvAuthMethodEvidence -Matrix $matrix
         $facts = [ordered]@{ 'Missing sign-ins' = ([string]$gapNote).Trim() }
+        # The sign-in log writes "OATH verification code" for hardware and software tokens, counted here as software.
+        $oath = @($candidates | Where-Object { $_.Method -eq 'hardwareOath' }).Count -gt 0 -and @($matrix.Rows | Where-Object { $_.Method -eq 'softwareOath' -and $_.Observed -gt 0 }).Count -gt 0
         if ($matrix.UnknownMethods.Count -gt 0) { $facts['Unknown sign-in values'] = (@($matrix.UnknownMethods | ForEach-Object { ConvertTo-CAInvMarkdownCell $_ }) -join ', ') }
         if ($candidates.Count -gt 0) {
             $rows = @(foreach ($row in $candidates) {
@@ -20,7 +22,7 @@ function Test-MpCAInvAuth06 {
                     Method             = (Get-CAInvMethodLabel $row.Method)
                     Status             = 'On'
                     'Registered users' = $row.RegisteredUsers
-                    'Sign-ins'         = $(if ($unknown -and $null -eq $row.Observed) { 'Not known' } else { "0 in $days days" })
+                    'Sign-ins'         = $(if ($oath -and $row.Method -eq 'hardwareOath') { 'Not told apart from software OATH' } elseif ($unknown -and $null -eq $row.Observed) { 'Not known' } else { "0 in $days days" })
                 }
             })
             $lead = "$(Format-CAInvCount $candidates.Count 'method is' 'methods are') on and registered, but"
@@ -42,12 +44,17 @@ function Test-MpCAInvAuth06 {
             }
             # Package 5 (decision 2026-12-19): a method that is on, registered and not used in the window is Investigate, not Passed.
             $names = Format-CAInvFixName @($rows | ForEach-Object Method)
+            $summary = "$lead had no sign-in in the last $days days. Decide for each whether it can be turned off."
+            if ($oath) {
+                $summary = "The sign-in log writes the same value for hardware and software OATH tokens, so the use of hardware OATH cannot be told."
+                if ($candidates.Count -gt 1) { $summary += " The other methods in the table had no sign-in in the last $days days." }
+            }
             $fix = Format-CAInvFix -Goal "decide for $names whether it stays on." -Steps @(
                 'Ask the people who registered the method whether they have another one.'
                 '**Not needed:** go to **Entra ID** > **Authentication methods** > **Policies**, open the method and turn it off, first for a small group.'
                 '**Still needed**, for example as a backup: leave it on. The result stays Investigate, which is not an error.'
             ) -WatchOut 'Never turn off the only strong method of an emergency account.' -Link ([ordered]@{ 'Manage authentication methods' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-methods-manage' })
-            return Complete-CAInvTest -Investigate -Summary "$lead had no sign-in in the last $days days. Decide for each whether it can be turned off." -Table $rows -Expected 'Every method that is on is still needed. Turn off what nobody uses.' -Fact $facts -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Investigate -Summary $summary -Table $rows -Expected 'Every method that is on is still needed. Turn off what nobody uses.' -Fact $facts -Evidence $raw -Fix $fix
         }
         $used = @(foreach ($row in @($matrix.Rows | Where-Object { $_.State -eq 'enabled' -and $_.RegisteredUsers -gt 0 })) {
             [pscustomobject]@{ Method = (Get-CAInvMethodLabel $row.Method); Status = 'On'; 'Registered users' = $row.RegisteredUsers; 'Sign-ins' = $row.Observed }

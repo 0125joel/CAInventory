@@ -320,23 +320,59 @@ function Get-CAInvIdentityActivity {
 }
 
 function Get-CAInvPermanentGlobalAdminId {
+    <#
+    .SYNOPSIS
+    Ids of the principals with a permanent Global Administrator assignment.
+    .DESCRIPTION
+    With -ViaGroup the members of a group with a permanent assignment count too. Without PIM a membership is always
+    permanent, so they are added to the ids. With PIM it can be temporary (PIM for Groups, which the pack does not
+    read), so they come back as Unproven. Unread holds the reason for each group whose members cannot be read.
+    #>
     [CmdletBinding()]
     [OutputType([string[]])]
     param(
         [AllowEmptyCollection()] [object[]] $Roles,
-        [switch] $UsersOnly
+        [switch] $UsersOnly,
+        [ref] $ViaGroup
     )
     Write-CAInvTrace 'helper Get-CAInvPermanentGlobalAdminId'
     $source = if ($PSBoundParameters.ContainsKey('Roles')) { @($Roles) } else { @(Read-CAInvIdentityRole) }
     $ids = [System.Collections.Generic.List[string]]::new()
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $groups = [System.Collections.Generic.List[string]]::new()
     foreach ($role in $source) {
         if ($role.roleTemplate -ne '62e90394-69f5-4237-9190-012177145e10' -and $role.roleName -ne 'Global Administrator') { continue }
         if ($role.assignmentType -ne 'Assigned') { continue }
         if (-not [string]::IsNullOrEmpty([string]$role.endDateTime)) { continue }
+        if ($role.principalType -like '*group') { $groups.Add([string]$role.principalId) }
         if ($UsersOnly -and $role.principalType -notlike '*user*') { continue }
         $id = [string]$role.principalId
         if ($id -and $seen.Add($id)) { $ids.Add($id) }
+    }
+    if ($ViaGroup) {
+        $members = [System.Collections.Generic.List[string]]::new()
+        $unread = [System.Collections.Generic.List[string]]::new()
+        foreach ($groupId in $groups) {
+            try {
+                $read = Read-CAInvIdentityMembership -GroupIds @($groupId) -WithType
+                foreach ($member in @($read[$groupId])) {
+                    # A group without members comes back as one empty item.
+                    if (-not $member -or -not $member.id) { continue }
+                    if ($UsersOnly -and $member.type -and $member.type -ne '#microsoft.graph.user') { continue }
+                    $members.Add([string]$member.id)
+                }
+            }
+            catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
+                $unread.Add([string]$_.Exception.Message)
+            }
+        }
+        $unproven = @()
+        if ($members.Count -gt 0) {
+            if (Test-CAInvPimAvailable) { $unproven = @($members | Where-Object { -not $seen.Contains($_) } | Select-Object -Unique) }
+            else { foreach ($id in $members) { if ($seen.Add($id)) { $ids.Add($id) } } }
+        }
+        $ViaGroup.Value = [pscustomobject]@{ Unproven = [string[]]$unproven; Unread = [string[]]$unread.ToArray() }
     }
     return [string[]]$ids.ToArray()
 }
@@ -346,14 +382,22 @@ function Get-CAInvEmergencyCandidateId {
     .SYNOPSIS
     Ids of the users that could be an emergency account while none is configured, read once per run.
     .DESCRIPTION
-    Microsoft asks for a permanent Global Administrator assignment, so any other user cannot be one.
+    Microsoft asks for a permanent Global Administrator assignment, so any other user cannot be one. A member of a
+    group with that role counts, also with PIM, where the membership is not proven permanent.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
     param()
     Write-CAInvTrace 'helper Get-CAInvEmergencyCandidateId'
     $store = Get-CAInvRunStore -Name Directory
-    if (-not $store.ContainsKey('emergencyCandidates')) { $store['emergencyCandidates'] = @(Get-CAInvPermanentGlobalAdminId -UsersOnly) }
+    if (-not $store.ContainsKey('emergencyCandidates')) {
+        # A role held through a group counts. With PIM that is not proven permanent, but the user can still be one.
+        $via = $null
+        $ids = @(Get-CAInvPermanentGlobalAdminId -UsersOnly -ViaGroup ([ref]$via))
+        # A group that cannot be read may hold the emergency account, so the list is not known then.
+        if ($via.Unread.Count -gt 0) { throw ($via.Unread -join ' ') }
+        $store['emergencyCandidates'] = @(@($ids) + @($via.Unproven) | Select-Object -Unique)
+    }
     @($store['emergencyCandidates'])
 }
 

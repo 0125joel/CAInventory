@@ -5,7 +5,7 @@ Aggregates the exclusions in the CA policies: user, group, role and application 
 **How to read the result**
 - **Passed:** No policy that is on excludes users, groups or roles, or every exclusion is accounted for. See "What counts".
 - **Failed:** A policy that is on excludes a user, group or role that nothing accounts for. One table lists each policy with its excluded users, groups, roles, guest types and apps by name. A second table lists each excluded object, what the check found and the policies that exclude it. A table shows at most 20 rows, and names are read for the first 60 objects. The raw data lists everything.
-- **Skipped:** The only exclusions left are permanent Global Administrators and no emergency accounts are configured. Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Skipped:** The only exclusions left are Global Administrators that could be an emergency account and no emergency accounts are configured. Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
   - Also when a policy has no state or incomplete conditions, or a Graph read fails (for example the emergency accounts or the Directory Synchronization Accounts holders), and no exclusion is proven to be unaccounted for.
   - An exclusion that could only be judged with that read is not counted as unaccounted for. The finding names how many items could not be checked.
 - **Investigate:** A policy has a state that this pack does not know, and an exclusion in it decides the result.

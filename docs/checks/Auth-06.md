@@ -18,7 +18,7 @@ Finds methods that are on and registered but show no sign-in in the window. They
 
 A diagnostic workspace that no longer exists is treated as absent.
 
-**Not proven:** Log collection is not proven complete. Consider rare use and the migration state of the methods policy before you phase a method out. The sign-in log writes "OATH verification code" for both hardware and software OATH tokens, so that use counts as Software OATH.
+**Not proven:** Log collection is not proven complete. Consider rare use and the migration state of the methods policy before you phase a method out. The sign-in log writes "OATH verification code" for both hardware and software OATH tokens, so that use counts as Software OATH. When software OATH has sign-ins and hardware OATH has none, the result says that the two cannot be told apart.
 
 Gaps in Log Analytics are found with the non-interactive table. A silent period counts as a gap only when Graph has a non-interactive sign-in in it, or could not be asked.
 

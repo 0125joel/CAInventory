@@ -7,7 +7,9 @@ An emergency account should be cloud-only and not synced. That way an outage in 
 - **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a Graph read fails.
 - **Failed:** at least one configured account is synchronized, disabled, or has no permanent active Global Administrator assignment. Microsoft asks for an active permanent assignment, and CIS 1.1.2 for accounts that are not disabled.
 
-**Needs:** Graph (`users/{id}`, directory role definitions and role assignment schedule instances). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+A role held through a group counts in a tenant without PIM. With PIM the result is **Investigate**, because the membership can be temporary and the check cannot read PIM for Groups. **Skipped** when such a group cannot be read and may hold an account.
+
+**Needs:** Graph (`users/{id}`, directory role definitions and role assignment schedule instances, `groups/{id}/transitiveMembers` for a group that holds the role). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
 
 The table shows per account whether it is cloud-only, enabled and permanently assigned.
 
