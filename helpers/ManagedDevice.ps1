@@ -222,7 +222,7 @@ function ConvertFrom-CAInvOpenSlice {
     The platforms and the resource behind the labels that Get-CAInvPolicySlice gives in -Missing.
     .DESCRIPTION
     A label is a platform, a resource, 'windows, app1' or 'app1 on android, iOS'. -Policies are the policies of the slices:
-    a resource is one that they exclude, an app that two excluded groups share, or one of the two fixed names of
+    a resource is one that they exclude, an app of a group that they exclude, or one of the two fixed names of
     Get-CAInvPolicySlice.
     .OUTPUTS
     Label, Platform (empty for every platform), Resource (empty for every resource) and IsApp.
@@ -237,7 +237,9 @@ function ConvertFrom-CAInvOpenSlice {
     # The name in the label, and the resource it stands for.
     $known = [ordered]@{}
     foreach ($name in @('all other resources', 'apps matched by an application filter') + $excluded) { $known[[string]$name] = [string]$name }
-    foreach ($app in @(Get-CAInvSharedApplication -Application $excluded)) { $known[(Format-CAInvSharedApplication -Application $app)] = $app }
+    # With more than one filter, the label holds the rule as well.
+    foreach ($policy in @($Policies | Where-Object { Test-CAInvPolicyFiltersAppsOut $_ })) { $known["apps matched by an application filter ($(([string]$policy.conditions.applications.applicationFilter.rule).Trim()))"] = 'apps matched by an application filter' }
+    foreach ($app in @($excluded | ForEach-Object { Get-CAInvApplicationMember -Group $_ } | Select-Object -Unique)) { $known[(Format-CAInvSharedApplication -Application $app -Excluded $excluded)] = $app }
     $ignoreCase = [System.StringComparison]::OrdinalIgnoreCase
     foreach ($text in @($Label | Where-Object { $_ })) {
         $resource = ''
@@ -407,7 +409,8 @@ function Get-CAInvManagedDeviceFix {
         $steps = @(
             if ($apps.Count -gt 0) {
                 $appStep
-                "Must it stay excluded? Then accept it in ``CAInventory.AcceptedFindings`` as ``MP.CA.Inv.$(Get-CAInvCurrentCheckId)|<app id>=yyyy-MM-dd``."
+                # The apps of a filter have no id to accept.
+                if (@($apps | Where-Object { $_ -ne 'apps matched by an application filter' }).Count -gt 0) { "Must it stay excluded? Then accept it in ``CAInventory.AcceptedFindings`` as ``MP.CA.Inv.$(Get-CAInvCurrentCheckId)|<app id>=yyyy-MM-dd``." }
             }
             if ($left.Count -gt 0) {
                 $coverage = $Result.Coverage.PSObject.Copy()

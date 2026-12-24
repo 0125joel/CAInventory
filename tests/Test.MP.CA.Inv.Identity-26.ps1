@@ -175,7 +175,8 @@ function Test-MpCAInvIdentity26 {
                     if ($openApps.Count -gt 0) { "For each app under Open: $(if ($blockedApps.Count -eq 0 -and @($countable | Where-Object { -not (Test-CAInvPolicyOnlyGuests $_.Policy) }).Count -eq 0) { 'remove its exclusion, or ' })create a policy for guests with a sign-in frequency of 1 day for that app." }
                     if (@($missing | Where-Object { $_ -match 'all other resources' }).Count -gt 0) { 'Create a policy for guests on **All resources** with a sign-in frequency of 1 day.' }
                     if ($openPlatforms.Count -gt 0) { 'For each platform under Open: create a policy for guests with a sign-in frequency of 1 day for that platform. Leave the policies that are on as they are.' }
-                    if ($openApps.Count -gt 0) { 'To accept an app on purpose, add `MP.CA.Inv.Identity-26|<app id>=yyyy-MM-dd` to `CAInventory.AcceptedFindings`.' }
+                    # The apps of a filter have no id to accept.
+                    if (@($openApps | Where-Object { $_ -notlike '*apps matched by an application filter*' }).Count -gt 0) { 'To accept an app on purpose, add `MP.CA.Inv.Identity-26|<app id>=yyyy-MM-dd` to `CAInventory.AcceptedFindings`.' }
                 )
                 Format-CAInvFix -Goal "close what stays open next to $(Format-CAInvFixName @($countable | ForEach-Object { [string]$_.Policy.displayName }))." -Steps (@($link2) + $steps) -Link $link
             }

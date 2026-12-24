@@ -8,7 +8,8 @@ function Test-MpCAInvGovern01 {
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $unread = [System.Collections.Generic.List[string]]::new()
         $signals = @(foreach ($policy in $policies) {
-            if ($policy.state -notin @('enabled', 'disabled', 'enabledForReportingButNotEnforced')) { $unread.Add("The policy '$($policy.displayName)' has an unknown state."); continue }
+            # A state that this pack does not know is not 'on' here; Resolve-CAInvUnknownSetting reads the policy both ways.
+            if (-not (Get-CAInvProperty $policy 'state')) { $unread.Add("The policy '$($policy.displayName)' has no state."); continue }
             $users = Get-CAInvProperty $policy 'conditions.users'
             $apps = Get-CAInvProperty $policy 'conditions.applications'
             if (-not $users -or -not $apps) { $unread.Add("The policy '$($policy.displayName)' has incomplete user or application conditions."); continue }

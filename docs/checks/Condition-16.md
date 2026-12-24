@@ -7,14 +7,14 @@ The timeout limits how long an unattended browser stays signed in, so that someo
 There is a second way to pass. When every user can only get in from a managed device, nobody has a session on an unmanaged device, and the timeout is not needed there.
 
 **How to read the result**
-- **Passed:** The timeout for the Microsoft 365 web apps is 3 hours or less. Also Passed when it is longer or not set, and every enabled user, member or guest, needs a managed device (compliant or Microsoft Entra hybrid joined) for all resources. The finding says which of the two applies.
+- **Passed:** The timeout for the Microsoft 365 web apps is 3 hours or less. Also Passed when it is longer or not set, and every enabled user, member or guest, needs a managed device (compliant or Microsoft Entra hybrid joined) for all resources, or at least for Exchange, SharePoint and Teams when a policy leaves other apps out. The finding says which of the two applies.
 - **Failed:** The timeout is longer than 3 hours or not set, and not every user needs a managed device. A table with users is about that second way: these users can still get in from an unmanaged device.
 - **Investigate:** The timeout does not pass, and whether every user needs a managed device depends on a device filter or application filter that this check cannot prove. The table says what to judge.
 - **Skipped:** The timeout cannot be read, or its value is zero or negative (reason `Timeout not readable`). Also when the timeout does not pass and the policies, or a read that decides whether a user is covered, cannot be read, and no user is proven to be uncovered. Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant of a user cannot be read. Also when no emergency accounts are configured and every uncovered user is a permanent Global Administrator, because that may be an emergency account.
 
 **What counts for the managed device**
 - A policy that is on, for all resources, that blocks access or accepts only a compliant or hybrid joined device. A policy that excludes Exchange, SharePoint or Teams does not count, because the timeout is about those web apps.
-- A device filter must keep every unmanaged device in scope. An application filter must keep Exchange, SharePoint and Teams in the policy; the pack does not read the attributes that such a filter matches, so a person has to look.
+- A device filter must keep every unmanaged device in scope. An application filter must keep Exchange, SharePoint and Teams in the policy. The pack asks What If of Conditional Access; when that gives no clear answer, a person has to look.
 - Policies per device platform count together when they leave no platform out, such as a managed device on Windows and iOS and a block on every other platform. Any other policy for part of the sign-ins does not count and is named.
 - Only configured emergency accounts and holders of Directory Synchronization Accounts may be left out; the table lists them as Allowed.
 

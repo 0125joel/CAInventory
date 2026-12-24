@@ -402,6 +402,7 @@ function Get-CAInvUserCoverage {
         $exclusions = [System.Collections.Generic.List[object]]::new()
         $unknown = $null
         $hit = $null
+        $inside = ''
         foreach ($scope in $scopes) {
             $result = Test-CAInvUserInScope -Scope $scope -UserId $id -GuestType $type -Groups $groups -Roles $roleSets
             if ($result.State -eq 'Covered') { $hit = $scope; break }
@@ -419,8 +420,14 @@ function Get-CAInvUserCoverage {
                 $unread = @($inSlice | Where-Object State -eq 'Unknown')
                 if ($unread.Count -eq 0) {
                     $app = [string](Get-CAInvProperty -InputObject $slice -Path 'Doubt' -Default '')
-                    if (-not $app) { $complete = $false; break }
-                    if (-not $doubt) { $doubt = [pscustomobject]@{ State = 'Unknown'; Via = [string](Get-CAInvProperty -InputObject $slice -Path 'DoubtVia' -Default 'application'); Id = $app } }
+                    if (-not $app) {
+                        $complete = $false
+                        # The user is in a policy, but not in one for this part.
+                        $in = @($sliceScopes.Keys | Where-Object { $states[$_].State -eq 'Covered' } | ForEach-Object { "'$($sliceScopes[$_].Name)'" })
+                        if ($in.Count -gt 0) { $inside = "In $($in -join ', '), but not for $([string](Get-CAInvProperty -InputObject $slice -Path 'Platform' -Default 'every sign-in'))" }
+                        break
+                    }
+                    if (-not $doubt) { $doubt = [pscustomobject]@{ State = 'Unknown'; Via = [string](Get-CAInvProperty -InputObject $slice -Path 'DoubtVia' -Default 'application'); Id = $app; Group = [string](Get-CAInvProperty -InputObject $slice -Path 'DoubtGroup' -Default ''); Filter = @(Get-CAInvProperty -InputObject $slice -Path 'DoubtFilter' -Default @()) } }
                     continue
                 }
                 $doubt = $unread[0]
@@ -437,7 +444,7 @@ function Get-CAInvUserCoverage {
         if ($hit) { $covered++; $firstCover[$id] = $hit.Policy; continue }
         $open.Add([pscustomobject]@{
                 User = $user; Id = $id; GuestType = $type; Status = $(if ($unknown) { 'Unknown' } else { 'Uncovered' })
-                Unknown = $unknown; Exclusions = $exclusions.ToArray(); Narrowed = @()
+                Unknown = $unknown; Exclusions = $exclusions.ToArray(); Narrowed = @(); Inside = $inside
             })
     }
 
@@ -541,7 +548,7 @@ function Get-CAInvUserCoverage {
                     'sync' { 'Could not read whether the user holds Directory Synchronization Accounts' }
                     'location' { 'Covered at some locations. Which locations are trusted is not known' }
                     'combination' { 'Covered at each location on its own. The policies name locations in more combinations than this check can compare' }
-                    'application' { "Application $name is excluded by a policy. If it is part of Office 365, no policy that meets this check covers it for this user" }
+                    'application' { "Application $name is excluded by a policy. Whether another policy covers it for this user depends on $(@($(if ($u.Group) { "whether it is part of $($u.Group)" }), $(if (@($u.Filter).Count -gt 0) { "the application filter of $(@($u.Filter | ForEach-Object { "'$_'" }) -join ', ')" }) | Where-Object { $_ }) -join ' and on ')" }
                 }
             }
             default {
@@ -554,7 +561,8 @@ function Get-CAInvUserCoverage {
                         }
                         "Excluded by '$($exclusion.Policy)' via $target"
                     })
-                if ($parts.Count -eq 0) { $parts = @('Not included by any policy that meets this check') }
+                if ($item.Inside) { $parts += $item.Inside }
+                elseif ($parts.Count -eq 0) { $parts = @('Not included by any policy that meets this check') }
                 elseif ($parts.Count -lt $policyCount) { $parts += 'not included by the other policies that meet this check' }
                 if (@($item.Narrowed).Count -gt 0) { $parts += "covered only for part of the sign-ins by $(@($item.Narrowed) -join ', ')" }
                 $parts -join '; '
@@ -576,7 +584,7 @@ function Get-CAInvUserCoverage {
                 'Sync' { 'Directory Synchronization Accounts' }
                 'Unknown' { $why }
                 default {
-                    $reason = @($parts | Where-Object { $_ -like "Excluded by '*" }) -join '; '
+                    $reason = @($parts | Where-Object { $_ -like "Excluded by '*" -or $_ -eq $item.Inside }) -join '; '
                     if (-not $reason) { $reason = 'Not included' }
                     if (-not $emergencyConfigured -and $item.Id -in $candidates) { $reason += '; may be an emergency account' }
                     $reason
@@ -630,8 +638,13 @@ function Get-CAInvUserCoverage {
     }
     if ($unknownItems.Count -gt 0) {
         $vias = @($unknownItems | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique)
+        $groupNames = @($unknownItems | ForEach-Object { Get-CAInvProperty -InputObject $_.Unknown -Path 'Group' -Default '' } | Where-Object { $_ } | Select-Object -Unique)
+        $applicationDoubt = @(
+            if ($groupNames.Count -gt 0) { "whether an excluded application is part of $($groupNames -join ' or ')" }
+            if (@($unknownItems | ForEach-Object { Get-CAInvProperty -InputObject $_.Unknown -Path 'Filter' -Default @() }).Count -gt 0) { 'which applications an application filter matches' }
+        ) -join ' and '
         $reasons = @($vias | Where-Object { $_ -ne 'combination' } | ForEach-Object {
-                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'role definition' { 'the definition of a role they hold' } 'tenant' { 'the home tenant of external users' } 'application' { 'whether an excluded application is part of Office 365' } 'location' { 'which locations are trusted' } 'sync' { "Directory Synchronization Accounts holders$(if ($syncError) { " ($syncError)" })" } }
+                switch ($_) { 'group' { 'group members' } 'role' { 'role holders' } 'role definition' { 'the definition of a role they hold' } 'tenant' { 'the home tenant of external users' } 'application' { $applicationDoubt } 'location' { 'which locations are trusted' } 'sync' { "Directory Synchronization Accounts holders$(if ($syncError) { " ($syncError)" })" } }
             })
         $why = @(
             if ($reasons.Count -gt 0) { "$($reasons -join ' and ') could not be read" }

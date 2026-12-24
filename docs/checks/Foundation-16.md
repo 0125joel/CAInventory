@@ -11,7 +11,8 @@ A policy on All resources without an exclusion for the app also counts. Microsof
   - A user that no such policy covers is allowed only as a configured emergency account (`CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`) or as a holder of Directory Synchronization Accounts (Microsoft's Conditional Access templates exclude that role, as Identity-05 notes); the table lists them as Allowed.
   - A group that no longer exists includes and excludes nobody; the table shows it as a deleted group (see MP.CA.Inv.Foundation-05).
   - The summary says how many of how many users are covered.
-- **Investigate:** Every user is covered, but for some that depends on an application filter that leaves apps out or adds apps. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). The pack does not read those attributes, so a person has to compare them with the filter.
+  - The app is a group: it also holds the Azure portal, the Log Analytics API and the Application Insights API. Every one of them must be covered, by one policy or by several.
+- **Investigate:** Every user is covered, but for some that depends on an application filter that leaves apps out or adds apps, and What If of Conditional Access does not say whether Azure management is in the policy. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). When What If gives an answer for the app and for every known app of its group, the result is Passed or Failed. One app that the filter keeps out of every policy is enough for Failed.
 - **Skipped:** The CA policies cannot be read.
   - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
   - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
@@ -19,10 +20,11 @@ A policy on All resources without an exclusion for the app also counts. Microsof
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
 - **Failed:** No enabled policy meets the Passed condition for any user.
   - Report-only and disabled policies do not count.
+  - Also Failed when no policy that counts holds one of the apps of the group, for example because the policy for all resources excludes the Azure portal or Microsoft Admin Portals. The summary names the app.
   - Also Failed when the only policies that would count also set a device platform, location, client app (other than all modern clients), user, sign-in, service principal, insider or agent risk, device filter or authentication flow condition: such a policy applies to only part of the sign-ins and does not count.
   - The summary then says that no policy that is on requires MFA at every sign-in, and the table lists what narrows each one.
   - Also Failed when any other enabled user is not covered.
-  - The summary says how many of how many users are covered; the table lists each uncovered user (the first 50, the raw data up to 500) with why: 'Not included', or 'Excluded by' the policy and the user, group, role or guest type it excludes through.
+  - The summary says how many of how many users are covered; the table lists each uncovered user (the first 50, the raw data up to 500) with why: 'Not included', 'In' a policy 'but not for' an app of the group that it leaves open, or 'Excluded by' the policy and the user, group, role or guest type it excludes through.
   - The raw data has the longer reason.
   - A policy in report-only or off does not count.
   - When a policy that applies to only part of the sign-ins would cover such a user, the column 'Partly covered by' names it: the policy would cover them, but only for part of the sign-ins.
@@ -42,5 +44,7 @@ Setting `CAInventory.TenantId` (optional; when set, the Graph connection must ma
 User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them. Guest types are recognized from the user object (userType, #EXT# in the user principal name, an external user state, creationType Invitation); B2B direct connect, service provider and other external users have no user object and are judged per guest type. Workload identities (service principals and agents) are out of scope.
 
 Microsoft separately enforces MFA for Azure sign-ins (mandatory MFA, phase 1 for the portals, phase 2 for CLI, PowerShell and ARM write operations), which applies regardless of Conditional Access and ignores CA exclusions. A passing result here therefore shows the tenant's own policy, not whether MFA is enforced in practice; a failing result can still be covered by that enforcement.
+
+Azure Data Lake is part of the group too (Microsoft Learn), but its app id is not known here. A policy that excludes only that app still counts.
 
 Azure Government uses a different application (Azure Government Cloud Management API) and is not checked.

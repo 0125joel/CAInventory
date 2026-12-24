@@ -12,7 +12,8 @@ This is the setting of the Microsoft-managed policy "Multifactor authentication 
   - A group that no longer exists includes and excludes nobody; the table shows it as a deleted group (see MP.CA.Inv.Foundation-05).
   - The summary says how many of how many users are covered.
   - The table adds a Roles column with the listed roles each user holds.
-- **Investigate:** Every admin is covered, but for some that depends on an application filter that leaves apps out or adds apps. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). The pack does not read those attributes, so a person has to compare them with the filter.
+  - Every one of the four portals must be covered, by one policy or by several.
+- **Investigate:** Every admin is covered, but for some that depends on an application filter that leaves apps out or adds apps, and What If of Conditional Access does not say whether the admin portals are in the policy. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). When What If gives an answer for all four portals, the result is Passed or Failed. One portal that the filter keeps out of every policy is enough for Failed.
 - **Skipped:** The CA policies cannot be read, or the active holders of a listed role could not be read; the finding names those roles.
   - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
   - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
@@ -20,10 +21,11 @@ This is the setting of the Microsoft-managed policy "Multifactor authentication 
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
 - **Failed:** No enabled policy meets the Passed condition.
   - Report-only and disabled policies, including a Microsoft-managed policy that is not yet on, do not count.
+  - Also Failed when no policy that counts holds one of the portals. The summary names it. Office 365 holds the Microsoft 365 admin center and the Security and Compliance Center, so a policy for all resources that excludes Office 365 leaves those two open.
   - Also Failed when the only policies that would count also set a device platform, location, client app (other than all modern clients), user, sign-in, service principal, insider or agent risk, device filter or authentication flow condition: such a policy applies to only part of the sign-ins and does not count.
   - The summary then says that no policy that is on requires MFA at every sign-in, and the table lists what narrows each one.
   - Also Failed when any other admin is not covered.
-  - The summary says how many of how many users are covered; the table lists each uncovered user (the first 50, the raw data up to 500) with why: 'Not included', or 'Excluded by' the policy and the user, group, role or guest type it excludes through.
+  - The summary says how many of how many users are covered; the table lists each uncovered user (the first 50, the raw data up to 500) with why: 'Not included', 'In' a policy 'but not for' a portal that it leaves open, or 'Excluded by' the policy and the user, group, role or guest type it excludes through.
   - The raw data has the longer reason.
   - A policy in report-only or off does not count.
   - When a policy that applies to only part of the sign-ins would cover such a user, the column 'Partly covered by' names it: the policy would cover them, but only for part of the sign-ins.

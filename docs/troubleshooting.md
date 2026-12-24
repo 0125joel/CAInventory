@@ -38,6 +38,8 @@ Each run writes one file, `test-results/CAInventory-trace-<UTC time>.log`, in th
 | `check error` | A fault in the check itself, with the file and line. |
 | `check ended without a result` | The check stopped before it gave an outcome, for example on a time-out. The line comes when the next check starts; when the last check in the file has no `check done`, it means the same. |
 | `rollout check` | A check whose outcome another check needs, such as `Report-01` for the Rollout waves page: evaluated again or reused. |
+| `whatif` | A question to What If of Conditional Access about one app: how many policies the answer held, and for how many it says whether the app is in them. After `whatif failed` the run asks no more, and the checks stay careful about apps that only What If knows. The reason is in the result of a check that needed the answer, as the line **What If** or in How to fix. |
+| `policy settings not known` | A policy sets something that this pack does not know. The check that shows this line can be evaluated a second time, without that setting. |
 | `helper` | A step in the shared code starts. Small functions that run for each policy, user or table row are left out. |
 | `graph`, `arm`, `law`, `workspace`, `signin`, `hunting` | A read from Microsoft Graph, Azure Resource Manager, Log Analytics or Microsoft Defender: rows, seconds, retries or the error. `cached`, also in `shared cached`, means the answer came from an earlier read in this run. `Report-01` reads Graph and Log Analytics at the same time, so their lines run through each other. |
 

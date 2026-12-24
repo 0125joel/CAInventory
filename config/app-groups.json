@@ -1,0 +1,331 @@
+{
+  "about": "Groups of apps that a Conditional Access policy can name, with the app ids that are known to be part of them. Microsoft can change a group. For a policy that is on, What If decides (helpers/WhatIf.ps1); this list is what the pack falls back on. open: Learn does not give the id of every app, so an app that is not listed can still be part of the group. outside: apps that What If showed not to be part of it.",
+  "verifiedOn": "2026-12-24",
+  "groups": [
+    {
+      "id": "Office365",
+      "name": "Office 365",
+      "source": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/reference-office-365-application-contents",
+      "note": "Learn gives names, no ids. The ids come from What If: each of these apps met a policy for Office 365.",
+      "open": true,
+      "outside": [
+        {
+          "id": "c44b4083-3bb0-49c1-b47d-974e53cbdf3c",
+          "name": "Azure portal"
+        },
+        {
+          "id": "497effe9-df71-4043-a8bb-14cf78c4b63b",
+          "name": "Exchange Admin Center"
+        },
+        {
+          "id": "f5c26e74-f226-4ae8-85f0-b4af0080ac9e",
+          "name": "Application Insights API"
+        },
+        {
+          "id": "ca7f3f0b-7d91-482c-8e09-c5d840d0eac5",
+          "name": "Log Analytics API"
+        }
+      ],
+      "apps": [
+        {
+          "id": "e1979c22-8b73-4aed-a4da-572cc4d0b832",
+          "name": "App Studio for Microsoft Teams"
+        },
+        {
+          "id": "4580fd1d-e5a3-4f56-9ad1-aab0e3bf8f76",
+          "name": "Call Recorder"
+        },
+        {
+          "id": "48af08dc-f6d2-435f-b2a7-069abd99c086",
+          "name": "Connectors"
+        },
+        {
+          "id": "8f348934-64be-4bb2-bc16-c54c96789f43",
+          "name": "EDU Assignments"
+        },
+        {
+          "id": "925eb0d0-da50-4604-a19f-bd8de9147958",
+          "name": "Groupies Web Service"
+        },
+        {
+          "id": "39aaf054-81a5-48c7-a4f8-0293012095b9",
+          "name": "IC3 Gateway"
+        },
+        {
+          "id": "6b91db1b-f05b-405a-a0b2-e3f60b28d645",
+          "name": "M365 Admin Services"
+        },
+        {
+          "id": "0cd196ee-71bf-4fd6-a57c-b491ffd4fb1e",
+          "name": "Media Analysis and Transformation Service"
+        },
+        {
+          "id": "944f0bd1-117b-4b1c-af26-804ed95e767e",
+          "name": "Media Analysis and Transformation Service"
+        },
+        {
+          "id": "80ccca67-54bd-44ab-8625-4b79c4dc7775",
+          "name": "Microsoft 365 Security And Compliance Center"
+        },
+        {
+          "id": "6f82282e-0070-4e78-bc23-e6320c5fa7de",
+          "name": "Microsoft Discovery Service"
+        },
+        {
+          "id": "00000007-0000-0ff1-ce00-000000000000",
+          "name": "Microsoft Exchange Online Protection"
+        },
+        {
+          "id": "6204c1d1-4712-4c46-a7d9-3ed63d992682",
+          "name": "Microsoft Flow Portal"
+        },
+        {
+          "id": "c9a559d2-7aab-4f13-a6ed-e7e9c52aec87",
+          "name": "Microsoft Forms"
+        },
+        {
+          "id": "40775b29-2688-46b6-a3b5-b256bd04df9f",
+          "name": "Microsoft Information Protection API"
+        },
+        {
+          "id": "00000006-0000-0ff1-ce00-000000000000",
+          "name": "Microsoft Office 365 Portal"
+        },
+        {
+          "id": "dcad865d-9257-4521-ad4d-bae3e137b345",
+          "name": "Microsoft SharePoint Online - SharePoint Home"
+        },
+        {
+          "id": "cf53fce8-def6-4aeb-8d30-b158e7b1cf83",
+          "name": "Microsoft Stream Portal"
+        },
+        {
+          "id": "2634dd23-5e5a-431c-81ca-11710d9079f4",
+          "name": "Microsoft Stream Service"
+        },
+        {
+          "id": "1fec8e78-bce4-4aaf-ab1b-5451cc387264",
+          "name": "Microsoft Teams"
+        },
+        {
+          "id": "b55b276d-2b09-4ad2-8de5-f09cf24ffba9",
+          "name": "Microsoft Teams - Teams And Channels Service"
+        },
+        {
+          "id": "5a128dfa-2ded-4deb-b088-fb73a9472488",
+          "name": "Microsoft Teams Analytics"
+        },
+        {
+          "id": "b1379a75-ce5e-4fa3-80c6-89bb39bf646c",
+          "name": "Microsoft Teams Chat Aggregator"
+        },
+        {
+          "id": "ab3be6b7-f5df-413d-ac2d-abf1e3fd9c0b",
+          "name": "Microsoft Teams Graph Service"
+        },
+        {
+          "id": "51133ff5-8e0d-4078-bcca-84fb7f905b64",
+          "name": "Microsoft Teams Mailhook"
+        },
+        {
+          "id": "75efb5bc-18a1-4e7b-8a66-2ad2503d79c6",
+          "name": "Microsoft Teams Retail Service"
+        },
+        {
+          "id": "cc15fd57-2c6c-4117-a88c-83b1d56b4bbe",
+          "name": "Microsoft Teams Services"
+        },
+        {
+          "id": "aa580612-c342-4ace-9055-8edee43ccb89",
+          "name": "Microsoft Teams Shifts"
+        },
+        {
+          "id": "8e14e873-35ba-4720-b787-0bed94370b17",
+          "name": "Microsoft Teams Targeting Application"
+        },
+        {
+          "id": "1996141e-2b07-4491-927a-5a024b335c78",
+          "name": "Microsoft Teams UIS"
+        },
+        {
+          "id": "5e3ce6c0-2b1f-4285-8d4b-75ee78787346",
+          "name": "Microsoft Teams Web Client"
+        },
+        {
+          "id": "00695ed2-3202-4156-8da1-69f60065e255",
+          "name": "Microsoft Visio Data Visualizer"
+        },
+        {
+          "id": "95de633a-083e-42f5-b444-a4295d8e9314",
+          "name": "Microsoft Whiteboard Services"
+        },
+        {
+          "id": "9d06afd9-66c9-49a6-b385-ea7509332b0b",
+          "name": "O365SBRM Service"
+        },
+        {
+          "id": "23c898c1-f7e8-41da-9501-f16571f8d097",
+          "name": "OCPS Checkin Service"
+        },
+        {
+          "id": "00000002-0000-0ff1-ce00-000000000000",
+          "name": "Office 365 Exchange Online"
+        },
+        {
+          "id": "66a88757-258c-4c72-893c-3e8bed4d6899",
+          "name": "Office 365 Search Service"
+        },
+        {
+          "id": "00000003-0000-0ff1-ce00-000000000000",
+          "name": "Office 365 SharePoint Online"
+        },
+        {
+          "id": "166f1b03-5b19-416f-a94b-1d7aa2d247dc",
+          "name": "Office Hive"
+        },
+        {
+          "id": "ebe0c285-db95-403f-a1a3-a793bd6d7767",
+          "name": "Office MRO Device Manager Service"
+        },
+        {
+          "id": "62fd1447-0ef3-4ab7-a956-7dd05232ecc1",
+          "name": "Office Scripts Service"
+        },
+        {
+          "id": "b97b6bd4-a49f-4a0c-af18-af507d1da76c",
+          "name": "Office Shredding Service"
+        },
+        {
+          "id": "0f698dd4-f011-4d23-a33e-b36416dcb1e6",
+          "name": "OfficeClientService"
+        },
+        {
+          "id": "9e4a5442-a5c9-4f6f-b03f-5b9fcaaf24b1",
+          "name": "OfficeServicesManager"
+        },
+        {
+          "id": "9199bf20-a13f-4107-85dc-02114787ef48",
+          "name": "One Outlook Web"
+        },
+        {
+          "id": "2d4d3d8e-2be3-4bef-9f87-7875a61c29de",
+          "name": "OneNote"
+        },
+        {
+          "id": "475226c6-020e-4fb2-8a90-7a972cbfc1d4",
+          "name": "PowerApps Service"
+        },
+        {
+          "id": "09abbdfd-ed23-44ee-a2d9-a627aa1c90f3",
+          "name": "ProjectWorkManagement"
+        },
+        {
+          "id": "98c8388a-4e86-424f-a176-d1288462816f",
+          "name": "Recommended"
+        },
+        {
+          "id": "18f36947-75b0-49fb-8d1c-29584a55cac5",
+          "name": "Reply-At-Mention"
+        },
+        {
+          "id": "3138fe80-4087-4b04-80a6-8866c738028a",
+          "name": "SharePoint Notification Service"
+        },
+        {
+          "id": "08e18876-6177-487e-b8b5-cf950c1e598c",
+          "name": "SharePoint Online Web Client Extensibility"
+        },
+        {
+          "id": "3bc2296e-aa22-4ed2-9e1e-946d05afa6a2",
+          "name": "SharePoint Online Web Client Extensibility Isolated"
+        },
+        {
+          "id": "48ac35b8-9aa8-4d74-927d-1f4a14a0b239",
+          "name": "Skype and Teams Tenant Admin API"
+        },
+        {
+          "id": "7557eb47-c689-4224-abcf-aef9bd7573df",
+          "name": "Skype for Business"
+        },
+        {
+          "id": "00000004-0000-0ff1-ce00-000000000000",
+          "name": "Skype for Business Online"
+        },
+        {
+          "id": "1e70cd27-4707-4589-8ec5-9bd20c472a46",
+          "name": "Skype Presence Service"
+        },
+        {
+          "id": "905fcf26-4eb7-48a0-9ff0-8dcc7194b5ba",
+          "name": "Sway"
+        },
+        {
+          "id": "4c4f550b-42b2-4a16-93f9-fdb9e01bb6ed",
+          "name": "Targeted Messaging Service"
+        },
+        {
+          "id": "6bc3b958-689b-49f5-9006-36d165f30e00",
+          "name": "Teams CMD Services Artifacts"
+        },
+        {
+          "id": "00000005-0000-0ff1-ce00-000000000000",
+          "name": "Viva Engage"
+        }
+      ]
+    },
+    {
+      "id": "MicrosoftAdminPortals",
+      "name": "Microsoft Admin Portals",
+      "source": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-cloud-apps#microsoft-admin-portals",
+      "note": "Learn gives every app with its id.",
+      "open": false,
+      "apps": [
+        {
+          "id": "497effe9-df71-4043-a8bb-14cf78c4b63b",
+          "name": "Exchange Admin Center"
+        },
+        {
+          "id": "c44b4083-3bb0-49c1-b47d-974e53cbdf3c",
+          "name": "Azure portal"
+        },
+        {
+          "id": "00000006-0000-0ff1-ce00-000000000000",
+          "name": "Microsoft Office 365 Portal"
+        },
+        {
+          "id": "80ccca67-54bd-44ab-8625-4b79c4dc7775",
+          "name": "Microsoft 365 Security And Compliance Center"
+        }
+      ]
+    },
+    {
+      "id": "797f4846-ba00-4fd7-ba43-dac1f8f63013",
+      "name": "Windows Azure Service Management API",
+      "source": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-cloud-apps#windows-azure-service-management-api",
+      "note": "Learn gives names: Azure Resource Manager (this id), these apps and Azure Data Lake, of which no id is known here.",
+      "open": true,
+      "apps": [
+        {
+          "id": "c44b4083-3bb0-49c1-b47d-974e53cbdf3c",
+          "name": "Azure portal"
+        },
+        {
+          "id": "f5c26e74-f226-4ae8-85f0-b4af0080ac9e",
+          "name": "Application Insights API"
+        },
+        {
+          "id": "ca7f3f0b-7d91-482c-8e09-c5d840d0eac5",
+          "name": "Log Analytics API"
+        }
+      ]
+    },
+    {
+      "id": "AllAgentIdResources",
+      "name": "All agent resources",
+      "source": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-cloud-apps#all-agent-resources-preview",
+      "note": "The agent identities and agent blueprint principals of the tenant. They are not in a list of Microsoft, and the pack does not read them.",
+      "open": true,
+      "apps": []
+    }
+  ]
+}

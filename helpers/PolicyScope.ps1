@@ -302,12 +302,14 @@ function Test-CAInvPolicyMayIncludeApplication {
     True when only an application filter decides whether the policy applies to this application, so the policy does not show it.
     .DESCRIPTION
     A filter in exclude mode can leave out an app that the policy targets. A filter in include mode can add an app that the policy
-    does not name, except one that it excludes by name.
+    does not name, except one that it excludes by name. When What If knows it, nothing is hidden: Test-CAInvPolicyIncludesApplication
+    then gives the answer.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
     param([AllowNull()] [object] $Policy, [Parameter(Mandatory)] [string] $Application)
     $mode = [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.applicationFilter.mode' -Default '')
+    if ($mode -and (Get-CAInvPolicyApplicationAnswer -Policy $Policy -Application $Application)) { return $false }
     if (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $Application) { return Test-CAInvPolicyFiltersAppsOut $Policy }
     # A mode that this pack does not know can add apps as well.
     if ($mode -in '', 'exclude') { return $false }
@@ -315,13 +317,71 @@ function Test-CAInvPolicyMayIncludeApplication {
     $out -notcontains $Application -and @(Get-CAInvApplicationGroup -Application $Application | Where-Object { $_ -in $out }).Count -eq 0
 }
 
+function Get-CAInvApplicationGroupReach {
+    <#
+    .SYNOPSIS
+    Which apps of a group (Microsoft Admin Portals or the Windows Azure Service Management API) each policy is for.
+    .DESCRIPTION
+    A policy can be for a group and still leave out one of its apps: by name, through another group such as Office 365, or with an
+    application filter. So a check about a group has to look at every known app of it. An app that no policy holds is a gap.
+    With -Sure a policy does not count for an app when only its application filter decides about it. When those filters have the
+    same rule, the app comes twice: with the policies that add the apps of the rule, and with the ones that leave them out.
+    .OUTPUTS
+    Whole (the policies that hold every known app), Slices (one per app, for Get-CAInvUserCoverage; empty when every policy is
+    whole or an app is open), Open (the names of the apps that no policy holds), Unsure (the policies of which only an application
+    filter decides about an app) and Without (policy id -> the names of the apps that it does not hold).
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policies, [Parameter(Mandatory)] [string] $Group, [switch] $Sure)
+    Write-CAInvTrace 'helper Get-CAInvApplicationGroupReach'
+    $Policies = @($Policies | Where-Object { $_ })
+    $entry = (Read-CAInvApplicationGroup)[$Group]
+    # The id of the Windows Azure Service Management API is an app itself: Azure Resource Manager.
+    $apps = @(if ($Group -ne 'MicrosoftAdminPortals') { [pscustomobject]@{ id = $Group; name = 'Azure Resource Manager' } }; $entry.apps)
+    $without = @{}
+    $unsure = [System.Collections.Generic.List[object]]::new()
+    $slices = @(foreach ($app in $apps) {
+            $byFilter = [System.Collections.Generic.List[object]]::new()
+            $here = @(foreach ($policy in $Policies) {
+                    $hidden = Test-CAInvPolicyMayIncludeApplication -Policy $policy -Application $app.id
+                    if ($hidden) { $byFilter.Add($policy); if ($policy -notin $unsure) { $unsure.Add($policy) } }
+                    if ($(if ($hidden) { -not $Sure } else { Test-CAInvPolicyIncludesApplication -Policy $policy -Application $app.id })) { $policy }
+                    else { $without[[string]$policy.id] = @(@($without[[string]$policy.id] | Where-Object { $_ }) + [string]$app.name) }
+                })
+            if ($Sure -and @($byFilter | ForEach-Object { ([string](Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.applicationFilter.rule' -Default '')).Trim() } | Select-Object -Unique).Count -eq 1) {
+                foreach ($mode in 'include', 'exclude') {
+                    [pscustomobject]@{ Platform = [string]$app.name; Policies = $here + @($byFilter | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.applicationFilter.mode' -Default '') -eq $mode }); Doubt = '' }
+                }
+            }
+            else { [pscustomobject]@{ Platform = [string]$app.name; Policies = $here; Doubt = '' } }
+        })
+    $open = @($slices | Where-Object { $_.Policies.Count -eq 0 } | ForEach-Object Platform | Select-Object -Unique)
+    [pscustomobject]@{
+        Whole = @($Policies | Where-Object { -not $without.ContainsKey([string]$_.id) })
+        Slices = @(if ($open.Count -eq 0 -and $without.Count -gt 0) { $slices })
+        Open = $open; Unsure = $unsure.ToArray(); Without = $without
+    }
+}
+
+function Test-CAInvPolicyReachesGroup {
+    # Whether a policy is for at least one known app of a group. With -OrFilter also when its application filter may add one.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([AllowNull()] [object] $Policy, [Parameter(Mandatory)] [string] $Group, [switch] $OrFilter)
+    foreach ($app in @(@($Group | Where-Object { $_ -ne 'MicrosoftAdminPortals' }) + @(Get-CAInvApplicationMember -Group $Group))) {
+        if ((Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $app) -or ($OrFilter -and (Test-CAInvPolicyMayIncludeApplication -Policy $Policy -Application $app))) { return $true }
+    }
+    $false
+}
+
 function Complete-CAInvAppFilterReview {
     <#
     .SYNOPSIS
-    Investigate: the result rests on policies with an application filter, and nobody can see from the policy which apps it matches.
+    Investigate: the result rests on policies with an application filter, and What If did not say which apps it matches.
     .DESCRIPTION
     Learn (filter for applications): the filter matches the custom security attributes of an app when somebody signs in. The
-    pack does not read those attributes, because that needs another permission.
+    pack does not read those attributes, because that needs another permission: it asks What If (Get-CAInvWhatIfAnswer).
     -Lead completes "Every user needs MFA for Azure management, but only if ...". -Resource names the apps a person has to look at.
     #>
     [CmdletBinding()]
@@ -339,13 +399,14 @@ function Complete-CAInvAppFilterReview {
     Write-CAInvTrace "app filter review policies=$($Policy.Count)"
     $names = Format-CAInvFixName @($Policy | ForEach-Object displayName)
     foreach ($item in $Policy) { $Fact["Filter of $($item.displayName)"] = Format-CAInvAppFilter -Policy $item }
+    $Fact['What If'] = Get-CAInvWhatIfNote
+    if (-not $Fact['What If']) { $Fact['What If'] = 'What If gave no clear answer for all of these apps. The pack does not ask it about a policy for only older clients.' }
     $fix = Format-CAInvFix -Goal "check that the application filter of $names keeps $Resource in the policy." -Steps @(
-        "Go to **Entra ID** > **Enterprise apps**, open $Resource and read **Custom security attributes**. This needs the role **Attribute Assignment Reader**."
-        "Compare them with the filter, which the line **Filter of** shows."
-        "The filter keeps an app out of the policy: change the filter in $names, under **Target resources**."
-        'Every app is in the policy: nothing is wrong. The result stays Investigate, because the pack does not read these attributes. A policy without an application filter for these apps gives a result that needs no person.'
+        "Go to **Entra ID** > **Conditional Access** > **Policies** > **What If**. Choose a user, $Resource, a device platform and **Browser**, and select **What If**."
+        "$names is under **Policies that will not apply**, with the application as the reason: change the filter in it, under **Target resources**."
+        'Every app is in the policy: nothing is wrong. The result stays Investigate as long as the pack itself gets no clear answer from What If; the line **What If** says why. A policy without an application filter for these apps gives a result that needs no person.'
     ) -Link $Link
-    Complete-CAInvTest -Investigate -Summary "$Lead, but only if an application filter keeps $Resource in the policy. The $(if ($Policy.Count -eq 1) { 'policy does' } else { 'policies do' }) not show which apps the filter matches." -PolicyTable $PolicyTable -Table $Table -MaxRows 60 -Fact $Fact -Expected $Expected -AffectedObjects $Policy -AffectedObjectType ConditionalAccess -Evidence $Evidence -Fix $fix
+    Complete-CAInvTest -Investigate -Undecided -Summary "$Lead, but only if an application filter keeps $Resource in the policy. The $(if ($Policy.Count -eq 1) { 'policy does' } else { 'policies do' }) not show which apps the filter matches." -PolicyTable $PolicyTable -Table $Table -MaxRows 60 -Fact $Fact -Expected $Expected -AffectedObjects $Policy -AffectedObjectType ConditionalAccess -Evidence $Evidence -Fix $fix
 }
 
 function Format-CAInvAppFilter {
@@ -391,7 +452,7 @@ function Complete-CAInvIntervalReview {
         'Less strict: set the value below and save.'
         if ($filters.Count -gt 0) { "The application filter of $filterNames also has to keep $Resource in the policy. Compare the line **Filter of** with the **Custom security attributes** of the app under **Enterprise apps**. This needs the role **Attribute Assignment Reader**." }
     ) -Settings ([ordered]@{ 'Sign-in frequency' = $Limit }) -Link $Link
-    Complete-CAInvTest -Investigate -Summary "It is not known whether $($Lead): $names $(if ($Policy.Count -eq 1) { 'sets' } else { 'set' }) a sign-in frequency with an interval that this check does not know.$(if ($filters.Count -gt 0) { " An application filter also has to keep $Resource in the policy." })" -PolicyTable $PolicyTable -Table $Table -MaxRows 60 -Fact $Fact -Expected $Expected -AffectedObjects $Policy -AffectedObjectType ConditionalAccess -Evidence $Evidence -Fix $fix
+    Complete-CAInvTest -Investigate -Undecided -Summary "It is not known whether $($Lead): $names $(if ($Policy.Count -eq 1) { 'sets' } else { 'set' }) a sign-in frequency with an interval that this check does not know.$(if ($filters.Count -gt 0) { " An application filter also has to keep $Resource in the policy." })" -PolicyTable $PolicyTable -Table $Table -MaxRows 60 -Fact $Fact -Expected $Expected -AffectedObjects $Policy -AffectedObjectType ConditionalAccess -Evidence $Evidence -Fix $fix
 }
 
 function Get-CAInvPolicyTiming {

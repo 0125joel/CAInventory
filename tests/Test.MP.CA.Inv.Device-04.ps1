@@ -13,7 +13,8 @@ function Test-MpCAInvDevice04 {
         $coverage = Read-CAInvComplianceByPlatform -Policy ([ref]$compliancePolicies)
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $allPlatforms = @('Windows', 'iOS', 'Android', 'macOS')
-        $names = @{ windows='Windows'; windowsPhone='Windows'; iOS='iOS'; android='Android'; macOS='macOS' }
+        $names = @{ windows='Windows'; iOS='iOS'; android='Android'; macOS='macOS' }
+        $notJudged = @{ linux='Linux'; windowsPhone='Windows Phone' }
         # An item that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
         $relevant = 0
@@ -21,12 +22,12 @@ function Test-MpCAInvDevice04 {
         $gaps = @(foreach ($policy in $policies) {
             try {
                 $state = [string](Get-CAInvProperty $policy 'state' '')
-                if ($state -notin @('enabled', 'disabled', 'enabledForReportingButNotEnforced')) { throw "Unknown Conditional Access policy state '$state'." }
+                if (-not $state) { throw 'A Conditional Access policy has no state.' }
+                # A state or an operator that this pack does not know does not count here; Resolve-CAInvUnknownSetting reads the policy both ways.
                 if ($state -ne 'enabled') { continue }
                 $controls = @(Get-CAInvProperty $policy 'grantControls.builtInControls' @())
                 if ('compliantDevice' -notin $controls) { continue }
-                $operator = [string](Get-CAInvProperty $policy 'grantControls.operator' '')
-                if ($operator -notin @('AND', 'OR')) { throw 'A policy requiring device compliance has an unknown grant operator.' }
+                if (-not (Get-CAInvProperty $policy 'grantControls.operator')) { throw 'A policy requiring device compliance has no grant operator.' }
                 if (-not (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantDevice')) { continue }
                 if (Test-CAInvPolicyNoTarget $policy) { $stepUp.Add($policy); continue }
                 $nobody = Get-CAInvPolicyReachesNobody -Policy $policy
@@ -39,7 +40,8 @@ function Test-MpCAInvDevice04 {
                 $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
                 $target = if ($include.Count -eq 0 -or 'all' -in $include) { @($allPlatforms) } else {
                     @(foreach ($item in $include) {
-                        if ([string]$item -eq 'linux') { $byHand.Add([pscustomobject]@{ Policy = [string]$policy.displayName; Reason = "Unknown included platform '$item'."; Step = 'This check does not judge Linux; check' }) }
+                        # Judged below, after the other platforms: these two never hide a gap in those.
+                        if ($notJudged.ContainsKey([string]$item)) { continue }
                         if (-not $names.ContainsKey([string]$item)) { throw "Unknown included platform '$item'." }
                         $names[[string]$item]
                     })
@@ -48,8 +50,8 @@ function Test-MpCAInvDevice04 {
                 $people = Get-CAInvPolicyReachesNobody -Policy $policy -People
                 if ($people -eq 'Yes') { $target = @($target | Where-Object { $_ -eq 'Windows' }) }
                 $excluded = @(foreach ($item in $exclude) {
-                    # Linux is not one of the platforms judged here, so excluding it changes nothing.
-                    if ([string]$item -eq 'linux') { continue }
+                    # Linux and Windows Phone are not judged here, so excluding them changes nothing.
+                    if ($notJudged.ContainsKey([string]$item)) { continue }
                     if (-not $names.ContainsKey([string]$item)) { throw "Unknown excluded platform '$item'." }
                     $names[[string]$item]
                 })
@@ -62,6 +64,11 @@ function Test-MpCAInvDevice04 {
                 }
                 foreach ($platform in $proven) {
                     [pscustomobject]@{ PolicyId=$policy.id; PolicyName=$policy.displayName; Platform=$platform; State=$state }
+                }
+                $skipped = @(if ('all' -notin $include) { $include | Where-Object { $notJudged.ContainsKey([string]$_) -and $_ -notin $exclude } | ForEach-Object { $notJudged[[string]$_] } }) -join ' and '
+                if ($skipped) {
+                    $byHand.Add([pscustomobject]@{ Policy = [string]$policy.displayName; Reason = "This check does not judge $skipped."; Step = "This check does not judge $skipped; check" })
+                    throw "This check does not judge $skipped."
                 }
             }
             catch {

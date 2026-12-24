@@ -53,7 +53,10 @@ function Test-CAInvPolicyRequiresControl {
     $chosen = @(Get-CAInvPolicyControl -Policy $Policy)
     $wanted = @($chosen | Where-Object { $_ -in $Control })
     if ($wanted.Count -eq 0) { return $false }
-    [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default '') -eq 'AND' -or $wanted.Count -eq $chosen.Count
+    $operator = [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default '')
+    # An operator that this pack does not know can ask for anything, also next to one control.
+    if ($operator -notin '', 'AND', 'OR') { return $false }
+    $operator -eq 'AND' -or $wanted.Count -eq $chosen.Count
 }
 
 function Test-CAInvPolicyRequiresMfa {
@@ -81,7 +84,9 @@ function Test-CAInvPolicyBlocks {
     [CmdletBinding()]
     [OutputType([bool])]
     param([AllowNull()] [object] $Policy)
-    return @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @()) -contains 'block'
+    # Next to an operator that this pack does not know, no control is proof (Test-CAInvPolicyRequiresControl).
+    [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default '') -in '', 'AND', 'OR' -and
+        @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @()) -contains 'block'
 }
 
 function Get-CAInvSignInFrequencyHour {
@@ -184,8 +189,9 @@ function Get-CAInvPolicyNarrowing {
     (Test-CAInvPolicyModernClients), user, sign-in, service principal, insider and agent risk, a device filter and
     authentication flows. Selecting every user, sign-in, service principal or agent risk level (none, low, medium
     and high) does not narrow. 'all' platforms, 'All' locations and transfer method 'none' do not narrow.
-    Every condition limits where a policy applies, so a condition that this function does not know narrows as well: access
-    through an assistive agent, the environment an agent runs in (conditions.agentContext), or one that Microsoft adds later.
+    Every condition limits where a policy applies, so access through an assistive agent or the environment an agent runs in
+    (conditions.agentContext) narrows as well. So does everything that this pack does not know (Get-CAInvUnknownSetting): a new
+    condition, a new property of the users or the apps, or one of the policy itself, such as a rollout to part of the users.
     -Allow names the conditions that are the point of the check, so they do not count as narrowing:
     Platforms, Locations, ClientApps, UserRisk, SignInRisk, ServicePrincipalRisk, InsiderRisk, AgentIdRisk,
     DeviceFilter and AuthenticationFlows.
@@ -221,22 +227,25 @@ function Get-CAInvPolicyNarrowing {
             (Test-CAInvConditionSet -Value (Get-CAInvProperty -InputObject $Policy -Path 'conditions.deviceStates.excludeStates' -Default $null))
         AuthenticationFlows  = @($value['authenticationFlows.transferMethods'] | Where-Object { $_ -ne 'none' }).Count -gt 0
     }
-    # The identities (users, agents, clientApplications) and the resources (applications) are judged by the caller.
-    $known = 'users', 'agents', 'clientApplications', 'applications', 'clientAppTypes', 'platforms', 'locations', 'devices', 'deviceStates', 'authenticationFlows',
-        'userRiskLevels', 'signInRiskLevels', 'servicePrincipalRiskLevels', 'insiderRiskLevels', 'agentIdRiskLevels'
-    $conditions = Get-CAInvProperty -InputObject $Policy -Path 'conditions' -Default $null
-    $names = if ($conditions -is [System.Collections.IDictionary]) { @($conditions.Keys) } elseif ($conditions) { @($conditions.PSObject.Properties.Name) } else { @() }
-    $unknown = @($names | Where-Object { $_ -notin $known -and $_ -notlike '*@odata*' -and (Test-CAInvConditionSet -Value (Get-CAInvProperty -InputObject $conditions -Path $_ -Default $null)) })
-    if (Test-CAInvConditionSet -Value (Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.userFilter' -Default $null)) { $unknown += 'userFilter' }
     $labels = @{
         Platforms = 'device platforms'; Locations = 'locations'; ClientApps = 'client apps'; UserRisk = 'user risk'; SignInRisk = 'sign-in risk'
         ServicePrincipalRisk = 'service principal risk'; InsiderRisk = 'insider risk'; AgentIdRisk = 'agent risk'; DeviceFilter = 'device filter'
         AuthenticationFlows = 'authentication flows'
     }
     foreach ($condition in $narrowing.Keys) {
-        if ($narrowing[$condition] -and $condition -notin $Allow) { [pscustomobject]@{ Condition = $condition; Label = $labels[$condition] } }
+        if ($narrowing[$condition] -and $condition -notin $Allow) { [pscustomobject]@{ Condition = $condition; Label = $labels[$condition]; Path = '' } }
     }
-    foreach ($name in $unknown) { [pscustomobject]@{ Condition = $name; Label = $(if ($name -eq 'agentContext') { 'agent access' } else { "condition '$name'" }) } }
+    if (Test-CAInvConditionSet -Value (Get-CAInvProperty -InputObject $Policy -Path 'conditions.agentContext' -Default $null)) { [pscustomobject]@{ Condition = 'agentContext'; Label = 'agent access'; Path = 'conditions.agentContext' } }
+    # What a policy asks (grantControls, sessionControls) and its state do not say where it applies. A new word in what it includes
+    # adds users or apps, and takes none away. A new guest type and an application filter are read at their least and their most
+    # (Set-CAInvSettingReading). A new value of a condition that is in the list above is not named twice.
+    $told = @{ 'conditions.devices.deviceFilter.mode' = 'DeviceFilter'; 'conditions.platforms.includePlatforms' = 'Platforms'; 'conditions.clientAppTypes' = 'ClientApps' }
+    foreach ($path in @(Get-CAInvUnknownSetting -Policy $Policy | ForEach-Object Path | Select-Object -Unique)) {
+        if ($path -eq 'state' -or $path -match '^(grant|session)Controls\.|\.include(Users|Applications)$|\.guestOrExternalUserTypes$|\.applicationFilter\.mode$') { continue }
+        if ($told[$path] -and $narrowing[$told[$path]] -and $told[$path] -notin $Allow) { continue }
+        $name = $path -replace '^conditions\.'
+        [pscustomobject]@{ Condition = $path; Label = "$(if ($path -like 'conditions.*' -and $name -notlike '*.*') { 'condition' } else { 'setting' }) '$name'"; Path = $path }
+    }
 }
 
 function Test-CAInvConditionSet {
@@ -288,27 +297,36 @@ function Get-CAInvApplicationMember {
     The app ids that are known to be part of a group of apps in Conditional Access: Office365, MicrosoftAdminPortals or
     797f4846-ba00-4fd7-ba43-dac1f8f63013 (Windows Azure Service Management API). Nothing for every other app.
     .DESCRIPTION
-    The groups overlap: the Azure portal is in the last two, the Office 365 portal and Protection Center are in the first
-    two. Sources: Microsoft Learn, 'Conditional Access: Target resources' (names and app ids of the admin portals, the Azure
-    portal in the management API) and 'Apps included in Conditional Access Office 365 app suite' (names only, so only the
-    apps of which the id is known are here).
+    They come from config/app-groups.json, with the source per group. The groups overlap: the Azure portal is in the last two,
+    the Office 365 portal and the Security and Compliance Center are in the first two. An app that is not known here can still
+    be part of a group: for a policy that is on, What If says so (Get-CAInvPolicyApplicationAnswer).
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
     param([AllowNull()] [AllowEmptyString()] [string] $Group)
-    switch ($Group) {
-        'Office365' {
-            # Exchange Online, SharePoint Online, Teams, the Office 365 portal and Protection Center.
-            '00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe'
-            '00000006-0000-0ff1-ce00-000000000000', '80ccca67-54bd-44ab-8625-4b79c4dc7775'
-        }
-        'MicrosoftAdminPortals' {
-            # Exchange admin center, the Azure portal, the Office 365 portal and Protection Center.
-            '497effe9-df71-4043-a8bb-14cf78c4b63b', 'c44b4083-3bb0-49c1-b47d-974e53cbdf3c'
-            '00000006-0000-0ff1-ce00-000000000000', '80ccca67-54bd-44ab-8625-4b79c4dc7775'
-        }
-        '797f4846-ba00-4fd7-ba43-dac1f8f63013' { 'c44b4083-3bb0-49c1-b47d-974e53cbdf3c' }
+    if (-not $Group) { return }
+    foreach ($app in @((Read-CAInvApplicationGroup)[$Group].apps | Where-Object { $_ })) { [string]$app.id }
+}
+
+function Read-CAInvApplicationGroup {
+    # config/app-groups.json: the id of a group of apps -> the group, with its apps (id and name). Read once per session.
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param()
+    if (-not $script:CAInvApplicationGroup) {
+        $groups = @{}
+        foreach ($group in (Read-CAInvConfig -Name 'app-groups').groups) { $groups[[string]$group.id] = $group }
+        $script:CAInvApplicationGroup = $groups
     }
+    $script:CAInvApplicationGroup
+}
+
+function Get-CAInvApplicationGroupId {
+    # What a policy can name that stands for a group of apps. The last one stands for the agents of the tenant (config/app-groups.json).
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+    'Office365', 'MicrosoftAdminPortals', '797f4846-ba00-4fd7-ba43-dac1f8f63013', 'AllAgentIdResources'
 }
 
 function Get-CAInvApplicationGroup {
@@ -316,9 +334,211 @@ function Get-CAInvApplicationGroup {
     [CmdletBinding()]
     [OutputType([string[]])]
     param([AllowNull()] [AllowEmptyString()] [string] $Application)
-    foreach ($group in 'Office365', 'MicrosoftAdminPortals', '797f4846-ba00-4fd7-ba43-dac1f8f63013') {
+    foreach ($group in @(Get-CAInvApplicationGroupId)) {
         if ($Application -in @(Get-CAInvApplicationMember -Group $group)) { $group }
     }
+}
+
+function ConvertTo-CAInvApplicationMap {
+    <#
+    .SYNOPSIS
+    Per policy what its lists say about apps, so many apps can be looked up without reading the policy again.
+    .OUTPUTS
+    Policy, Include and Exclude (sets), Mode (of the application filter), Group (the groups of apps that it names), WordIn and
+    WordOut (whether it includes, or leaves out, a word that this pack does not know).
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policies)
+    $groups = @(Get-CAInvApplicationGroupId)
+    foreach ($policy in @($Policies | Where-Object { $_ })) {
+        $include, $exclude = foreach ($side in 'include', 'exclude') {
+            $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($name in @(Get-CAInvProperty -InputObject $policy -Path "conditions.applications.${side}Applications" -Default @())) { if ($name) { [void]$set.Add([string]$name) } }
+            , $set
+        }
+        $named = @($groups | Where-Object { $include.Contains($_) -or $exclude.Contains($_) })
+        [pscustomobject]@{
+            Policy  = $policy; Include = $include; Exclude = $exclude; Group = $named
+            Mode    = [string](Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.applicationFilter.mode' -Default '')
+            WordIn  = -not $include.Contains('All') -and @($include | Where-Object { $_ -ne 'None' -and $_ -notin $groups -and -not (Test-CAInvObjectId $_) }).Count -gt 0
+            WordOut = @($exclude | Where-Object { $_ -notin $groups -and -not (Test-CAInvObjectId $_) }).Count -gt 0
+        }
+    }
+}
+
+function Get-CAInvApplicationState {
+    <#
+    .SYNOPSIS
+    Whether a policy holds one app: In, Out, or Filter when only its application filter decides and What If does not say.
+    .DESCRIPTION
+    The one place that decides this for a check about all apps. A group of apps is never judged as one: it is taken apart in its
+    apps (Get-CAInvApplicationPart). What a policy leaves out wins from what it includes. A policy is for what it includes, so a
+    filter that adds apps changes nothing in a policy for all apps (Microsoft Learn).
+    When a group, a filter or a word decides, What If is asked. A word that this pack does not know never counts as protection.
+    .PARAMETER Entry
+    The policy, from ConvertTo-CAInvApplicationMap.
+    .PARAMETER Of
+    The group that the app is looked at for: a policy that names that group needs no question.
+    .PARAMETER Group
+    The other groups that the app is part of, or is taken to be part of.
+    .PARAMETER Certain
+    Ask nothing, and give Ask when something other than the names in the policy decides.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object] $Entry, [Parameter(Mandatory)] [string] $Application, [string] $Of = '', [AllowEmptyCollection()] [string[]] $Group = @(), [switch] $Certain)
+    if ($Entry.Exclude.Contains($Application) -or ($Of -and $Entry.Exclude.Contains($Of))) { return 'Out' }
+    $byName = $Entry.Include.Contains('All') -or $Entry.Include.Contains($Application) -or ($Of -and $Entry.Include.Contains($Of))
+    $others = $Entry.Group.Count -gt 0 -and @($Entry.Group | Where-Object { $_ -ne $Of -and $_ -ne $Application }).Count -gt 0
+    if (-not $others -and -not $(if ($byName) { $Entry.WordOut } else { $Entry.WordIn }) -and $Entry.Mode -in '', $(if ($byName) { 'include' } else { 'exclude' })) { return $(if ($byName) { 'In' } else { 'Out' }) }
+    if ($Certain) { return 'Ask' }
+    $answer = Get-CAInvPolicyApplicationAnswer -Policy $Entry.Policy -Application $Application
+    if ($answer) { return $answer }
+    foreach ($name in $Group) { if ($name -and $Entry.Exclude.Contains($name)) { return 'Out' } }
+    $in = $byName
+    foreach ($name in $Group) { if ($name -and $Entry.Include.Contains($name)) { $in = $true } }
+    if ($Entry.Mode -notin '', $(if ($in) { 'include' } else { 'exclude' })) { return 'Filter' }
+    if ($in -and -not $Entry.WordOut) { 'In' } else { 'Out' }
+}
+
+function Get-CAInvApplicationPart {
+    <#
+    .SYNOPSIS
+    The apps to look at one by one to know whether policies hold a whole group of apps.
+    .DESCRIPTION
+    Every known app of a group of which Microsoft Learn gives each app. For the others also the group itself: it stands for every
+    app of the group that no policy says anything else about. Of Office 365 only the apps are looked at that a policy names by
+    itself or through another group, and when a policy has an application filter also Exchange Online, SharePoint Online and Teams:
+    a question to What If per known app would take a minute, and could not prove that the filter holds the apps without a known id.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)] [string] $Group, [AllowNull()] [AllowEmptyCollection()] [object[]] $Map)
+    if ((Read-CAInvApplicationGroup)[$Group].open) { $Group }
+    $members = @(Get-CAInvApplicationMember -Group $Group)
+    if ($Group -ne 'Office365') { return $members }
+    $look = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in @($Map | Where-Object { $_ })) {
+        foreach ($set in $entry.Include, $entry.Exclude) { $look.UnionWith($set) }
+        foreach ($other in $entry.Group) { if ($other -ne $Group) { foreach ($app in @(Get-CAInvApplicationMember -Group $other)) { [void]$look.Add($app) } } }
+        if ($entry.Mode) { foreach ($app in '00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe') { [void]$look.Add($app) } }
+    }
+    $members | Where-Object { $look.Contains($_) }
+}
+
+function Get-CAInvApplicationPlace {
+    <#
+    .SYNOPSIS
+    Where an app can be: '' (only in the groups that it is known to be in) and the id of each other group that it may be part of.
+    .DESCRIPTION
+    Microsoft Learn does not give the id of every app in Office 365 and in the Windows Azure Service Management API
+    (config/app-groups.json, open), and which apps are agents is not read. So an app that is not in the list can still be part of
+    one of them. Never of two: the one app of Azure management without a known id is Azure Data Lake, the list of Office 365 on
+    Learn does not name it, and neither is an agent of the tenant. Only a group that one of the policies names matters.
+    What If about a policy that is on, where only a group decides, says which places are left.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([Parameter(Mandatory)] [string] $Application, [AllowNull()] [AllowEmptyCollection()] [object[]] $Policies, [AllowNull()] [AllowEmptyCollection()] [object[]] $Map)
+    # Only an app has an id. A word, or a group, is not part of another group.
+    if ($Application -in @(Get-CAInvApplicationGroupId) -or -not (Test-CAInvObjectId $Application)) { return '' }
+    if (-not $Map) { $Map = @(ConvertTo-CAInvApplicationMap -Policies $Policies) }
+    $named = @($Map | ForEach-Object Group | Select-Object -Unique)
+    $places = @('') + @($named | Where-Object { Test-CAInvApplicationMayBePart -Application $Application -Group $_ })
+    $known = @(Get-CAInvApplicationGroup -Application $Application)
+    foreach ($entry in $Map) {
+        if ($places.Count -eq 1) { break }
+        # A word that this pack does not know can put the app in the policy or leave it out too: the answer says nothing about a group.
+        if ($entry.WordIn -or $entry.WordOut -or @($entry.Group | Where-Object { $_ -in $places }).Count -eq 0) { continue }
+        $answer = Get-CAInvPolicyApplicationAnswer -Policy $entry.Policy -Application $Application
+        if (-not $answer) { continue }
+        $fits = @($places | Where-Object {
+                $names = @($Application) + $known + @($_ | Where-Object { $_ })
+                if (@($names | Where-Object { $entry.Exclude.Contains($_) }).Count -gt 0) { return $answer -eq 'Out' }
+                $in = $entry.Include.Contains('All') -or @($names | Where-Object { $entry.Include.Contains($_) }).Count -gt 0
+                # The filter can add an app that is not included, or leave out one that is.
+                $entry.Mode -notin '', $(if ($in) { 'include' } else { 'exclude' }) -or $in -eq ($answer -eq 'In')
+            })
+        if ($fits.Count -gt 0) { $places = $fits }
+    }
+    $places
+}
+
+function Get-CAInvApplicationReading {
+    <#
+    .SYNOPSIS
+    Per place where an app can be (Get-CAInvApplicationPlace) the policies that hold it there.
+    .DESCRIPTION
+    An app that no policy holds in any place is a gap. One that is held in every place is covered, also when it is by another
+    policy each time. Anything in between is not known. When only the application filter of a policy decides whether it holds the
+    app, and What If does not say so, each place comes twice: without and with those policies. When their filters have the same
+    rule: once with the policies that add its apps, and once with the ones that leave them out.
+    -Of: the group that the app is looked at for. -Except: groups that may be left out as a whole, so an app in them does not
+    matter; nothing comes back for an app that can only be there. -Map: ConvertTo-CAInvApplicationMap of the policies.
+    .OUTPUTS
+    Group (empty for no other group), Policies and Filter (the policies of which only the filter decides).
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([AllowNull()] [AllowEmptyCollection()] [object[]] $Policies, [Parameter(Mandatory)] [string] $Application, [string] $Of = '', [AllowNull()] [AllowEmptyCollection()] [string[]] $Except = @(), [AllowNull()] [AllowEmptyCollection()] [object[]] $Map)
+    if (-not $Map) { $Map = @(ConvertTo-CAInvApplicationMap -Policies $Policies) }
+    $known = @(Get-CAInvApplicationGroup -Application $Application | Where-Object { $_ -ne $Of })
+    foreach ($place in @(Get-CAInvApplicationPlace -Application $Application -Map $Map)) {
+        if ($place -and $place -in $Except) { continue }
+        $groups = @(@($known) + @($place) | Where-Object { $_ })
+        $filter = [System.Collections.Generic.List[object]]::new()
+        $holds = [System.Collections.Generic.List[object]]::new()
+        foreach ($entry in $Map) {
+            switch (Get-CAInvApplicationState -Entry $entry -Application $Application -Of $Of -Group $groups) { 'In' { $holds.Add($entry.Policy) } 'Filter' { $filter.Add($entry) } }
+        }
+        if ($filter.Count -eq 0) { [pscustomobject]@{ Group = $place; Policies = $holds.ToArray(); Filter = @() }; continue }
+        $first, $second = @(), @($filter)
+        # With one rule the app matches it or not: the policies that add its apps hold it, or else the ones that leave them out.
+        if (@($filter | ForEach-Object { ([string](Get-CAInvProperty -InputObject $_.Policy -Path 'conditions.applications.applicationFilter.rule' -Default '')).Trim() } | Select-Object -Unique).Count -eq 1) {
+            $first, $second = @($filter | Where-Object Mode -EQ 'include'), @($filter | Where-Object Mode -NE 'include')
+        }
+        foreach ($side in $first, $second) { [pscustomobject]@{ Group = $place; Policies = $holds.ToArray() + @($side | ForEach-Object { $_.Policy }); Filter = @($filter | ForEach-Object { $_.Policy }) } }
+    }
+}
+
+function Test-CAInvPolicyHoldsGroup {
+    <#
+    .SYNOPSIS
+    Whether a policy holds every app of a group of apps: Yes, No or Unknown.
+    .DESCRIPTION
+    A policy can hold a group and still leave out one of its apps, by name, through another group or with a filter, and it can hold
+    every app of a group without naming the group. So each app is looked at (Get-CAInvApplicationPart). -Allow: what it may leave out.
+    -Map: the policies that What If can be asked about, to know whether an app that this policy leaves out is part of the group.
+    -Certain: ask nothing; Yes only when the names in the policy show it.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object] $Entry, [Parameter(Mandatory)] [string] $Group, [AllowNull()] [AllowEmptyCollection()] [string[]] $Allow = @(), [AllowNull()] [AllowEmptyCollection()] [object[]] $Map, [switch] $Certain)
+    $said = 'Yes'
+    foreach ($app in @(Get-CAInvApplicationPart -Group $Group -Map @($Entry) | Where-Object { $_ -eq $Group -or $_ -notin $Allow })) {
+        $state = Get-CAInvApplicationState -Entry $Entry -Application $app -Of $Group -Group @(Get-CAInvApplicationGroup -Application $app | Where-Object { $_ -ne $Group }) -Certain:$Certain
+        if ($state -eq 'Out') { return 'No' }
+        if ($state -ne 'In') { $said = 'Unknown' }
+    }
+    foreach ($app in $Entry.Exclude) {
+        if ($app -in $Allow -or -not (Test-CAInvApplicationMayBePart -Application $app -Group $Group)) { continue }
+        $places = if ($Certain) { @('', $Group) } else { @(Get-CAInvApplicationPlace -Application $app -Map $Map) }
+        if ($places -contains $Group) { if ($places.Count -eq 1) { return 'No' }; $said = 'Unknown' }
+    }
+    $said
+}
+
+function Test-CAInvApplicationMayBePart {
+    # Whether an app that is not in the list of a group can still be part of it (config/app-groups.json).
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)] [string] $Application, [Parameter(Mandatory)] [string] $Group)
+    $entry = (Read-CAInvApplicationGroup)[$Group]
+    if (-not (Test-CAInvObjectId $Application) -or $Application -in @(Get-CAInvApplicationGroupId)) { return $false }
+    if (-not $entry.open -or $Application -in @($entry.apps.id) -or $Application -in @((Get-CAInvProperty -InputObject $entry -Path 'outside' -Default @()) | ForEach-Object id)) { return $false }
+    # Of Azure management only one app has no id here, so an app that is known from another group is not that one, and no agent either.
+    $Group -eq 'Office365' -or @(Get-CAInvApplicationGroup -Application $Application).Count -eq 0
 }
 
 function Get-CAInvSharedApplication {
@@ -337,17 +557,19 @@ function Get-CAInvSharedApplication {
 }
 
 function Format-CAInvSharedApplication {
-    # The name in a result of an app that two groups share (Get-CAInvSharedApplication).
+    <#
+    .SYNOPSIS
+    The name in a result of an app that a policy leaves out through a group of apps.
+    .PARAMETER Excluded
+    What the policies leave out: when the app is in two of those groups, the name says so.
+    #>
     [CmdletBinding()]
     [OutputType([string])]
-    param([Parameter(Mandatory)] [string] $Application)
-    $name = switch ($Application) {
-        'c44b4083-3bb0-49c1-b47d-974e53cbdf3c' { 'Azure portal' }
-        '00000006-0000-0ff1-ce00-000000000000' { 'Microsoft Office 365 Portal' }
-        '80ccca67-54bd-44ab-8625-4b79c4dc7775' { 'Protection Center' }
-        default { 'App' }
-    }
-    "$name ($Application, part of two groups of apps that policies leave out)"
+    param([Parameter(Mandatory)] [string] $Application, [AllowNull()] [AllowEmptyCollection()] [string[]] $Excluded)
+    $groups = Read-CAInvApplicationGroup
+    $name = [string]@(@(Get-CAInvApplicationGroupId | ForEach-Object { $groups[$_].apps } | Where-Object id -EQ $Application | ForEach-Object name) + 'App')[0]
+    $in = @(Get-CAInvApplicationGroup -Application $Application | Where-Object { $_ -in $Excluded })
+    "$name ($Application, part of $(if ($in.Count -eq 1) { $groups[$in[0]].name } else { 'two groups of apps that policies leave out' }))"
 }
 
 function Get-CAInvOfficeSuiteApp {
@@ -366,7 +588,9 @@ function Test-CAInvPolicyIncludesApplication {
     either directly, through 'All' or through a group of apps, and does not exclude it.
     .DESCRIPTION
     Office365 is a group of apps: including it includes its members and excluding it excludes them. The same goes for
-    Microsoft Admin Portals and the Windows Azure Service Management API. Get-CAInvApplicationMember holds the known members.
+    Microsoft Admin Portals and the Windows Azure Service Management API. When a group or an application filter decides about an
+    app of a policy that is on, What If answers (Get-CAInvPolicyApplicationAnswer). Without an answer the known members
+    (Get-CAInvApplicationMember) decide, and a filter is left out: see Test-CAInvPolicyMayIncludeApplication.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -374,13 +598,15 @@ function Test-CAInvPolicyIncludesApplication {
         [AllowNull()] [object] $Policy,
         [Parameter(Mandatory)] [string] $Application
     )
+    $answer = Get-CAInvPolicyApplicationAnswer -Policy $Policy -Application $Application
+    if ($answer) { return $answer -eq 'In' }
     $include = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.includeApplications' -Default @())
     $exclude = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.applications.excludeApplications' -Default @())
-    $groups = @(Get-CAInvApplicationGroup -Application $Application)
-    if ($exclude -contains 'Office365' -and $Application -in @('All', 'Office365')) { return $false }
-    if (@($groups | Where-Object { $_ -in $exclude }).Count -gt 0) { return $false }
-    $included = $include -contains 'All' -or $include -contains $Application -or @($groups | Where-Object { $_ -in $include }).Count -gt 0
-    return $included -and $exclude -notcontains $Application
+    if ($exclude -contains 'Office365' -and $Application -eq 'All') { return $false }
+    # Leaving the app or one of its groups out wins from everything that the policy includes.
+    $names = @(@($Application) + @(Get-CAInvApplicationGroup -Application $Application) | Where-Object { $_ })
+    if (@($names | Where-Object { $_ -in $exclude }).Count -gt 0) { return $false }
+    $include -contains 'All' -or @($names | Where-Object { $_ -in $include }).Count -gt 0
 }
 
 function Get-CAInvExcludedApplicationNote {
@@ -426,20 +652,21 @@ function Get-CAInvPolicyConditionGap {
     if ($all.Count -le 1) { return 'Open' }
     $paths = @{
         ClientApps = @('clientAppTypes'); ServicePrincipalRisk = @('servicePrincipalRiskLevels'); InsiderRisk = @('insiderRiskLevels'); AgentIdRisk = @('agentIdRiskLevels')
-        DeviceFilter = @('devices', 'deviceStates'); AuthenticationFlows = @('authenticationFlows'); userFilter = @('users.userFilter')
+        DeviceFilter = @('devices', 'deviceStates'); AuthenticationFlows = @('authenticationFlows')
     }
     $parts = @(foreach ($policy in $all) {
-        $names = @(Get-CAInvPolicyNarrowing -Policy $policy | ForEach-Object Condition)
+        $narrowing = @(Get-CAInvPolicyNarrowing -Policy $policy)
         $part = @{ Platforms = $null; Locations = $null; UserRisk = $null; SignInRisk = $null; Other = @{} }
-        foreach ($name in $names) {
+        foreach ($item in $narrowing) {
+            $name = $item.Condition
             switch ($name) {
                 'Platforms' { $part.Platforms = @{ In = @(Get-CAInvConditionValue -Policy $policy -Path 'platforms.includePlatforms'); Out = @(Get-CAInvConditionValue -Policy $policy -Path 'platforms.excludePlatforms') } }
                 'Locations' { $part.Locations = @{ In = @(Get-CAInvConditionValue -Policy $policy -Path 'locations.includeLocations'); Out = @(Get-CAInvConditionValue -Policy $policy -Path 'locations.excludeLocations') } }
                 'UserRisk' { $part.UserRisk = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.userRiskLevels' -Default @()) }
                 'SignInRisk' { $part.SignInRisk = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.signInRiskLevels' -Default @()) }
                 default {
-                    $from = if ($paths.ContainsKey($name)) { $paths[$name] } else { @($name) }
-                    $part.Other[$name] = @($from | ForEach-Object { ConvertTo-Json -InputObject (Get-CAInvProperty -InputObject $policy -Path "conditions.$_" -Default $null) -Depth 9 -Compress }) -join '|'
+                    $from = if ($paths.ContainsKey($name)) { @($paths[$name] | ForEach-Object { "conditions.$_" }) } else { @($item.Path) }
+                    $part.Other[$name] = @($from | ForEach-Object { ConvertTo-Json -InputObject (Get-CAInvProperty -InputObject $policy -Path $_ -Default $null) -Depth 9 -Compress }) -join '|'
                 }
             }
         }

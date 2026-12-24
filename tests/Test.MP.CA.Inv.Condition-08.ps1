@@ -6,7 +6,7 @@ function Test-MpCAInvCondition08 {
     try {
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $deprecated = @($policies | Where-Object {
-            $_.state -ne 'disabled' -and @(Get-CAInvProperty $_ 'grantControls.builtInControls' @()) -contains 'approvedApplication'
+            $_.state -in 'enabled', 'enabledForReportingButNotEnforced' -and @(Get-CAInvProperty $_ 'grantControls.builtInControls' @()) -contains 'approvedApplication'
         })
         # Microsoft's migration step: approved client app OR app protection policy. A policy with only the old control is not migrated.
         $migrated = @($deprecated | Where-Object { [string](Get-CAInvProperty $_ 'grantControls.operator' '') -eq 'OR' -and 'compliantApplication' -in @(Get-CAInvProperty $_ 'grantControls.builtInControls' @()) })

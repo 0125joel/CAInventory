@@ -157,11 +157,54 @@ function Clear-CAInvOwnedReadCache {
     #>
     [CmdletBinding()]
     param([switch] $Force)
+    # The check is done, so when the same check runs again it starts as a new one (Open-CAInvEarlyReadCache).
+    if ($Force -and $script:CAInvPolicyListSeen) { $script:CAInvPolicyListSeen.CheckId = '' }
     $owned = $script:CAInvOwnedReadCache
     if (-not $owned) { return }
     if (-not $Force -and $owned.CheckId -eq [string](Get-CAInvCurrentCheckId) -and [object]::ReferenceEquals($owned.Token, (Get-CAInvRunToken))) { return }
     if ([object]::ReferenceEquals($script:CAInvReadCache, $owned.Cache)) { $script:CAInvReadCache = $null }
     $script:CAInvOwnedReadCache = $null
+}
+
+function Open-CAInvEarlyReadCache {
+    <#
+    .SYNOPSIS
+    Keeps what a check reads before the policy list, for when the check has to be evaluated a second time.
+    .DESCRIPTION
+    Only the policy list shows whether that is needed (a setting that this pack does not know, or a target set). A read that is
+    done again could fail, and that failure would then look like the effect of the setting. Once a check of this run saw that no
+    policy has such a setting, nothing is kept.
+    #>
+    [CmdletBinding()]
+    param()
+    if ($null -ne $script:CAInvReadCache) { return }
+    $checkId = [string](Get-CAInvCurrentCheckId)
+    if (-not $checkId) { return }
+    $token = Get-CAInvRunToken
+    $seen = $script:CAInvPolicyListSeen
+    if ($seen -and [object]::ReferenceEquals($seen.Token, $token) -and (-not $seen.Again -or $seen.CheckId -eq $checkId)) { return }
+    $script:CAInvReadCache = @{}
+    $script:CAInvOwnedReadCache = @{ CheckId = $checkId; Token = $token; Cache = $script:CAInvReadCache; Early = $true }
+}
+
+function Update-CAInvEarlyReadCache {
+    # The policy list was read: keep the other reads of this check for a second evaluation, or drop them.
+    [CmdletBinding()]
+    param([switch] $Keep)
+    $checkId = [string](Get-CAInvCurrentCheckId)
+    if (-not $checkId) { return }
+    # A wrong entry stops the checks that use the target set (Get-CAInvActivePolicyView), and only those.
+    $targetSet = try { $setting = Get-CAInvTargetPolicySetting; ($setting.Include.Count + $setting.Exclude.Count) -gt 0 } catch { $false }
+    $script:CAInvPolicyListSeen = @{ CheckId = $checkId; Token = (Get-CAInvRunToken); Again = $Keep -or $targetSet }
+    $owned = $script:CAInvOwnedReadCache
+    if ($Keep) {
+        if ($owned) { $owned.Early = $false }
+        if ($null -eq $script:CAInvReadCache) {
+            $script:CAInvReadCache = @{}
+            $script:CAInvOwnedReadCache = @{ CheckId = $checkId; Token = (Get-CAInvRunToken); Cache = $script:CAInvReadCache }
+        }
+    }
+    elseif ($owned -and $owned.Early) { Clear-CAInvOwnedReadCache -Force }
 }
 
 function Get-CAInvActivePolicyView {
@@ -192,6 +235,7 @@ function Get-CAInvActivePolicyView {
             $script:CAInvReadCache = @{}
             $script:CAInvOwnedReadCache = @{ CheckId = $checkId; Token = (Get-CAInvRunToken); Cache = $script:CAInvReadCache }
         }
+        elseif ($script:CAInvOwnedReadCache) { $script:CAInvOwnedReadCache.Early = $false }
     }
     $script:CAInvPolicyUse = [pscustomobject]@{ CheckId = $checkId; Token = (Get-CAInvRunToken); Set = $view.Set; Promote = $view.Promote }
     if ($script:CAInvRealState) { return [pscustomobject]@{ Set = $view.Set; Promote = $false } }
@@ -279,14 +323,21 @@ function Resolve-CAInvTargetSetOutcome {
     # These judge a policy the same whether it is On or report-only, so there is nothing to switch on.
     if ($Use.CheckId -in @('Foundation-01', 'Foundation-05', 'Foundation-14', 'Foundation-15', 'Condition-08', 'Govern-01', 'Device-09', 'Device-11')) { return $outcome }
 
-    $anyOn = @($inScope | Where-Object { [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '') -eq 'enabled' }).Count -gt 0
+    # A state that this pack does not know is no proof that a policy is on, and no proof that it is off either. The second
+    # evaluation of Resolve-CAInvUnknownSetting reads it as on.
+    $states = @($inScope | ForEach-Object {
+            $state = [string](Get-CAInvProperty -InputObject $_ -Path 'state' -Default '')
+            if ("$([string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default ''))|state=$state" -in $script:CAInvWithoutUnknown) { 'enabled' } else { $state }
+        })
+    $anyOn = $states -contains 'enabled'
+    $stateNotKnown = @($states | Where-Object { $_ -notin 'enabled', 'disabled', 'enabledForReportingButNotEnforced' }).Count -gt 0
     # Identity-11 can pass on a setting outside Conditional Access, so only its second run can tell.
     $settingCanPass = $Use.CheckId -eq 'Identity-11'
     if ($reportOnly.Count -eq 0) {
         if ($anyOn -or $settingCanPass) { return $outcome }
         $outcome.Kind = 'Skipped'
         $outcome.Passed = $false
-        $outcome.Summary = 'Every policy in your target set is Off, so there is no design to judge. Set the policies to report-only or On first.'
+        $outcome.Summary = "$(if ($stateNotKnown) { 'No policy in your target set is known to be On or in report-only' } else { 'Every policy in your target set is Off' }), so there is no design to judge. Set the policies to report-only or On first."
         return $outcome
     }
     if ($NoRealState) { return $outcome }
@@ -307,11 +358,12 @@ function Resolve-CAInvTargetSetOutcome {
     else { "Switch $(if ($names.Count -eq 1) { 'it' } else { 'them' }) to On to enforce this." }
     # A paragraph of its own, so the conclusion stays one or two sentences.
     $still = "`n`n**Still in report-only:** $list. $advice"
-    # A second run that ended in a verdict other than Passed proves that the policies that are On do not carry it.
-    # With nothing On and no setting outside Conditional Access, nothing can carry it.
-    $notEnforced = (-not $anyOn -and -not $settingCanPass) -or $real.Status -in @('Gap', 'Review required')
+    # A second run that ended in a verdict other than Passed proves that the policies that are On do not carry it, unless it
+    # rests on something that nobody could read (Undecided).
+    # With nothing On, no state that is not known and no setting outside Conditional Access, nothing can carry it.
+    $notEnforced = (-not $anyOn -and -not $stateNotKnown -and -not $settingCanPass) -or $real.Status -eq 'Gap' -or ($real.Status -eq 'Review required' -and -not (Get-CAInvProperty -InputObject $real -Path 'Undecided' -Default $false))
     $outcome.Summary = if ($notEnforced) { "By design, not enforced yet: $Summary$still" }
-    else { "By design: $Summary Whether the policies that are On already enforce it could not be confirmed: $($real.Summary)$still" }
+    else { "By design: $Summary Whether the policies that are On already enforce it could not be confirmed: $(if (Get-CAInvProperty -InputObject $real -Path 'Undecided' -Default $false) { $real.Summary -replace ' It is (Passed|Failed|Skipped|Investigate) .*$' } else { $real.Summary })$still" }
     $outcome
 }
 

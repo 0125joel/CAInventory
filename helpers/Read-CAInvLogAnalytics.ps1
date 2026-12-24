@@ -32,6 +32,7 @@ function Start-CAInvLogAnalyticsQuery {
     }
     # The cache is set while MP.CA.Inv.Report-01 or a check under a target set runs; the key includes the workspace.
     Clear-CAInvOwnedReadCache
+    Open-CAInvEarlyReadCache
     $cacheKey = $null
     if ($script:CAInvReadCache) {
         $cacheKey = 'law|' + $state.WorkspaceId + '|' + $Query

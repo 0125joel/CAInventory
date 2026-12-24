@@ -44,6 +44,8 @@ function Complete-CAInvTest {
         # Label -> one short sentence, for a fact that fits no table. Shown below the tables.
         [AllowNull()]
         [System.Collections.IDictionary] $Fact,
+        # Investigate because of something that nobody could read, such as which apps a filter matches: it proves no gap.
+        [switch] $Undecided,
         # The How to fix tab for this result (Format-CAInvFix). Without it the tab shows the text of the test's .md.
         [string] $Fix
     )
@@ -84,6 +86,9 @@ function Complete-CAInvTest {
     # A check that read the policy list under a target set: say so, and say when a pass is not enforced yet.
     $kind = $PSCmdlet.ParameterSetName
     $note = ''
+    # Taken now: an evaluation that starts below reads the policies again and keeps its own.
+    $unknownUse = $script:CAInvUnknownUse
+    $script:CAInvUnknownUse = $null
     if (-not $script:CAInvRealState) {
         $use = $script:CAInvPolicyUse
         $script:CAInvPolicyUse = $null
@@ -103,13 +108,31 @@ function Complete-CAInvTest {
             $Summary = $outcome.Summary
             $note = $outcome.Note
         }
-        if (-not $script:CAInvCapture) { Clear-CAInvOwnedReadCache -Force }
     }
+    # A setting that this pack does not know may decide the result. Then a person has to say what it does.
+    if ($unknownUse -and -not $script:CAInvWithoutUnknown) {
+        $unknown = Resolve-CAInvUnknownSetting -Use $unknownUse -Kind $kind -Passed $Passed -Summary $Summary
+        if ($unknown) {
+            $shown = [ordered]@{}
+            # A pass does not rest on it, so there it is left out.
+            if ($unknown.Changed -or -not ($kind -eq 'Verdict' -and $Passed)) { $shown['Setting not known'] = $unknown.Note }
+            if ($Fact) { foreach ($label in $Fact.Keys) { $shown[$label] = $Fact[$label] } }
+            $Fact = $shown
+            if ($unknown.Changed) {
+                $kind = 'Investigate'
+                $Undecided = $true
+                $Summary = $unknown.Summary
+                $Fix = $unknown.Fix
+            }
+        }
+    }
+    if (-not $script:CAInvRealState -and -not $script:CAInvCapture) { Clear-CAInvOwnedReadCache -Force }
 
     $verdict = [pscustomobject]@{
         Kind    = $kind
         Passed  = if ($kind -eq 'Verdict') { $Passed } else { $null }
         Summary = $Summary
+        Undecided = $kind -eq 'Investigate' -and [bool]$Undecided
         # An inventory records facts and gives no verdict, so a rollout wave does not wait for it. Any other skip still counts,
         # also one that the target set put in its place (the summary then differs).
         Inventory = $kind -eq 'Skipped' -and $SkipReason -eq 'Inventory, not a control.' -and $Summary -ceq $PSBoundParameters['Summary']
@@ -225,7 +248,9 @@ function Invoke-CAInvCheckVerdict {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     Write-CAInvTrace "rollout check $CheckId $(if ($verdict) { 'reused' } else { 'start' })"
     if (-not $verdict) {
-        $script:CAInvCapture = [pscustomobject]@{ Verdict = $null }
+        # A check in this mode can start another evaluation of itself (Resolve-CAInvUnknownSetting), so the outer one comes back.
+        $outer = $script:CAInvCapture
+        $script:CAInvCapture = [pscustomobject]@{ Verdict = $null; CheckId = $CheckId }
         try {
             $err = $null
             try { $null = Invoke-CAInvRolloutCheck -CheckId $CheckId }
@@ -243,7 +268,7 @@ function Invoke-CAInvCheckVerdict {
                 return [pscustomobject]@{ CheckId = $CheckId; Status = 'Not assessed'; Summary = $why }
             }
         }
-        finally { $script:CAInvCapture = $null }
+        finally { $script:CAInvCapture = $outer }
         Write-CAInvTrace "rollout check $CheckId done outcome=$(if ($verdict.Kind -eq 'Verdict') { if ($verdict.Passed) { 'Passed' } else { 'Failed' } } else { $verdict.Kind }) seconds=$(Format-CAInvTraceSecond $watch)"
     }
     $status = switch ($verdict.Kind) {
@@ -251,7 +276,7 @@ function Invoke-CAInvCheckVerdict {
         'Investigate' { 'Review required' }
         'Skipped' { 'Not assessed' }
     }
-    [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary; Inventory = [bool]$verdict.Inventory }
+    [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary; Inventory = [bool]$verdict.Inventory; Undecided = [bool]$verdict.Undecided }
 }
 
 function Invoke-CAInvRolloutCheck {
@@ -261,8 +286,8 @@ function Invoke-CAInvRolloutCheck {
     .DESCRIPTION
     Static on purpose: Test-MtPack rates a command whose name is computed at run time as dynamic code. The list
     must contain every CheckId in config/rollout-waves.json, every related check in config/lifecycle-dates.json
-    (MP.CA.Inv.Govern-04) and every check that reads the policy list under a
-    target set (Resolve-CAInvTargetSetOutcome); a Pester test checks both.
+    (MP.CA.Inv.Govern-04) and every check that reads the policy list, which can be evaluated a second time
+    (Resolve-CAInvTargetSetOutcome, Resolve-CAInvUnknownSetting); a Pester test checks both.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $CheckId)
@@ -309,14 +334,17 @@ function Invoke-CAInvRolloutCheck {
         'Emergency-05' { Test-MpCAInvEmergency05 }
         'Emergency-06' { Test-MpCAInvEmergency06 }
         'Emergency-07' { Test-MpCAInvEmergency07 }
+        'Evidence-02' { Test-MpCAInvEvidence02 }
         'Evidence-07' { Test-MpCAInvEvidence07 }
         'Evidence-09' { Test-MpCAInvEvidence09 }
         'Foundation-01' { Test-MpCAInvFoundation01 }
         'Foundation-04' { Test-MpCAInvFoundation04 }
         'Foundation-05' { Test-MpCAInvFoundation05 }
+        'Foundation-06' { Test-MpCAInvFoundation06 }
         'Foundation-07' { Test-MpCAInvFoundation07 }
         'Foundation-09' { Test-MpCAInvFoundation09 }
         'Foundation-10' { Test-MpCAInvFoundation10 }
+        'Foundation-11' { Test-MpCAInvFoundation11 }
         'Foundation-12' { Test-MpCAInvFoundation12 }
         'Foundation-14' { Test-MpCAInvFoundation14 }
         'Foundation-15' { Test-MpCAInvFoundation15 }

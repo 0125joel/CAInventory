@@ -218,8 +218,8 @@ function Get-CAInvPolicyCollision {
     are for, and every other condition, is not compared: they then count as meeting.
     A policy in -Keeper stops a sign-in, for example because it lets only managed devices in, but not to an application that
     it leaves out. A user whom keepers stop everywhere else can only open such an application, so a policy that leaves that
-    application out as well does not apply there. A keeper with an application filter, or one that leaves out Office365 (of
-    which not every member is known), does not show what it leaves out, so it stops nothing here. The caller passes only
+    application out as well does not apply there. A keeper with an application filter, or one that leaves out a word (such as
+    Office365) of which not every app is known, does not show what it leaves out, so it stops nothing here. The caller passes only
     keepers that nothing but users, platforms and applications limits.
     A user whose groups or roles cannot be read counts as reached: a collision is then not ruled out.
     #>
@@ -233,7 +233,7 @@ function Get-CAInvPolicyCollision {
     Write-CAInvTrace 'helper Get-CAInvPolicyCollision'
     if ($First.Count -eq 0 -or $Second.Count -eq 0) { return }
     $excludes = 'conditions.applications.excludeApplications'
-    $stops = @($Keeper | Where-Object { $_ -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and @(Get-CAInvProperty -InputObject $_ -Path $excludes -Default @()) -notcontains 'Office365' })
+    $stops = @($Keeper | Where-Object { $_ -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and @(Get-CAInvProperty -InputObject $_ -Path $excludes -Default @() | Where-Object { $_ -ne 'MicrosoftAdminPortals' -and -not (Test-CAInvObjectId $_) }).Count -eq 0 })
     $policies = @(@($First | ForEach-Object { @{ Policy = $_; Role = 'First' } }) + @($Second | ForEach-Object { @{ Policy = $_; Role = 'Second' } }) + @($stops | ForEach-Object { @{ Policy = $_; Role = 'Keeper' } }))
     $map = ConvertTo-CAInvPlatformMap -Policies @($policies | ForEach-Object { $_.Policy })
     # The empty name is every application that no keeper leaves out.
@@ -245,7 +245,9 @@ function Get-CAInvPolicyCollision {
         $leftOut = @(Get-CAInvProperty -InputObject $item.Policy -Path $excludes -Default @() | Where-Object { $_ })
         $item.Applies = @(foreach ($application in $applications) {
                 $names = @(@($application) + @(Get-CAInvApplicationGroup -Application $application) | Where-Object { $_ })
-                @($names | Where-Object { $_ -in $leftOut }).Count -eq 0
+                # An app that can still be part of Azure management is not surely stopped by a keeper that leaves that group out.
+                $maybe = $item.Role -eq 'Keeper' -and $application -and @($leftOut | Where-Object { $_ -in @(Get-CAInvApplicationGroupId) -and (Test-CAInvApplicationMayBePart -Application $application -Group $_) }).Count -gt 0
+                -not $maybe -and @($names | Where-Object { $_ -in $leftOut }).Count -eq 0
             })
         $item.Platforms = @($map.Keys | Where-Object { @($map[$_]) -contains $item.Policy })
         $item.Scope = ConvertTo-CAInvUserScope -Policy $item.Policy -Groups $groups -Roles $roles
@@ -340,15 +342,16 @@ function Get-CAInvPolicySlice {
     .DESCRIPTION
     The general form of Get-CAInvPlatformSlice. The caller passes only policies that nothing but these dimensions limits.
     -Platform: the platforms of Get-CAInvPlatformSlice. -Application: 'all other resources' (a policy applies when it
-    includes All), each resource that one of the policies excludes, except -IgnoreApplication, and, when a policy has an
-    application filter that excludes apps, 'apps matched by an application filter' (a policy applies when it includes All
-    and has no such filter). Without a switch that dimension is not looked at. Slices with the same policies come once.
-    Microsoft Learn lists the Office 365 suite by name only and says that the list changes, so whether an excluded
-    application is part of it is not known. When a policy that excludes Office365 covers such an application, it comes
-    twice: once as an application outside the suite, and once as part of it, where the policies for Office365 count and
-    that policy does not. The second slice has the application in Doubt and can have no policies: a user it leaves open is
-    not measured, instead of uncovered. Microsoft admin portals and Azure management as a whole, and -IgnoreApplication, are
-    not part of the suite. An app that two excluded groups share comes as a resource of its own (Get-CAInvSharedApplication).
+    includes All), each resource that one of the policies excludes, except -IgnoreApplication, and, for each application
+    filter that excludes apps, 'apps matched by an application filter' (with the rule when there is more than one). A policy
+    applies there when it includes All and has no such filter, or when it includes the apps of exactly the same rule. A filter
+    of another rule is in Doubt. Without a switch that dimension is not looked at. Slices with the same policies come once.
+    Microsoft Learn does not give the id of every app in Office 365 and Azure management. When What If does not say either where an
+    excluded application is, it is read in every place that is left (Get-CAInvApplicationReading). The slice of the application then
+    has the policies that hold it in at least one place: a user whom they leave open is uncovered wherever the application is. Each
+    place comes as a slice of its own, with the application in Doubt; it can have no policies, and a user whom it leaves open is not
+    measured, instead of uncovered. The same goes for an application that only a filter can put in a policy or keep out. An excluded group is taken
+    apart in its apps (Get-CAInvApplicationPart): each can be left out, or held, by another policy.
     -Missing receives the labels of the slices without a policy. A platform that is open for every resource, and a
     resource that is open on several platforms, comes once.
     .OUTPUTS
@@ -369,39 +372,51 @@ function Get-CAInvPolicySlice {
     $IgnoreApplication = @($IgnoreApplication) + @($IgnoreApplication | ForEach-Object { Get-CAInvApplicationMember -Group $_ })
     $platforms = if ($Platform) { ConvertTo-CAInvPlatformMap -Policies $Policies } else { [ordered]@{ '' = $Policies } }
     $resources = [ordered]@{}
-    $sharedApp = @{}
-    $asOffice = [ordered]@{}
-    $notOffice = @('Office365', 'MicrosoftAdminPortals', '797f4846-ba00-4fd7-ba43-dac1f8f63013', 'c44b4083-3bb0-49c1-b47d-974e53cbdf3c') + @($IgnoreApplication)
+    # Per app that a policy leaves out through a group: those groups.
+    $through = @{}
+    $asMember = [ordered]@{}
+    $groupIds = @(Get-CAInvApplicationGroupId)
     if ($Application) {
         $all = @($Policies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' })
         $resources['all other resources'] = $all
         $excluded = @($Policies | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @() } |
                 Where-Object { $_ -and $_ -notin $IgnoreApplication } | Sort-Object -Unique)
-        # An app that is part of two of these can be left out by every policy, although each group is still in one of them.
-        $shared = @(Get-CAInvSharedApplication -Application $excluded | Where-Object { $_ -notin $IgnoreApplication })
-        foreach ($app in @($excluded) + $shared) {
-            # A filter that excludes apps can leave this one out too, which the policy does not show.
-            $proving = @($Policies | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app) -and -not (Test-CAInvPolicyFiltersAppsOut $_) })
-            # When the whole suite may be left out, it does not matter whether the app is part of it.
-            if ($app -notin $notOffice -and $IgnoreApplication -notcontains 'Office365') {
-                $unsure = @($proving | Where-Object {
-                        @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()) -contains 'Office365' -and
-                        @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -notcontains $app
-                    })
-                if ($unsure.Count -gt 0) {
-                    $asOffice[[string]$app] = @($Policies | Where-Object {
-                            $_ -notin $unsure -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and
-                            ($_ -in $proving -or (@(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'Office365' -and
-                                @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.excludeApplications' -Default @()) -notcontains $app))
-                        })
+        $entries = @(ConvertTo-CAInvApplicationMap -Policies $Policies)
+        # A group is taken apart in its apps: each of them can be left out, or held, by another policy.
+        $items = @(foreach ($item in $excluded) {
+                if ($item -notin $groupIds) { @{ App = $item; Of = ''; Label = [string]$item }; continue }
+                foreach ($app in @(Get-CAInvApplicationPart -Group $item -Map $entries)) {
+                    if ($app -eq $item) { @{ App = $app; Of = $item; Label = [string]$item } }
+                    elseif ($app -notin $IgnoreApplication -and $app -notin $excluded) { @{ App = $app; Of = $item; Label = Format-CAInvSharedApplication -Application $app -Excluded $excluded } }
                 }
-            }
-            $label = if ($app -in $shared) { Format-CAInvSharedApplication -Application $app } else { [string]$app }
-            if ($app -in $shared) { $sharedApp[$label] = $app }
-            $resources[$label] = $proving
+            })
+        foreach ($item in $items) {
+            if ($resources.Contains($item.Label)) { continue }
+            $app = $item.App
+            $readings = @(Get-CAInvApplicationReading -Application $app -Of $item.Of -Except $IgnoreApplication -Map $entries)
+            # It can only be part of a group that may be left out.
+            if ($readings.Count -eq 0) { continue }
+            $through[$item.Label] = @(Get-CAInvApplicationGroup -Application $app | Where-Object { $_ -in $excluded })
+            $resources[$item.Label] = @($Policies | Where-Object { $policy = $_; @($readings | Where-Object { $_.Policies -contains $policy }).Count -gt 0 })
+            if (@($readings | ForEach-Object { @($_.Policies | ForEach-Object id) -join ',' } | Select-Object -Unique).Count -lt 2) { continue }
+            # Name only the groups that make a difference, and the policies of which only the application filter decides.
+            $plain = @($readings | Where-Object { -not $_.Group } | ForEach-Object { @($_.Policies | ForEach-Object id) -join ',' })
+            $groups = @($readings | Where-Object { $_.Group -and (@($_.Policies | ForEach-Object id) -join ',') -notin $plain } | ForEach-Object Group | Select-Object -Unique)
+            $filters = @($readings | ForEach-Object Filter | ForEach-Object { [string]$_.displayName } | Select-Object -Unique)
+            foreach ($reading in $readings) { $asMember["$app $($asMember.Count)"] = @{ Application = $app; Policies = $reading.Policies; Groups = $groups; Filters = $filters } }
         }
-        if (@($Policies | Where-Object { Test-CAInvPolicyFiltersAppsOut $_ }).Count -gt 0) {
-            $resources['apps matched by an application filter'] = @($all | Where-Object { -not (Test-CAInvPolicyFiltersAppsOut $_) })
+        # Apps that a filter leaves out: a policy for only the apps of the same rule holds them. A filter with another rule may hold them.
+        $rule = @{}
+        foreach ($policy in $Policies) { $rule[[string]$policy.id] = ([string](Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.applicationFilter.rule' -Default '')).Trim() }
+        $leavesOut = @($Policies | Where-Object { Test-CAInvPolicyFiltersAppsOut $_ })
+        $rules = @($leavesOut | ForEach-Object { $rule[[string]$_.id] } | Select-Object -Unique)
+        foreach ($text in $rules) {
+            $certain = @($Policies | Where-Object { $_ -notin $leavesOut -and ($_ -in $all -or $rule[[string]$_.id] -ceq $text) })
+            # A filter that only takes apps out of a policy for named apps never adds these.
+            $maybe = @($Policies | Where-Object { $_ -notin $certain -and $rule[[string]$_.id] -and $rule[[string]$_.id] -cne $text -and ($_ -in $all -or $_ -notin $leavesOut) })
+            $label = "apps matched by an application filter$(if ($rules.Count -gt 1) { " ($text)" })"
+            $resources[$label] = @($Policies | Where-Object { $_ -in $certain -or $_ -in $maybe })
+            if ($maybe.Count -gt 0) { $asMember[$label] = @{ Application = "group that matches the filter '$text'"; Policies = $certain; Groups = @(); Filters = @($maybe | ForEach-Object { [string]$_.displayName }) } }
         }
     }
     else { $resources[''] = $Policies }
@@ -422,21 +437,36 @@ function Get-CAInvPolicySlice {
         }
     }
     foreach ($os in $platforms.Keys) {
-        foreach ($app in $asOffice.Keys) {
-            $inSuite = @($asOffice[$app])
-            $hits = @($platforms[$os] | Where-Object { $inSuite -contains $_ })
+        foreach ($key in $asMember.Keys) {
+            $app = $asMember[$key].Application
+            $inGroup = @($asMember[$key].Policies)
+            $hits = @($platforms[$os] | Where-Object { $inGroup -contains $_ })
             # The same policies as in a slice before this one ask nothing new of a user.
-            if ($seen.Add(@($hits | ForEach-Object { [string]$_.id }) -join ',')) { $slices.Add([pscustomobject]@{ Platform = (@($os, $app | Where-Object { $_ }) -join ', '); Policies = $hits; Doubt = $app }) }
+            if ($seen.Add(@($hits | ForEach-Object { [string]$_.id }) -join ',')) { $slices.Add([pscustomobject]@{ Platform = (@($os, $app | Where-Object { $_ }) -join ', '); Policies = $hits; Doubt = $app; DoubtGroup = @($asMember[$key].Groups | ForEach-Object { (Read-CAInvApplicationGroup)[$_].name }) -join ' or '; DoubtFilter = $asMember[$key].Filters }) }
         }
     }
     if ($Missing) {
         # A platform that is open for every resource comes once; the rest comes once per resource, with its platforms.
         $whole = @($platforms.Keys | Where-Object { $os = $_; $os -and @($open | Where-Object Platform -eq $os).Count -eq $resources.Count })
-        # When a whole group of apps is open, its apps are not named again.
-        $named = @($open | Where-Object { $_.Platform -notin $whole } | Where-Object {
-                $item = $_
-                $groups = @(if ($sharedApp[$item.Resource]) { Get-CAInvApplicationGroup -Application $sharedApp[$item.Resource] })
-                @($open | Where-Object { $_.Platform -eq $item.Platform -and $_.Resource -in $groups }).Count -eq 0
+        # When a whole group of apps is open, its apps are not named again. Of a group of which every app is known, all its apps say so.
+        $named = @(foreach ($os in $platforms.Keys) {
+                if ($os -in $whole) { continue }
+                $here = @($open | Where-Object Platform -EQ $os)
+                $openGroups = @($groupIds | Where-Object { $_ -in $excluded } | Where-Object {
+                        $group = $_
+                        if ((Read-CAInvApplicationGroup)[$group].open) { return $here.Resource -contains $group }
+                        $apps = @($resources.Keys | Where-Object { $through[$_] -contains $group })
+                        $apps.Count -gt 0 -and @($apps | Where-Object { $_ -notin $here.Resource }).Count -eq 0
+                    })
+                $told = @{}
+                foreach ($item in $here) {
+                    $of = @($through[$item.Resource] | Where-Object { $_ -in $openGroups })
+                    # An app that a policy names itself keeps its own name.
+                    if ($of.Count -eq 0 -or $item.Resource -in $excluded) { $item; continue }
+                    if ($of[0] -in $here.Resource -or $told[$of[0]]) { continue }
+                    $told[$of[0]] = $true
+                    [pscustomobject]@{ Platform = $os; Resource = $of[0]; Label = @($os, $of[0] | Where-Object { $_ }) -join ', ' }
+                }
             })
         $Missing.Value = @(
             $whole

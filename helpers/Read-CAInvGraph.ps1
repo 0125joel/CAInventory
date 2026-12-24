@@ -43,7 +43,10 @@ function Read-CAInvGraph {
     # The method policy is read once per run as well (Get-CAInvMethodRegistrationMatrix, Auth-05..07 and the report).
     # Only the cache choice follows this; the policy view transformation stays with the policy list.
     $isRunRead = $isPolicyList -or $relative -match '^policies/authenticationMethodsPolicy(\?|$)'
+    # Without this header Graph returns the options that it added later as unknownFutureValue, also ones that this pack knows.
+    if ($isPolicyList -and -not $Headers) { $Headers = @{ Prefer = 'include-unknown-enum-members' } }
     Clear-CAInvOwnedReadCache
+    if (-not $isRunRead) { Open-CAInvEarlyReadCache }
     $cache = if ($isRunRead) { Get-CAInvRunStore -Name Graph } else { $script:CAInvReadCache }
     $cacheKey = $null
     if ($null -ne $cache) {
@@ -59,7 +62,9 @@ function Read-CAInvGraph {
             # Under a target policy set (TargetPolicies.ps1) the checks get a transformed list; the cached objects stay as they are.
             if ($isPolicyList) {
                 $view = Get-CAInvActivePolicyView -Policies $cache[$cacheKey]
-                if ($view) { return ConvertTo-CAInvPolicyView -Policies $cache[$cacheKey] -View $view }
+                $list = if ($view) { ConvertTo-CAInvPolicyView -Policies $cache[$cacheKey] -View $view } else { $cache[$cacheKey] }
+                # What a policy sets and this pack does not know is never proof (UnknownSetting.ps1).
+                return ConvertTo-CAInvPolicyReading -Policies @($list)
             }
             return $cache[$cacheKey]
         }
@@ -70,7 +75,8 @@ function Read-CAInvGraph {
         $result = @(
             if ($Headers) {
                 # Invoke-MtGraphRequest has no header parameter; page manually so required Prefer headers are sent.
-                $base = if ($ApiVersion -eq 'beta') { 'https://graph.microsoft.com/beta/' } else { 'https://graph.microsoft.com/v1.0/' }
+                # An address without a host goes to the cloud that Graph is connected to.
+                $base = "/$ApiVersion/"
                 $pairs = @()
                 if ($Filter) { $pairs += '$filter=' + [uri]::EscapeDataString($Filter) }
                 if ($QueryParameters) { $pairs += @($QueryParameters.GetEnumerator() | ForEach-Object { [uri]::EscapeDataString([string]$_.Key).Replace('%24', '$') + '=' + [uri]::EscapeDataString([string]$_.Value) }) }
@@ -111,7 +117,8 @@ function Read-CAInvGraph {
     if ($cacheKey) { $cache[$cacheKey] = $result }
     if ($isPolicyList) {
         $view = Get-CAInvActivePolicyView -Policies $result
-        if ($view) { return ConvertTo-CAInvPolicyView -Policies $result -View $view }
+        $list = if ($view) { ConvertTo-CAInvPolicyView -Policies $result -View $view } else { $result }
+        return ConvertTo-CAInvPolicyReading -Policies @($list)
     }
     $result
 }

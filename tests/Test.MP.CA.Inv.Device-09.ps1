@@ -15,7 +15,7 @@ function Test-MpCAInvDevice09 {
         # A policy that could not be judged never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
         $mam = @(foreach ($policy in $policies) {
-            if ($policy.state -eq 'disabled' -or -not (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantApplication')) { continue }
+            if ($policy.state -notin 'enabled', 'enabledForReportingButNotEnforced' -or -not (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantApplication')) { continue }
             # First where the policy applies, then what it asks: one for only an authentication context never meets a normal sign-in.
             if ((Test-CAInvPolicyOnlyStepUp $policy) -or (Test-CAInvPolicyNoTarget $policy)) { $stepUp.Add($policy); continue }
             # A policy that applies to nobody blocks nobody.

@@ -12,7 +12,7 @@ Roles are expanded to the users who actively hold them. Disabled accounts are le
 - **Passed:** every non-disabled CA policy that requires app protection has its measured target users inside an assigned app protection policy on each iOS and Android platform in scope. A policy that accepts an approved client app instead also needs that coverage.
 - **Failed:** a combination has uncovered target users. Without an assigned app protection policy that is every enabled user in scope. This includes a policy that accepts an approved client app instead, when its users are uncovered. What could not be read does not hide this: a user counts as uncovered when the policy certainly applies and no app protection policy can cover the user, also when another group or role is unread. The finding says what was not checked.
 - **Skipped:** the Intune Plan 1 capability was not detected, no policy is on or in report-only that requires app protection, or the policies requiring app protection apply to nobody or only target platforms other than iOS and Android. Also when data cannot be read that can change the result and no gap is proven.
-- **Investigate:** uncovered external users when the policy includes or excludes guests only for a list of external tenants, because their home tenant decides and is not read.
+- **Investigate:** uncovered external users when the policy includes or excludes guests only for a list of external tenants, because their home tenant decides and is not read. Also when a policy has a state or an operator that this pack does not know, and that decides the result.
 
 A user whose guest type the policy excludes (internal guest, B2B collaboration guest or member) is left out, and one whose guest type it includes is counted, as Conditional Access does.
 

@@ -40,61 +40,115 @@ function Test-MpCAInvFoundation12 {
         }
         $notKnown = 'Not known: whom a policy applies to could not be read (its user conditions, a role definition or the accounts of agents)'
         # Keywords Conditional Access accepts in place of an appId; only a GUID goes to the appId filter.
-        $keywords = @{ Office365 = 'Office 365'; MicrosoftAdminPortals = 'Microsoft Admin Portals' }
+        # The id of the Windows Azure Service Management API stands for a group of apps too.
+        $keywords = @{}
+        foreach ($id in @(Get-CAInvApplicationGroupId)) { $keywords[$id] = [string](Read-CAInvApplicationGroup)[$id].name }
+        function Get-AppName([string] $AppKey) {
+            if ($keywords.ContainsKey($AppKey)) { return $keywords[$AppKey] }
+            if ($AppKey -notmatch '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { return $AppKey }
+            if (-not $spCache.ContainsKey($AppKey)) {
+                $spCache[$AppKey] = ''
+                # Only the name comes from this read; without it the result shows the appId.
+                try { $spCache[$AppKey] = [string](@(Read-CAInvGraph -Uri "servicePrincipals?`$filter=appId eq '$AppKey'&`$select=id,appId,displayName" -ApiVersion v1.0).displayName -join ', ') }
+                catch { if (-not (Test-CAInvReadError $_)) { throw }; Write-Verbose "Application name lookup for $AppKey failed: $($_.Exception.Message)" }
+            }
+            $spCache[$AppKey]
+        }
+        # What each policy says about apps, for the cover of every exclusion.
+        $map = @(ConvertTo-CAInvApplicationMap -Policies $policies)
+        # Only a policy that is on, without a condition that narrows it, can cover an exclusion.
+        $whole = @($map | Where-Object { (Test-CAInvPolicyEnabled $_.Policy) -and (Test-PolicyWhole $_.Policy) })
         $exclusions = @(foreach ($policy in $policies) {
             $ownExcluded = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ })
             $targets = @(foreach ($appId in $ownExcluded) { [pscustomobject]@{ Key = [string]$appId; Filter = $false } })
             if (Test-CAInvPolicyFiltersAppsOut $policy) { $targets += [pscustomobject]@{ Key = "filter: $([string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.rule' ''))"; Filter = $true } }
+            if ($targets.Count -eq 0) { continue }
+            $baseline = (Test-CAInvPolicyRequiresMfa $policy) -and 'All' -in @(Get-CAInvProperty $policy 'conditions.users.includeUsers' @()) -and
+                'All' -in @(Get-CAInvProperty $policy 'conditions.applications.includeApplications' @()) -and (Test-PolicyWhole $policy)
+            # A policy for workload or agent identities includes no users, but it does apply.
+            $nobody = if ((Get-CAInvPolicyIdentity -Policy $policy).Workload) { 'No' } else { Get-CAInvPolicyReachesNobody -Policy $policy }
+            # Why no exclusion of this policy needs another policy.
+            $settled = if (-not (Test-CAInvPolicyEnabled $policy)) { 'Not counted: the policy is not on' }
+                elseif (@(Get-PolicyDemand $policy).Count -eq 0) { 'Not counted: the policy only sets session controls' }
+                elseif ($nobody -eq 'Yes') { 'Not counted: the policy applies to nobody' }
+                elseif ((Test-CAInvPolicyBlocks $policy) -and (Test-PolicyWhole $policy)) { 'By design: the policy blocks every app except the ones it allows' }
+            # The policies that ask at least as much of the same users, whatever their apps are. Same is Unknown when their users could not be read.
+            $others = @(if (-not $settled) {
+                foreach ($entry in $whole) {
+                    $other = $entry.Policy
+                    if ($other.id -eq $policy.id -or -not (Test-SameDemand $other $policy)) { continue }
+                    $same = Test-CAInvPolicyCoversIdentity -Other $other -Policy $policy
+                    if ($same -eq 'No') { continue }
+                    # All: for every app, without a name or a filter that leaves apps out. Rule: its application filter, as the key of a target.
+                    [pscustomobject]@{ Entry = $entry; Policy = $other; Same = $same; Rule = "filter: $([string](Get-CAInvProperty $other 'conditions.applications.applicationFilter.rule' ''))"; All =$entry.Include.Contains('All') -and $entry.Exclude.Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $other) }
+                }
+            })
+            $sameUsers = @{}
+            foreach ($other in $others) { $sameUsers[[string]$other.Policy.id] = $other.Same }
+            $wholeBaseline = @(if ($baseline) { $others | Where-Object { $_.All -and (Test-CAInvPolicyRequiresMfa $_.Policy) } | Sort-Object { $_.Same -ne 'Yes' } -Stable })
             foreach ($target in $targets) {
                 $appKey = $target.Key
-                if ($target.Filter) { $name = "Apps that match the filter: $($appKey -replace '^filter: ', '')" }
-                elseif ($keywords.ContainsKey($appKey)) { $name = $keywords[$appKey] }
-                elseif ($appKey -notmatch '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { $name = $appKey }
-                else {
-                    if (-not $spCache.ContainsKey($appKey)) {
-                        $spCache[$appKey] = ''
-                        # Only the name comes from this read; without it the result shows the appId.
-                        try { $spCache[$appKey] = [string](@(Read-CAInvGraph -Uri "servicePrincipals?`$filter=appId eq '$appKey'&`$select=id,appId,displayName" -ApiVersion v1.0).displayName -join ', ') }
-                        catch { if (-not (Test-CAInvReadError $_)) { throw }; Write-Verbose "Application name lookup for $appKey failed: $($_.Exception.Message)" }
-                    }
-                    $name = $spCache[$appKey]
-                }
-                $baseline = (Test-CAInvPolicyRequiresMfa $policy) -and 'All' -in @(Get-CAInvProperty $policy 'conditions.users.includeUsers' @()) -and
-                    'All' -in @(Get-CAInvProperty $policy 'conditions.applications.includeApplications' @()) -and (Test-PolicyWhole $policy)
-                # A policy for workload or agent identities includes no users, but it does apply.
-                $nobody = if ((Get-CAInvPolicyIdentity -Policy $policy).Workload) { 'No' } else { Get-CAInvPolicyReachesNobody -Policy $policy }
-                $asking = @($policies | Where-Object {
-                    $otherExcluded = @(Get-CAInvProperty $_ 'conditions.applications.excludeApplications' @() | Where-Object { $_ })
-                    $covers = if ($target.Filter) { 'All' -in @(Get-CAInvProperty $_ 'conditions.applications.includeApplications' @()) -and $otherExcluded.Count -eq 0 }
-                        else { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $appKey) -and ($appKey -notin $keywords.Keys -or @($otherExcluded | Where-Object { $_ -notin $ownExcluded }).Count -eq 0) }
-                    $_.id -ne $policy.id -and (Test-CAInvPolicyEnabled $_) -and (Test-PolicyWhole $_) -and -not (Get-CAInvProperty $_ 'conditions.applications.applicationFilter.mode') -and
-                        $covers -and (Test-SameDemand $_ $policy)
-                } | ForEach-Object { [pscustomobject]@{ Policy = $_; Same = Test-CAInvPolicyCoversIdentity -Other $_ -Policy $policy } })
-                $covering = @($asking | Where-Object Same -eq 'Yes' | ForEach-Object Policy)
-                $coverDoubt = @($asking | Where-Object Same -eq 'Unknown').Count -gt 0
-                $askingWhole = if ($baseline) { @($policies | Where-Object {
-                    $_.id -ne $policy.id -and (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyRequiresMfa $_) -and
-                        'All' -in @(Get-CAInvProperty $_ 'conditions.applications.includeApplications' @()) -and
-                        @(Get-CAInvProperty $_ 'conditions.applications.excludeApplications' @() | Where-Object { $_ }).Count -eq 0 -and
-                        -not (Get-CAInvProperty $_ 'conditions.applications.applicationFilter.mode') -and (Test-PolicyWhole $_) -and
-                        (Test-SameDemand $_ $policy)
-                } | ForEach-Object { [pscustomobject]@{ Policy = $_; Same = Test-CAInvPolicyCoversIdentity -Other $_ -Policy $policy } }) } else { @() }
-                $wholeBaseline = @($askingWhole | Where-Object Same -eq 'Yes' | ForEach-Object Policy)
+                $name = if ($target.Filter) { "Apps that match the filter: $($appKey -replace '^filter: ', '')" } else { Get-AppName $appKey }
+                $isGroup = $keywords.ContainsKey($appKey)
                 $gap = $false
                 $unread = $false
-                $judgement = if (-not (Test-CAInvPolicyEnabled $policy)) { 'Not counted: the policy is not on' }
-                    elseif (@(Get-PolicyDemand $policy).Count -eq 0) { 'Not counted: the policy only sets session controls' }
-                    elseif ($nobody -eq 'Yes') { 'Not counted: the policy applies to nobody' }
-                    elseif ((Test-CAInvPolicyBlocks $policy) -and (Test-PolicyWhole $policy)) { 'By design: the policy blocks every app except the ones it allows' }
+                $maybe = @()
+                $judgement = if ($settled) { $settled }
                     elseif ((Test-CAInvPolicyBlocks $policy) -and (Get-TransferMethod $policy) -contains 'deviceCodeFlow' -and $appKey -eq '01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9') { 'By design: Microsoft Learn asks for this exclusion when device code flow is blocked' }
-                    elseif ($wholeBaseline.Count -gt 0) { "Covered: $($wholeBaseline[0].displayName) is an MFA baseline for all users without app exclusions" }
-                    elseif ($baseline -and @($askingWhole | Where-Object Same -eq 'Unknown').Count -gt 0) { $unread = $true; $notKnown }
+                    elseif ($wholeBaseline.Count -gt 0 -and $wholeBaseline[0].Same -eq 'Yes') { "Covered: $($wholeBaseline[0].Policy.displayName) is an MFA baseline for all users without app exclusions" }
+                    elseif ($wholeBaseline.Count -gt 0) { $unread = $true; $notKnown }
                     elseif ($baseline) { $gap = $true; 'Gap: the MFA baseline for all users must apply to every app' }
                     elseif ($accepted.Names.Contains($appKey) -or ($name -and $accepted.Names.Contains($name))) { 'Accepted in CAInventory.AcceptedFindings' }
-                    elseif ($covering.Count -gt 0) { "Covered: $($covering[0].displayName) asks the same for this app" }
-                    elseif ($coverDoubt -or $nobody -eq 'Unknown') { $unread = $true; $notKnown }
-                    else { $gap = $true; 'Gap: no other policy asks the same for this app' }
-                [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; State=$policy.state; Promoted=[bool](Get-CAInvProperty $policy 'caiInvPromoted' $false); AppId=$appKey; Application=$name; Gap=$gap; Unread=$unread; Judgement=$judgement }
+                if (-not $judgement) {
+                    # A policy that shows by itself that it holds the app settles it, without a question to What If.
+                    $sure = @($others | Where-Object Same -eq 'Yes' | Where-Object {
+                            # A policy for only the apps that the same filter matches holds them too.
+                            if ($target.Filter) { $_.All -or ($_.Rule -ceq $appKey -and $_.Entry.Mode -eq 'include' -and $_.Entry.Exclude.Count -eq 0) }
+                            elseif ($isGroup) { (Test-CAInvPolicyHoldsGroup -Entry $_.Entry -Group $appKey -Allow $ownExcluded -Certain) -eq 'Yes' }
+                            else { (Get-CAInvApplicationState -Entry $_.Entry -Application $appKey -Certain) -eq 'In' }
+                        } | Select-Object -First 1)
+                    $readings = @(if ($sure.Count -gt 0) { [pscustomobject]@{ Group = ''; Policies = @($sure[0].Policy) } }
+                        elseif ($target.Filter) {
+                            # Whether the filter of another rule holds these apps is not known.
+                            $filtered = @($others | Where-Object { $_.Entry.Mode -and $_.Rule -cne $appKey -and $_.Entry.Exclude.Count -eq 0 -and ($_.Entry.Mode -eq 'include' -or $_.Entry.Include.Contains('All')) } | ForEach-Object Policy)
+                            [pscustomobject]@{ Group = ''; Policies = @($others | Where-Object All | ForEach-Object Policy) }
+                            if ($filtered.Count -gt 0) { [pscustomobject]@{ Group = ''; Policies = $filtered; Filter = $filtered } }
+                        }
+                        elseif ($isGroup) {
+                            # A group is judged as a whole: a policy that may leave out one of its apps is in only one of the two readings.
+                            $holds = @($others | ForEach-Object { [pscustomobject]@{ Policy = $_.Policy; Holds = Test-CAInvPolicyHoldsGroup -Entry $_.Entry -Group $appKey -Allow $ownExcluded -Map $map } })
+                            [pscustomobject]@{ Group = ''; Policies = @($holds | Where-Object Holds -eq 'Yes' | ForEach-Object Policy) }
+                            [pscustomobject]@{ Group = $appKey; Policies = @($holds | Where-Object Holds -ne 'No' | ForEach-Object Policy) }
+                        }
+                        # The policies that hold the app, once for each group of apps that it may be part of (Get-CAInvApplicationReading).
+                        elseif ($others.Count -gt 0) { Get-CAInvApplicationReading -Application $appKey -Map @($others.Entry) })
+                    $cover = @(foreach ($reading in $readings) {
+                        $said = @($reading.Policies | ForEach-Object { $sameUsers[[string]$_.id] })
+                        if ($said -contains 'Yes') { 'Yes' } elseif ($said -contains 'Unknown') { 'Unknown' } else { 'No' }
+                    })
+                    $covering = @($readings | ForEach-Object Policies | Where-Object { $sameUsers[[string]$_.id] -eq 'Yes' })
+                    $coverDoubt = $cover -contains 'Unknown'
+                    # What the answer depends on: only the groups that make a difference, and the policies of which only the application filter decides.
+                    $perPlace = [ordered]@{}
+                    for ($n = 0; $n -lt $readings.Count; $n++) { $perPlace[[string]$readings[$n].Group] = "$($perPlace[[string]$readings[$n].Group]) $($cover[$n])" }
+                    $groupNames = @($perPlace.Keys | Where-Object { $_ -and $perPlace[$_] -ne $perPlace[''] } | ForEach-Object { $keywords[$_] }) -join ' or '
+                    $filterNames = @($readings | ForEach-Object { Get-CAInvProperty $_ 'Filter' @() } | Where-Object { $sameUsers[[string]$_.id] -eq 'Yes' } | ForEach-Object { "'$($_.displayName)'" } | Select-Object -Unique) -join ', '
+                    $dependsOn = @($(if ($groupNames) { "whether it is part of $groupNames" }), $(if ($filterNames) { "the application filter of $filterNames" }) | Where-Object { $_ }) -join ' and on '
+                    # One policy that holds the app in every reading, or else each policy that holds it in one of them.
+                    $always = @($covering | Where-Object { $one = $_; @($readings | Where-Object { $_.Policies -notcontains $one }).Count -eq 0 } | Select-Object -First 1)
+                    $by = @($(if ($always.Count -gt 0) { $always } else { $covering }) | ForEach-Object { [string]$_.displayName } | Select-Object -Unique) -join ' or '
+                    $judgement = if ($cover.Count -gt 0 -and @($cover | Where-Object { $_ -ne 'Yes' }).Count -eq 0) { "Covered: $by asks the same for $(if ($isGroup) { 'these apps' } else { 'this app' })" }
+                        elseif ($coverDoubt -or $nobody -eq 'Unknown') { $unread = $true; $notKnown }
+                        elseif ($covering.Count -gt 0) {
+                            $unread = $true
+                            # The apps of which nothing says whether they are part of a group: this one, or for a group the ones that the other policy leaves out.
+                            $maybe = @($(if ($isGroup) { @(Get-CAInvProperty $covering[0] 'conditions.applications.excludeApplications' @() | Where-Object { $_ -and $_ -notin $ownExcluded -and @(Get-CAInvApplicationPlace -Application $_ -Map $map) -contains $appKey }) } else { $appKey }) |
+                                    ForEach-Object { $found = Get-AppName $_; if ($found) { $found } else { $_ } })
+                            "Not known: $($covering[0].displayName) asks the same, $(if (-not $isGroup) { "and whether that is also for this app depends on $dependsOn" } elseif ($maybe.Count -gt 0) { "but leaves out $($maybe -join ' and '), which may be part of $name" } else { 'but its application filter decides whether it holds every one of these apps' })"
+                        }
+                        else { $gap = $true; "Gap: no other policy asks the same for $(if ($isGroup) { 'every one of these apps' } else { 'this app' })" }
+                }
+                [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; State=$policy.state; Promoted=[bool](Get-CAInvProperty $policy 'caiInvPromoted' $false); AppId=$appKey; Application=$name; Gap=$gap; Unread=$unread; NotKnownOf=$maybe; Judgement=$judgement }
             }
         })
         $facts = [ordered]@{}
@@ -134,6 +188,17 @@ function Test-MpCAInvFoundation12 {
             )
             $fix = Format-CAInvFix -Goal 'no application skips a requirement.' -Steps $steps -WatchOut $watch -Link ([ordered]@{ 'Conditional Access service dependencies' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/service-dependencies' })
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $affected.Count 'policy' 'policies') that $(if ($affected.Count -eq 1) { 'is' } else { 'are' }) on $(if ($affected.Count -eq 1) { 'excludes' } else { 'exclude' }) $(Format-CAInvCount $appCount 'application') that no other policy covers." -Table $rows -Fact $facts -Expected 'No MFA baseline for all users excludes an app (Microsoft Learn; CIS 5.2.2.2). Every other excluded app is covered by another policy that asks at least as much.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence ([pscustomobject]@{ exclusions = $exclusions; policies = @(Get-CAInvPolicyEvidence $affected) }) -Fix $fix
+        }
+        $inGroup = @($exclusions | Where-Object { $_.Unread -and $_.Judgement -ne $notKnown })
+        if ($inGroup.Count -gt 0) {
+            $names = @($inGroup | ForEach-Object { if (@($_.NotKnownOf).Count -gt 0) { $_.NotKnownOf } else { $_.Application } } | Select-Object -Unique)
+            $facts['What If'] = Get-CAInvWhatIfNote
+            $fix = Format-CAInvFix -Goal "find out whether a policy that asks at least as much is for $(Format-CAInvFixName $names)." -Steps @(
+                "Go to **Entra ID** > **Conditional Access** > **Policies** > **What If**. Choose a user, one app, a device platform and **Browser**, and select **What If**. The app: $(Format-CAInvFixName $names). What If does not take a group of apps or a filter: then choose each app that is in it."
+                'A policy that the table names is under **Policies that will apply**: the app is covered. Otherwise add a policy for the app that asks at least as much.'
+                if ($facts['What If']) { 'The pack asks What If too. The line **What If** says why it got no answer; solve that and run the check again.' }
+            )
+            return Complete-CAInvTest -Skipped -Summary "Not measured: whether another policy covers $(Format-CAInvCount $inGroup.Count 'app exclusion') depends on which apps are part of a group or match an application filter." -Table $rows -Fact $facts -Evidence ([pscustomobject]@{ exclusions = $exclusions; policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix $fix
         }
         if (@($exclusions | Where-Object Unread).Count -gt 0) { throw 'Whom a policy applies to could not be read (its user conditions, a role definition or the accounts of agents), so it is not known whether each excluded app is covered.' }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $exclusions.Count 'app exclusion') $(if ($exclusions.Count -eq 1) { 'exists' } else { 'exist' }), and none of them is a gap." -Table $rows -Fact $facts -Evidence ([pscustomobject]@{ exclusions = $exclusions; policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix 'Nothing to fix.'

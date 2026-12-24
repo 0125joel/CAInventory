@@ -14,14 +14,12 @@ function Test-MpCAInvDevice11 {
         $stepUp = [System.Collections.Generic.List[object]]::new()
         foreach ($policy in $policies) {
             $state = [string](Get-CAInvProperty $policy 'state' '')
-            if ($state -notin @('enabled', 'disabled', 'enabledForReportingButNotEnforced')) {
-                throw "Conditional Access policy '$($policy.displayName)' has unknown state '$state'."
-            }
-            if ($state -eq 'disabled') { continue }
+            if (-not $state) { throw "Conditional Access policy '$($policy.displayName)' has no state." }
+            # A state or an operator that this pack does not know does not count here; Resolve-CAInvUnknownSetting reads the policy both ways.
+            if ($state -notin 'enabled', 'enabledForReportingButNotEnforced') { continue }
             $controls = @(Get-CAInvProperty $policy 'grantControls.builtInControls' @())
             if ('compliantApplication' -notin $controls) { continue }
-            $operator = [string](Get-CAInvProperty $policy 'grantControls.operator' '')
-            if ($operator -notin @('AND', 'OR')) { throw 'A policy requiring app protection has an unknown grant operator.' }
+            if (-not (Get-CAInvProperty $policy 'grantControls.operator')) { throw 'A policy requiring app protection has no grant operator.' }
             # With OR, only an approved client app may stand next to it: the migration that Learn describes. Any other control meets the grant on its own.
             if (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantApplication') { $mode = 'enforced' }
             elseif (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantApplication', 'approvedApplication') { $mode = 'migration' }

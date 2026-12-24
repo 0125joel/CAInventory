@@ -119,7 +119,7 @@ function Test-MpCAInvCondition16 {
         }
         $excluded = Get-CAInvExcludedApplicationNote -Policies $counted
         if ($excluded) { $facts['Excluded applications'] = $excluded.Trim() }
-        Complete-CAInvTest -Passed $true -Summary "$finding Every user needs a managed device for all resources, so nobody has a session on an unmanaged device." -PolicyTable $policyRows -Table $(if ($coverage.ShortRows.Count -gt 0) { $coverage.ShortRows } else { $rows }) -MaxRows 60 -Fact $facts -AffectedObjects $counted -AffectedObjectType ConditionalAccess -Evidence $raw -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary "$finding Every user needs a managed device for $(if ($excluded) { 'Exchange, SharePoint and Teams, so nobody has a session there' } else { 'all resources, so nobody has a session' }) on an unmanaged device." -PolicyTable $policyRows -Table $(if ($coverage.ShortRows.Count -gt 0) { $coverage.ShortRows } else { $rows }) -MaxRows 60 -Fact $facts -AffectedObjects $counted -AffectedObjectType ConditionalAccess -Evidence $raw -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "The idle session timeout could not be checked: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') }
 }

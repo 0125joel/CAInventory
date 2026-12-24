@@ -145,7 +145,14 @@ function Get-CAInvUnknownStep {
     param([Parameter(Mandatory)] [object] $Coverage, [Parameter(Mandatory)] [string[]] $Permission)
     Write-CAInvTrace 'helper Get-CAInvUnknownStep'
     $vias = @($Coverage.Unknown | Where-Object { $_ } | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique)
-    if ($vias -contains 'application') { 'Look at the application that the table names. If it is part of Office 365, add a policy for it, or stop excluding it.' }
+    if ($vias -contains 'application') {
+        $doubts = @($Coverage.Unknown | Where-Object { $_ } | ForEach-Object Unknown)
+        $groups = @($doubts | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'Group' -Default '' } | Where-Object { $_ } | Select-Object -Unique) -join ' or '
+        $filters = @($doubts | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'Filter' -Default @() } | Select-Object -Unique)
+        $ask = @(if ($groups) { "whether it is part of $groups" }; if ($filters.Count -gt 0) { "whether the application filter of $(Format-CAInvFixName $filters) matches it" }) -join ' and '
+        $note = Get-CAInvWhatIfNote
+        "Look at the application that the table names, and find out $ask. A policy that names the application itself covers it either way, and so does no longer excluding it.$(if ($note) { " $($note.TrimEnd('.'))." })"
+    }
     if ($vias -contains 'tenant') { 'Check by hand the external users in the table: a policy includes or excludes them only for specific tenants, and Graph does not give their home tenant.' }
     if ($vias -contains 'combination') { 'Use one policy for every location, or name fewer locations in the policies: this check cannot compare this many combinations.' }
     if (@($vias | Where-Object { $_ -notin 'application', 'tenant', 'combination' }).Count -gt 0) {

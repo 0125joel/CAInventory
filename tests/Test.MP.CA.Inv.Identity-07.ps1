@@ -16,7 +16,7 @@ function Test-MpCAInvIdentity07 {
         $usedIds = @()
         try {
             $usedIds = @(@(foreach ($policy in @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)) {
-                if ($policy.state -eq 'disabled') { continue }
+                if ($policy.state -notin 'enabled', 'enabledForReportingButNotEnforced') { continue }
                 Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @()
                 Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @()
             }) | Where-Object { $_ } | ForEach-Object { [string]$_ })

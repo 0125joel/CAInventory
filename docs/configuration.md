@@ -86,6 +86,7 @@ Values set in both the connector and `GlobalSettings` must match. The connector 
 ## Permissions and licenses
 
 - Graph: the read-only scopes in `maester-pack.json`. `Connect-Maester` requests a fixed list for Maester's own tests, which covers most of them but not all. See [Connect with every permission](#connect-with-every-permission).
+- What If of Conditional Access (`identity/conditionalAccess/evaluate`): the pack asks it which apps a policy is for, when a group of apps such as Office 365 or an application filter decides. It is a simulation for one user and one app, and changes nothing. `Policy.Read.All` is enough. See [Which apps a policy is for](test-sources.md#which-apps-a-policy-is-for).
 - Optional, for a faster Policy impact page: `ThreatHunting.Read.All`, with Microsoft Entra ID P2 and a role that may hunt, such as Security Reader. `Connect-Maester` requests this permission too. Hunting goes through Microsoft Graph, so there is no separate Defender connection. Without the permission, the license or the role, the page reads the same sign-ins from Graph. It uses the beta address `security/getRunHuntingQuery`, which only reads.
 - Sign-in logs: Microsoft Entra ID P1 and `AuditLog.Read.All`. Without `Policy.Read.All`, Graph leaves the Conditional Access results out of the sign-ins.
 - Risk-based policies (`Evidence-09`): Microsoft Entra ID P2. Without it the check ends as `Skipped`.

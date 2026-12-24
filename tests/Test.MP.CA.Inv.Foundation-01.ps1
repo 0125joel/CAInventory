@@ -20,7 +20,7 @@ function Test-MpCAInvFoundation01 {
         if (-not $licenses.EntraIdP2 -or -not $licenses.IntunePlan1) {
             $missing = @(if (-not $licenses.EntraIdP2) { 'Entra ID P2' }; if (-not $licenses.IntunePlan1) { 'Intune Plan 1' }) -join ' and '
             # What the policies ask for shows which of these licenses this tenant needs.
-            $active = @(Read-CAInvGraph 'identity/conditionalAccess/policies' | Where-Object { $_.state -ne 'disabled' })
+            $active = @(Read-CAInvGraph 'identity/conditionalAccess/policies' | Where-Object { $_.state -in 'enabled', 'enabledForReportingButNotEnforced' })
             $needs = @(foreach ($policy in $active) {
                 $risk = @(@(Get-CAInvProperty $policy 'conditions.userRiskLevels' @()) + @(Get-CAInvProperty $policy 'conditions.signInRiskLevels' @()) + @(Get-CAInvProperty $policy 'conditions.insiderRiskLevels' @()) | Where-Object { $_ }).Count -gt 0
                 $device = @(@(Get-CAInvProperty $policy 'grantControls.builtInControls' @()) | Where-Object { $_ -in @('compliantDevice', 'compliantApplication') }).Count -gt 0

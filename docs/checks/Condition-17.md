@@ -18,7 +18,7 @@ Way 1 needs a license for Defender for Cloud Apps. Without it, the SharePoint ad
 - **Skipped:** The policies could not be read, or a read that decides whether a user is covered failed. Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant of a user cannot be read. Also when no emergency accounts are configured and every uncovered user is a permanent Global Administrator, because that may be an emergency account.
 
 **What counts**
-- The policy covers SharePoint and OneDrive; all resources and Office 365 count too. A restriction on other apps only is named and does not count. When only an application filter decides whether SharePoint and OneDrive are in the policy, a person has to confirm it.
+- The policy covers SharePoint and OneDrive; all resources and Office 365 count too. A restriction on other apps only is named and does not count. When only an application filter decides whether SharePoint and OneDrive are in the policy, the pack asks What If of Conditional Access. Without a clear answer a person has to confirm it.
 - **Monitor only** restricts nothing and never counts.
 - Policies per device platform count together when they leave no platform out, such as a managed device on Windows and iOS and a block on every other platform.
 - A block for part of the sign-ins without a device filter, such as a country block, says nothing about unmanaged devices and does not count.

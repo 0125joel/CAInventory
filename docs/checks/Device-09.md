@@ -6,6 +6,7 @@ The Conditional Access control 'Require app protection policy' only works togeth
 - **Passed:** the tables list the policies that require app protection, and each iOS and Android app protection policy with its assignment and deployed apps. No non-disabled CA policy requiring app protection lacks an assigned protection with deployed apps. App protection policies that are not assigned or have no apps are listed next to a filled one: they protect nobody, but nobody is blocked by them.
 - **Failed:** such a CA policy exists, every protection reports whether it is assigned, and no assigned protection has deployed apps (or none is assigned). This is judged before a missing deployed-app count is considered. A single empty or unassigned policy beside a filled one does not fail.
 - **Skipped:** the Intune Plan 1 capability was not detected, or there are no protection policies and no such CA policies. Also when data cannot be read. Also when a policy exposes no assignment state or no deployed-app count and no gap is proven. A value that is not returned shows as `Not known` in the table.
+- **Investigate:** a policy that requires app protection has a state that this pack does not know, and that decides the result.
 
 A CA policy counts as requiring app protection when the user cannot meet the grant another way: the operator is AND, or app protection is the only control. With OR and another control (including an authentication strength, terms of use or a custom authentication factor) it does not count.
 
