@@ -173,9 +173,9 @@ function Read-CAInvImpactLogAnalytics {
     $format = 'yyyy-MM-ddTHH:mm:ssZ'
     $culture = [cultureinfo]::InvariantCulture
     $end = [datetimeoffset]::FromUnixTimeSeconds($Now.ToUnixTimeSeconds())
-    # On a whole five minutes of the clock: counted from the moment of the run, the same sign-ins gave a gap one time
-    # and a quiet stretch the next (measured).
-    $start = [datetimeoffset]::FromUnixTimeSeconds([long][Math]::Floor($end.AddDays(-$Days).ToUnixTimeSeconds() / 300) * 300)
+    # On a whole hour of the clock: the five-minute bins and the hours with interactive sign-ins are then the same on
+    # every run. Counted from the moment of the run, the same sign-ins gave a gap one time and none the next (measured).
+    $start = [datetimeoffset]::FromUnixTimeSeconds([long][Math]::Floor($end.AddDays(-$Days).ToUnixTimeSeconds() / 3600) * 3600)
 
     # 1. A workspace is selected (setting, connection, or the only one that receives both sign-in categories).
     $target = try { Get-CAInvTarget -ResolveWorkspace } catch { $null }

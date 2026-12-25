@@ -48,7 +48,7 @@ function Test-MpCAInvEvidence10 {
                 $silence = Read-CAInvLogSilence -Days $days -Start $start -Now $now -Retention $retention -GraphDays $graphDays -Explained $stops
                 if ($null -eq $silence.JudgedFrom) { $unread.Add('The workspace holds no non-interactive sign-ins in this window, so a silent period cannot be recognized.'); $todo.Add('Run the test again after sign-ins have arrived in the workspace.') }
                 # The last two hours are never judged, so a log that is complete only since then shows nothing yet.
-                elseif ($silence.JudgedFrom -ge $now.UtcDateTime.AddHours(-2)) { $unread.Add('The log in the workspace has only just started, so a silent period cannot be recognized yet.'); $todo.Add('Run the test again later, when the log covers more than a few hours.') }
+                elseif ($silence.JudgedFrom -ge $start.UtcDateTime.AddMinutes(5 * ($days * 288 - 24))) { $unread.Add('The log in the workspace has only just started, so a silent period cannot be recognized yet.'); $todo.Add('Run the test again later, when the log covers more than a few hours.') }
             }
             catch {
                 if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw }

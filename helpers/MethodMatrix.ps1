@@ -57,7 +57,8 @@ function Read-CAInvMethodUsageCore {
             if (-not (Test-CAInvReadError -ErrorRecord $_)) { throw }
             $coverage.GapError = $_.Exception.Message
         }
-        $fillFrom = $now.UtcDateTime.AddDays(-$keep)
+        # Rounded down like the start of the window (Read-CAInvMethodGap), or the minutes between them count as unread.
+        $fillFrom = [datetimeoffset]::FromUnixTimeSeconds([long][Math]::Floor($now.AddDays(-$keep).ToUnixTimeSeconds() / 300) * 300).UtcDateTime
         $older = [System.Collections.Generic.List[object]]::new()
         $fillable = [System.Collections.Generic.List[object]]::new()
         foreach ($gap in $gaps) {
