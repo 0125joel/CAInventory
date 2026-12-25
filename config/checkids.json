@@ -745,6 +745,30 @@
       "learnUrl": "https://learn.microsoft.com/en-us/defender-cloud-apps/session-policy-aad"
     },
     {
+      "checkId": "Condition-18",
+      "layer": 2,
+      "domain": "6.3",
+      "category": "Multifactor authentication (legacy)",
+      "title": "Remember MFA on trusted devices is off",
+      "reviewQuestion": "Does a sign-in frequency in Conditional Access do what Remember MFA did?",
+      "description": "Checks that the MFA service setting Remember MFA on trusted devices is off. Microsoft Learn says to disable it before using sign-in frequency and, with Entra ID P1, to use sign-in frequency instead.",
+      "reliability": "medium",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime"
+    },
+    {
+      "checkId": "Condition-19",
+      "layer": 2,
+      "domain": "6.3",
+      "category": "Multifactor authentication (legacy)",
+      "title": "No MFA trusted IPs in the service settings",
+      "reviewQuestion": "Is each trusted network a named location?",
+      "description": "Checks that the MFA service settings skip MFA for no IP range and not for federated users on the intranet. Microsoft Learn does not recommend the MFA trusted IPs; named locations do this work. The addresses are not shown.",
+      "reliability": "medium",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-assignment-network"
+    },
+    {
       "checkId": "Evidence-06",
       "layer": 6,
       "domain": "6.25",
