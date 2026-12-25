@@ -74,7 +74,7 @@ Each moment of the window comes from one source only, so nothing is counted twic
 
 - Parts of ten minutes, spread over each period, come from Graph and are counted in Defender too. When Defender holds fewer in one of them, or when there are too few sign-ins to compare, the whole period is read from Graph. The time between two checks is not compared, so a loss in Defender that falls exactly there is not seen.
 - The same happens when Defender refuses, fails or gives an incomplete answer. The page then says why.
-- The pack runs one hunting query at a time and stops after a refusal, because everyone who hunts in the tenant shares one [CPU quota](https://learn.microsoft.com/defender-xdr/advanced-hunting-limits).
+- The pack runs one hunting query at a time and stops when the quota is used up or the account may not hunt, because everyone who hunts in the tenant shares one [CPU quota](https://learn.microsoft.com/defender-xdr/advanced-hunting-limits).
 - Defender gives an error code without its text. The page takes the most common text for that code from the sign-ins of the other sources; when there is none, it names the control that was not met.
 
 The limit: a period in which the workspace holds only part of the sign-ins is not recognised, so it is counted as it is. Sign-ins read from Graph or Defender have no token protection code, so a token protection failure in such a period counts as a block.

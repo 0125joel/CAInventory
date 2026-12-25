@@ -86,7 +86,12 @@ function Measure-CAInvHuntingSignIn {
         '|where M % {step}<600|summarize by RequestId,K=bin(M,{step})|summarize N=count() by K').
         Replace('{first}', $First.UtcDateTime.ToString($format, $culture)).Replace('{to}', $To.UtcDateTime.ToString($format, $culture)).Replace('{step}', [string]$Step)
     $text = try { Invoke-MgGraphRequest -Method GET -Uri ("beta/security/getRunHuntingQuery(query='" + [uri]::EscapeDataString($query) + "')") -OutputType Json -ErrorAction Stop }
-    catch { throw (Get-CAInvHuntingError -ErrorRecord $_ -Name (Get-CAInvHuntingStatusName)) }
+    catch {
+        $said = [regex]::Match([string]$_.ErrorDetails.Message, '"message"\s*:\s*"((?:[^"\\]|\\.)*)"').Groups[1].Value
+        $failure = Get-CAInvHuntingError -ErrorRecord $_ -Name (Get-CAInvHuntingStatusName)
+        Write-CAInvTrace "hunting count refused=$failure $($said.Substring(0, [Math]::Min(200, $said.Length)))"
+        throw $failure
+    }
     $answer = $text | ConvertFrom-Json
     if ($null -eq $answer -or $null -eq $answer.PSObject.Properties['results']) { throw 'Defender gave no count' }
     $counts = @{}
@@ -106,6 +111,8 @@ function Start-CAInvHuntingRead {
     Each -Period comes from Get-CAInvHuntingPeriod. One query at a time on purpose: all hunting in a tenant shares one CPU
     quota, and when it is used up hunting is blocked for everyone until the next cycle (Learn, advanced hunting quotas). For
     the same reason a refusal (429, 401 or 403) ends the read, and Graph takes over; only the Graph module itself repeats a 429.
+    A 400, 500, 502 or 503 gets one second try after ten seconds, unless its text says that the piece is too large: a busy
+    tenant gave a 400 that passed by itself (measured).
     A query stops after three minutes (Learn), so a period is cut into pieces of at most 150,000 expected sign-ins. When a
     piece is still too large, or its answer was cut off, it and every later piece of that length are halved, down to an
     hour. The third time that happens ends the read, so a slow Defender cannot hold up the page.
@@ -147,7 +154,7 @@ function Start-CAInvHuntingRead {
             $piece = $stack.Pop()
             # A period that misses one piece is read from Graph as a whole, so its other pieces are not worth a query.
             if ($lost.ContainsKey($piece.Gap)) { continue }
-            $answer = [pscustomobject]@{ Gap = $piece.Gap; From = $piece.From; To = $piece.To; Rows = $null; Error = $refused; Seconds = 0.0 }
+            $answer = [pscustomobject]@{ Gap = $piece.Gap; From = $piece.From; To = $piece.To; Rows = $null; Error = $refused; Seconds = 0.0; Said = '' }
             if ($refused) { $lost[$piece.Gap] = $true; $answer; continue }
             $minutes = [int]($piece.To - $piece.From).TotalMinutes
             $halve = $minutes -gt $longest -and $minutes -ge 120
@@ -179,10 +186,14 @@ function Start-CAInvHuntingRead {
                         if ($status -eq 0) { foreach ($key in $work.Status.Keys) { if ($message -match "\b($key|$($work.Status[$key]))\b") { $status = $work.Status[$key]; break } } }
                         $message = $message -replace '\s+', ' '
                         $answer.Error = if ($status) { "HTTP $status" } else { $message.Substring(0, [Math]::Min(120, $message.Length)) }
+                        # What Defender said last, for the trace, also when the second try succeeds. A piece that is halved gives no line.
+                        $said = [regex]::Match([string]$failure.ErrorDetails.Message, '"message"\s*:\s*"((?:[^"\\]|\\.)*)"').Groups[1].Value
+                        $answer.Said = "$($answer.Error) $($said.Substring(0, [Math]::Min(200, $said.Length)))".Trim()
                         # First the refusals: their text can also speak of a limit that was exceeded.
                         if ($answer.Error -in 'HTTP 401', 'HTTP 403', 'HTTP 429') { $refused = $answer.Error; break }
                         $tooLarge = $answer.Error -eq 'HTTP 504' -or ([string]$failure.Exception.Message + ' ' + [string]$failure.ErrorDetails.Message) -match 'time ?out|timed out|TaskCanceled|exceeded|excessive|too large'
-                        if ($tooLarge -or $answer.Error -notin 'HTTP 500', 'HTTP 502', 'HTTP 503') { break }
+                        # A 400 can pass by itself (measured), so it gets a second try too.
+                        if ($tooLarge -or $answer.Error -notin 'HTTP 400', 'HTTP 500', 'HTTP 502', 'HTTP 503') { break }
                         if ($attempt -eq 0) { Start-Sleep -Seconds $work.Delay }
                     }
                 }
@@ -242,7 +253,7 @@ function Complete-CAInvHuntingRead {
         $out = [pscustomobject]@{ Gap = $item.Gap; Groups = [System.Collections.Generic.List[object]]::new(); SignIns = 0L; Earliest = $null; Failure = $fault }
         $next = [datetimeoffset]$item.From
         foreach ($answer in @($answers | Where-Object { $_.Gap -eq $item.Gap } | Sort-Object -Property { $_.From.UtcTicks })) {
-            Write-CAInvTrace "hunting query gap=$($answer.Gap) rows=$(@($answer.Rows).Count) seconds=$([Math]::Round($answer.Seconds, 1))$(if ($answer.Error) { " error=$($answer.Error)" })"
+            Write-CAInvTrace "hunting query gap=$($answer.Gap) rows=$(@($answer.Rows).Count) seconds=$([Math]::Round($answer.Seconds, 1))$(if ($answer.Error) { " error=$($answer.Error)" })$(if ($answer.Said) { " refused=$($answer.Said)" })"
             if ($out.Failure) { continue }
             if ($answer.Error) { $out.Failure = $answer.Error; continue }
             if ($answer.From -ne $next) { $out.Failure = 'an answer is missing'; continue }
