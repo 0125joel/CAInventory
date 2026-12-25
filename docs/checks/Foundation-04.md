@@ -11,4 +11,4 @@ Measures for every enabled account, member or guest, whether legacy per-user MFA
 
 **Needs:** Graph `users`, and beta `users/{id}/authentication/requirements` per enabled account (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Passed says only that no legacy per-user MFA was found among the enabled accounts.
+**Not proven:** Passed says only that no legacy per-user MFA was found in this tenant among the enabled accounts. For a guest from another tenant, [the home tenant decides](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/mfa/user-displayed-disabled-or-enabled-mfa), and this tenant shows disabled; that is not read.
