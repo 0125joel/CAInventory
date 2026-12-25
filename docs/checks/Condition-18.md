@@ -10,6 +10,6 @@ Reads the MFA service setting "Allow users to remember multifactor authenticatio
 - **Skipped:** the setting or the license could not be read, or the tenant has no Entra ID P1.
 - **Investigate:** Microsoft Graph returned a value that the check does not know.
 
-**Needs:** beta `policies/mfaServicePolicy` (not documented by Microsoft), `subscribedSkus` and, for the list, `identity/conditionalAccess/policies`; `Policy.Read.All`.
+**Needs:** beta `policies/mfaServicePolicy` (not documented by Microsoft), `subscribedSkus` and, for the list, `identity/conditionalAccess/policies`; `Policy.Read.All` and `Organization.Read.All`.
 
 **Not proven:** which users have marked a device as trusted, and that `Policy.Read.All` alone is enough for this read. CIS Microsoft Azure Foundations 5.1.3 asks the same only for tenants that cannot use Conditional Access, so it is not mapped.

@@ -3,7 +3,7 @@ function Test-MpCAInvCondition18 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
-    $permission = 'Policy.Read.All'
+    $permission = 'Policy.Read.All', 'Organization.Read.All'
     try {
         $setting = @(Read-CAInvGraph 'policies/mfaServicePolicy' -ApiVersion beta)
         $enabled = if ($setting.Count -eq 1) { Get-CAInvProperty $setting[0] 'rememberMfaOnTrustedDevice.isEnabled' } else { $null }
@@ -19,11 +19,11 @@ function Test-MpCAInvCondition18 {
             return Complete-CAInvTest -Passed $true -Summary 'Remember MFA on trusted devices is off.' -Evidence $evidence -Fix 'Nothing to fix.'
         }
         if (-not (Get-CAInvLicense).EntraIdP1) {
-            return Complete-CAInvTest -Skipped -Summary 'Remember MFA is on, but the tenant has no Entra ID P1, so sign-in frequency cannot replace it.' -Evidence $evidence -Fix (Get-CAInvLicenseFix -License 'Microsoft Entra ID P1')
+            return Complete-CAInvTest -Skipped -Summary 'Remember MFA is on, but the tenant has no Entra ID P1, so sign-in frequency cannot replace it.' -Evidence $evidence -Fix 'This check does not judge the setting without Entra ID P1. Microsoft then advises to keep **Show option to remain signed in** on instead: [Reauthentication prompts](https://learn.microsoft.com/en-us/entra/identity/authentication/concepts-azure-multi-factor-authentication-prompts-session-lifetime).'
         }
         # The gap is proven; the policies only say whether it also clashes with a sign-in frequency.
         $table = @()
-        $facts = [ordered]@{ 'Remembered for' = "$days days" }
+        $facts = [ordered]@{ 'Remembered for' = (Format-CAInvCount ([int]$days) 'day') }
         try {
             $frequency = @(Read-CAInvGraph 'identity/conditionalAccess/policies' | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Get-CAInvProperty $_ 'sessionControls.signInFrequency.isEnabled' $false) -eq $true })
             $table = @($frequency | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })

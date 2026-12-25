@@ -6,7 +6,7 @@ The MFA trusted IPs skip MFA for whole networks, outside the named locations tha
 
 ## How to fix
 
-Move the trusted networks to named locations and empty the trusted IPs in the MFA service settings.
+Move legacy per-user MFA users to Conditional Access, move the trusted networks to named locations and empty the trusted IPs in the MFA service settings.
 
 See [Network assignment](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-assignment-network).
 

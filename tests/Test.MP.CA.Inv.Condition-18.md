@@ -1,4 +1,4 @@
-With Remember MFA on, a stolen or compromised device keeps skipping MFA. Together with sign-in frequency it also prompts users unexpectedly.
+With Remember MFA on, a stolen or compromised device keeps skipping MFA. Together with sign-in frequency it can also prompt users unexpectedly.
 
 **Not proven:** which users have marked a device as trusted.
 
