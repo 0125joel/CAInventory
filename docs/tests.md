@@ -2,6 +2,8 @@
 
 Each test has its own page in [`checks/`](checks/) with what it measures, which policies or settings count, how to read the result, which permissions it needs and what it does not prove.
 
+How the checks are reviewed for technical correctness: [technical review](technical-review.md).
+
 ## What a result shows
 
 - **Finding:** the conclusion in one or two sentences, then tables that show which policies count and why, and which users, methods or devices it is about. Under that: what was expected, links to the portal and the raw data.

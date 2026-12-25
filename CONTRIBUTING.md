@@ -27,6 +27,10 @@ Thanks for looking at CAInventory. Bug reports, questions and pull requests are 
 - If you change behavior that users see, update `README.md` or the matching page in `docs/` in the same pull request. The README is shown on the pack page, under what `maester-pack.guide.json` already shows; do not repeat the guide in it.
 - Do not include tenant data, real tenant IDs, user names or output folders in a pull request.
 
+## Technical review
+
+A new or changed check is judged against the patterns in [`docs/technical-review.md`](docs/technical-review.md): purpose, sources, logic, verdict, output and the connections with other checks.
+
 ## Code style
 
 Match the code around your change: comment density, naming and structure. Comments explain the why,
@@ -67,7 +71,7 @@ The report must tell a reader what is wrong and what to do, at a glance.
 maester-pack.json         manifest: tests, scopes, settings, connector
 maester-pack.guide.json   install, connect, run and settings card on the pack page
 README.md                 shown on the pack page under the guide
-docs/                     configuration, report pages, tests, troubleshooting
+docs/                     configuration, report pages, tests, technical review, troubleshooting
 docs/checks/              one page per test with its rules
 config/                   method, strength, KQL and lifecycle maps, rollout waves
 connector/                optional CA.Inv.LogAnalytics connector
