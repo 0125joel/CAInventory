@@ -138,23 +138,27 @@ function Merge-CAInvPlanGuest {
         })
     $one, $two = $sides
     $types = @($one.Types + $two.Types | Select-Object -Unique) -join ','
-    $choice = { param($tenants) [pscustomobject]@{ guestOrExternalUserTypes = $types; externalTenants = $tenants } }
-    if ($one.External.Count -eq 0) { return & $choice $two.Tenants }
-    if ($two.External.Count -eq 0) { return & $choice $one.Tenants }
-    if ($one.All -and $two.All) { return }
-    if (-not $one.All -and -not $two.All) {
-        if ("$($one.Members)" -eq "$($two.Members)") { return & $choice $one.Tenants }
-        $tenants = $one.Tenants | Select-Object *
-        if ("$($one.External)" -eq "$($two.External)") {
-            $tenants.members = [object[]]@($one.Members + $two.Members | Select-Object -Unique)
-            return & $choice $tenants
+    if ($one.External.Count -eq 0) { $tenants = $two.Tenants }
+    elseif ($two.External.Count -eq 0) { $tenants = $one.Tenants }
+    elseif ($one.All -and $two.All) { return }
+    elseif (-not $one.All -and -not $two.All) {
+        if ("$($one.Members)" -eq "$($two.Members)") { $tenants = $one.Tenants }
+        else {
+            $tenants = $one.Tenants | Select-Object *
+            if ("$($one.External)" -eq "$($two.External)") { $tenants.members = [object[]]@($one.Members + $two.Members | Select-Object -Unique) }
+            else {
+                $tenants.members = [object[]]@($one.Members | Where-Object { $_ -in $two.Members })
+                $Conflict.Add("$Path.externalTenants")
+            }
         }
-        $tenants.members = [object[]]@($one.Members | Where-Object { $_ -in $two.Members })
-        $Conflict.Add("$Path.externalTenants")
-        return & $choice $tenants
     }
-    $wide, $narrow = if ($one.All) { $one, $two } else { $two, $one }
-    if (@($narrow.External | Where-Object { $_ -notin $wide.External }).Count -eq 0) { return & $choice $wide.Tenants }
-    $Conflict.Add("$Path.externalTenants")
-    & $choice $narrow.Tenants
+    else {
+        $wide, $narrow = if ($one.All) { $one, $two } else { $two, $one }
+        if (@($narrow.External | Where-Object { $_ -notin $wide.External }).Count -eq 0) { $tenants = $wide.Tenants }
+        else {
+            $tenants = $narrow.Tenants
+            $Conflict.Add("$Path.externalTenants")
+        }
+    }
+    [pscustomobject]@{ guestOrExternalUserTypes = $types; externalTenants = $tenants }
 }
