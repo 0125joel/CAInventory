@@ -4,7 +4,7 @@ All notable changes to the CAInventory native Maester pack (`0125joel.cainventor
 
 ## 0.4.0 (unreleased)
 
-Eleven new checks: on sessions, devices and authentication flows, on the MFA service settings, on managed devices, on guest sessions and one on gaps in the logs. **Expect different results after this update**: the pack now has 118 checks, `Identity-13` and `Evidence-09` ask for more than before, and `Condition-07` no longer speaks about authentication transfer. No new required permissions; one optional permission makes the Policy impact page faster.
+Twelve new checks: on sessions, devices and authentication flows, on the MFA service settings, on managed devices, on guest sessions and one on gaps in the logs. **Expect different results after this update**: the pack now has 119 checks, `Identity-13` and `Evidence-09` ask for more than before, and `Condition-07` no longer speaks about authentication transfer. No new required permissions; one optional permission makes the Policy impact page faster.
 
 ### Added
 
@@ -15,6 +15,7 @@ Eleven new checks: on sessions, devices and authentication flows, on the MFA ser
 - `Condition-17` Downloads on unmanaged devices restricted: fails when no policy restricts them or covers no user (Zero Trust Assessment test 41080, Microsoft Learn). Investigate when the restriction is only partly proven; `CAInventory.ManualConfirmations` can confirm it.
 - `Condition-18` Remember MFA on trusted devices is off: fails when the MFA service setting is on (Microsoft Learn). Skipped when it is on without Entra ID P1.
 - `Condition-19` No MFA trusted IPs in the service settings: fails when an IP range or federated users on the intranet skip MFA (Microsoft Learn). Skipped when something is set without Entra ID P1. The addresses are not shown.
+- `Condition-20` Users cannot create app passwords: gives Investigate when the MFA service setting allows them, because no framework says to turn them off. Existing app passwords are not read.
 - `Evidence-10` No gaps in the sign-in logs: fails when the workspace reported that its daily cap or ingestion rate limit cost it data, or when it is silent in a period in which Graph does hold sign-ins (our own rule; Microsoft Learn describes the events). Skipped without a workspace.
 - `Device-13` Managed device required for administrators: fails when someone who holds an administrator role or a privileged role can get in without a compliant or hybrid joined device, on any resource (Microsoft Learn template for administrators, CIS 5.2.2.9). Investigate when that depends on a device filter a person must judge.
 - `Device-14` Managed device required for all users: fails when an enabled internal user can get in without a compliant or hybrid joined device, on any resource; app protection alone does not count (Microsoft Learn template, Zero Trust Assessment test 21892, CIS 5.2.2.9). Investigate when that depends on a device filter a person must judge.

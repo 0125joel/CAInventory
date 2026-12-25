@@ -10,7 +10,7 @@ Reads the trusted IPs of the MFA service settings. Microsoft Learn does not reco
 - **Skipped:** the setting or the license could not be read, or a range or the federated option is set in a tenant without Entra ID P1, which the feature needs.
 - **Investigate:** Microsoft Graph returned a value that the check does not know.
 
-App passwords are shown and not judged. The addresses are never shown, only their number.
+App passwords are judged by `MP.CA.Inv.Condition-20`. The addresses are never shown, only their number.
 
 **Needs:** beta `policies/mfaServicePolicy` (not documented by Microsoft); `Policy.Read.All`, and, when something is set, `subscribedSkus` with `Organization.Read.All`.
 

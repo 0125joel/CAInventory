@@ -17,10 +17,8 @@ function Test-MpCAInvCondition19 {
         }
         # Only the number is kept: the addresses are not needed for the verdict.
         $ranges = @($trusted.ips | Where-Object { $_ }).Count
-        $passwords = Get-CAInvProperty $setting[0] 'allowAppPasswords'
-        $evidence = [pscustomobject]@{ trustedIpRanges = $ranges; skipMfaForFederatedUsers = $federated; allowAppPasswords = $passwords }
+        $evidence = [pscustomobject]@{ trustedIpRanges = $ranges; skipMfaForFederatedUsers = $federated }
         $facts = [ordered]@{ 'Trusted IP ranges' = "$ranges"; 'Skip MFA for federated users on the intranet' = $(if ($federated) { 'On' } else { 'Off' }) }
-        if ($passwords -is [bool]) { $facts['App passwords'] = $(if ($passwords) { 'Users can create them (not judged)' } else { 'Users cannot create them (not judged)' }) }
         if ($ranges -eq 0 -and -not $federated) {
             return Complete-CAInvTest -Passed $true -Summary 'The MFA service settings skip MFA for no network.' -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
         }

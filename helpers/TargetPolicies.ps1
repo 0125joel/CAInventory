@@ -302,9 +302,9 @@ function Resolve-CAInvTargetSetOutcome {
     $outcome = [pscustomobject]@{ Kind = $Kind; Passed = $Passed; Summary = $Summary; Note = '' }
     $inScope = @($set.Policies | Where-Object { $null -ne $_ })
     # Condition-12 judges the Global Secure Access setting; it reads the policies only to list who uses it.
-    # Condition-18 and Condition-19 judge the MFA service settings; Condition-18 reads the policies only to name a clash.
+    # Condition-18, -19 and -20 judge the MFA service settings; Condition-18 reads the policies only to name a clash.
     # Identity-07 judges all dynamic groups, whatever the policies are; the policies only add a last-result read for the groups they use.
-    $restsOnPolicies = $Use.CheckId -notin @('Condition-12', 'Condition-18', 'Condition-19', 'Identity-07')
+    $restsOnPolicies = $Use.CheckId -notin @('Condition-12', 'Condition-18', 'Condition-19', 'Condition-20', 'Identity-07')
     # An Investigate stays: it can be an error in the check itself, which an empty set must not hide.
     if ($inScope.Count -eq 0 -and $restsOnPolicies -and $Kind -ne 'Investigate') {
         $outcome.Kind = if ($Use.CheckId -eq 'Foundation-06') { 'Verdict' } else { 'Skipped' }
