@@ -10,9 +10,10 @@ function Test-MpCAInvEvidence10 {
             return Complete-CAInvTest -Skipped -SkipReason 'No Log Analytics workspace' -Summary 'No workspace receives the Entra sign-in logs, so there is no log to check for gaps.' -Fact ([ordered]@{ 'Deleted workspace' = ([string](Format-CAInvGoneWorkspaceNote -Window $window)).Trim() }) -Evidence $window -Fix $fix
         }
         $days = [int]$window.Effective
-        # Whole seconds, so the periods line up with the five-minute bins of the query.
+        # Whole seconds, and the window starts on a whole five minutes of the clock, so the five-minute bins are the
+        # same from run to run (measured: otherwise the same sign-ins gave another answer).
         $now = [datetimeoffset]::FromUnixTimeSeconds([datetimeoffset]::UtcNow.ToUnixTimeSeconds())
-        $start = $now.AddDays(-$days)
+        $start = [datetimeoffset]::FromUnixTimeSeconds([long][Math]::Floor($now.AddDays(-$days).ToUnixTimeSeconds() / 300) * 300)
         $name = ([string]$window.Workspace -split '/')[-1]
 
         # Two proofs, each read on its own: a gap that one of them proves stays Failed when the other cannot be read.

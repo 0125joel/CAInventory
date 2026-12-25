@@ -30,7 +30,9 @@ function Read-CAInvMethodGap {
     $culture = [cultureinfo]::InvariantCulture
     # Whole seconds, as in Read-CAInvImpactLogAnalytics, so the bins and the gap edges line up with that read.
     $end = [datetimeoffset]::FromUnixTimeSeconds($Now.ToUnixTimeSeconds())
-    $start = $end.AddDays(-$Days)
+    # On a whole five minutes of the clock: counted from the moment of the run, the same sign-ins gave a gap one time
+    # and a quiet stretch the next (measured).
+    $start = [datetimeoffset]::FromUnixTimeSeconds([long][Math]::Floor($end.AddDays(-$Days).ToUnixTimeSeconds() / 300) * 300)
     $startUtc = $start.UtcDateTime
     $endUtc = $end.UtcDateTime
     $from = $start.ToString($format, $culture)

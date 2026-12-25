@@ -32,7 +32,7 @@ function Test-MpCAInvCondition09 {
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
         $legacyNon = @(Get-CAInvSuccessfulLegacySignIn -SignIn $nonInteractive)
         $legacyAll = @($legacy) + @($legacyNon)
-        $read = [pscustomobject]@{ interactiveSignIns = (Measure-CAInvSignIn $signins); interactiveDays = $days; nonInteractiveDays = $impactDays; nonInteractiveLegacyRows = $nonInteractive.Count; nonInteractiveError = $nonInteractiveError }
+        $read = [pscustomobject]@{ interactiveSignIns = (Measure-CAInvSignIn $signins); interactiveDays = $days; nonInteractiveDays = $impactDays; nonInteractiveLegacySignIns = (Measure-CAInvSignIn $nonInteractive); nonInteractiveError = $nonInteractiveError }
         if ($legacyAll.Count -gt 0) {
             $rows = @(
                 @($legacy | ForEach-Object { [pscustomobject]@{ Log = 'Interactive'; Client = [string](Get-CAInvProperty $_ 'clientAppUsed' ''); Event = $_ } }) +

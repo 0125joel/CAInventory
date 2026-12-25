@@ -27,7 +27,7 @@ function Test-MpCAInvCondition11 {
         }
         $legacyNon = @(Get-CAInvSuccessfulLegacySignIn -SignIn $nonInteractive)
         if ($legacy.Count -eq 0 -and $legacyNon.Count -eq 0) {
-            $counts = @([pscustomobject]@{ interactiveDays = $days; interactiveRowsRead = $signins.Count; nonInteractiveDays = $impactDays; nonInteractiveLegacyRowsRead = $nonInteractive.Count; successfulLegacySignIns = 0 })
+            $counts = @([pscustomobject]@{ interactiveDays = $days; interactiveSignIns = (Measure-CAInvSignIn $signins); nonInteractiveDays = $impactDays; nonInteractiveLegacySignIns = (Measure-CAInvSignIn $nonInteractive); successfulLegacySignIns = 0 })
             if ($nonInteractiveError) {
                 return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "The interactive log of the last $days days holds no successful legacy sign-in. The non-interactive sign-ins could not be read." -Fact ([ordered]@{ 'Read error' = $nonInteractiveError }) -Evidence $counts -Fix (Get-CAInvLegacyFix -Permission 'AuditLog.Read.All')
             }
