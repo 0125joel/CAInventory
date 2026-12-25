@@ -12,6 +12,6 @@ Reads the trusted IPs of the MFA service settings. Microsoft Learn does not reco
 
 App passwords are shown and not judged. The addresses are never shown, only their number.
 
-**Needs:** beta `policies/mfaServicePolicy` (not documented by Microsoft); `Policy.Read.All`, and `subscribedSkus` when something is set.
+**Needs:** beta `policies/mfaServicePolicy` (not documented by Microsoft); `Policy.Read.All`, and, when something is set, `subscribedSkus` with `Organization.Read.All`.
 
 **Not proven:** whether a named location replaces each range, and that `Policy.Read.All` alone is enough for this read.
