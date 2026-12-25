@@ -64,7 +64,7 @@ Interactive sign-ins come from Graph. Non-interactive sign-ins (mostly token ref
 
 Log Analytics is then the base. Two kinds of moment come from Graph instead, which allows 5 requests per 10 seconds, so in a busy tenant that takes minutes:
 
-- the last two hours, because Log Analytics ingestion runs behind;
+- the last two to three hours, because Log Analytics ingestion runs behind;
 - a period the workspace misses. A period is recognised when the workspace has no non-interactive sign-ins for a while, although the sign-ins around it, or Graph's successful interactive sign-ins, say there should be some. Graph is then asked whether it has a non-interactive sign-in in the silent part; when it has none, the period was only quiet and is not a gap. When Graph cannot answer, it stays a gap. The half hour before such a period and the three hours after it are read from Graph too, because the workspace can be incomplete then;
 - the first 24 hours after the export to the workspace started, when that falls in the window, because the workspace receives only part of the sign-ins at first. The 24 hours are a margin of the pack, not a Microsoft figure. The time before the export started is read elsewhere too. An export that was silent for a day or longer, or that stopped within its first day, counts as started again. When Graph does not keep the whole window (seven days without Microsoft Entra ID P1) and the export started more than a day after its start, the whole window is read from Graph.
 

@@ -40,7 +40,7 @@ flowchart TD
     W -- yes --> NI{"Workspace receives non-interactive sign-ins?"}
     NI -- no --> G2["Whole window from Graph, reason shown on the page"]
     NI -- yes --> LA["Log Analytics is the base"]
-    LA --> GAP{"Period missing or last two hours?"}
+    LA --> GAP{"Period missing or last two to three hours?"}
     GAP -- yes --> GR["Those periods from Graph, with a margin around each"]
     GAP -- no --> LAOK["Rest of the window from Log Analytics"]
     GR --> ERR{"Graph read failed?"}
