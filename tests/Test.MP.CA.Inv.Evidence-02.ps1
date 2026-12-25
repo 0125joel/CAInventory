@@ -175,7 +175,7 @@ function Test-MpCAInvEvidence02 {
             if ($rows.Count -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'No sign-in to assess' -Summary 'No sign-in was left to assess.' -Table $rows -Fact $facts -Evidence $raw -Fix $noFix }
             return Complete-CAInvTest -Skipped -SkipReason 'No sign-in to assess' -Summary 'No sign-in was left to assess.' -Fact $facts -Evidence $raw -Fix $noFix
         }
-        $passSummary = "All assessed sign-ins had a Conditional Access policy applied: $coveredCount of the $(Measure-CAInvSignIn $signins) interactive sign-ins in $($history.Period) (oldest: $oldest)."
+        $passSummary = "All assessed sign-ins had a Conditional Access policy applied: $coveredCount of the $(Measure-CAInvSignIn $history.Rows) interactive sign-ins in $($history.Period) (oldest: $oldest)."
         if ($rows.Count -gt 0) { return Complete-CAInvTest -Passed $true -Summary $passSummary -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.' }
         Complete-CAInvTest -Passed $true -Summary $passSummary -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
     }

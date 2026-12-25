@@ -84,7 +84,7 @@ function Read-CAInvOlderSignIn {
         }
         $range.To = if ($end -gt $To) { $To } else { $end }
     }
-    $fromLaw = @($ranges | Where-Object Source -EQ 'Log Analytics').Count -gt 0
+    $fromLaw = $false
 
     $rows = [System.Collections.Generic.List[object]]::new()
     $read = [System.Collections.Generic.HashSet[string]]::new()
@@ -92,7 +92,7 @@ function Read-CAInvOlderSignIn {
     # The most hours to ask a source for at once: less after an answer that was too large, but never less than a day,
     # so one busy day does not cut up the others.
     $most = @{ 'Log Analytics' = 120; Defender = 120 }
-    $slow = 0
+    $slow = @{ 'Log Analytics' = 0; Defender = 0 }
     $stack = [System.Collections.Generic.Stack[object]]::new()
     for ($i = $ranges.Count - 1; $i -ge 0; $i--) { $stack.Push($ranges[$i]) }
     $budget = @{ Sent = [System.Collections.Generic.Queue[datetime]]::new(); Count = 0; Max = 300 }
@@ -109,15 +109,16 @@ function Read-CAInvOlderSignIn {
                     $answer = if ($range.Source -eq 'Defender') { Invoke-CAInvHistoryHunting -Query $query } else { Invoke-CAInvImpactQuery -Query $query -Budget $budget }
                     foreach ($row in @(ConvertFrom-CAInvHistoryGroup -Group $answer)) { $rows.Add($row) }
                     foreach ($key in $days) { [void]$read.Add($key) }
+                    if ($range.Source -eq 'Log Analytics') { $fromLaw = $true }
                     continue
                 }
                 catch {
                     $message = $_.Exception.Message
                     # A query that runs out of time costs minutes, so after five of those the source is left alone.
-                    if ($message -match 'time ?out|timed out|TaskCanceled|\b504\b') { $slow++ }
-                    $split = $hours -gt 1 -and $slow -le 5 -and $message -match 'TOO_LARGE|PartialError|exceeded|excessive|too large|time ?out|timed out|TaskCanceled|E_RUNAWAY_QUERY|memory|\b504\b|An answer holds'
+                    if ($message -match 'time ?out|timed out|TaskCanceled|\b504\b') { $slow[$range.Source]++ }
+                    $split = $hours -gt 1 -and $slow[$range.Source] -le 5 -and $message -match 'TOO_LARGE|PartialError|exceeded|excessive|too large|time ?out|timed out|TaskCanceled|E_RUNAWAY_QUERY|memory|\b504\b|An answer holds'
                     if (-not $split) { $failed[$range.Source] = $message.TrimEnd('.') }
-                    Write-CAInvTrace "signin history source=$($range.Source) hours=$hours split=$split slow=$slow error=$message"
+                    Write-CAInvTrace "signin history source=$($range.Source) hours=$hours split=$split slow=$($slow[$range.Source]) error=$message"
                 }
             }
             if ($split) {
@@ -160,8 +161,9 @@ function Read-CAInvOlderSignIn {
         }
         $shown = @($spans | Select-Object -First 5) -join ', '
         if ($spans.Count -gt 5) { $shown += " and $(Format-CAInvCount ($spans.Count - 5) 'more period')" }
-        $lawWhy = if ($failed['Log Analytics']) { $failed['Log Analytics'] } elseif ($law.Reason) { $law.Reason } else { 'no interactive sign-ins on these days, or a stop of ingestion that the workspace reported' }
-        $defenderWhy = if ($failed['Defender']) { $failed['Defender'] } elseif ($defender.Reason) { $defender.Reason } else { 'no sign-ins on these days' }
+        # Both why a day is not there and why a query failed; the failure last, because its technical part is cut off.
+        $lawWhy = if ($law.Reason -or $failed['Log Analytics']) { @($law.Reason, $failed['Log Analytics'] | Where-Object { $_ }) -join '; ' } else { 'no interactive sign-ins on these days, or a stop of ingestion that the workspace reported' }
+        $defenderWhy = if ($defender.Reason -or $failed['Defender']) { @($defender.Reason, $failed['Defender'] | Where-Object { $_ }) -join '; ' } else { 'no sign-ins on these days' }
         # A reason ends before the technical part of an answer.
         $lawWhy, $defenderWhy = $lawWhy, $defenderWhy -replace '(?s):?\s*\{.*$', '' -replace '\.$', ''
         $note.Add("No source proves that it holds all sign-ins of $shown (UTC), so these days are not fully assessed. Log Analytics: $lawWhy. Defender: $defenderWhy.")
@@ -317,7 +319,10 @@ function Invoke-CAInvHistoryHunting {
             $failure = Get-CAInvHuntingError -ErrorRecord $_ -Name (Get-CAInvHuntingStatusName)
             Write-CAInvTrace "signin history hunting refused=$failure attempt=$attempt"
             # The caller reads fewer days at a time when the text speaks of a limit of the query.
-            if ($failure -notin 'HTTP 401', 'HTTP 403', 'HTTP 429' -and $said -match 'time ?out|timed out|TaskCanceled|exceeded|excessive|too large|\b504\b') { throw "$failure, too large" }
+            if ($failure -notin 'HTTP 401', 'HTTP 403', 'HTTP 429') {
+                if ($failure -eq 'HTTP 504' -or $said -match 'time ?out|timed out|TaskCanceled|\b504\b') { throw "$failure, timed out" }
+                if ($said -match 'exceeded|excessive|too large') { throw "$failure, too large" }
+            }
             if ($attempt -ge 1 -or $failure -notin 'HTTP 400', 'HTTP 500', 'HTTP 502', 'HTTP 503') { throw $failure }
             Start-Sleep -Seconds 10
         }
