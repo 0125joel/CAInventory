@@ -42,7 +42,7 @@ function Read-CAInvGraph {
     $isPolicyList = $relative -in @('identity/conditionalAccess/policies')
     # The method policy is read once per run as well (Get-CAInvMethodRegistrationMatrix, Auth-05..07 and the report).
     # Only the cache choice follows this; the policy view transformation stays with the policy list.
-    $isRunRead = $isPolicyList -or $relative -match '^policies/authenticationMethodsPolicy(\?|$)'
+    $isRunRead = $isPolicyList -or $relative -match '^(policies/authenticationMethodsPolicy|identity/conditionalAccess/plans)(\?|/|$)'
     # Without this header Graph returns the options that it added later as unknownFutureValue, also ones that this pack knows.
     if ($isPolicyList -and -not $Headers) { $Headers = @{ Prefer = 'include-unknown-enum-members' } }
     Clear-CAInvOwnedReadCache
@@ -113,6 +113,15 @@ function Read-CAInvGraph {
         throw $record
     }
     Write-CAInvTrace "graph read $ApiVersion $relative rows=$($result.Count) seconds=$(Format-CAInvTraceSecond $watch)"
+    # The rules of policy plans are not in the policy list and count like policies, so they belong to it. When they cannot be
+    # read, the policies are not known: the list fails as a whole.
+    if ($isPolicyList) {
+        try { $result = @($result) + @(Read-CAInvPolicyPlanRule) }
+        catch {
+            if ($cacheKey) { $cache[$cacheKey] = @{ CAInvReadRecord = $_ } }
+            throw
+        }
+    }
     # Stored only after a successful read, so an error never leaves a half-filled cache behind.
     if ($cacheKey) { $cache[$cacheKey] = $result }
     if ($isPolicyList) {

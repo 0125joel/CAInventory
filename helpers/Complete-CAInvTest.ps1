@@ -180,14 +180,24 @@ function Complete-CAInvTest {
         $detail += "`n`n**Expected:** $Expected"
     }
     $allObjects = @($AffectedObjects | Where-Object { $_ })
-    $graphObjects = @($allObjects | Select-Object -First $MaxRows)
+    # A rule of a policy plan is not under Policies in the portal, so it gets no link there.
+    $planRules = Get-CAInvRunStore -Name PlanRule
+    $linkable = @($allObjects | Where-Object { $AffectedObjectType -ne 'ConditionalAccess' -or -not $planRules.ContainsKey([string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '')) })
+    $graphObjects = @($linkable | Select-Object -First $MaxRows)
+    $named = @($planRules.Values | ForEach-Object { [string]$_.displayName } | Where-Object {
+            $text = "$detail`n$Fix"
+            $text.Contains($_) -or $text.Contains((ConvertTo-CAInvMarkdownCell $_))
+        } | Sort-Object)
+    if ($named.Count -gt 0) {
+        $detail += "`n`n**Policy plans:** $(Format-CAInvFixName $named) $(if ($named.Count -eq 1) { 'is a rule of a policy plan' } else { 'are rules of policy plans' }). Edit $(if ($named.Count -eq 1) { 'it' } else { 'them' }) under **Entra ID** > **Conditional Access** > **Policy plans (Preview)**."
+    }
     $linkType = if ($graphObjects.Count -gt 0 -and $AffectedObjectType) { $AffectedObjectType } else { $null }
     # Links help where there is something to fix; a passed result only names its proof in the table.
     if ($linkType -and $kind -ne 'Skipped' -and -not ($kind -eq 'Verdict' -and $Passed)) {
         # Maester lists every object. A long list of policies stops at ten; Maester still records the first MaxRows of them.
         $entra = if ($linkType -eq 'ConditionalAccess' -and $graphObjects.Count -gt 10) { [string](Get-CAInvProperty -InputObject (Get-MtSession) -Path 'AdminPortalUrl.Entra' -Default '') }
         $links = if ($entra) {
-            (@($graphObjects | Select-Object -First 10 | ForEach-Object { "  - [$(ConvertTo-CAInvMarkdownCell ([string]$_.displayName))](${entra}#view/Microsoft_AAD_ConditionalAccess/PolicyBlade/policyId/$($_.id))" }) -join "`n") + "`n`nAnd $($allObjects.Count - 10) more, under **Entra ID** > **Conditional Access** > **Policies**."
+            (@($graphObjects | Select-Object -First 10 | ForEach-Object { "  - [$(ConvertTo-CAInvMarkdownCell ([string]$_.displayName))](${entra}#view/Microsoft_AAD_ConditionalAccess/PolicyBlade/policyId/$($_.id))" }) -join "`n") + "`n`nAnd $($linkable.Count - 10) more, under **Entra ID** > **Conditional Access** > **Policies**."
         }
         else { '%TestResult%' }
         $detail += "`n`n**Open in the portal:**`n`n$links"

@@ -89,6 +89,18 @@ This rule holds for every check that reads policies, except the report pages.
 - **A state or an operator that is not known:** the policy counts for nothing in the first reading, and as on, or as asking for every control, in the second one. So a policy that has nothing to do with a check does not change its result.
 - **Limit:** with more than three different settings in one tenant, not every combination is tried: each one on its own, and all but one. Many such settings make a check slow. A text can call a policy with an unknown state "report-only or off". A device platform that is not known, next to one that is, gives Skipped in `Device-04`, `Device-09` and `Device-11`. No policy that Microsoft offers today has any of these.
 
+## Policy plans
+
+This rule holds for every check that reads policies.
+
+- **Purpose:** a rule of a policy plan counts like a policy of its own, so a result does not miss it.
+- **Source:** Learn, [policy plans](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-plans) (preview): every policy and every rule that applies must be met, and the conditions of a plan and of its rule add up.
+- **Proof:** `identity/conditionalAccess/plans` and `plans/{id}/rules` (beta, `Policy.Read.All`). Each rule is read as a policy named `Plan > Rule`, with the state of the rule.
+- **Adding up:** what a plan and a rule include or leave out counts together, so a rule can be wider than it looks. A setting that can hold only one value, such as a device filter, and that both set differently, is read as a setting that this pack does not know.
+- **Not read:** when the plans cannot be read, the policies are not known and the checks that read them are Skipped. When the cloud has no plans, there are none.
+- **Date:** a rule has no date of its own, so the date of the plan is the earliest moment since which the rule can be as it is now.
+- **Limit:** that the two add up was measured for groups and device platforms. For the other conditions it follows Learn.
+
 ## Basis
 
 | Basis | Meaning |
@@ -115,7 +127,7 @@ Sources were read on 2026-12-17 and again on 2026-12-19 and 2026-12-22 for the c
 | Foundation-07 | Flags an enabled policy for everyone with no exclusion, which can lock out emergency accounts. | Norm | Learn, exclude emergency accounts. MT.1005. | |
 | Foundation-09 | Checks that every enabled user must do MFA through a policy that matches the Microsoft template "Require MFA for all users". | Norm | Learn template "Require MFA for all users"; CIS 5.2.2.2 | |
 | Foundation-10 | Flags Microsoft-managed policies that switch on by themselves after 30 days, and checks that emergency accounts are excluded from them. | Norm | Learn, Microsoft-managed policies: on after no less than 30 days, exclude emergency accounts; "Microsoft-managed policy names start with Microsoft-managed:" and they cannot be renamed | Graph has no property that proves the origin of a policy, so the check finds them by the name prefix. A policy of your own with that prefix is counted too (Not proven). Decision of 2026-12-19. |
-| Foundation-11 | Checks that the tenant stays under the limit of 240 Conditional Access policies. | Norm | Learn, limit of 240 policies in any state | Report-only and disabled policies count too. |
+| Foundation-11 | Checks that the tenant stays under the limit of 240 Conditional Access policies. | Norm | Learn, limit of 240 policies in any state | Report-only and disabled policies count too. Rules of policy plans have their own limits and are not counted. |
 | Foundation-12 | Lists the applications excluded from a policy, by name. | Norm | Learn baseline (no app exclusions); CIS 5.2.2.2. ZT 35001 asks to exclude Azure Rights Management Services; the check does not follow that. | Failed when an excluded app is not covered elsewhere. Another enabled policy that is a complete baseline for the same users covers it. Decision of 2026-12-18. |
 | Foundation-13 | Counts the service principals and app registrations as context. | Inventory | none | |
 | Foundation-14 | Checks that each application excluded from a policy has an owner. | Norm | Learn, application ownership: at least two owners where possible | Zero owners fail. Learn asks for two where possible, so we are less strict than Learn here. |

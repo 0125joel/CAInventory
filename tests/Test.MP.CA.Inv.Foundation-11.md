@@ -1,4 +1,4 @@
-A tenant can hold at most 240 Conditional Access policies, and policies that are off or in report-only count too. When the limit is reached, you cannot add a policy, not even an urgent one.
+A tenant can hold at most 240 Conditional Access policies, and policies that are off or in report-only count too. Rules of policy plans have limits of their own and are not counted. When the limit is reached, you cannot add a policy, not even an urgent one.
 
 **Not proven:** whether your policies could be merged; the warning at 192 is CAInventory's own margin, not a Microsoft number.
 

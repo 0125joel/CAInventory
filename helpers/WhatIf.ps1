@@ -39,10 +39,13 @@ function Get-CAInvWhatIfAnswer {
         $rows = @(Test-MtConditionalAccessWhatIf -UserId $store['user'] -IncludeApplications $Application -DevicePlatform windows -ClientAppType $Client -AllResults -ErrorAction Stop | Where-Object { $_ })
         if ($rows.Count -eq 0) { throw 'the answer held no policies.' }
         $answer = @{}
+        $planRules = Get-CAInvRunStore -Name PlanRule
         foreach ($row in $rows) {
             $said = ConvertFrom-CAInvWhatIfReason -Row $row
             if (-not $said) { continue }
-            $named = Test-CAInvPolicyNamesApplication -Policy $row -Application $Application
+            # What If returns a rule of a plan under its id; what its plan says about apps is in the merged rule.
+            $subject = if ($planRules.ContainsKey([string]$row.id)) { $planRules[[string]$row.id] } else { $row }
+            $named = Test-CAInvPolicyNamesApplication -Policy $subject -Application $Application
             if ($null -ne $named -and $named -ne ($said -eq 'In')) {
                 foreach ($old in @($store.Keys | Where-Object { $_ -like '* *' })) { $store.Remove($old) }
                 $wrong = $true
