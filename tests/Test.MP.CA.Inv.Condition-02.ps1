@@ -29,6 +29,8 @@ function Test-MpCAInvCondition02 {
         foreach ($location in $locations) { $locationById[[string]$location.id] = $location }
         function Get-LocationName([string] $Id) {
             if ($Id -eq 'AllTrusted') { return 'All trusted locations' }
+            # The trusted IPs of the MFA service settings have a fixed id that Graph does not list under named locations.
+            if ($Id -eq '00000000-0000-0000-0000-000000000000') { return 'MFA trusted IPs' }
             if ($locationById.ContainsKey($Id)) { return [string]$locationById[$Id].displayName }
             $Id
         }
