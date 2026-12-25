@@ -111,11 +111,12 @@ function Merge-CAInvPlanValue {
 }
 
 function Merge-CAInvPlanGuest {
-    # The guests of a plan and of its rule when the two choose tenants differently, as far as one choice can say it: the same
-    # guest types for different tenants, or a side for all organizations that names every type of the other one. A side for
-    # all organizations next to chosen tenants and other types cannot be said in one choice: then the chosen tenants stay, so
-    # that nobody reads as left out who may not be, and the difference goes into -Conflict. Nothing for two different lists of
-    # types and tenants; the merge by property names that difference.
+    # The guests of a plan and of its rule when the two choose tenants differently. Tenants do not limit a local guest
+    # (PolicyIdentity.ps1), so only the external types count. One choice can say it when one side names no external type,
+    # when both name the same types, when both name the same tenants, or when a side for all organizations names every type
+    # of the other one. Otherwise the difference goes into -Conflict and the narrowest tenants stay, so that nobody reads as
+    # named who may not be; UnknownSetting.ps1 reads it with all organizations too. Nothing when the merge by property is
+    # enough.
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
@@ -125,24 +126,35 @@ function Merge-CAInvPlanGuest {
         [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.List[string]] $Conflict
     )
     $sides = @(foreach ($side in $First, $Second) {
+            $types = @("$($side.guestOrExternalUserTypes)" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' } | Sort-Object -Unique)
+            $all = "$($side.externalTenants.membershipKind)" -in 'all', ''
             [pscustomobject]@{
-                Types   = @("$($side.guestOrExternalUserTypes)" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' } | Sort-Object -Unique)
-                Tenants = $side.externalTenants
-                Members = @(if ("$($side.externalTenants.membershipKind)" -notin 'all', '') { $side.externalTenants.members | Where-Object { $_ } | Sort-Object -Unique })
-                All     = "$($side.externalTenants.membershipKind)" -in 'all', ''
+                Types    = $types
+                External = @($types | Where-Object { $_ -ne 'internalGuest' })
+                Tenants  = $side.externalTenants
+                Members  = @(if (-not $all) { $side.externalTenants.members | Where-Object { $_ } | Sort-Object -Unique })
+                All      = $all
             }
         })
-    if ($sides[0].All -eq $sides[1].All) {
-        # The same types for two lists of tenants: the lists add up.
-        if ($sides[0].All -or "$($sides[0].Types)" -ne "$($sides[1].Types)") { return }
-        $tenants = $sides[0].Tenants | Select-Object *
-        $tenants.members = [object[]]@($sides[0].Members + $sides[1].Members | Select-Object -Unique)
-        return [pscustomobject]@{ guestOrExternalUserTypes = $sides[0].Types -join ','; externalTenants = $tenants }
-    }
-    $wide, $narrow = if ($sides[0].All) { $sides[0], $sides[1] } else { $sides[1], $sides[0] }
-    if (@($narrow.Types | Where-Object { $_ -notin $wide.Types }).Count -gt 0) {
+    $one, $two = $sides
+    $types = @($one.Types + $two.Types | Select-Object -Unique) -join ','
+    $choice = { param($tenants) [pscustomobject]@{ guestOrExternalUserTypes = $types; externalTenants = $tenants } }
+    if ($one.External.Count -eq 0) { return & $choice $two.Tenants }
+    if ($two.External.Count -eq 0) { return & $choice $one.Tenants }
+    if ($one.All -and $two.All) { return }
+    if (-not $one.All -and -not $two.All) {
+        if ("$($one.Members)" -eq "$($two.Members)") { return & $choice $one.Tenants }
+        $tenants = $one.Tenants | Select-Object *
+        if ("$($one.External)" -eq "$($two.External)") {
+            $tenants.members = [object[]]@($one.Members + $two.Members | Select-Object -Unique)
+            return & $choice $tenants
+        }
+        $tenants.members = [object[]]@($one.Members | Where-Object { $_ -in $two.Members })
         $Conflict.Add("$Path.externalTenants")
-        return [pscustomobject]@{ guestOrExternalUserTypes = @($wide.Types + $narrow.Types | Select-Object -Unique) -join ','; externalTenants = $narrow.Tenants }
+        return & $choice $tenants
     }
-    [pscustomobject]@{ guestOrExternalUserTypes = $wide.Types -join ','; externalTenants = $wide.Tenants }
+    $wide, $narrow = if ($one.All) { $one, $two } else { $two, $one }
+    if (@($narrow.External | Where-Object { $_ -notin $wide.External }).Count -eq 0) { return & $choice $wide.Tenants }
+    $Conflict.Add("$Path.externalTenants")
+    & $choice $narrow.Tenants
 }

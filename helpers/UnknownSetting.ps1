@@ -88,7 +88,7 @@ function Test-CAInvWeakReading {
     [CmdletBinding()]
     [OutputType([bool])]
     param([Parameter(Mandatory)] [string] $Path)
-    $Path -match '\.include(Users|Applications)$|\.guestOrExternalUserTypes$|\.applicationFilter\.mode$|^grantControls\.operator$'
+    $Path -match '\.include(Users|Applications)$|\.guestOrExternalUserTypes$|\.applicationFilter\.mode$|^grantControls\.operator$|^conditions\.planConflict$'
 }
 
 function Set-CAInvSettingReading {
@@ -110,6 +110,15 @@ function Set-CAInvSettingReading {
     foreach ($name in @($names | Select-Object -SkipLast 1)) { $parent = $parent.$name }
     $guests = 'internalGuest,b2bCollaborationGuest,b2bCollaborationMember,b2bDirectConnectUser,otherExternalUser,serviceProvider'
     switch -Regex ($Setting.Path) {
+        # A plan and its rule that choose other tenants: the second reading is all organizations.
+        '^conditions\.planConflict$' {
+            if ($Weak) {
+                foreach ($path in @($parent.planConflict | Where-Object { $_ -match 'GuestsOrExternalUsers\.externalTenants$' })) {
+                    $Policy.conditions.users.($path.Split('.')[2]).externalTenants = $null
+                }
+            }
+            $parent.PSObject.Properties.Remove($leaf)
+        }
         '^state$' { $parent.state = 'enabled' }
         '^grantControls\.operator$' {
             $parent.operator = if ($Weak) { 'OR' } else { 'AND' }

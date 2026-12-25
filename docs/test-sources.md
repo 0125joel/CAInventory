@@ -101,6 +101,8 @@ This rule holds for every check that reads policies.
 - **Date:** a rule has no date of its own, so the date of the plan is the earliest moment since which the rule can be as it is now.
 - **Limit:** that the two add up was measured for groups and device platforms. For the other conditions it follows Learn.
 
+Known limit of the texts: when a plan and a rule set a value differently and the same result also depends on a setting that the pack does not know, the text names both as not known. The verdict is Investigate either way.
+
 ## Basis
 
 | Basis | Meaning |
