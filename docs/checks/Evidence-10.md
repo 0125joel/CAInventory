@@ -9,18 +9,18 @@ This is our own rule. Microsoft Learn describes these events and their effect; n
 **Review question:** Would you notice it if a day of sign-in logs were missing?
 
 **How to read the result**
-- **Passed:** The workspace reported no stop or drop of data, and there is no silent period in which Graph does hold sign-ins. A daily cap that was not reached is shown and does not fail the check.
+- **Passed:** The workspace reported no stop or drop of data, and there is no silent period in which Graph does hold sign-ins. Silent periods are judged only on the days Graph still keeps; older days are named under **Not assessed**. A daily cap that was not reached is shown and does not fail the check.
 - **Failed:** One of three things happened: the daily cap stopped collection, the ingestion rate limit dropped data, or the log is silent in a period in which Graph does hold sign-ins. The table lists each gap in UTC, newest first.
-- **Skipped:** A gap could not be ruled out. The reason is one of these: no workspace receives the sign-in logs, `SignInLogs` or `NonInteractiveUserSignInLogs` is not sent to it, its messages or logs cannot be read, the `Operation` table is kept shorter than the window, or a silent period is too old to compare with Graph.
+- **Skipped:** A gap could not be ruled out. The reason is one of these: no workspace receives the sign-in logs, `SignInLogs` or `NonInteractiveUserSignInLogs` is not sent to it, its messages or logs cannot be read, the `Operation` table is kept shorter than the window, or Graph could not be read for a silent period.
 
 **Good to know**
 - After a stop the log can stay incomplete for a few hours more, so the real loss can be larger than the hours listed.
 - The rate limit message counts for the whole workspace. It does not say which table lost data.
-- A small tenant that is quiet for a day now and then often gets Skipped when the window is longer than Graph keeps sign-ins. A gap that is proven stays Failed.
+- What the workspace reported itself, such as a daily cap, counts over the whole window.
 
 **Needs:** Azure ARM with an Azure context matching `CAInventory.TenantId` (or the Graph tenant when unset), read access to the `Operation` and `AADNonInteractiveUserSignInLogs` tables (for example Log Analytics Reader), and Graph `AuditLog.Read.All` for the comparison. Settings `CAInventory.LookbackDays` (default 90) and `CAInventory.WorkspaceId`.
 
-**Not proven:** That every single sign-in arrived. A few missing rows in a busy hour, and rows that a transformation filters out, are not seen. Short quiet periods are not reported, because small tenants have them every day. Graph keeps sign-ins for 7 days, or 30 with Entra ID P1, so an older silent period cannot be compared.
+**Not proven:** That every single sign-in arrived. A few missing rows in a busy hour, and rows that a transformation filters out, are not seen. Short quiet periods are not reported, because small tenants have them every day. Graph keeps sign-ins for 7 days, or 30 with Entra ID P1, so an older silent period cannot be compared and is not assessed.
 
 Graph is asked about at most 40 silent periods; a smaller one on days Graph still keeps counts as quiet when Graph confirmed a longer one, and the result says how many. Silence is judged on the non-interactive log, which is almost never quiet; the interactive log is not judged on its own.
 

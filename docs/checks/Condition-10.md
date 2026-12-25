@@ -16,6 +16,8 @@ Checks whether there is an enabled CA policy that blocks legacy authentication (
 
 From the non-interactive log only the sign-ins with a legacy client are read, from Graph, so the read stays short in a large tenant. A workspace is not needed.
 
-**Needs:** Graph `identity/conditionalAccess/policies` and `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90; 30 days at most are read, because Graph keeps sign-ins no longer); the non-interactive sign-ins with a legacy client of the last `CAInventory.ImpactLookbackDays` days (default 14, 1 to 30), from the same endpoint; `CAInventory.TenantId` (optional, checked against the connected tenant).
+Days that no source proves to hold are named under **Not assessed**; they do not change the result. See [Sign-ins older than 30 days](../configuration.md#sign-ins-older-than-30-days).
+
+**Needs:** Graph `identity/conditionalAccess/policies` and `auditLogs/signIns` for the interactive sign-ins of the last 30 days; for older ones, up to `CAInventory.LookbackDays` (default 90, 1 to 90), a workspace or Microsoft Defender, both optional; the non-interactive sign-ins with a legacy client of the last `CAInventory.ImpactLookbackDays` days (default 14, 1 to 30), from the same endpoint; `CAInventory.TenantId` (optional, checked against the connected tenant).
 
 **Not proven:** Protocols turned off in Exchange Online instead of blocked by Conditional Access are not seen. Learn warns that the sign-in log can be inaccurate for Exchange ActiveSync; the check still counts those sign-ins. Excluded users and groups are not judged: a block that excludes them still counts. The date of a policy is its last change (`modifiedDateTime`, else `createdDateTime`), not the moment it started to block, so sign-ins before that change may have got past an earlier version of the policy.

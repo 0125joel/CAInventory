@@ -86,6 +86,7 @@ function Test-MpCAInvEvidence10 {
         $others = @(Get-CAInvProperty $window 'OtherWorkspaces' @() | ForEach-Object { ([string]$_ -split '/')[-1] })
         $facts = [ordered]@{
             'Daily cap' = $capText
+            'Not assessed' = if ($silence -and $silence.AssessedFrom -gt $silence.JudgedFrom) { "Silent periods before $(Format-Time $silence.AssessedFrom) UTC: Graph keeps no sign-ins that old to compare with. Reported stops count over the whole window." }
             'Rate warnings' = if ($loss -and $loss.Warnings.Count -gt 0) { "The workspace also warned $(Format-CAInvCount $loss.Warnings.Count 'time') about its ingestion rate without saying that data was dropped." }
             'Other workspaces' = if ($others.Count -gt 0) { "Not checked: $(Format-CAInvCount $others.Count 'other workspace') that also $(if ($others.Count -eq 1) { 'receives' } else { 'receive' }) sign-in logs ($($others -join ', ')). To check one of them, set ``CAInventory.WorkspaceId``." }
         }
@@ -148,12 +149,11 @@ function Test-MpCAInvEvidence10 {
             $fix = Format-CAInvFix -Goal 'confirm or rule out the silent periods in the table.' -Steps @(
                 'Check the Entra audit log and the diagnostic settings for changes in those periods.'
                 'If Graph could not be read, grant `AuditLog.Read.All` and run the test again.'
-                'Days that Graph no longer keeps cannot be compared; they drop out of the window in time.'
             )
             return Complete-CAInvTest -Skipped -SkipReason 'A silent period could not be checked' -Summary "Workspace $name reported no stop, but Graph could not confirm or rule out $(Format-CAInvCount $open.Count 'silent period')." -Table $rows -Fact $facts -Evidence $evidence -Fix $fix
         }
         # The claim starts where the log is complete: before that nothing was judged.
-        $since = if ($silence.JudgedFrom -gt $start.UtcDateTime.AddHours(1)) { "since $(Format-Time $silence.JudgedFrom) UTC, the first moment its log is complete" } else { "in the last $days days" }
+        $since = if ($silence.AssessedFrom -gt $silence.JudgedFrom) { "since $(Format-Time $silence.AssessedFrom) UTC" } elseif ($silence.JudgedFrom -gt $start.UtcDateTime.AddHours(1)) { "since $(Format-Time $silence.JudgedFrom) UTC, the first moment its log is complete" } else { "in the last $days days" }
         if ($silence.Assumed -gt 0) { $facts['Assumed quiet'] = "Graph was asked about the 40 most notable quiet periods; $($silence.Assumed) smaller ones were taken as quiet too." }
         Complete-CAInvTest -Passed $true -Summary "Workspace $name shows no gap in the sign-in logs $($since)." -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
     }

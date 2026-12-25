@@ -76,6 +76,18 @@ The optional `CA.Inv.LogAnalytics` connector pins the tenant and workspace. It t
 
 Values set in both the connector and `GlobalSettings` must match. The connector renews its token before it expires.
 
+## Sign-ins older than 30 days
+
+Graph keeps sign-ins for 30 days. `Condition-09`, `Condition-10`, `Condition-11`, `Evidence-01` and `Evidence-02` judge the interactive sign-ins of the last `CAInventory.LookbackDays` days, 90 by default. Each day comes from one source:
+
+1. The last 30 days: Graph.
+2. Older days: the `SigninLogs` table of the workspace, for the days it holds.
+3. Days the workspace does not hold: Microsoft Defender advanced hunting, with the permission `ThreatHunting.Read.All`. How far Defender goes back depends on the license; the pack asks it.
+
+A day that neither holds is named under **Not assessed** in the result, with the reason. That goes for the days before the log started, a day without any sign-in, interactive or not, and a day on which the workspace reported a stop. It never changes the result, and is never taken as a day without sign-ins. To judge only the days that Graph holds, set `CAInventory.LookbackDays` to 30.
+
+**Not proven:** a day with only non-interactive sign-ins counts as a quiet day. When only the export of `SignInLogs` was off that day, the pack sees it only when Defender holds interactive sign-ins for it. A stop that the workspace did not report, or whose message it no longer keeps, is seen only when the day has no sign-in at all.
+
 ## Running
 
 - `Invoke-Maester -Pack CA.Inv` runs every test of the pack.
@@ -88,7 +100,7 @@ Values set in both the connector and `GlobalSettings` must match. The connector 
 - Graph: the read-only scopes in `maester-pack.json`. `Connect-Maester` requests a fixed list for Maester's own tests, which covers most of them but not all. See [Connect with every permission](#connect-with-every-permission).
 - Conditional Access policy plans (preview): the pack reads their rules next to the policies (`identity/conditionalAccess/plans`, `Policy.Read.All`). See [Policy plans](test-sources.md#policy-plans). In a target set, `Plan > *` selects every rule of one plan.
 - What If of Conditional Access (`identity/conditionalAccess/evaluate`): the pack asks it which apps a policy is for, when a group of apps such as Office 365 or an application filter decides. It is a simulation for one user and one app, and changes nothing. `Policy.Read.All` is enough. See [Which apps a policy is for](test-sources.md#which-apps-a-policy-is-for).
-- Optional, for a faster Policy impact page: `ThreatHunting.Read.All`, with Microsoft Entra ID P2 and a role that may hunt, such as Security Reader. `Connect-Maester` requests this permission too. Hunting goes through Microsoft Graph, so there is no separate Defender connection. Without the permission, the license or the role, the page reads the same sign-ins from Graph. It uses the beta address `security/getRunHuntingQuery`, which only reads.
+- Optional, for a faster Policy impact page and for [sign-ins older than 30 days](#sign-ins-older-than-30-days): `ThreatHunting.Read.All`, with Microsoft Entra ID P2 and a role that may hunt, such as Security Reader. `Connect-Maester` requests this permission too. Hunting goes through Microsoft Graph, so there is no separate Defender connection. Without the permission, the license or the role, the page reads the same sign-ins from Graph, and older sign-ins come only from the workspace. It uses the beta address `security/getRunHuntingQuery`, which only reads.
 - Sign-in logs: Microsoft Entra ID P1 and `AuditLog.Read.All`. Without `Policy.Read.All`, Graph leaves the Conditional Access results out of the sign-ins.
 - Risk-based policies (`Evidence-09`): Microsoft Entra ID P2. Without it the check ends as `Skipped`.
 - Risky users and service principals: Microsoft Entra ID P2. Without it those checks end as `Skipped` (Forbidden).

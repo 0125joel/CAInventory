@@ -72,11 +72,12 @@ function Read-CAInvLogSilence {
     The silent periods of the non-interactive sign-in log in the workspace, each held against Graph.
     .DESCRIPTION
     Returns JudgedFrom (UTC, or $null when the workspace holds no non-interactive sign-in), Proven (silent periods in
-    which Graph does hold a sign-in), Unknown (silent periods Graph could not confirm or deny) and Assumed. Proven and
+    which Graph does hold a sign-in), Unknown (silent periods Graph could not confirm or deny), AssessedFrom (UTC, from
+    when Graph could be asked) and Assumed. Proven and
     Unknown hold From and To in UTC, without a margin. A silent period in which Graph is silent too is a quiet period
     and is left out. Graph is asked about at most 40 periods; Assumed counts the smaller ones that were taken as quiet
     because Graph confirmed a longer one with more expected sign-ins (Get-CAInvQuietRun). That is only done for days
-    Graph still keeps: an older silent period is always Unknown.
+    Graph still keeps: an older silent period is not assessed and is in none of the lists.
 
     -Explained holds the reported stops (From, To): that time, with half an hour before and three hours after it, is
     not judged again.
@@ -117,7 +118,7 @@ AADNonInteractiveUserSignInLogs
     }
     if ($null -eq $first) {
         Write-CAInvTrace 'log silence no records'
-        return [pscustomobject]@{ JudgedFrom = $null; Proven = @(); Unknown = @(); Assumed = 0 }
+        return [pscustomobject]@{ JudgedFrom = $null; AssessedFrom = $null; Proven = @(); Unknown = @(); Assumed = 0 }
     }
 
     $tail = $Days * 288 - 24
@@ -127,6 +128,8 @@ AADNonInteractiveUserSignInLogs
     $proven = [System.Collections.Generic.List[object]]::new()
     $unknown = [System.Collections.Generic.List[object]]::new()
     $assumed = 0
+    # The first bin Graph can still answer for (Get-CAInvQuietRun keeps the same day of margin).
+    $edge = [int][Math]::Ceiling(($Now.AddDays(1 - $GraphDays) - $Start).TotalMinutes / 5)
     if ($origin -lt $tail) {
         # Bins that a reported stop explains, with the margins of Get-CAInvImpactGap. A message without a duration
         # explains nothing.
@@ -136,9 +139,7 @@ AADNonInteractiveUserSignInLogs
             $stopTo = [Math]::Min($tail, [int][Math]::Ceiling(($stop.To - $Start.UtcDateTime).TotalMinutes / 5) + 36)
             for ($bin = $stopFrom; $bin -lt $stopTo; $bin++) { [void]$skip.Add($bin) }
         }
-        # The first bin Graph can still answer for (Get-CAInvQuietRun keeps the same day of margin). A run is cut there,
-        # so an export that stopped long ago is still held against the days Graph does keep.
-        $edge = [int][Math]::Ceiling(($Now.AddDays(1 - $GraphDays) - $Start).TotalMinutes / 5)
+        # A run is cut at the edge, so an export that stopped long ago is still held against the days Graph does keep.
         $runs = [System.Collections.Generic.List[object]]::new()
         $run = $null
         for ($bin = $origin; $bin -lt $tail; $bin++) {
@@ -166,7 +167,7 @@ AADNonInteractiveUserSignInLogs
             $proven.Add($period)
         }
         # What nobody could answer has to meet the rule on its own: a few quiet minutes are no finding.
-        $left = @($asked | Where-Object { $_.From -notin $confirmed -and $_.From -notin $quiet })
+        $left = @($asked | Where-Object { $_.From -ge $edge -and $_.From -notin $confirmed -and $_.From -notin $quiet })
         if ($left.Count -gt 0) {
             foreach ($gap in @(Get-CAInvGapFromRun -Run $left @rule)) {
                 $unknown.Add([pscustomobject]@{
@@ -180,6 +181,7 @@ AADNonInteractiveUserSignInLogs
     Write-CAInvTrace "log silence judged-from=$($judgedFrom.ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)) proven=$($proven.Count) unknown=$($unknown.Count) assumed=$assumed"
     [pscustomobject]@{
         JudgedFrom = $judgedFrom
+        AssessedFrom = $Start.UtcDateTime.AddMinutes(5 * [Math]::Max($origin, $edge))
         Proven     = [object[]]@($proven)
         Unknown    = [object[]]@($unknown)
         Assumed    = $assumed

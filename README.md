@@ -29,7 +29,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | `ReportOnlyMinimumDays` | number | `14` | 1 to 30. Days in report-only before the Policy impact page shows no impact instead of too short to judge. |
 | `WorkspaceId` | text | `""` | Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected subscription does not decide. Not the resource ID. |
 | `TenantId` | text | `""` | Expected tenant. Graph and Azure must both connect to it. |
-| `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins and log evidence for the checks. From the Graph sign-in log at most 30 days are read, because Graph keeps no more. `Condition-09..11` use `ImpactLookbackDays` for the non-interactive ones. |
+| `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins and log evidence for the checks. Graph keeps 30 days of sign-ins; older ones come from Log Analytics or Microsoft Defender when they hold them ([details](docs/configuration.md#sign-ins-older-than-30-days)). `Condition-09..11` use `ImpactLookbackDays` for the non-interactive ones. |
 | `IncludeSensitiveMethodDetails` | true/false | `false` | Lets `Auth-14` read each user's methods. The output lists users. |
 | `AttachReport` | true/false | `true` | `false` leaves the three report pages out. |
 | `Trace` | true/false | `false` | `true` writes a trace file for troubleshooting to `test-results/`: every check and read, with its duration. |
@@ -129,7 +129,7 @@ The pages list users. Treat the report as confidential. Details: [report pages](
 | Device | `01..14` | 14 | Enrollment, compliance, grace and validity periods, app protection, unknown platforms, managed devices for administrators and users | Graph, Intune |
 | Condition | `01..20` | 20 | Named locations, legacy authentication, device code flow and authentication transfer, client apps, risk and session controls, Intune enrollment, sessions and downloads on unmanaged devices, idle session timeout, Remember MFA, MFA trusted IPs and app passwords | Graph, Intune for `Condition-14` |
 | Emergency | `01..09` | 9 | Emergency accounts: count, exclusions, authentication, sign-in activity | Graph and `EmergencyAccountUpn` or `EmergencyAccountId` |
-| Evidence | `01..10` | 10 | Coverage in the sign-in logs, retention, gaps in the logs, diagnostic settings, risk evidence | Graph; Log Analytics for `Evidence-04..06` and `Evidence-10` |
+| Evidence | `01..10` | 10 | Coverage in the sign-in logs, retention, gaps in the logs, diagnostic settings, risk evidence | Graph; Log Analytics for `Evidence-04..06` and `Evidence-10`, optional for `Evidence-01` and `Evidence-02` |
 | Govern | `01, 02, 04, 05` | 4 | Change governance, Microsoft lifecycle dates, test metadata | Graph |
 | Report | `01` | 1 | The three report pages (not a control) | Graph; Log Analytics for the method matrix and, optionally, Policy impact |
 

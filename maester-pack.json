@@ -86,7 +86,7 @@
     "CAInventory.LookbackDays": {
       "Type": "int",
       "Default": 90,
-      "Description": "Requested log lookback in days (1 to 90); available retention may be shorter; the Graph sign-in log keeps 30 days at most."
+      "Description": "Requested log lookback in days (1 to 90); available retention may be shorter; Graph keeps 30 days of sign-ins, older ones come from Log Analytics or Microsoft Defender when they hold them."
     },
     "CAInventory.IncludeSensitiveMethodDetails": {
       "Type": "bool",
