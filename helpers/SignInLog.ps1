@@ -500,8 +500,9 @@ function Read-CAInvSignInSlice {
                             # cancellation without a response. A busy tenant's non-interactive log hits that on
                             # a slow page (measured); asking for the same page again usually returns it.
                             elseif ($message -match 'HttpClient\.Timeout|timed out|TaskCanceled') { $status = 408 }
-                            # A lost connection, without any response: asked again like a 503.
-                            elseif ($message -match 'error occurred while sending the request|response ended prematurely') { $status = 503 }
+                            # A lost connection, before or during the answer: no response, and the type says so while the
+                            # message differs per moment (measured). Asked again like a 503.
+                            elseif ($null -eq $response -and $failure.Exception -is [System.Net.Http.HttpRequestException]) { $status = 503 }
                         }
                         # 500 and 502 included: the reporting API returns them now and then for a page that
                         # works when asked again, and one such page would otherwise fail the whole read.
