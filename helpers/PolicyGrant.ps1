@@ -243,6 +243,8 @@ function Get-CAInvPolicyNarrowing {
     foreach ($path in @(Get-CAInvUnknownSetting -Policy $Policy | ForEach-Object Path | Select-Object -Unique)) {
         if ($path -eq 'state' -or $path -match '^(grant|session)Controls\.|\.include(Users|Applications)$|\.guestOrExternalUserTypes$|\.applicationFilter\.mode$') { continue }
         if ($told[$path] -and $narrowing[$told[$path]] -and $told[$path] -notin $Allow) { continue }
+        # Guests for other tenants are a choice of users, and users do not narrow.
+        if ($path -eq 'conditions.planConflict' -and @(Get-CAInvProperty -InputObject $Policy -Path $path -Default @() | Where-Object { $_ -notmatch 'GuestsOrExternalUsers\.externalTenants$' }).Count -eq 0) { continue }
         if ($path -eq 'conditions.planConflict') { [pscustomobject]@{ Condition = $path; Label = 'a setting that the plan and the rule set differently'; Path = $path }; continue }
         $name = $path -replace '^conditions\.'
         [pscustomobject]@{ Condition = $path; Label = "$(if ($path -like 'conditions.*' -and $name -notlike '*.*') { 'condition' } else { 'setting' }) '$name'"; Path = $path }

@@ -142,7 +142,10 @@ function Merge-CAInvPlanGuest {
     elseif ($two.External.Count -eq 0) { $tenants = $one.Tenants }
     elseif ($one.All -and $two.All) { return }
     elseif (-not $one.All -and -not $two.All) {
+        # One side that holds every type and tenant of the other is the sum.
         if ("$($one.Members)" -eq "$($two.Members)") { $tenants = $one.Tenants }
+        elseif (@($one.External | Where-Object { $_ -notin $two.External }).Count -eq 0 -and @($one.Members | Where-Object { $_ -notin $two.Members }).Count -eq 0) { $tenants = $two.Tenants }
+        elseif (@($two.External | Where-Object { $_ -notin $one.External }).Count -eq 0 -and @($two.Members | Where-Object { $_ -notin $one.Members }).Count -eq 0) { $tenants = $one.Tenants }
         else {
             $tenants = $one.Tenants | Select-Object *
             if ("$($one.External)" -eq "$($two.External)") { $tenants.members = [object[]]@($one.Members + $two.Members | Select-Object -Unique) }

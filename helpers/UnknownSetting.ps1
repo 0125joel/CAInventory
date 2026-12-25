@@ -68,6 +68,8 @@ function Get-CAInvUnknownSetting {
                 foreach ($item in @($value | Where-Object { $_ -and -not (Test-CAInvObjectId $_) -and [string]$_ -notin $known.Word[$path] })) { [pscustomobject]@{ Path = $path; Value = $item; Name = "$path=$item" } }
             }
             elseif ($known.Path.Contains($path)) { continue }
+            # One setting per path that a plan and its rule set differently, so that each is read on its own.
+            elseif ($path -eq 'conditions.planConflict') { foreach ($item in @($value)) { [pscustomobject]@{ Path = $path; Value = $item; Name = "$path=$item" } } }
             elseif ($known.Parent.Contains($path) -and ($value -is [System.Collections.IDictionary] -or $value -is [System.Management.Automation.PSCustomObject])) { $open.Enqueue(@($path, $value)) }
             elseif (Test-CAInvConditionSet -Value $value) { [pscustomobject]@{ Path = $path; Value = $value; Name = $path } }
         }
@@ -112,12 +114,9 @@ function Set-CAInvSettingReading {
     switch -Regex ($Setting.Path) {
         # A plan and its rule that choose other tenants: the second reading is all organizations.
         '^conditions\.planConflict$' {
-            if ($Weak) {
-                foreach ($path in @($parent.planConflict | Where-Object { $_ -match 'GuestsOrExternalUsers\.externalTenants$' })) {
-                    $Policy.conditions.users.($path.Split('.')[2]).externalTenants = $null
-                }
-            }
-            $parent.PSObject.Properties.Remove($leaf)
+            if ($Weak -and $Setting.Value -match 'GuestsOrExternalUsers\.externalTenants$') { $Policy.conditions.users.(([string]$Setting.Value).Split('.')[2]).externalTenants = $null }
+            $rest = [object[]]@($parent.planConflict | Where-Object { $_ -ne $Setting.Value })
+            if ($rest.Count -gt 0) { $parent.planConflict = $rest } else { $parent.PSObject.Properties.Remove($leaf) }
         }
         '^state$' { $parent.state = 'enabled' }
         '^grantControls\.operator$' {
