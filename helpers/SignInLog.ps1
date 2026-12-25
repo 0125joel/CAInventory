@@ -502,7 +502,7 @@ function Read-CAInvSignInSlice {
                             elseif ($message -match 'HttpClient\.Timeout|timed out|TaskCanceled') { $status = 408 }
                             # A lost connection, before or during the answer: no response, and the type says so while the
                             # message differs per moment (measured). Asked again like a 503.
-                            elseif ($null -eq $response -and $failure.Exception -is [System.Net.Http.HttpRequestException]) { $status = 503 }
+                            elseif ($null -eq $response -and $failure.Exception.GetType().Name -eq 'HttpRequestException') { $status = 503 }
                         }
                         # 500 and 502 included: the reporting API returns them now and then for a page that
                         # works when asked again, and one such page would otherwise fail the whole read.
