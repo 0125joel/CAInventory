@@ -14,7 +14,7 @@ function Test-MpCAInvCondition20 {
             return Complete-CAInvTest -Investigate -Summary "Microsoft Graph returned '$allowed' for the app password setting, which this check does not know." -Fix 'Look under **Entra ID** > **Users** > **Per-user MFA** > **Service settings** > **App passwords**.'
         }
         $evidence = [pscustomobject]@{ allowAppPasswords = $allowed }
-        $facts = [ordered]@{ 'Existing app passwords' = 'Not read; they keep working until legacy authentication is blocked (`MP.CA.Inv.Condition-10`)' }
+        $facts = [ordered]@{ 'Who can create them' = 'Only users with per-user MFA on Enforced (`MP.CA.Inv.Foundation-04`)'; 'Existing app passwords' = 'Not read; they keep working until an admin deletes them or legacy authentication is blocked (`MP.CA.Inv.Condition-10`)' }
         if (-not $allowed) {
             return Complete-CAInvTest -Passed $true -Summary 'Users cannot create app passwords.' -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
         }
@@ -27,8 +27,9 @@ function Test-MpCAInvCondition20 {
             'Block legacy authentication (`MP.CA.Inv.Condition-10`), so that existing app passwords stop working.'
         ) -WatchOut @(
             'Apps that still use an app password stop working when legacy authentication is blocked.'
+            'After the option is off, users can no longer delete their own app passwords; an Authentication Administrator can, under **Per-user MFA**.'
         ) -Link ([ordered]@{ 'App passwords' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/howto-mfa-app-passwords' })
-        Complete-CAInvTest -Investigate -Summary 'Users can create app passwords, which skip the MFA prompt. Check whether an app still needs them.' -Fact $facts -Expected 'Users cannot create app passwords.' -Evidence $evidence -Fix $fix
+        Complete-CAInvTest -Investigate -Summary 'The MFA service settings allow app passwords, which skip the MFA prompt. Check whether an app still needs them.' -Fact $facts -Expected 'Users cannot create app passwords.' -Evidence $evidence -Fix $fix
     }
     catch { Complete-CAInvTest -Investigate -Summary "The app password setting could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

@@ -775,7 +775,7 @@
       "category": "Multifactor authentication (legacy)",
       "title": "Users cannot create app passwords",
       "reviewQuestion": "Does an app still need an app password?",
-      "description": "Checks that users cannot create app passwords, which skip the MFA prompt. Allowed is Investigate: no framework says to turn them off. Existing app passwords are not read.",
+      "description": "Checks that users cannot create app passwords, which skip the MFA prompt. Allowed is Investigate: Microsoft Learn, the Zero Trust Assessment and CIS do not ask to turn them off. Existing app passwords are not read.",
       "reliability": "medium",
       "defaultSeverity": "Low",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/howto-mfa-app-passwords"
