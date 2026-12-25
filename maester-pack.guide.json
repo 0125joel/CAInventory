@@ -29,7 +29,7 @@
       { "Name": "CAInventory.AcceptedFindings", "Text": "Objects you accept for one check as TestId|object=yyyy-MM-dd, for example MP.CA.Inv.Device-08|iOS=2026-12-06. For Auth-09, Auth-18, Condition-13, Device-08, Device-13, Device-14, Foundation-12, Govern-01, Identity-02, Identity-04, Identity-14 and Identity-26. Valid for 365 days. The object to name per check is in the README below." },
       { "Name": "CAInventory.TenantId", "Text": "Optional expected tenant GUID. When unset, Azure reads use the Graph connection's tenant." },
       { "Name": "CAInventory.WorkspaceId", "Text": "Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected Azure subscription does not decide." },
-      { "Name": "CAInventory.LookbackDays", "Default": "90", "Text": "Requested log lookback in days, 1 to 90; available retention may be shorter." },
+      { "Name": "CAInventory.LookbackDays", "Default": "90", "Text": "Requested log lookback in days, 1 to 90; available retention may be shorter; the Graph sign-in log keeps 30 days at most." },
       { "Name": "CAInventory.IncludeSensitiveMethodDetails", "Default": "false", "Text": "Opt in to reading individual user authentication methods." },
       { "Name": "CAInventory.AttachReport", "Default": "true", "Text": "Add the Rollout waves, Registration & methods and Policy impact pages to the report." },
       { "Name": "CAInventory.TargetPolicyInclude", "Text": "Policy ids or names (* allowed, for example NEW-*). The checks and report pages judge only these policies, and report-only ones count as On." },

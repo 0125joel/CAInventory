@@ -12,7 +12,7 @@ function Test-MpCAInvCondition09 {
             )
             return Complete-CAInvTest -Skipped -SkipReason 'No sign-in data' -Summary 'No sign-ins were returned, so legacy authentication use cannot be checked.' -Fix $fix
         }
-        $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
+        $days = [Math]::Min([int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90), 30)
         $impactDays = [int](Get-MtSetting -Name 'CAInventory.ImpactLookbackDays' -Default 14)
         if ($impactDays -lt 1 -or $impactDays -gt 30) { throw 'CAInventory.ImpactLookbackDays must be a whole number of days between 1 and 30.' }
         # Microsoft Learn (Block legacy authentication with Conditional Access, step 5) also checks the non-interactive sign-ins.

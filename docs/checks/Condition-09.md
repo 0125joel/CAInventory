@@ -11,6 +11,6 @@ Counts observed sign-ins with a legacy client (IMAP, POP, SMTP, MAPI, ActiveSync
 
 From the non-interactive log only the sign-ins with a legacy client are read, from Graph, so the read stays short in a large tenant. A workspace is not needed.
 
-**Needs:** Graph `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90) for interactive sign-ins; non-interactive sign-ins with a legacy client from the same endpoint, filtered by `CAInventory.ImpactLookbackDays` (default 14, 1 to 30); `CAInventory.TenantId` (optional, checked against the connected tenant).
+**Needs:** Graph `auditLogs/signIns` filtered by `CAInventory.LookbackDays` (default 90, 1 to 90) for interactive sign-ins, 30 days at most because Graph keeps sign-ins no longer; non-interactive sign-ins with a legacy client from the same endpoint, filtered by `CAInventory.ImpactLookbackDays` (default 14, 1 to 30); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
 **Not proven:** not observing legacy sign-ins is not proof of non-use or complete retention: a Passed result only covers the sign-ins that were returned. The non-interactive window is shorter than the interactive one, so older non-interactive use is not covered. Unknown client types are not counted as legacy.

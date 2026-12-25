@@ -29,7 +29,7 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 | `ReportOnlyMinimumDays` | number | `14` | 1 to 30. Days in report-only before the Policy impact page shows no impact instead of too short to judge. |
 | `WorkspaceId` | text | `""` | Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected subscription does not decide. Not the resource ID. |
 | `TenantId` | text | `""` | Expected tenant. Graph and Azure must both connect to it. |
-| `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins for the checks. `Condition-09..11` use `ImpactLookbackDays` for the non-interactive ones. |
+| `LookbackDays` | number | `90` | 1 to 90. Days of sign-ins and log evidence for the checks. From the Graph sign-in log at most 30 days are read, because Graph keeps no more. `Condition-09..11` use `ImpactLookbackDays` for the non-interactive ones. |
 | `IncludeSensitiveMethodDetails` | true/false | `false` | Lets `Auth-14` read each user's methods. The output lists users. |
 | `AttachReport` | true/false | `true` | `false` leaves the three report pages out. |
 | `Trace` | true/false | `false` | `true` writes a trace file for troubleshooting to `test-results/`: every check and read, with its duration. |

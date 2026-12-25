@@ -112,7 +112,7 @@ Exceptions: `Foundation-11` counts every policy in the tenant, `Evidence-02` sho
 | --- | --- | --- | --- |
 | `TenantId` | `""` | Connector, then Graph tenant | Mismatch fails Graph reads |
 | `WorkspaceId` | `""` | Connector, then the one workspace Azure finds | Used as given; Log Analytics reads then fail |
-| `LookbackDays` | `90` | 90 | Outside 1 to 90: error in the checks that read sign-ins |
+| `LookbackDays` | `90` | 90 (30 at most from the Graph sign-in log) | Outside 1 to 90: error in the checks that read sign-ins |
 | `IncludeSensitiveMethodDetails` | `false` | Auth-14 Skipped | Not true or false: Auth-14 Investigate |
 | `EmergencyAccountUpn` / `EmergencyAccountId` | `[]` | Emergency-01 Skipped or Failed (see section 3) | Entry not found: Failed |
 | `ManualConfirmations` | `[]` | Hint shown, check not passed | Invalid date: entry ignored |

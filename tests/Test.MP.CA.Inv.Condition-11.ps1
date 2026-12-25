@@ -7,7 +7,7 @@ function Test-MpCAInvCondition11 {
         # Read from Graph like Condition-09, not from Log Analytics: the same rows, the same settings and the same reads.
         $signins = @(Read-CAInvSignIn)
         if ($signins.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No sign-ins were returned, so there is no legacy use to break down.' -Fix 'Nothing to fix: there is nothing to list. If you expect sign-ins, give the account that runs Maester `AuditLog.Read.All`; the sign-in logs need Microsoft Entra ID P1.' }
-        $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
+        $days = [Math]::Min([int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90), 30)
         if ($days -lt 1 -or $days -gt 90) { throw 'CAInventory.LookbackDays must be between 1 and 90.' }
         $impactDays = [int](Get-MtSetting -Name 'CAInventory.ImpactLookbackDays' -Default 14)
         if ($impactDays -lt 1 -or $impactDays -gt 30) { throw 'CAInventory.ImpactLookbackDays must be a whole number of days between 1 and 30.' }

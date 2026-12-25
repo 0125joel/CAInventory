@@ -9,6 +9,6 @@ Summarizes the sign-ins within the window: total, failed, and with CA applied. T
 **What counts**
 - Failed sign-ins and sign-ins with a Conditional Access decision are counted; the raw data lists the failures per error code with a few examples.
 
-**Needs:** Graph (`auditLogs/signIns`). Maester setting `CAInventory.LookbackDays` (default 90); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
+**Needs:** Graph (`auditLogs/signIns`). Maester setting `CAInventory.LookbackDays` (default 90; 30 days at most are read, because Graph keeps sign-ins no longer); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
 
 **Not proven:** the numbers do not show that the log is complete.

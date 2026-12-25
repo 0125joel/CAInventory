@@ -1,11 +1,12 @@
 function Read-CAInvSignIn {
     <#
     .SYNOPSIS
-    Returns the interactive user sign-ins of the last CAInventory.LookbackDays days.
+    Returns the interactive user sign-ins of the last CAInventory.LookbackDays days, 30 at most.
     .DESCRIPTION
     Five checks read the same sign-in log, and paging through it takes minutes in a busy tenant, so the rows are
     read once and reused for the same run, tenant and window. The objects are shared between
-    checks and must be treated as read-only.
+    checks and must be treated as read-only. Graph keeps sign-ins for 30 days at most (Learn, data retention), so no
+    older day is asked for: it holds nothing and can still fail the read.
     #>
     [CmdletBinding()]
     param()
@@ -14,7 +15,7 @@ function Read-CAInvSignIn {
     if ($days -lt 1 -or $days -gt 90) {
         throw 'CAInventory.LookbackDays must be between 1 and 90.'
     }
-    Read-CAInvSignInLog -Kind Interactive -Days $days
+    Read-CAInvSignInLog -Kind Interactive -Days ([Math]::Min($days, 30))
 }
 
 function Read-CAInvNonInteractiveSignIn {
@@ -261,7 +262,7 @@ function Read-CAInvSignInSlice {
     in parallel. The reporting API allows 5 requests per 10 seconds per app and tenant (Learn, throttling-limits,
     identity and access reports). Each slice has at most one request in flight, and with the time to handle a page five
     slices come to just under that rate on average (measured); a 429 that still comes (another app reading the same tenant) is honoured, not fought. A page that
-    gets 429, 500, 502, 503 or 504 is retried up to five times, after Retry-After or 5 seconds; a page that times out
+    gets 429, 500, 502, 503 or 504, or loses the connection, is retried up to five times, after Retry-After or 5 seconds; a page that times out
     (300 s in the Graph SDK) is asked again up to twice. A slice that still fails stops
     the read with an error; no partial result is returned.
 
@@ -499,6 +500,8 @@ function Read-CAInvSignInSlice {
                             # cancellation without a response. A busy tenant's non-interactive log hits that on
                             # a slow page (measured); asking for the same page again usually returns it.
                             elseif ($message -match 'HttpClient\.Timeout|timed out|TaskCanceled') { $status = 408 }
+                            # A lost connection, without any response: asked again like a 503.
+                            elseif ($message -match 'error occurred while sending the request|response ended prematurely') { $status = 503 }
                         }
                         # 500 and 502 included: the reporting API returns them now and then for a page that
                         # works when asked again, and one such page would otherwise fail the whole read.
