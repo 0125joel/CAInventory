@@ -86,7 +86,7 @@ function Test-MpCAInvEvidence10 {
         $others = @(Get-CAInvProperty $window 'OtherWorkspaces' @() | ForEach-Object { ([string]$_ -split '/')[-1] })
         $facts = [ordered]@{
             'Daily cap' = $capText
-            'Not assessed' = if ($silence -and $silence.AssessedFrom -gt $silence.JudgedFrom) { "Silent periods before $(Format-Time $silence.AssessedFrom) UTC: Graph keeps no sign-ins that old to compare with. Reported stops count over the whole window." }
+            'Not assessed' = if ($silence -and $silence.AssessedFrom -gt $silence.JudgedFrom) { "Silent periods before $(Format-Time $silence.AssessedFrom) UTC: too old, or too close to the end of what Graph keeps, to compare with Graph. Reported stops count over the whole window." }
             'Rate warnings' = if ($loss -and $loss.Warnings.Count -gt 0) { "The workspace also warned $(Format-CAInvCount $loss.Warnings.Count 'time') about its ingestion rate without saying that data was dropped." }
             'Other workspaces' = if ($others.Count -gt 0) { "Not checked: $(Format-CAInvCount $others.Count 'other workspace') that also $(if ($others.Count -eq 1) { 'receives' } else { 'receive' }) sign-in logs ($($others -join ', ')). To check one of them, set ``CAInventory.WorkspaceId``." }
         }

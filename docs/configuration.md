@@ -82,11 +82,11 @@ Graph keeps sign-ins for 30 days. `Condition-09`, `Condition-10`, `Condition-11`
 
 1. The last 30 days: Graph.
 2. Older days: the `SigninLogs` table of the workspace, for the days it holds.
-3. Days the workspace does not hold: Microsoft Defender advanced hunting, with the permission `ThreatHunting.Read.All`. How far Defender goes back depends on the license; the pack asks it.
+3. Days the workspace does not hold or does not answer for: Microsoft Defender advanced hunting, with the permission `ThreatHunting.Read.All`. How far Defender goes back depends on the license; the pack asks it.
 
 A day that neither holds is named under **Not assessed** in the result, with the reason. That goes for the days before the log started, a day without any sign-in, interactive or not, and a day on which the workspace reported a stop. It never changes the result, and is never taken as a day without sign-ins. To judge only the days that Graph holds, set `CAInventory.LookbackDays` to 30.
 
-**Not proven:** a day with only non-interactive sign-ins counts as a quiet day. When only the export of `SignInLogs` was off that day, the pack sees it only when Defender holds interactive sign-ins for it. A stop that the workspace did not report, or whose message it no longer keeps, is seen only when the day has no sign-in at all.
+**Not proven:** a log with a sign-in on the first day of the window counts as holding that whole day. Sign-ins that a transformation of the table filters out are not seen. A day with only non-interactive sign-ins counts as a quiet day. When only the export of `SignInLogs` was off that day, the pack sees it only when Defender holds interactive sign-ins for it. A stop that the workspace did not report is seen only when the day has no sign-in at all. The result says so when the workspace keeps its own messages (table `Operation`) for a shorter time than the sign-ins.
 
 ## Running
 

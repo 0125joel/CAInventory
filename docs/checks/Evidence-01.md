@@ -8,6 +8,7 @@ Summarizes the sign-ins within the window: total, failed, and with CA applied. T
 
 **What counts**
 - Failed sign-ins and sign-ins with a Conditional Access decision are counted; the raw data lists the failures per error code with a few examples.
+- Older sign-ins from a log that does not hold their policies are not in the count of Conditional Access decisions; **Policies not stored** names how many.
 - Days that no source proves to hold are named under **Not assessed**; they do not change the result. See [Sign-ins older than 30 days](../configuration.md#sign-ins-older-than-30-days).
 
 **Needs:** Graph (`auditLogs/signIns`) for the last 30 days; for older sign-ins, up to `CAInventory.LookbackDays` (default 90), a workspace or Microsoft Defender, both optional; optionally `CAInventory.TenantId`.

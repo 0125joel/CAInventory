@@ -47,7 +47,7 @@ A reference means the test gives evidence for part of the control, not that the 
 - **Lifecycle (`Govern-04`)**: lists Microsoft lifecycle dates. Whether each one affects the tenant shows in the related checks.
 - **Downloads on unmanaged devices (`Condition-17`)**: Graph does not return the settings in Defender for Cloud Apps, SharePoint and Exchange. Such a restriction gives `Investigate` until you record a review in `ManualConfirmations`.
 - **Extra facts from the logs (`Condition-13`, `Condition-15`, `Condition-17`, `Device-13`, `Device-14`, `Evidence-09`)**: optional. They add one sentence from the `SigninLogs` or `CloudAppEvents` table and never change the result.
-- **Legacy sign-ins (`Condition-11`)**: read from Graph, as `Condition-09` reads them. It shows a breakdown only, with the first 200 rows.
+- **Legacy sign-ins (`Condition-11`)**: the same sign-ins as `Condition-09`. It shows a breakdown only, with the first 200 rows.
 
 ## Sources
 

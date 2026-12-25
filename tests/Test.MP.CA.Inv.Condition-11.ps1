@@ -4,7 +4,7 @@ function Test-MpCAInvCondition11 {
     [OutputType([bool])]
     param()
     try {
-        # Read from Graph like Condition-09, not from Log Analytics: the same rows, the same settings and the same reads.
+        # The same rows, settings and reads as Condition-09.
         $history = Read-CAInvSignInHistory
         $signins = @($history.Rows)
         if ($signins.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No sign-ins were returned, so there is no legacy use to break down.' -Fact (Add-CAInvNotReadFact -History $history) -Fix 'Nothing to fix: there is nothing to list. If you expect sign-ins, give the account that runs Maester `AuditLog.Read.All`; the sign-in logs need Microsoft Entra ID P1.' }

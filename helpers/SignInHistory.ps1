@@ -10,8 +10,10 @@ function Read-CAInvSignInHistory {
     Microsoft Defender for the days the workspace does not hold (Read-CAInvOlderSignIn). A problem with an older day
     never stops the check: the day is named, and is not taken as a day without sign-ins. Kept for the run.
 
-    Returns Rows (condensed, like Read-CAInvSignIn; read-only), Recent (the part of it from Graph), Period (for a sentence: 'the last 90 days', 'the last
-    30 days' or 'the last 30 days and 12 older days') and NotRead (the days that are missing and why, or $null).
+    Returns Rows (condensed, like Read-CAInvSignIn; read-only), Recent (the part of it from Graph), Period (for a
+    sentence: 'the last 90 days', 'the last 30 days' or 'the last 30 days and 12 older days, 3 in part'), NotRead (the
+    days that are missing and why, or $null) and NoPolicy (how many older sign-ins come from a log that does not hold
+    their policies; those rows have CAInvNoPolicy, and say nothing about Conditional Access).
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -19,7 +21,7 @@ function Read-CAInvSignInHistory {
     Write-CAInvTrace 'helper Read-CAInvSignInHistory'
     $recent = @(Read-CAInvSignIn)
     $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
-    if ($days -le 30) { return [pscustomobject]@{ Rows = $recent; Recent = $recent; Period = "the last $days days"; NotRead = $null } }
+    if ($days -le 30) { return [pscustomobject]@{ Rows = $recent; Recent = $recent; Period = "the last $days days"; NotRead = $null; NoPolicy = 0 } }
 
     $older = (Get-CAInvRunStore -Name SignIn)['History']
     if (-not $older -or $older.Days -ne $days) {
@@ -32,9 +34,9 @@ function Read-CAInvSignInHistory {
         Set-CAInvRunStoreEntry -Name SignIn -Key History -Value $older
     }
     $period = if ($older.Missing -eq 0) { "the last $days days" }
-    elseif ($older.Missing -ge $older.Total) { 'the last 30 days' }
-    else { "the last 30 days and $(Format-CAInvCount ($older.Total - $older.Missing) 'older day')" }
-    [pscustomobject]@{ Rows = @($recent + $older.Rows); Recent = $recent; Period = $period; NotRead = $older.NotRead }
+    elseif ($older.Read -eq 0) { 'the last 30 days' }
+    else { "the last 30 days and $(Format-CAInvCount $older.Read 'older day')$(if ($older.InPart -gt 0) { ", $($older.InPart) in part" })" }
+    [pscustomobject]@{ Rows = @($recent + $older.Rows); Recent = $recent; Period = $period; NotRead = $older.NotRead; NoPolicy = (Measure-CAInvSignIn @($older.Rows | Where-Object CAInvNoPolicy)) }
 }
 
 function Read-CAInvOlderSignIn {
@@ -43,8 +45,9 @@ function Read-CAInvOlderSignIn {
     The interactive sign-ins of [-From, -To), each UTC day from one source: the workspace, or else Defender.
     .DESCRIPTION
     Defender takes a day that the workspace does not hold, holds in part, or holds without an interactive sign-in while
-    Defender has one. Returns Rows, Total (days), Missing (days that no source holds in full) and NotRead (those days
-    and the reason, as a text).
+    Defender has one, and a day that the workspace holds but does not answer for. Returns Rows, Total (days), Read (days
+    that were read), InPart (those of them that are not complete), Missing (days that are not complete or not read) and
+    NotRead (the missing days and the reason, as a text).
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -59,7 +62,7 @@ function Read-CAInvOlderSignIn {
 
     $law = Get-CAInvWorkspaceDay -From $From -To $To -Now $Now
     $open = @($keys | Where-Object { -not $law.Held[$_] -or -not $law.Held[$_].Whole -or $law.Held[$_].Interactive -eq 0 })
-    $defender = if ($open.Count -gt 0) { Get-CAInvDefenderDay -From $From -To $To } else { @{ Held = @{}; Reason = $null } }
+    $defender = if ($open.Count -gt 0) { Get-CAInvDefenderDay -From $From -To $To } else { $null }
 
     # Consecutive days from the same source are read together, at most five: the answer of one query has a size limit.
     $missing = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
@@ -67,52 +70,83 @@ function Read-CAInvOlderSignIn {
     $range = $null
     foreach ($key in $keys) {
         $inLaw = $law.Held[$key]
-        $inDefender = $defender.Held[$key]
+        $inDefender = if ($defender) { $defender.Held[$key] } else { $null }
         $useDefender = $inDefender -and (-not $inLaw -or ($inDefender.Whole -and -not $inLaw.Whole) -or ($inLaw.Interactive -eq 0 -and $inDefender.Interactive -gt 0))
         $held = if ($useDefender) { $inDefender } else { $inLaw }
         if (-not $held -or -not $held.Whole) { [void]$missing.Add($key) }
         if (-not $held) { $range = $null; continue }
         $source = if ($useDefender) { 'Defender' } else { 'Log Analytics' }
-        if (-not $range -or $range.Source -ne $source -or $range.Days.Count -ge 5) {
-            $range = [pscustomobject]@{ Source = $source; Days = [System.Collections.Generic.List[string]]::new() }
+        $start = [datetimeoffset]::ParseExact($key, 'yyyy-MM-dd', $culture, [System.Globalization.DateTimeStyles]::AssumeUniversal)
+        $end = $start.AddDays(1)
+        if (-not $range -or $range.Source -ne $source -or ($start.UtcDateTime - $range.From.UtcDateTime.Date).TotalDays -ge 5) {
+            $range = [pscustomobject]@{ Source = $source; From = $(if ($start -lt $From) { $From } else { $start }); To = $end }
             $ranges.Add($range)
         }
-        $range.Days.Add($key)
+        $range.To = if ($end -gt $To) { $To } else { $end }
     }
+    $fromLaw = @($ranges | Where-Object Source -EQ 'Log Analytics').Count -gt 0
 
     $rows = [System.Collections.Generic.List[object]]::new()
-    $failed = [ordered]@{}
+    $read = [System.Collections.Generic.HashSet[string]]::new()
+    $failed = @{}
+    # The most hours to ask a source for at once: less after an answer that was too large, but never less than a day,
+    # so one busy day does not cut up the others.
+    $most = @{ 'Log Analytics' = 120; Defender = 120 }
+    $slow = 0
     $stack = [System.Collections.Generic.Stack[object]]::new()
     for ($i = $ranges.Count - 1; $i -ge 0; $i--) { $stack.Push($ranges[$i]) }
     $budget = @{ Sent = [System.Collections.Generic.Queue[datetime]]::new(); Count = 0; Max = 300 }
     while ($stack.Count -gt 0) {
         $range = $stack.Pop()
+        $days = @(for ($day = $range.From.UtcDateTime.Date; $day -lt $range.To.UtcDateTime; $day = $day.AddDays(1)) { $day.ToString('yyyy-MM-dd', $culture) })
         # A source that refused once is not asked again: it would refuse every range.
-        if (-not $failed.Contains($range.Source)) {
-            $first = [datetimeoffset]::ParseExact($range.Days[0], 'yyyy-MM-dd', $culture, [System.Globalization.DateTimeStyles]::AssumeUniversal)
-            $last = $first.AddDays($range.Days.Count)
-            try {
-                $query = New-CAInvHistoryQuery -Source $range.Source -From $(if ($first -lt $From) { $From } else { $first }) -To $(if ($last -gt $To) { $To } else { $last })
-                $answer = if ($range.Source -eq 'Defender') { Invoke-CAInvHistoryHunting -Query $query } else { Invoke-CAInvImpactQuery -Query $query -Budget $budget }
-                foreach ($row in @(ConvertFrom-CAInvHistoryGroup -Group $answer)) { $rows.Add($row) }
-                continue
-            }
-            catch {
-                $message = $_.Exception.Message
-                if ($range.Days.Count -gt 1 -and $message -match 'TOO_LARGE|PartialError|exceeded|excessive|too large|time ?out|timed out|TaskCanceled|E_RUNAWAY_QUERY|memory|\b504\b|An answer holds') {
-                    Write-CAInvTrace "signin history split days=$($range.Days.Count) source=$($range.Source)"
-                    $half = [int][Math]::Floor($range.Days.Count / 2)
-                    $stack.Push([pscustomobject]@{ Source = $range.Source; Days = $range.Days.GetRange($half, $range.Days.Count - $half) })
-                    $stack.Push([pscustomobject]@{ Source = $range.Source; Days = $range.Days.GetRange(0, $half) })
+        if (-not $failed.ContainsKey($range.Source)) {
+            $hours = [int][Math]::Ceiling(($range.To - $range.From).TotalHours)
+            $split = $hours -gt $most[$range.Source]
+            if (-not $split) {
+                try {
+                    $query = New-CAInvHistoryQuery -Source $range.Source -From $range.From -To $range.To
+                    $answer = if ($range.Source -eq 'Defender') { Invoke-CAInvHistoryHunting -Query $query } else { Invoke-CAInvImpactQuery -Query $query -Budget $budget }
+                    foreach ($row in @(ConvertFrom-CAInvHistoryGroup -Group $answer)) { $rows.Add($row) }
+                    foreach ($key in $days) { [void]$read.Add($key) }
                     continue
                 }
-                $failed[$range.Source] = $message.TrimEnd('.')
+                catch {
+                    $message = $_.Exception.Message
+                    # A query that runs out of time costs minutes, so after five of those the source is left alone.
+                    if ($message -match 'time ?out|timed out|TaskCanceled|\b504\b') { $slow++ }
+                    $split = $hours -gt 1 -and $slow -le 5 -and $message -match 'TOO_LARGE|PartialError|exceeded|excessive|too large|time ?out|timed out|TaskCanceled|E_RUNAWAY_QUERY|memory|\b504\b|An answer holds'
+                    if (-not $split) { $failed[$range.Source] = $message.TrimEnd('.') }
+                    Write-CAInvTrace "signin history source=$($range.Source) hours=$hours split=$split slow=$slow error=$message"
+                }
+            }
+            if ($split) {
+                # In whole days as long as there are several, so a day stays one question where it can.
+                $half = if ($days.Count -gt 1) { [datetimeoffset]::new($range.From.UtcDateTime.Date.AddDays([int][Math]::Ceiling($days.Count / 2)), [timespan]::Zero) } else { $range.From.AddHours([int][Math]::Ceiling($hours / 2)) }
+                $most[$range.Source] = [Math]::Max(24, [Math]::Min($most[$range.Source], [int][Math]::Ceiling([Math]::Max(($half - $range.From).TotalHours, ($range.To - $half).TotalHours))))
+                $stack.Push([pscustomobject]@{ Source = $range.Source; From = $half; To = $range.To })
+                $stack.Push([pscustomobject]@{ Source = $range.Source; From = $range.From; To = $half })
+                continue
             }
         }
-        foreach ($key in $range.Days) { [void]$missing.Add($key) }
+        # What the workspace holds but does not answer for, Defender may still have.
+        if ($range.Source -eq 'Log Analytics' -and -not $defender) { $defender = Get-CAInvDefenderDay -From $From -To $To }
+        $next = $null
+        foreach ($key in $days) {
+            $held = if ($range.Source -eq 'Log Analytics') { $defender.Held[$key] } else { $null }
+            if (-not $held -or -not $held.Whole) { [void]$missing.Add($key) }
+            if (-not $held) { $next = $null; continue }
+            $start = [datetimeoffset]::ParseExact($key, 'yyyy-MM-dd', $culture, [System.Globalization.DateTimeStyles]::AssumeUniversal)
+            $end = $start.AddDays(1)
+            if (-not $next) {
+                $next = [pscustomobject]@{ Source = 'Defender'; From = $(if ($start -lt $range.From) { $range.From } else { $start }); To = $end }
+                $stack.Push($next)
+            }
+            $next.To = if ($end -gt $range.To) { $range.To } else { $end }
+        }
     }
 
-    $note = $null
+    $note = [System.Collections.Generic.List[string]]::new()
     if ($missing.Count -gt 0) {
         $spans = [System.Collections.Generic.List[string]]::new()
         $first = $null
@@ -126,15 +160,16 @@ function Read-CAInvOlderSignIn {
         }
         $shown = @($spans | Select-Object -First 5) -join ', '
         if ($spans.Count -gt 5) { $shown += " and $(Format-CAInvCount ($spans.Count - 5) 'more period')" }
-        $why = @(foreach ($source in 'Log Analytics', 'Defender') {
-                $reason = if ($failed.Contains($source)) { $failed[$source] } elseif ($source -eq 'Defender') { $defender.Reason } else { $law.Reason }
-                if (-not $reason) { $reason = if ($source -eq 'Defender') { 'no sign-ins on these days' } else { 'no sign-ins on these days, or a stop of ingestion that the workspace reported' } }
-                "${source}: $reason."
-            })
-        $note = "No source proves that it holds all sign-ins of $shown (UTC), so these days are not fully assessed. $($why -join ' ')".Trim()
+        $lawWhy = if ($failed['Log Analytics']) { $failed['Log Analytics'] } elseif ($law.Reason) { $law.Reason } else { 'no interactive sign-ins on these days, or a stop of ingestion that the workspace reported' }
+        $defenderWhy = if ($failed['Defender']) { $failed['Defender'] } elseif ($defender.Reason) { $defender.Reason } else { 'no sign-ins on these days' }
+        # A reason ends before the technical part of an answer.
+        $lawWhy, $defenderWhy = $lawWhy, $defenderWhy -replace '(?s):?\s*\{.*$', '' -replace '\.$', ''
+        $note.Add("No source proves that it holds all sign-ins of $shown (UTC), so these days are not fully assessed. Log Analytics: $lawWhy. Defender: $defenderWhy.")
     }
-    Write-CAInvTrace "signin history older days=$($keys.Count) missing=$($missing.Count) ranges=$($ranges.Count) rows=$($rows.Count)"
-    @{ Rows = $rows.ToArray(); NotRead = $note; Missing = $missing.Count; Total = $keys.Count; Days = 0 }
+    if ($law.StopError -and $fromLaw) { $note.Add("Whether the workspace stopped collecting is not known for every older day ($($law.StopError -replace '(?s):?\s*\{.*$', '')), so a day on which it did can be missing here.") }
+    $inPart = @($read | Where-Object { $missing.Contains($_) }).Count
+    Write-CAInvTrace "signin history older days=$($keys.Count) read=$($read.Count) in-part=$inPart missing=$($missing.Count) queries=$($budget.Count) rows=$($rows.Count)"
+    @{ Rows = $rows.ToArray(); NotRead = $(if ($note.Count -gt 0) { $note -join ' ' }); Missing = $missing.Count; Read = $read.Count; InPart = $inPart; Total = $keys.Count; Days = 0 }
 }
 
 function Get-CAInvWorkspaceDay {
@@ -144,7 +179,8 @@ function Get-CAInvWorkspaceDay {
     .DESCRIPTION
     A day is held from the first interactive sign-in on when it has a sign-in of either kind: a day with only
     non-interactive ones is a quiet day, a day without any may be a gap. The day the log starts and a day touched by a
-    stop that the workspace reported are held in part (Whole is false). Reason says why days can be missing.
+    stop that the workspace reported are held in part (Whole is false). Reason says why days can be missing, StopError
+    why the reported stops are not known for all those days: not read, or kept for a shorter time than the sign-ins.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -154,7 +190,7 @@ function Get-CAInvWorkspaceDay {
         [Parameter(Mandatory)] [datetimeoffset] $Now
     )
     Write-CAInvTrace 'helper Get-CAInvWorkspaceDay'
-    $out = @{ Held = @{}; Reason = $null }
+    $out = @{ Held = @{}; Reason = $null; StopError = $null }
     try {
         $window = Read-CAInvLogWindow
         if ($window.Source -ne 'Log Analytics') { $out.Reason = 'no workspace receives the sign-in logs'; return $out }
@@ -164,16 +200,33 @@ function Get-CAInvWorkspaceDay {
         # Whole days, also at both ends: a few minutes of a day without a sign-in say nothing.
         $f = $From.UtcDateTime.ToString('yyyy-MM-ddT00:00:00Z', [cultureinfo]::InvariantCulture)
         $t = $To.UtcDateTime.AddDays(1).ToString('yyyy-MM-ddT00:00:00Z', [cultureinfo]::InvariantCulture)
-        $tables = if ('NonInteractiveUserSignInLogs' -in @($window.Categories)) { 'union withsource=T SigninLogs, AADNonInteractiveUserSignInLogs' } else { 'SigninLogs | extend T = "SigninLogs"' }
-        $counted = @(Read-CAInvLogAnalytics -Query @"
-$tables
+        # The non-interactive table only tells a quiet day from a gap. It can be on another plan, or closed to this
+        # account, and one table that cannot be read fails the whole query, so then SigninLogs is counted alone.
+        $both = 'NonInteractiveUserSignInLogs' -in @($window.Categories) -and
+            $(try { (Read-CAInvTableRetention -WorkspaceResourceId $window.Workspace -Table 'AADNonInteractiveUserSignInLogs').Plan -in '', 'Analytics' } catch { $false })
+        $rest = @"
 | where TimeGenerated >= datetime($f) - 2d and TimeGenerated < datetime($t) + 2d
 | where CreatedDateTime >= datetime($f) and CreatedDateTime < datetime($t)
 | summarize Interactive = countif(T == "SigninLogs"), Total = count() by Day = startofday(CreatedDateTime)
-"@)
-        $stops = @(try { (Read-CAInvIngestionLoss -Start $From -Now $Now).Stops } catch { Write-CAInvTrace "signin history stops not read error=$($_.Exception.Message)" })
+"@
+        $counted = $null
+        if ($both) {
+            try { $counted = @(Read-CAInvLogAnalytics -Query "union withsource=T SigninLogs, AADNonInteractiveUserSignInLogs`n$rest") }
+            catch { Write-CAInvTrace "signin history non-interactive not counted error=$($_.Exception.Message)" }
+        }
+        if ($null -eq $counted) { $counted = @(Read-CAInvLogAnalytics -Query "SigninLogs | extend T = `"SigninLogs`"`n$rest") }
+        $stops = @(try { (Read-CAInvIngestionLoss -Start $From -Now $Now).Stops } catch { $out.StopError = $_.Exception.Message.TrimEnd('.'); Write-CAInvTrace "signin history stops not read error=$($out.StopError)" })
         $out.Held = ConvertTo-CAInvHeldDay -Row $counted -From $From -StartsWith Interactive -Stop $stops
         $start = @($out.Held.Keys | Sort-Object)[0]
+        if ($start -and -not $out.StopError) {
+            try {
+                $first = [datetimeoffset]::ParseExact($start, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal)
+                if ($first -lt $From) { $first = $From }
+                $kept = (Read-CAInvTableRetention -WorkspaceResourceId $window.Workspace -Table 'Operation').Retention
+                if ($kept -lt [Math]::Floor(($Now - $first).TotalDays)) { $out.StopError = "it keeps its own messages, table Operation, for $kept days" }
+            }
+            catch { $out.StopError = $_.Exception.Message.TrimEnd('.') }
+        }
         if (-not $start) { $out.Reason = 'the SigninLogs table holds no sign-ins this old' }
         elseif ($table.Retention -lt ($Now - $From).TotalDays) { $out.Reason = "the SigninLogs table keeps $($table.Retention) days" }
         elseif ($start -gt $f.Substring(0, 10)) { $out.Reason = "the first sign-in in the SigninLogs table is from $start" }
@@ -217,8 +270,7 @@ function ConvertTo-CAInvHeldDay {
     Counts per day (Day, Interactive, Total) as the days a log holds: day to Interactive and Whole.
     .DESCRIPTION
     The log starts on the first day with a sign-in in the column -StartsWith. That day is held in part, because the log
-    can have started halfway. A start in the first two days of the window counts as a log that is older than the window:
-    the same tolerance of one day as on the Policy impact page.
+    can have started halfway, unless it is the first day of the window: a log usually is older than that.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -231,18 +283,15 @@ function ConvertTo-CAInvHeldDay {
     Write-CAInvTrace 'helper ConvertTo-CAInvHeldDay'
     $held = @{}
     $start = $null
-    $older = $false
     foreach ($item in @($Row | Where-Object { $null -ne $_ } | Sort-Object { ConvertTo-CAInvUtcDate $_.Day })) {
         $day = ConvertTo-CAInvUtcDate $item.Day
         if ($null -eq $day) { throw 'A count of sign-ins has no day.' }
         if ($null -eq $start) {
             if ([long]$item.$StartsWith -eq 0) { continue }
             $start = $day
-            $older = $start -le $From.UtcDateTime.Date.AddDays(1)
-            if ($older) { $held[$From.UtcDateTime.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)] = [pscustomobject]@{ Interactive = 0L; Whole = $true } }
         }
         if ([long]$item.Total -eq 0) { continue }
-        $whole = ($day -ne $start -or $older) -and
+        $whole = ($day -ne $start -or $day -le $From.UtcDateTime.Date) -and
             @($Stop | Where-Object { $_ -and $_.From -lt $day.AddDays(1) -and $_.To -ge $day }).Count -eq 0
         $held[$day.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)] = [pscustomobject]@{ Interactive = [long]$item.Interactive; Whole = $whole }
     }
@@ -285,7 +334,9 @@ function New-CAInvHistoryQuery {
     .DESCRIPTION
     One row per group of sign-ins that are equal in every field a check reads, with the time of each, and a total from
     the same data. Both sources hold some sign-ins twice, so each id counts once. Every policy result is kept, also of a
-    policy that did not apply: Evidence-02 names the cause from it. The Defender query travels in the address of a GET
+    policy that did not apply: Evidence-02 names the cause from it. P is - when the log does not hold the policies: a
+    sign-in without a policy has an empty list there (measured), and no list at all when a transformation left the column
+    out (Learn, Conditional Access insights and reporting). The Defender query travels in the address of a GET
     request, which refuses a line break, a backslash and a / (measured), so tab and line feed come from make_string.
     Defender has no text for an error code.
     #>
@@ -309,7 +360,7 @@ function New-CAInvHistoryQuery {
     }
     $query = 'let b = materialize({base} | extend Had = coalesce(array_length(CA), 0) > 0);' +
         ' let p = b | where Had | mv-apply e = CA to typeof(dynamic) on (summarize E = make_list(strcat(tostring(e.id), make_string(9), tostring(e.result), make_string(9), tostring(e.displayName))));' +
-        ' union p, (b | where not(Had) | extend E = dynamic([])) | extend P = strcat_array(array_sort_asc(E), make_string(10))' +
+        ' union p, (b | where not(Had) | extend E = dynamic([])) | extend P = iff(isnull(array_length(CA)), "-", strcat_array(array_sort_asc(E), make_string(10)))' +
         ' | summarize N = count(), Times = make_list(At) by UserId, Upn, AppId, App, Resource, Client, OS, Land, Code, Reason, P | extend Kind = "group"' +
         ' | union (b | summarize N = count() | extend Kind = "total")'
     $query = $query.Replace('{base}', $base).Replace('{f}', $f).Replace('{t}', $t)
@@ -340,7 +391,7 @@ function ConvertFrom-CAInvHistoryGroup {
         $code = 0
         if ($moments.Count -ne [long]$item.N -or -not [int]::TryParse([string]$item.Code, [ref]$code)) { throw 'A group of sign-ins has no valid time or error code' }
         $policies = [object[]]@(foreach ($line in ([string]$item.P -split "`n")) {
-                if (-not $line) { continue }
+                if ($line -in '', '-') { continue }
                 $part = $line -split "`t", 3
                 [pscustomobject]@{ id = $part[0]; displayName = $part[2]; result = $part[1] }
             })
@@ -356,6 +407,7 @@ function ConvertFrom-CAInvHistoryGroup {
             deviceDetail                     = [pscustomobject]@{ operatingSystem = [string]$item.OS }
             location                         = [pscustomobject]@{ countryOrRegion = [string]$item.Land }
             resourceDisplayName              = [string]$item.Resource
+            CAInvNoPolicy                    = [string]$item.P -eq '-'
             CAInvSignInCount                 = [int]$item.N
             CAInvFirstSeen                   = $moments[0]
             CAInvTimes                       = [long[]]@($moments | ForEach-Object { $_.Ticks })
@@ -367,16 +419,22 @@ function Add-CAInvNotReadFact {
     <#
     .SYNOPSIS
     The facts of a result, with the days of Read-CAInvSignInHistory that are not fully assessed when there are any.
+    .DESCRIPTION
+    With -Policy also the older sign-ins whose policies the log does not hold, for a check that reads those.
     #>
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
     param(
         [Parameter(Mandatory)] [object] $History,
-        [AllowNull()] [System.Collections.IDictionary] $Fact
+        [AllowNull()] [System.Collections.IDictionary] $Fact,
+        [switch] $Policy
     )
     Write-CAInvTrace 'helper Add-CAInvNotReadFact'
     $out = [ordered]@{}
     if ($Fact) { foreach ($key in $Fact.Keys) { $out[$key] = $Fact[$key] } }
     if ($History.NotRead) { $out['Not assessed'] = $History.NotRead }
+    if ($Policy -and $History.NoPolicy -gt 0) {
+        $out['Policies not stored'] = "For $(Format-CAInvCount $History.NoPolicy 'sign-in') older than 30 days the log does not hold the Conditional Access policies, for example because a transformation leaves them out. Whether a policy applied to them is not assessed."
+    }
     $out
 }

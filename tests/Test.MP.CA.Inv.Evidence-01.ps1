@@ -32,7 +32,7 @@ function Test-MpCAInvEvidence01 {
             [pscustomobject]@{ errorCode = $_.Name; signIns = (Measure-CAInvSignIn @($_.Group)) }
         } | Sort-Object signIns -Descending)
         $raw = [pscustomobject]@{ FailedByErrorCode = $codes; FailedSample = @(ConvertTo-CAInvSignInEvidence -Rows @($failed | Select-Object -First 10)) }
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $signins) 'interactive sign-in') in $($history.Period), $(Measure-CAInvSignIn $failed) failed." -Table $rows -Fact (Add-CAInvNotReadFact -History $history) -Evidence $raw -Fix 'Nothing to fix: this check only lists. For sign-ins without Conditional Access, see `MP.CA.Inv.Evidence-02`.'
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $signins) 'interactive sign-in') in $($history.Period), $(Measure-CAInvSignIn $failed) failed." -Table $rows -Fact (Add-CAInvNotReadFact -History $history -Policy) -Evidence $raw -Fix 'Nothing to fix: this check only lists. For sign-ins without Conditional Access, see `MP.CA.Inv.Evidence-02`.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Sign-in logs could not be read: $($_.Exception.Message)" -Fix (Get-CAInvEmergencyCatchFix -Message $_.Exception.Message -Permission 'AuditLog.Read.All') }
 }
