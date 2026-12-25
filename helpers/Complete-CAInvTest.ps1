@@ -115,7 +115,7 @@ function Complete-CAInvTest {
         if ($unknown) {
             $shown = [ordered]@{}
             # A pass does not rest on it, so there it is left out.
-            if ($unknown.Changed -or -not ($kind -eq 'Verdict' -and $Passed)) { $shown['Setting not known'] = $unknown.Note }
+            if ($unknown.Changed -or -not ($kind -eq 'Verdict' -and $Passed)) { $shown[$(if (@($unknownUse.Items | Where-Object { $_.Path -ne 'conditions.planConflict' }).Count -eq 0) { 'Plan and rule' } else { 'Setting not known' })] = $unknown.Note }
             if ($Fact) { foreach ($label in $Fact.Keys) { $shown[$label] = $Fact[$label] } }
             $Fact = $shown
             if ($unknown.Changed) {
@@ -184,12 +184,18 @@ function Complete-CAInvTest {
     $planRules = Get-CAInvRunStore -Name PlanRule
     $linkable = @($allObjects | Where-Object { $AffectedObjectType -ne 'ConditionalAccess' -or -not $planRules.ContainsKey([string](Get-CAInvProperty -InputObject $_ -Path 'id' -Default '')) })
     $graphObjects = @($linkable | Select-Object -First $MaxRows)
-    $named = @($planRules.Values | ForEach-Object { [string]$_.displayName } | Where-Object {
-            $text = "$detail`n$Fix"
-            $text.Contains($_) -or $text.Contains((ConvertTo-CAInvMarkdownCell $_))
-        } | Sort-Object)
-    if ($named.Count -gt 0) {
-        $detail += "`n`n**Policy plans:** $(Format-CAInvFixName $named) $(if ($named.Count -eq 1) { 'is a rule of a policy plan' } else { 'are rules of policy plans' }). Edit $(if ($named.Count -eq 1) { 'it' } else { 'them' }) under **Entra ID** > **Conditional Access** > **Policy plans (Preview)**."
+    # The longest name first: the name of one rule can be a part of the name of another.
+    $text = "$detail`n$Fix"
+    $named = @(foreach ($name in @($planRules.Values | ForEach-Object { [string]$_.displayName } | Sort-Object Length -Descending)) {
+            $forms = @($name, (ConvertTo-CAInvMarkdownCell $name))
+            if (@($forms | Where-Object { $text.Contains($_) }).Count -eq 0) { continue }
+            foreach ($form in $forms) { $text = $text.Replace($form, '') }
+            $name
+        }) | Sort-Object
+    if ($named) {
+        $line = "**Policy plans:** $(Format-CAInvFixName $named) $(if (@($named).Count -eq 1) { 'is a rule of a policy plan' } else { 'are rules of policy plans' }). You find $(if (@($named).Count -eq 1) { 'it' } else { 'them' }) under **Entra ID** > **Conditional Access** > **Policy plans (Preview)**, not under **Policies**."
+        $detail += "`n`n$line"
+        if ($Fix) { $Fix += "`n`n$line" }
     }
     $linkType = if ($graphObjects.Count -gt 0 -and $AffectedObjectType) { $AffectedObjectType } else { $null }
     # Links help where there is something to fix; a passed result only names its proof in the table.

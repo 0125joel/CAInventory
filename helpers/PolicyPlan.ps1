@@ -85,9 +85,13 @@ function Merge-CAInvPlanValue {
     if ($null -eq $Second -or ($Second -is [string] -and -not $Second)) { if ($First -is [array]) { return , $First } else { return $First } }
     if ($First -is [array] -or $Second -is [array]) {
         $all = @(@($First) + @($Second) | Where-Object { $null -ne $_ } | Select-Object -Unique)
-        # None next to anything else says nothing.
-        if ($all.Count -gt 1) { $all = @($all | Where-Object { $_ -ne 'None' }) }
+        # None next to anything else says nothing, in what is included or left out. Among the risk levels it is a level.
+        if ($all.Count -gt 1 -and $Path -match '\.(include|exclude)\w+$') { $all = @($all | Where-Object { $_ -ne 'None' }) }
         return , [object[]]$all
+    }
+    if ($Path -match '\.(include|exclude)GuestsOrExternalUsers$') {
+        $guest = Merge-CAInvPlanGuest -First $First -Second $Second -Path $Path -Conflict $Conflict
+        if ($guest) { return $guest }
     }
     if ($First -is [System.Management.Automation.PSCustomObject] -and $Second -is [System.Management.Automation.PSCustomObject]) {
         $merged = [ordered]@{}
@@ -104,4 +108,41 @@ function Merge-CAInvPlanValue {
     }
     if ($First -ne $Second) { $Conflict.Add($Path) }
     $First
+}
+
+function Merge-CAInvPlanGuest {
+    # The guests of a plan and of its rule when the two choose tenants differently, as far as one choice can say it: the same
+    # guest types for different tenants, or a side for all organizations that names every type of the other one. A side for
+    # all organizations next to chosen tenants and other types cannot be said in one choice: then the chosen tenants stay, so
+    # that nobody reads as left out who may not be, and the difference goes into -Conflict. Nothing for two different lists of
+    # types and tenants; the merge by property names that difference.
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)] [object] $First,
+        [Parameter(Mandatory)] [object] $Second,
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.List[string]] $Conflict
+    )
+    $sides = @(foreach ($side in $First, $Second) {
+            [pscustomobject]@{
+                Types   = @("$($side.guestOrExternalUserTypes)" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' } | Sort-Object -Unique)
+                Tenants = $side.externalTenants
+                Members = @(if ("$($side.externalTenants.membershipKind)" -notin 'all', '') { $side.externalTenants.members | Where-Object { $_ } | Sort-Object -Unique })
+                All     = "$($side.externalTenants.membershipKind)" -in 'all', ''
+            }
+        })
+    if ($sides[0].All -eq $sides[1].All) {
+        # The same types for two lists of tenants: the lists add up.
+        if ($sides[0].All -or "$($sides[0].Types)" -ne "$($sides[1].Types)") { return }
+        $tenants = $sides[0].Tenants | Select-Object *
+        $tenants.members = [object[]]@($sides[0].Members + $sides[1].Members | Select-Object -Unique)
+        return [pscustomobject]@{ guestOrExternalUserTypes = $sides[0].Types -join ','; externalTenants = $tenants }
+    }
+    $wide, $narrow = if ($sides[0].All) { $sides[0], $sides[1] } else { $sides[1], $sides[0] }
+    if (@($narrow.Types | Where-Object { $_ -notin $wide.Types }).Count -gt 0) {
+        $Conflict.Add("$Path.externalTenants")
+        return [pscustomobject]@{ guestOrExternalUserTypes = @($wide.Types + $narrow.Types | Select-Object -Unique) -join ','; externalTenants = $narrow.Tenants }
+    }
+    [pscustomobject]@{ guestOrExternalUserTypes = $wide.Types -join ','; externalTenants = $wide.Tenants }
 }

@@ -261,7 +261,9 @@ function Resolve-CAInvUnknownSetting {
         }
     }
     if ($other -eq $status) { return [pscustomobject]@{ Changed = $false; Summary = $Summary; Note = "$(Format-CAInvSettingValue $items). Such a setting never counts as protection; without it the result is the same."; Fix = '' } }
-    $names = @($items | ForEach-Object { '`{0}`' -f $_.Path } | Select-Object -Unique)
+    # A conflict between a plan and its rule is not a new setting of Microsoft, and it is solved in the plan.
+    $conflict = @($items | Where-Object { $_.Path -ne 'conditions.planConflict' }).Count -eq 0
+    $names = @($(if ($conflict) { $items.Value | ForEach-Object { '`{0}`' -f ($_ -replace '^conditions\.') } } else { $items | ForEach-Object { '`{0}`' -f $_.Path } }) | Select-Object -Unique)
     $policies = @($items | ForEach-Object { [string](Get-CAInvProperty -InputObject $_.Policy -Path 'displayName' -Default '') } | Select-Object -Unique)
     $what = "$(@($names | Select-Object -First 2) -join ' and ')$(if ($names.Count -gt 2) { " and $($names.Count - 2) more" })"
     $where = "$(Format-CAInvFixName @($policies | Select-Object -First 2))$(if ($policies.Count -gt 2) { " and $($policies.Count - 2) more" })"
@@ -270,9 +272,16 @@ function Resolve-CAInvUnknownSetting {
     $either = $mixed -or $byWeak -or @($items | Where-Object { $_.Path -match '\.(include|exclude)(Users|Applications)$' }).Count -gt 0
     [pscustomobject]@{
         Changed = $true
-        Summary = "This result depends on $(if ($names.Count -eq 1) { 'a setting' } else { 'settings' }) that this pack does not know: $what in $where. It is $(if ($either) { "$($said[$status]) or $($said[$other]), depending on what $(if ($names.Count -eq 1) { 'the setting does' } else { 'the settings do' })" } else { "$($said[$status]) when the setting matters for this check, and $($said[$other]) when it does not" })."
+        Summary = "This result depends on $(if ($names.Count -eq 1) { 'a setting' } else { 'settings' }) that $(if ($conflict) { 'the plan and the rule set differently' } else { 'this pack does not know' }): $what in $where. It is $(if ($either) { "$($said[$status]) or $($said[$other]), depending on what $(if ($names.Count -eq 1) { 'the setting does' } else { 'the settings do' })" } else { "$($said[$status]) when the setting matters for this check, and $($said[$other]) when it does not" })."
         Note = "$(Format-CAInvSettingValue $items). Such a setting never counts as protection."
-        Fix = Format-CAInvFix -Goal "find out what $what does in $where." -Steps @(
+        Fix = if ($conflict) {
+            Format-CAInvFix -Goal "set $what in one place for $where." -Steps @(
+                "Go to **Entra ID** > **Conditional Access** > **Policy plans (Preview)** and open the plan of $where."
+                "Set $what in the plan or in the rule, not in both."
+                'Run the test again.'
+            )
+        }
+        else { Format-CAInvFix -Goal "find out what $what does in $where." -Steps @(
             "Go to **Entra ID** > **Conditional Access** > **Policies**, open $where and look for a new option. Microsoft Learn describes new options under **What's new in Microsoft Entra**."
             if ($either) { "Decide what it means for this check: the result is $($said[$status]) or $($said[$other])." }
             else {
@@ -280,7 +289,7 @@ function Resolve-CAInvUnknownSetting {
                 "It changes none of that: the result is $($said[$other])."
             }
             'The result stays Investigate until this pack knows the setting. Report the name of the setting at https://github.com/0125joel/CAInventory/issues.'
-        )
+        ) }
     }
 }
 
@@ -313,6 +322,9 @@ function Format-CAInvSettingValue {
     [OutputType([string])]
     param([Parameter(Mandatory)] [object[]] $Item)
     @($Item | Select-Object -First 5 | ForEach-Object {
+            if ($_.Path -eq 'conditions.planConflict') {
+                return "the plan and the rule of $(Format-CAInvFixName ([string](Get-CAInvProperty -InputObject $_.Policy -Path 'displayName' -Default ''))) set ``$($_.Value -replace '^conditions\.')`` differently"
+            }
             $text = if ($_.Value -is [string]) { $_.Value } else { ConvertTo-Json -InputObject $_.Value -Depth 9 -Compress }
             if ($text.Length -gt 120) { $text = $text.Substring(0, 120) + '...' }
             "$(Format-CAInvFixName ([string](Get-CAInvProperty -InputObject $_.Policy -Path 'displayName' -Default ''))) sets ``$($_.Path)`` to ``$($text.Replace('`', "'"))``"
