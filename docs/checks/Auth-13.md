@@ -1,6 +1,6 @@
 # Auth-13: Every user meets the method minimum
 
-Checks for each user whether the strongest registered method meets a minimum (config/method-strength-map.json). By default the minimum is Microsoft's built-in Multifactor authentication strength. A user below it has no method that counts toward MFA, and is stopped as soon as a policy requires MFA.
+Checks for each user whether the strongest registered method meets a minimum (config/method-strength-map.json). By default the minimum is Microsoft's built-in Multifactor authentication strength. Registered external MFA also meets this default, because it counts as MFA. External MFA satisfies no [authentication strength](https://learn.microsoft.com/entra/identity/authentication/concept-authentication-external-method-provider), also not the built-in MFA strength; only the grant Require multifactor authentication accepts it. A user below it has no method that counts toward MFA, and is stopped as soon as a policy requires MFA.
 
 You can ask for more by setting `defaultMinimumWeight` to a number. The order is then SMS and voice, Temporary Access Pass, one-time code, push, phishing-resistant. That order is a choice of this pack, not a classification by Microsoft.
 
