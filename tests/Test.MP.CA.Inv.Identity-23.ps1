@@ -11,6 +11,44 @@ function Test-MpCAInvIdentity23 {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $strengths = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/authenticationStrength/policies' -ApiVersion v1.0)
 
+        # B2B direct connect is closed, open or not known. A partner part that is null inherits the default part.
+        $defaultError = $null
+        $partnersError = $null
+        $default = $null
+        $partners = @()
+        try { $default = @(Read-CAInvGraph -Uri 'policies/crossTenantAccessPolicy/default' -ApiVersion v1.0)[0] }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $defaultError = $_.Exception.Message
+        }
+        try { $partners = @(Read-CAInvGraph -Uri 'policies/crossTenantAccessPolicy/partners' -ApiVersion v1.0) }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $partnersError = $_.Exception.Message
+        }
+        $crossError = @($defaultError, $partnersError) | Where-Object { $_ } | Select-Object -First 1
+        function Get-DirectPart($Own, $Fallback, $Name) {
+            $section = Get-CAInvProperty -InputObject $Own -Path $Name -Default $null
+            if ($null -eq $section) { $section = Get-CAInvProperty -InputObject $Fallback -Path $Name -Default $null }
+            [pscustomobject]@{
+                Access  = [string](Get-CAInvProperty -InputObject $section -Path 'accessType' -Default '')
+                Targets = @(@(Get-CAInvProperty -InputObject $section -Path 'targets' -Default @()) | ForEach-Object { [string]$_.target })
+            }
+        }
+        function Get-DirectState($Own, $Fallback) {
+            $users = Get-DirectPart $Own $Fallback 'usersAndGroups'
+            $apps = Get-DirectPart $Own $Fallback 'applications'
+            if (($users.Access -eq 'blocked' -and 'AllUsers' -in $users.Targets) -or ($apps.Access -eq 'blocked' -and 'AllApplications' -in $apps.Targets)) { return 'Closed' }
+            if ($users.Access -in 'allowed', 'blocked' -and $apps.Access -in 'allowed', 'blocked') { return 'Open' }
+            'NotKnown'
+        }
+        $defaultDirect = Get-CAInvProperty -InputObject $default -Path 'b2bDirectConnectInbound' -Default $null
+        $directStates = @(Get-DirectState $defaultDirect $null)
+        $directStates += @($partners | ForEach-Object { Get-DirectState (Get-CAInvProperty -InputObject $_ -Path 'b2bDirectConnectInbound' -Default $null) $defaultDirect })
+        if ($partnersError) { $directStates += 'NotKnown' }
+        $directState = if ('Open' -in $directStates) { 'Open' } elseif ('NotKnown' -in $directStates) { 'NotKnown' } else { 'Closed' }
+        $directReason = if ($crossError) { 'the cross-tenant access settings could not be read' } else { 'a setting has a value this check does not know' }
+
         # Per strength: does any combination still accept SMS or voice, and can an external user meet it with the
         # methods a resource tenant offers external users (Learn: text message, voice, Authenticator push and
         # software OATH; everything else only counts when done in the home tenant and MFA trust is on)?
@@ -46,7 +84,7 @@ function Test-MpCAInvIdentity23 {
                     elseif ($info.Phone) { "authentication strength '$($info.Name)', which still accepts SMS or voice" }
                     else { $null }
                 if ($gap) { $entry.Gaps = @($entry.Gaps) + $gap }
-                elseif (@($entry.Gaps).Count -eq 0 -and $entry.Type -eq 'b2bDirectConnectUser') {
+                elseif (@($entry.Gaps).Count -eq 0 -and $entry.Type -eq 'b2bDirectConnectUser' -and $directState -ne 'Closed') {
                     $needsTrust.Add([pscustomobject]@{ Type = $entry.Type; Strength = $info.Name; HomeOnly = -not $info.ResourceReach })
                 }
             }
@@ -75,14 +113,12 @@ function Test-MpCAInvIdentity23 {
         # gap, so it is a note and never fails the check.
         $notes = @{}
         if ($needsTrust.Count -gt 0) {
-            $trust = try {
-                $default = @(Read-CAInvGraph -Uri 'policies/crossTenantAccessPolicy/default' -ApiVersion v1.0)[0]
-                $partners = @(Read-CAInvGraph -Uri 'policies/crossTenantAccessPolicy/partners' -ApiVersion v1.0)
-                $trusted = @($partners | Where-Object { (Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isMfaAccepted' -Default $false) -eq $true }).Count
-                if ((Get-CAInvProperty -InputObject $default -Path 'inboundTrust.isMfaAccepted' -Default $false) -eq $true) { $null }
-                else { "MFA trust is off by default and on for $(Format-CAInvCount $trusted 'partner organization' 'partner organizations'), so users from tenants you do not trust are blocked." }
-            }
-            catch { 'Whether you trust MFA from other tenants could not be read; users from tenants you do not trust are blocked.' }
+            $trust = if ($crossError) { 'Whether you trust MFA from other tenants could not be read; users from tenants you do not trust are blocked.' }
+                elseif ((Get-CAInvProperty -InputObject $default -Path 'inboundTrust.isMfaAccepted' -Default $false) -eq $true) { $null }
+                else {
+                    $trusted = @($partners | Where-Object { (Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isMfaAccepted' -Default $false) -eq $true }).Count
+                    "MFA trust is off by default and on for $(Format-CAInvCount $trusted 'partner organization' 'partner organizations'), so users from tenants you do not trust are blocked."
+                }
             if ($trust) {
                 foreach ($type in @($needsTrust.Type | Select-Object -Unique)) {
                     $mine = @($needsTrust | Where-Object Type -eq $type)
@@ -94,31 +130,44 @@ function Test-MpCAInvIdentity23 {
         }
 
         $typeRows = @(Get-CAInvGuestTypeRow -Types $types -PolicyTypes $policyTypes -Coverage $coverage -UserCoverage $userCoverage -Users $externals)
+        $directRow = $null
+        if ($directState -eq 'Closed') { $directRow = [pscustomobject]@{ 'Guest type' = (Get-CAInvGuestTypeNames)['b2bDirectConnectUser']; User = 'No user objects; judged per guest type'; Result = 'Closed'; Why = 'B2B direct connect is closed, nobody can use it' } }
+        elseif ($directUnknown) { $directRow = [pscustomobject]@{ 'Guest type' = (Get-CAInvGuestTypeNames)['b2bDirectConnectUser']; User = 'No user objects; judged per guest type'; Result = 'Not measured'; Why = "Not known: $directReason" } }
+        if ($directRow) { $typeRows = @($typeRows | ForEach-Object { if ($_.'Guest type' -eq $directRow.'Guest type') { $directRow } else { $_ } }) }
         $rows = $typeRows + @(Get-CAInvGuestCoverageRow -Coverage $userCoverage)
         $used = @(@($coverage.Used) + @($userCoverage.FirstCover.Values) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
-        $missing = @($policyTypes | Where-Object { $coverage.Full[$_].Count -eq 0 })
+        $directUnknown = $directState -eq 'NotKnown' -and $coverage.Full['b2bDirectConnectUser'].Count -eq 0
+        # A closed or unknown direct connect is no proven gap; only an open one without a policy is.
+        $missing = @($policyTypes | Where-Object { $coverage.Full[$_].Count -eq 0 -and -not ($_ -eq 'b2bDirectConnectUser' -and $directState -ne 'Open') })
         $expected = 'Every enabled B2B collaboration member and local guest, and all B2B direct connect and service provider users, need an authentication strength without SMS or voice, or are blocked, on all resources at every sign-in.'
         $view = Get-CAInvGuestMfaPolicyRow -Policies $policies -Used $used -GuestType $types -PhoneFree -StrengthIds $phoneFreeIds
         $facts = Get-CAInvGuestCoverageFact -Coverage $userCoverage
+        if ($directUnknown) { $facts['Not measured'] = "B2B direct connect: it is not known whether it is open, because $directReason." }
         if ($view.Rows.Count -eq 0) { $facts['Policies'] = 'No policy requires MFA for these external users.' }
         foreach ($type in @($notes.Keys | Sort-Object { $types.IndexOf($_) })) { $facts["May be blocked, $((Get-CAInvGuestTypeNames)[$type])"] = $notes[$type] }
         $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $view.Policies); authenticationStrengths = $strengths; users = @(Get-CAInvGuestEvidenceUser $externals); coverage = @($userCoverage.Evidence) })
         $common = @{ PolicyTable = $view.Rows; Table = $rows; MaxRows = 60; Fact = $facts; Evidence = $evidence }
         $gone = if ($userCoverage.Gone.Count -gt 0) { " $(Format-CAInvCount $userCoverage.Gone.Count 'group') in a policy no longer $(if ($userCoverage.Gone.Count -eq 1) { 'exists' } else { 'exist' })." } else { '' }
         $noteText = if ($notes.Count -gt 0) { ' Some may be blocked instead: see below.' } else { '' }
-        if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Passed') {
-            return Complete-CAInvTest -Passed $true -Summary "All four external user types need MFA without SMS or voice, through $(Format-CAInvCount $used.Count 'policy' 'policies').$noteText$gone" -AffectedObjects $used -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common
+        if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Passed' -and -not $directUnknown) {
+            $passedLead = if ($directState -eq 'Closed') { 'B2B direct connect is closed, and the other three external user types need MFA without SMS or voice' } else { 'All four external user types need MFA without SMS or voice' }
+            return Complete-CAInvTest -Passed $true -Summary "$passedLead, through $(Format-CAInvCount $used.Count 'policy' 'policies').$noteText$gone" -AffectedObjects $used -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common
         }
         $affected = @(@($used) + @($qualifying) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
         if ($affected.Count -eq 0) { $affected = @($view.Policies) }
-        if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Skipped') {
-            $summary = if ($userCoverage.Total -eq 0) { 'Not measured: there is no B2B collaboration member or local guest to judge.' }
+        if ($missing.Count -eq 0 -and $userCoverage.Verdict -ne 'Failed' -and ($userCoverage.Verdict -eq 'Skipped' -or $directUnknown)) {
+            $userSkip = if ($userCoverage.Verdict -ne 'Skipped') { '' }
+                elseif ($userCoverage.Total -eq 0) { 'Not measured: there is no B2B collaboration member or local guest to judge.' }
                 elseif ($userCoverage.Unknown.Count -gt 0) {
                     $what = @($userCoverage.Unknown | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique | ForEach-Object { switch ($_) { 'group' { 'group members' } 'tenant' { 'the home tenant' } 'application' { 'part of an excluded application' } default { 'role data' } } }) -join ' and '
                     "Not measured: for $(Format-CAInvCount $userCoverage.Unknown.Count 'user') $what could not be read."
                 }
                 else { "Not measured: $(Format-CAInvCount $userCoverage.Uncovered.Count 'user') without a policy may be an emergency account." }
-            return Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $userCoverage -Permission $permission) @common
+            $directText = if ($directUnknown) { "Not measured: whether B2B direct connect is open is not known, because $directReason." } else { '' }
+            $summary = "$userSkip $directText".Trim()
+            $skipFix = if ($directUnknown) { if ($crossError) { Get-CAInvReadFix -Permission $permission } else { Format-CAInvFix -Goal 'show whether B2B direct connect is open or closed.' -Steps @('Go to **Entra ID** > **External Identities** > **Cross-tenant access settings** and check **B2B direct connect** under **Default settings** and for each partner organization.') -Link $link } }
+                else { Get-CAInvCoverageSkipFix -Coverage $userCoverage -Permission $permission }
+            return Complete-CAInvTest -Skipped -Summary $summary -Fix $skipFix @common
         }
         $guestText = if ($userCoverage.Verdict -eq 'Failed') { "$($userCoverage.Uncovered.Count) of $(Format-CAInvCount $userCoverage.Total 'member or local guest' 'members and local guests') can use SMS, voice or no MFA." }
             elseif ($userCoverage.Verdict -eq 'Skipped' -and $userCoverage.Total -gt 0) { 'Coverage of members and local guests is not fully measured.' } else { '' }

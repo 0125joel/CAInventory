@@ -112,6 +112,13 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 - `Auth-10` no longer counts a nested group itself as a member. **Expect different results** when a nested group is empty.
 - `Auth-01`, `Auth-05` and the Registration & methods page show external MFA with its name.
 - Texts: `Auth-03` names excluded groups, `Auth-17` names the other default in Azure US Government, and `Auth-18` names the setting that Microsoft recommends when AD FS does the MFA.
+- `Identity-07` also reads a dynamic group that is nested in a group a policy uses. **Expect different results** when such a group is paused or failed. Members that cannot be read are Skipped.
+- `Identity-08` also judges groups nested in a used group, shown as "Name (in Parent)". **Expect different results** when such a group is not role-assignable and not in a restricted unit.
+- `Identity-10` gives Investigate instead of Failed for an administrator left out of a policy when every such policy blocks, or when an own policy that is on includes them by user, group or role and has a grant control. The result names the policies. **Expect different results** in that case.
+- `Identity-13` also counts people who are eligible for a role in PIM, marked "(eligible)", and needs them covered in every combination of roles they can activate. **Expect different results** when an eligible holder is not covered.
+- `Identity-14` judges a partner without its own trust setting on the default, shown as "Yes (default)" or "No (default)". It can be accepted like any other. **Expect different results** when the default accepts such claims.
+- `Identity-15` lists the federations with SAML or WS-Fed, with name, protocol and domains. It needs `Domain.Read.All` for that.
+- `Identity-23` treats B2B direct connect as no gap when the cross-tenant settings close it in the default and for every partner. It is Skipped when that is not known and nothing else fails.
 
 ## 0.3.6
 

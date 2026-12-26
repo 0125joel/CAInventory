@@ -96,12 +96,14 @@ function Get-CAInvProtectedActionHolder {
     <#
     .SYNOPSIS
     The enabled users that hold a role which can change Conditional Access policies (-Group policy) or the authentication
-    context of a protected action (-Group context), on any scope. Custom roles count.
+    context of a protected action (-Group context), on any scope. Custom roles count. -IncludeEligible adds the users
+    that are eligible for such a role (see Get-CAInvScopedRoleHolder).
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [ValidateSet('policy', 'context')] [string] $Group,
-        [Parameter(Mandatory)] [object] $Catalog
+        [Parameter(Mandatory)] [object] $Catalog,
+        [switch] $IncludeEligible
     )
     Write-CAInvTrace 'helper Get-CAInvProtectedActionHolder'
     $map = [ordered]@{}
@@ -110,7 +112,7 @@ function Get-CAInvProtectedActionHolder {
             else { $role.Actions | Where-Object { $_ -like 'microsoft.directory/conditionalAccessPolicies/*' -and $_ -notlike '*/read' } })
         if ($hits.Count -gt 0) { $map[$role.Id] = $role.Name }
     }
-    Get-CAInvScopedRoleHolder -RoleMap $map
+    Get-CAInvScopedRoleHolder -RoleMap $map -IncludeEligible:$IncludeEligible
 }
 
 function Get-CAInvContextCoverage {
@@ -133,7 +135,7 @@ function Get-CAInvContextCoverage {
         $limited = @($Set | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter | Where-Object Condition -eq 'Platforms').Count -gt 0 })
         $slices = @(if ($limited.Count -gt 0) { Get-CAInvPolicySlice -Policies $Set -Platform })
         $narrowed = @($Policy.Narrowed) + @(if ($slices.Count -eq 0) { $limited })
-        Get-CAInvUserCoverage -Policies @($Set | Where-Object { $_ -notin $limited }) -Slices $slices -Narrowed $narrowed -Users $Holders.Users -Roles $Holders.Roles
+        Get-CAInvUserCoverage -Policies @($Set | Where-Object { $_ -notin $limited }) -Slices $slices -Narrowed $narrowed -Users $Holders.Users -Roles $Holders.Roles -RoleStates (Get-CAInvEligibleRoleState -Holders $Holders -Set $Set)
     }
     $any = @($Policy.Proven) + @($Policy.Judge) + @($Policy.Unread)
     $coverage = Get-Coverage $any

@@ -114,6 +114,7 @@ After `Connect-Maester`, these checks can miss a permission. They then end as `S
 |---|---|
 | `Agreement.Read.All` | `Foundation-15` |
 | `Domain-InternalFederation.Read.All` | `Auth-18` |
+| `Domain.Read.All` | `Identity-15` |
 | `IdentityProvider.Read.All` | `Identity-15` |
 | `IdentityRiskyServicePrincipal.Read.All` | `Identity-18` |
 | `IdentityRiskyUser.Read.All` | `Evidence-07` |

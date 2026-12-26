@@ -26,6 +26,17 @@ function Test-MpCAInvIdentity07 {
             if (-not (Test-CAInvReadError $_)) { throw }
             $unread.Add($_.Exception.Message)
         }
+        # A nested group in a used group is used too, so its own processing counts.
+        if (@($usedIds).Count -gt 0) {
+            try {
+                $members = Read-CAInvIdentityMembership -GroupIds @($usedIds | Select-Object -Unique) -WithType
+                $usedIds = @(@($usedIds) + @($members.Values | ForEach-Object { $_ } | Where-Object { $_.type -match 'group$' } | ForEach-Object { $_.id }) | Select-Object -Unique)
+            }
+            catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
+                $unread.Add($_.Exception.Message)
+            }
+        }
         foreach ($group in @($dynamic | Where-Object { $_.membershipRuleProcessingState -eq 'On' -and [string]$_.id -in $usedIds })) {
             try {
                 $one = @(Read-CAInvGraph -Uri "groups/$($group.id)`?`$select=id,membershipRuleProcessingStatus" -ApiVersion beta)
@@ -64,7 +75,9 @@ function Test-MpCAInvIdentity07 {
             if ($unreadNote) { $facts['Not checked'] = $unreadNote.Trim() }
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'dynamic group') $(if ($gaps.Count -eq 1) { 'is' } else { 'are' }) not processing $(if ($gaps.Count -eq 1) { 'its' } else { 'their' }) membership rule, so membership may be out of date." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $gaps -AffectedObjectType Groups -Evidence ([pscustomobject]@{ groups = $gaps; lastStatus = $status }) -Fix $fix
         }
-        if ($unread.Count -gt 0) { throw $unread[0] }
+        if ($unread.Count -gt 0) {
+            return Complete-CAInvTest -Skipped -SkipReason 'Membership or processing status not read' -Summary 'Some groups or policies could not be read, so it is not known whether every dynamic group that is used is processing its rule.' -Fix (Get-CAInvReadFix -Permission 'Group.Read.All', 'Policy.Read.All')
+        }
         if ($unknown.Count -gt 0) {
             $rows = @($unknown | Sort-Object displayName | ForEach-Object { [pscustomobject]@{ Group = $_.displayName; 'Processing state' = 'Not reported'; 'Last result' = 'Not read' } })
             $fix = Format-CAInvFix -Goal 'get a processing state for the groups in the table.' -Steps @(

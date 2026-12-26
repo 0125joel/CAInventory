@@ -159,7 +159,7 @@ function Test-MpCAInvIdentity13 {
                             $result[$group] = 'Not measured'
                             continue
                         }
-                        if (-not $holders.ContainsKey($group)) { $holders[$group] = Get-CAInvProtectedActionHolder -Group $group -Catalog $catalog }
+                        if (-not $holders.ContainsKey($group)) { $holders[$group] = Get-CAInvProtectedActionHolder -Group $group -Catalog $catalog -IncludeEligible }
                         $people = $holders[$group]
                         $measured = Get-CAInvContextCoverage -Policy $found -Holders $people
                     }

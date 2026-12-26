@@ -150,13 +150,19 @@ function Get-CAInvScopedRoleHolder {
     The enabled users that actively hold one of the roles in -RoleMap (role id -> name) on any scope, with their roles.
     .DESCRIPTION
     As Get-CAInvRoleHolderUser, but an assignment on the whole tenant, an administrative unit or one application counts.
+    With -IncludeEligible the eligible assignments count as well, labelled '(eligible)'; see the Eligible output.
     .OUTPUTS
     Users (Get-CAInvCoverageUser objects), Roles (user id -> 'Role A, Role B (administrative unit)', with
     ' (limited scope)' for another scope than the tenant or an administrative unit) and Unread (names of the roles whose
     holders could not all be read; the holders that could be read stay in Users).
+    With -IncludeEligible also: Eligible (user id -> role ids the user is eligible for on the whole tenant, all roles),
+    Acting (the ids of the users that hold a role of -RoleMap actively, or eligible on a limited scope) and RoleIds.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.IDictionary] $RoleMap)
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.IDictionary] $RoleMap,
+        [switch] $IncludeEligible
+    )
     Write-CAInvTrace 'helper Get-CAInvScopedRoleHolder'
     $instances = Read-CAInvRoleInstance
     $held = @{}
@@ -181,10 +187,52 @@ function Get-CAInvScopedRoleHolder {
             }
         }
     }
+    $eligible = @{}
+    $acting = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($IncludeEligible) {
+        [void]$acting.UnionWith([string[]]@($held.Keys))
+        $errors = @()
+        $rows = @()
+        try { $rows = @(Read-CAInvIdentityRole -IncludeEligible -ReadErrors ([ref]$errors)) }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            Write-Verbose "Eligible role assignments could not be read: $($_.Exception.Message)"
+            $errors = @($_.Exception.Message)
+        }
+        if (@($errors).Count -gt 0) { foreach ($name in @($RoleMap.Values)) { $unread.Add([string]$name) } }
+        foreach ($row in @($rows | Where-Object { [string]$_.assignmentType -eq 'Eligible' })) {
+            $roleId = [string]$row.roleDefinitionId
+            $scope = [string](Get-CAInvProperty -InputObject $row -Path 'directoryScopeId' -Default '/')
+            $wholeTenant = $scope -eq '/'
+            $ids = @()
+            if ([string]$row.principalType -eq '#microsoft.graph.user') { $ids = @([string]$row.principalId) }
+            elseif ([string]$row.principalType -eq '#microsoft.graph.group') {
+                try { $ids = @((Get-CAInvGroupMemberSet -GroupId ([string]$row.principalId)).Ids) }
+                catch {
+                    if (-not (Test-CAInvReadError $_)) { throw }
+                    if ($RoleMap.Contains($roleId)) { $unread.Add([string]$RoleMap[$roleId]) }
+                    else { foreach ($name in @($RoleMap.Values)) { $unread.Add([string]$name) } }
+                }
+            }
+            foreach ($id in @($ids | Where-Object { $_ })) {
+                if ($wholeTenant) {
+                    if (-not $eligible.ContainsKey($id)) { $eligible[$id] = [System.Collections.Generic.List[string]]::new() }
+                    if ($roleId -notin $eligible[$id]) { $eligible[$id].Add($roleId) }
+                }
+                if (-not $RoleMap.Contains($roleId)) { continue }
+                if (-not $wholeTenant) { [void]$acting.Add($id) }
+                $label = [string]$RoleMap[$roleId] + ' (eligible' + $(if ($wholeTenant) { '' } elseif ($scope -like '/administrativeUnits/*') { ', administrative unit' } else { ', limited scope' }) + ')'
+                if (-not $held.ContainsKey($id)) { $held[$id] = [System.Collections.Generic.List[string]]::new() }
+                $held[$id].Add($label)
+            }
+        }
+    }
     $users = if ($held.Count -gt 0) { @(Get-CAInvCoverageUser -Id @($held.Keys)) } else { @() }
     $roles = @{}
     foreach ($user in $users) { $roles[[string]$user.id] = @($held[[string]$user.id] | Sort-Object -Unique) -join ', ' }
-    [pscustomobject]@{ Users = $users; Roles = $roles; Unread = @($unread | Sort-Object -Unique) }
+    $result = [pscustomobject]@{ Users = $users; Roles = $roles; Unread = @($unread | Sort-Object -Unique) }
+    if ($IncludeEligible) { $result | Add-Member -NotePropertyMembers @{ Eligible = $eligible; Acting = $acting; RoleIds = @($RoleMap.Keys) } }
+    $result
 }
 
 function Get-CAInvAdministrator {

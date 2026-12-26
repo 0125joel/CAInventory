@@ -153,6 +153,55 @@ function ConvertTo-CAInvUserScope {
     }
 }
 
+function Get-CAInvEligibleRoleState {
+    <#
+    .SYNOPSIS
+    Per user with an eligible role, the sets of roles that the user can have active, for the policies of a protected action.
+    .DESCRIPTION
+    Shared rule for the roles of a policy: a user who is eligible for a role that a policy names (includeRoles or excludeRoles)
+    has the role only after activation, so each set of activated roles is one state of the user. Roles that the same policies
+    name in the same way count once. Holders is Get-CAInvProtectedActionHolder's result (Eligible, Acting, RoleIds).
+    .OUTPUTS
+    A hashtable: user id -> array of role sets (each an array of role ids). Empty when there are no eligible holders.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [object] $Holders,
+        [Parameter(Mandatory)] [object] $Set
+    )
+    Write-CAInvTrace 'helper Get-CAInvEligibleRoleState'
+    $states = @{}
+    $eligible = Get-CAInvProperty -InputObject $Holders -Path 'Eligible' -Default $null
+    if (-not $eligible) { return $states }
+    $acting = Get-CAInvProperty -InputObject $Holders -Path 'Acting' -Default $null
+    $roleIds = @(Get-CAInvProperty -InputObject $Holders -Path 'RoleIds' -Default @())
+    $included = @{}
+    $excluded = @{}
+    for ($i = 0; $i -lt @($Set).Count; $i++) {
+        foreach ($role in @(Get-CAInvProperty -InputObject $Set[$i] -Path 'conditions.users.includeRoles' -Default @())) { $included[[string]$role] += @($i) }
+        foreach ($role in @(Get-CAInvProperty -InputObject $Set[$i] -Path 'conditions.users.excludeRoles' -Default @())) { $excluded[[string]$role] += @($i) }
+    }
+    foreach ($userId in @($eligible.Keys)) {
+        $named = @($eligible[$userId] | Where-Object { $included.ContainsKey([string]$_) -or $excluded.ContainsKey([string]$_) } | Sort-Object -Unique)
+        # One role per signature: roles that the same policies name in the same way count once.
+        $bySignature = [ordered]@{}
+        foreach ($role in $named) {
+            $signature = '{0}|{1}|{2}' -f (@($included[$role] | Sort-Object) -join ','), (@($excluded[$role] | Sort-Object) -join ','), ($role -in $roleIds)
+            if (-not $bySignature.Contains($signature)) { $bySignature[$signature] = $role }
+        }
+        $kept = @($bySignature.Values)
+        $always = ($acting -and $acting.Contains([string]$userId)) -or @(@($eligible[$userId]) | Where-Object { $_ -in $roleIds -and $_ -notin $named }).Count -gt 0
+        $combos = [System.Collections.Generic.List[object]]::new()
+        for ($mask = 0; $mask -lt [math]::Pow(2, $kept.Count); $mask++) {
+            $subset = @(for ($bit = 0; $bit -lt $kept.Count; $bit++) { if ($mask -band (1 -shl $bit)) { $kept[$bit] } })
+            if ($always -or @($subset | Where-Object { $_ -in $roleIds }).Count -gt 0) { $combos.Add($subset) }
+        }
+        if ($combos.Count -eq 0) { $combos.Add(@()) }
+        $states[[string]$userId] = $combos.ToArray()
+    }
+    $states
+}
+
 function Test-CAInvUserInScope {
     <#
     .SYNOPSIS
@@ -377,7 +426,8 @@ function Get-CAInvUserCoverage {
         [string[]] $Allow = @(),
         [hashtable] $Roles = @{},
         [switch] $GuestTypeColumn,
-        [AllowEmptyCollection()] [AllowNull()] [object[]] $Slices
+        [AllowEmptyCollection()] [AllowNull()] [object[]] $Slices,
+        [hashtable] $RoleStates = @{}
     )
     Write-CAInvTrace 'helper Get-CAInvUserCoverage'
     $Policies = @($Policies | Where-Object { $_ })
@@ -396,55 +446,81 @@ function Get-CAInvUserCoverage {
     $covered = 0
     $firstCover = @{}
     $open = [System.Collections.Generic.List[object]]::new()
+    $kinds = @{}
     foreach ($user in $Users) {
         $id = [string]$user.id
         $type = if ($needsType) { Get-CAInvUserGuestType -User $user } else { '' }
-        $exclusions = [System.Collections.Generic.List[object]]::new()
-        $unknown = $null
-        $hit = $null
-        $inside = ''
-        foreach ($scope in $scopes) {
-            $result = Test-CAInvUserInScope -Scope $scope -UserId $id -GuestType $type -Groups $groups -Roles $roleSets
-            if ($result.State -eq 'Covered') { $hit = $scope; break }
-            if ($result.State -eq 'Excluded') { $exclusions.Add([pscustomobject]@{ Policy = $scope.Name; Via = $result.Via; Id = $result.Id }) }
-            elseif ($result.State -eq 'Unknown' -and -not $unknown) { $unknown = $result }
-        }
-        if (-not $hit -and $sliceScopes.Count -gt 0) {
-            $states = @{}
-            foreach ($key in $sliceScopes.Keys) { $states[$key] = Test-CAInvUserInScope -Scope $sliceScopes[$key] -UserId $id -GuestType $type -Groups $groups -Roles $roleSets }
-            $doubt = $null
-            $complete = $true
-            foreach ($slice in @($Slices | Where-Object { $_ })) {
-                $inSlice = @($slice.Policies | ForEach-Object { $states[[string]$_.id] })
-                if ($inSlice.State -contains 'Covered') { continue }
-                $unread = @($inSlice | Where-Object State -eq 'Unknown')
-                if ($unread.Count -eq 0) {
-                    $app = [string](Get-CAInvProperty -InputObject $slice -Path 'Doubt' -Default '')
-                    if (-not $app) {
-                        $complete = $false
-                        # The user is in a policy, but not in one for this part.
-                        $in = @($sliceScopes.Keys | Where-Object { $states[$_].State -eq 'Covered' } | ForEach-Object { "'$($sliceScopes[$_].Name)'" })
-                        if ($in.Count -gt 0) { $inside = "In $($in -join ', '), but not for $([string](Get-CAInvProperty -InputObject $slice -Path 'Platform' -Default 'every sign-in'))" }
-                        break
+        $outcomes = [System.Collections.Generic.List[object]]::new()
+        $stateList = [System.Collections.Generic.List[object]]::new()
+        if ($RoleStates.ContainsKey($id)) { foreach ($state in @($RoleStates[$id])) { $stateList.Add($state) } } else { $stateList.Add(@()) }
+        foreach ($state in $stateList) {
+            $stateRoles = $roleSets
+            if (@($state).Count -gt 0) {
+                # A copy per state: the cached role sets are shared by the whole run and stay unchanged.
+                $stateRoles = @{}
+                foreach ($key in $roleSets.Keys) { $stateRoles[$key] = $roleSets[$key] }
+                foreach ($roleId in @($state)) {
+                    if (-not $roleSets.ContainsKey($roleId)) { continue }
+                    if (-not $kinds.ContainsKey($roleId)) { $kinds[$roleId] = Get-CAInvPolicyRoleKind -RoleId $roleId }
+                    if ($kinds[$roleId] -in 'Custom', 'Gone') { continue }
+                    $entry = $roleSets[$roleId]
+                    $set = [System.Collections.Generic.HashSet[string]]::new([string[]]@($entry.Set | Where-Object { $_ }), [System.StringComparer]::OrdinalIgnoreCase)
+                    [void]$set.Add($id)
+                    $stateRoles[$roleId] = @{ Set = $set; Error = ''; Doubt = ($kinds[$roleId] -eq 'Unknown') }
+                }
+            }
+            $exclusions = [System.Collections.Generic.List[object]]::new()
+            $unknown = $null
+            $hit = $null
+            $inside = ''
+            foreach ($scope in $scopes) {
+                $result = Test-CAInvUserInScope -Scope $scope -UserId $id -GuestType $type -Groups $groups -Roles $stateRoles
+                if ($result.State -eq 'Covered') { $hit = $scope; break }
+                if ($result.State -eq 'Excluded') { $exclusions.Add([pscustomobject]@{ Policy = $scope.Name; Via = $result.Via; Id = $result.Id }) }
+                elseif ($result.State -eq 'Unknown' -and -not $unknown) { $unknown = $result }
+            }
+            if (-not $hit -and $sliceScopes.Count -gt 0) {
+                $states = @{}
+                foreach ($key in $sliceScopes.Keys) { $states[$key] = Test-CAInvUserInScope -Scope $sliceScopes[$key] -UserId $id -GuestType $type -Groups $groups -Roles $stateRoles }
+                $doubt = $null
+                $complete = $true
+                foreach ($slice in @($Slices | Where-Object { $_ })) {
+                    $inSlice = @($slice.Policies | ForEach-Object { $states[[string]$_.id] })
+                    if ($inSlice.State -contains 'Covered') { continue }
+                    $unread = @($inSlice | Where-Object State -eq 'Unknown')
+                    if ($unread.Count -eq 0) {
+                        $app = [string](Get-CAInvProperty -InputObject $slice -Path 'Doubt' -Default '')
+                        if (-not $app) {
+                            $complete = $false
+                            # The user is in a policy, but not in one for this part.
+                            $in = @($sliceScopes.Keys | Where-Object { $states[$_].State -eq 'Covered' } | ForEach-Object { "'$($sliceScopes[$_].Name)'" })
+                            if ($in.Count -gt 0) { $inside = "In $($in -join ', '), but not for $([string](Get-CAInvProperty -InputObject $slice -Path 'Platform' -Default 'every sign-in'))" }
+                            break
+                        }
+                        if (-not $doubt) { $doubt = [pscustomobject]@{ State = 'Unknown'; Via = [string](Get-CAInvProperty -InputObject $slice -Path 'DoubtVia' -Default 'application'); Id = $app; Group = [string](Get-CAInvProperty -InputObject $slice -Path 'DoubtGroup' -Default ''); Filter = @(Get-CAInvProperty -InputObject $slice -Path 'DoubtFilter' -Default @()) } }
+                        continue
                     }
-                    if (-not $doubt) { $doubt = [pscustomobject]@{ State = 'Unknown'; Via = [string](Get-CAInvProperty -InputObject $slice -Path 'DoubtVia' -Default 'application'); Id = $app; Group = [string](Get-CAInvProperty -InputObject $slice -Path 'DoubtGroup' -Default ''); Filter = @(Get-CAInvProperty -InputObject $slice -Path 'DoubtFilter' -Default @()) } }
-                    continue
+                    $doubt = $unread[0]
                 }
-                $doubt = $unread[0]
-            }
-            if ($complete -and -not $doubt) { $hit = $sliceScopes[[string]@($Slices)[0].Policies[0].id] }
-            elseif ($complete -and -not $unknown) { $unknown = $doubt }
-            if (-not $hit) {
-                foreach ($key in $sliceScopes.Keys) {
-                    $name = $sliceScopes[$key].Name
-                    if ($states[$key].State -eq 'Excluded' -and $name -notin @($exclusions | ForEach-Object Policy)) { $exclusions.Add([pscustomobject]@{ Policy = $name; Via = $states[$key].Via; Id = $states[$key].Id }) }
+                if ($complete -and -not $doubt) { $hit = $sliceScopes[[string]@($Slices)[0].Policies[0].id] }
+                elseif ($complete -and -not $unknown) { $unknown = $doubt }
+                if (-not $hit) {
+                    foreach ($key in $sliceScopes.Keys) {
+                        $name = $sliceScopes[$key].Name
+                        if ($states[$key].State -eq 'Excluded' -and $name -notin @($exclusions | ForEach-Object Policy)) { $exclusions.Add([pscustomobject]@{ Policy = $name; Via = $states[$key].Via; Id = $states[$key].Id }) }
+                    }
                 }
             }
+            $outcomes.Add([pscustomobject]@{ Hit = $hit; Exclusions = $exclusions.ToArray(); Unknown = $unknown; Inside = $inside })
         }
-        if ($hit) { $covered++; $firstCover[$id] = $hit.Policy; continue }
+        # The first state that leaves the user uncovered decides, otherwise the first unknown state. Covered needs every state.
+        $deciding = @($outcomes | Where-Object { -not $_.Hit -and -not $_.Unknown } | Select-Object -First 1)
+        if ($deciding.Count -eq 0) { $deciding = @($outcomes | Where-Object { -not $_.Hit } | Select-Object -First 1) }
+        if ($deciding.Count -eq 0) { $covered++; $firstCover[$id] = $outcomes[0].Hit.Policy; continue }
+        $decision = $deciding[0]
         $open.Add([pscustomobject]@{
-                User = $user; Id = $id; GuestType = $type; Status = $(if ($unknown) { 'Unknown' } else { 'Uncovered' })
-                Unknown = $unknown; Exclusions = $exclusions.ToArray(); Narrowed = @(); Inside = $inside
+                User = $user; Id = $id; GuestType = $type; Status = $(if ($decision.Unknown) { 'Unknown' } else { 'Uncovered' })
+                Unknown = $decision.Unknown; Exclusions = $decision.Exclusions; Narrowed = @(); Inside = $decision.Inside
             })
     }
 

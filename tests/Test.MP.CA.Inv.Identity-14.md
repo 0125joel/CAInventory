@@ -1,6 +1,6 @@
 Trusting a partner tenant means that your policies accept its MFA or device claim. A weak partner then becomes a way in.
 
-**Not proven:** that the default setting is safe. It applies to all other organizations, and to partners without their own setting.
+**Not proven:** that the default setting is safe. It applies to all other organizations. A partner without its own setting is judged on the default.
 
 [Which partners count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Identity-14.md).
 

@@ -19,6 +19,7 @@ function Get-CAInvReadPermission {
         '^identityProtection/riskDetections'                                          = 'IdentityRiskEvent.Read.All'
         '^networkAccess/'                                                             = 'NetworkAccess.Read.All'
         '^domains/[^/]+/federationConfiguration'                                      = 'Domain-InternalFederation.Read.All'
+        '^directory/federationConfigurations'                                         = 'Domain.Read.All'
         '^policies/deviceRegistrationPolicy'                                          = 'Policy.Read.DeviceConfiguration'
         '^reports/authenticationMethods/userRegistrationDetails'                      = 'AuditLog.Read.All'
         '^users/[^/]+/authentication/fido2Methods'                                    = 'UserAuthMethod-Passkey.Read.All'

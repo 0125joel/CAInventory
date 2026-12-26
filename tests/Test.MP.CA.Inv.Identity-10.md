@@ -6,7 +6,7 @@ An administrator in an excluded group skips the policy. Without another policy t
 
 ## How to fix
 
-Remove administrators from the excluded groups. Only emergency accounts and the directory synchronization account belong there.
+Remove administrators from the excluded groups. Only emergency accounts and the directory synchronization account belong there. Where the finding asks for a decision, decide whether the exclusion is right.
 
 See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
