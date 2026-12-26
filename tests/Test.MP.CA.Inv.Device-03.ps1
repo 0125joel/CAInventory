@@ -61,6 +61,7 @@ function Test-MpCAInvDevice03 {
             $certain = [System.Collections.Generic.List[object]]::new()
             $perhaps = [System.Collections.Generic.List[object]]::new()
             $roleDoubt = $false
+            $noUser = [string](Get-CAInvProperty $device 'userId' '') -eq ''
             $platformDoubt = $false
             $agentDoubt = $false
             $filterDoubt = $false
@@ -73,9 +74,27 @@ function Test-MpCAInvDevice03 {
                     # The user of the device is the one the policy is judged for. Without a user, or one that could not be read, it is not known.
                     $owner = [string](Get-CAInvProperty $device 'userId' '')
                     $who = $audience[[string]$policy.id]
-                    if (-not $owner) { $perhaps.Add($policy); $roleDoubt = $true; continue }
-                    if ($owner -notin @($who.Certain)) {
-                        if ($who.Maybe.ContainsKey($owner) -or $owner -in @($who.Tenant) -or $who.Unread) { $perhaps.Add($policy); $roleDoubt = $true }
+                    if (-not $owner) {
+                        # Without a user only a policy for all users, with no exclusion, is certain: anyone who signs in there is covered.
+                        $everyone = @(Get-CAInvProperty $policy 'conditions.users.includeUsers' @()) -contains 'All' -and
+                            @(Get-CAInvProperty $policy 'conditions.users.excludeUsers' @()).Count -eq 0 -and
+                            @(Get-CAInvProperty $policy 'conditions.users.excludeGroups' @()).Count -eq 0 -and
+                            @(Get-CAInvProperty $policy 'conditions.users.excludeRoles' @()).Count -eq 0 -and
+                            -not (Test-CAInvConditionSet (Get-CAInvProperty $policy 'conditions.users.excludeGuestsOrExternalUsers' $null))
+                        # A device without an assigned user is normal in Intune: it is only named in a fact, unless such a policy blocks it.
+                        if (-not $everyone) { continue }
+                    }
+                    elseif ($owner -notin @($who.Certain)) {
+                        # Unknown whether the user is in scope: the policy is judged as the check judges an unknown user, by platform too.
+                        if ($who.Maybe.ContainsKey($owner) -or $owner -in @($who.Tenant) -or $who.Unread) {
+                            $inc = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
+                            $exc = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
+                            $allPlatforms = $inc.Count -eq 0 -or 'all' -in $inc
+                            if ($platform -eq 'unknown' -or (($allPlatforms -or $platform -in $inc) -and $platform -notin $exc)) {
+                                $perhaps.Add($policy); $roleDoubt = $true
+                                if ($platform -eq 'unknown' -and -not ($allPlatforms -and $exc.Count -eq 0)) { $platformDoubt = $true }
+                            }
+                        }
                         continue
                     }
                 }
@@ -107,10 +126,12 @@ function Test-MpCAInvDevice03 {
                 Id = $device.id; Device = $(if ($device.deviceName) { [string]$device.deviceName } else { [string]$device.id })
                 Platform = $(if ($os) { $os } else { 'Unknown' }); PlatformKnown = $platform -ne 'unknown'; State = [string](Get-CAInvProperty $device 'complianceState' 'unknown')
                 LastSync = $(if ($parsed -gt [datetimeoffset]::MinValue) { $parsed.UtcDateTime.ToString('yyyy-MM-dd') } else { 'Not known' })
-                InUse = $inUse; Policies = @($certain | ForEach-Object { $_.displayName }); PossiblePolicies = @($perhaps | ForEach-Object { $_.displayName }); RoleDoubt = $roleDoubt; AgentDoubt = $agentDoubt; PlatformDoubt = $platformDoubt; FilterDoubt = $filterDoubt; JoinDoubt = $joinDoubt
+                InUse = $inUse; Policies = @($certain | ForEach-Object { $_.displayName }); PossiblePolicies = @($perhaps | ForEach-Object { $_.displayName }); RoleDoubt = $roleDoubt; NoUser = $noUser; AgentDoubt = $agentDoubt; PlatformDoubt = $platformDoubt; FilterDoubt = $filterDoubt; JoinDoubt = $joinDoubt
             }
         })
         # Microsoft: noncompliant is blocked, inGracePeriod still has access. The other states do not say which it is.
+        $withoutUser = @($evidence | Where-Object NoUser).Count
+        $userFact = if ($withoutUser -gt 0) { "$(Format-CAInvCount $withoutUser 'device') has no assigned user. It is blocked only by a policy for all users without exclusions." }
         $blocked = @($evidence | Where-Object { $_.State -eq 'noncompliant' -and $_.InUse -eq $true -and $_.Policies.Count -gt 0 })
         $blockedIds = [System.Collections.Generic.HashSet[string]]::new([string[]]@($blocked | ForEach-Object { [string]$_.Id }), [System.StringComparer]::OrdinalIgnoreCase)
         $unclear = @($evidence | Where-Object {
@@ -147,6 +168,7 @@ function Test-MpCAInvDevice03 {
             $limitNote = Get-CAInvPolicyLimitNote $affected -Allow Platforms
             $limited = [ordered]@{}
             if ($limitNote) { $limited['Applies to part of the sign-ins'] = $limitNote }
+            if ($userFact) { $limited['Devices without a user'] = $userFact }
             $fix = Format-CAInvFix -Goal "make $(Format-CAInvFixName @($blocked | ForEach-Object Device)) compliant." -Steps @(
                 'In the Microsoft Intune admin center, go to **Devices** > **All devices** and open a device from the table. **Device compliance** shows which setting is not met.'
                 'Solve it on the device, for example with an update or by turning on encryption. Then let the device sync.'
@@ -198,7 +220,9 @@ function Test-MpCAInvDevice03 {
             return Complete-CAInvTest -Skipped -SkipReason $(if ($missing.Count -gt 0) { 'Device data not known' } else { 'Users of a policy not known' }) -Summary $summary -Fact $why -Fix $fix @common
         }
         $why = if ($requiring.Count -eq 0) { 'No policy that is on and applies to anybody requires a compliant device, so none of the others is blocked.' } else { "None of the others is a noncompliant device, used in the last $recentDays days, that a policy blocks." }
-        Complete-CAInvTest -Passed $true -Summary "$summary No other device that was used in the last $recentDays days is blocked now." -Fact ([ordered]@{ 'Why' = $why }) -Fix 'Nothing to fix.' @common
+        $passFact = [ordered]@{ 'Why' = $why }
+        if ($userFact) { $passFact['Devices without a user'] = $userFact }
+        Complete-CAInvTest -Passed $true -Summary "$summary No other device that was used in the last $recentDays days is blocked now." -Fact $passFact -Fix 'Nothing to fix.' @common
     }
     catch { Complete-CAInvTest -Investigate -Summary "Managed-device compliance could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

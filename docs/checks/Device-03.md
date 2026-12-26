@@ -10,7 +10,8 @@ Microsoft and CIS give no percentage that is good enough. This check therefore f
   - The platform comes from the start of the operating system name (Windows, iOS or iPadOS, Android, macOS, Linux).
   - For a device with another or no operating system, a policy counts for certain only when it includes all platforms and excludes none.
   - A policy with a device filter counts only for a device that the filter does not leave out. The check knows only that the device is not compliant.
-  - A policy for users blocks the device only when the user of the device is in the policy's scope, judged with the rule of the coverage checks. A user outside the scope leaves the policy out for that device. A device without a user, or a user that cannot be judged, is not proven to be blocked.
+  - A policy for users blocks the device only when the user of the device is in the policy's scope, judged with the rule of the coverage checks. A user outside the scope leaves the policy out for that device. A user that cannot be judged is not proven to be blocked.
+  - A device without an assigned user is normal in Intune. It is blocked only by a policy for all users without any exclusion (no excluded user, group, role or guest). Otherwise it does not change the verdict; the result names how many devices have no assigned user.
   - A policy that accepts a compliant or a hybrid joined device counts too, except for a Windows device that is hybrid joined: only Windows supports that (Microsoft Learn).
   - A policy that offers another control with OR, such as MFA, terms of use or a custom control, does not count, because the user has another way in.
   - `inGracePeriod` does not count either: Microsoft keeps access open until the grace period ends.

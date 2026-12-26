@@ -1,6 +1,6 @@
 A device that is not compliant is blocked by a policy that requires a compliant device. Its user loses access, often without warning.
 
-**Not proven:** a device without a user, or a user that cannot be judged, is not proven to be blocked; devices that Intune does not manage are not counted.
+**Not proven:** a user that cannot be judged is not proven to be blocked; a device without an assigned user is blocked only by a policy for all users without exclusion; devices that Intune does not manage are not counted.
 
 [Which devices and policies count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Device-03.md).
 
