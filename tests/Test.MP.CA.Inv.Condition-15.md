@@ -1,4 +1,4 @@
-A token or cookie stolen from an unmanaged device works elsewhere. A limited sign-in frequency shortens that time, and no persistent browser session leaves no cookie behind.
+A token or cookie stolen from an unmanaged device works elsewhere. A limited sign-in frequency shortens that time, and no persistent browser session leaves no cookie behind. A policy that excludes Exchange Online, SharePoint Online, Teams or the Office 365 app group does not count, because the limits do not hold for those apps.
 
 **Not proven:** anything about sign-in frequency on managed devices, or about mobile apps.
 

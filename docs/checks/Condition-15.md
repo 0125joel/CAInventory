@@ -19,6 +19,7 @@ The limit of 7 days comes from CIS 5.2.2.13. The Microsoft template "Require rea
 - A device filter must leave every unmanaged device in scope. A device that is not registered in Microsoft Entra has no properties, so only a rule with a negative operator, such as `-ne`, matches it.
 - A platform, location, risk or authentication flows condition makes a policy apply to only part of the sign-ins, so it does not count. Policies per device platform do count together when they leave no platform out, unknown platforms included.
 - A user who can only get in from a compliant or hybrid joined device has no session on an unmanaged device, and counts as covered for both limits.
+- A policy that excludes Exchange Online, SharePoint Online, Teams or the Office 365 app group does not count, the same as `MP.CA.Inv.Condition-16` treats an excluded app: the limits do not hold for those apps. Other excluded apps keep the note in a Passed result.
 
 **Needs:** Graph `identity/conditionalAccess/policies` (permission `Policy.Read.All`). When a policy could count: `users` (`User.Read.All`), `groups/{id}/transitiveMembers` (`Group.Read.All`) and the role assignments (`RoleManagement.Read.Directory`) for the groups and roles that the policies use. Optional: the sign-in logs in Log Analytics, for one sentence about successful interactive sign-ins from devices that are not managed, over `CAInventory.ImpactLookbackDays` days; it never changes the result. Settings `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` (optional).
 

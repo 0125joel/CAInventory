@@ -1,6 +1,8 @@
 Legacy clients such as IMAP, POP and SMTP cannot do MFA. While they are not blocked, a stolen or guessed password is enough to sign in.
 
-**Not proven:** that legacy protocols are closed for excluded users, or that they are turned off in Exchange Online.
+A user that no block reaches is named: an excluded group can leave a user without one.
+
+**Not proven:** that legacy protocols are closed for emergency accounts and holders of Directory Synchronization Accounts, which are left out, or that they are turned off in Exchange Online.
 
 [Which policies and sign-ins count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Condition-10.md).
 

@@ -43,7 +43,6 @@ function Test-MpCAInvCondition02 {
         }
         $candidates = @(foreach ($policy in $policies) {
             if (-not (Test-CAInvPolicyBlocks $policy)) { continue }
-            if ('All' -notin @(Get-CAInvProperty $policy 'conditions.users.includeUsers' @())) { continue }
             if (-not (Test-CAInvPolicyIncludesApplication -Policy $policy -Application 'All')) { continue }
             if (@(Get-CAInvPolicyNarrowing -Policy $policy -Allow Locations).Count -gt 0) { continue }
             $included = @(Get-CAInvProperty $policy 'conditions.locations.includeLocations' @() | Where-Object { $_ })
@@ -65,11 +64,18 @@ function Test-MpCAInvCondition02 {
             }
         })
         function Get-Evidence($Items) { @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $Items); namedLocations = $locations }) }
-        $expected = 'A policy that is on blocks sign-ins from untrusted locations for all users and all resources (CIS 5.2.2.15, Level 2).'
+        $expected = 'Policies that are on together block sign-ins from untrusted locations for all users and all resources (CIS 5.2.2.15, Level 2).'
         $on = @($candidates | Where-Object { Test-CAInvPolicyEnabled $_.Policy })
+        # The policies that are on count together per user, as Condition-07 does: a policy for one group covers only that group.
+        $coverage = if ($on.Count -gt 0) { Get-CAInvUserCoverage -Policies @($on | ForEach-Object { $_.Policy }) -Users @(Get-CAInvCoverageUser) }
+        # A user that a policy excludes, and that no policy reaches, is only named (travel exceptions are normal): Failed needs a user that nobody excludes.
+        $gaps = @($coverage.Uncovered | Where-Object { @($_.Exclusions).Count -eq 0 })
+        if ($on.Count -gt 0 -and $coverage.Verdict -ne 'Passed' -and ($coverage.Verdict -ne 'Failed' -or $gaps.Count -gt 0)) {
+            return Complete-CAInvUserCoverage -Block -Coverage $coverage -Lead 'No single policy that is on blocks sign-ins from untrusted locations for every user, and together the policies do not reach everyone.' -Expected $expected -AffectedObjects @($on | ForEach-Object { $_.Policy }) -PolicyTable @($on | ForEach-Object { $_.Row }) -Goal 'bring the users in the table under a policy that blocks sign-ins from untrusted locations.' -Link ([ordered]@{ 'Block access by location' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-by-location' })
+        }
         if ($on.Count -gt 0) {
             $leftOut = @($on | ForEach-Object { $side = Get-CAInvPolicyUserSideText -Policy $_.Policy -Side exclude; if ($side) { "'$($_.Policy.displayName)' leaves out $side" } }) -join '; '
-            $summary = "$(Format-CAInvCount $on.Count 'policy' 'policies') that $(if ($on.Count -eq 1) { 'is' } else { 'are' }) on $(if ($on.Count -eq 1) { 'blocks' } else { 'block' }) sign-ins by location for all users and all resources$(if ($leftOut) { ', apart from the users it leaves out' })."
+            $summary = "$(Format-CAInvCount $on.Count 'policy' 'policies') that $(if ($on.Count -eq 1) { 'is' } else { 'are' }) on $(if ($on.Count -eq 1) { 'blocks' } else { 'block' }) sign-ins by location for every user and all resources$(if ($leftOut) { ', apart from the users it leaves out' })."
             $facts = [ordered]@{}
             if ($leftOut) { $facts['Left out'] = "$leftOut. The block does not reach them." }
             $excludedText = Get-CAInvExcludedApplicationNote -Policies @($on | ForEach-Object { $_.Policy })

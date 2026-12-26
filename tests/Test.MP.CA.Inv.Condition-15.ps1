@@ -28,7 +28,11 @@ function Test-MpCAInvCondition15 {
         }
 
         # A managed device in only the browser leaves no browser session on an unmanaged device, but it leaves the apps open.
-        $keepers = @{ signInFrequency = Get-CAInvUnmanagedAccessPolicy -Policies $policies; persistentBrowser = Get-CAInvUnmanagedAccessPolicy -Policies $policies -Browser }
+        # A session policy that excludes Exchange Online, SharePoint Online, Teams or the Office 365 app group does not count,
+        # the same as Condition-16 treats an excluded app. Other excluded apps keep the note of the Passed result.
+        $serviceExclusions = @('00000002-0000-0ff1-ce00-000000000000', '00000003-0000-0ff1-ce00-000000000000', 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe', 'Office365')
+        $sessionPolicies = @($policies | Where-Object { -not (@(Get-CAInvProperty $_ 'conditions.applications.excludeApplications' @()) | Where-Object { $_ -in $serviceExclusions }) })
+        $keepers = @{ signInFrequency = Get-CAInvUnmanagedAccessPolicy -Policies $sessionPolicies; persistentBrowser = Get-CAInvUnmanagedAccessPolicy -Policies $sessionPolicies -Browser }
         $keptOutOff = @($policies | Where-Object {
             -not (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyKeepsUnmanagedOut $_) -and (Test-CAInvPolicyModernClients $_) -and
             @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter).Count -eq 0 -and
@@ -50,7 +54,8 @@ function Test-MpCAInvCondition15 {
                 $open = $definition.Path -eq 'signInFrequency' -and -not (Test-CAInvSignInFrequencyKnown -Policy $policy)
                 $onAll = $open -and (Test-CAInvPolicyEnabled $policy) -and @(Get-CAInvPolicyNarrowing -Policy $policy -Allow $definition.Allow).Count -eq 0
                 $onPlatform = $open -and -not $onAll -and (Test-CAInvPolicyEnabled $policy) -and @(Get-CAInvPolicyNarrowing -Policy $policy -Allow @($definition.Allow + 'Platforms')).Count -eq 0
-                $reason = if (Test-CAInvPolicyBlocks $policy) { 'No, the policy blocks' }
+                $reason = if (@(@(Get-CAInvProperty $policy 'conditions.applications.excludeApplications' @()) | Where-Object { $_ -in $serviceExclusions }).Count -gt 0) { 'No, excludes Exchange Online, SharePoint Online, Teams or the Office 365 app group' }
+                elseif (Test-CAInvPolicyBlocks $policy) { 'No, the policy blocks' }
                 elseif (-not (Test-CAInvPolicyIncludesApplication -Policy $policy -Application 'All')) { 'No, not all resources' }
                 elseif ($reach -eq 'None') { 'No, the device filter does not apply to unregistered devices' }
                 elseif ($onAll -and $reach -ne 'All' -and (Test-CAInvPolicyKeepsUnmanagedOut $policy)) { 'To judge, the device filter' }

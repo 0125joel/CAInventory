@@ -111,6 +111,16 @@ function Test-MpCAInvCondition10 {
             $fix = Format-CAInvFix -Goal "also block $missingName for all users." -Steps $steps -Settings $(if ($legacyOnly.Count -eq 0) { $settings }) -WatchOut $impactNote -Link $link
             return Complete-CAInvTest -Passed $false -Summary "Legacy authentication is only partly blocked: no single policy that is on blocks $missing for all users." -Table $policyRows -Expected 'Policies that are on block both Exchange ActiveSync clients and other legacy clients for all users.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $policyEvidence -Fix $fix
         }
+        # Policies count together per user and per legacy client type, as Condition-07 does: a user that no block for a type reaches is
+        # Failed, also when an excluded group leaves that user out of the one block. Emergency and Directory Synchronization Accounts are left out.
+        $users = @(Get-CAInvCoverageUser)
+        foreach ($type in 'exchangeActiveSync', 'other') {
+            $typed = @($blocking | Where-Object { $type -in @(Get-CoveredType $_) })
+            $coverage = Get-CAInvUserCoverage -Policies $typed -Users $users -Narrowed $narrowed -Allow 'ClientApps'
+            if ($coverage.Verdict -ne 'Passed') {
+                return Complete-CAInvUserCoverage -Block -Coverage $coverage -Lead 'Legacy authentication is not blocked for every user.' -Expected 'Every enabled user, except emergency and Directory Synchronization Accounts, is covered by a policy that is on and blocks Exchange ActiveSync clients and other legacy clients for all users.' -AffectedObjects $typed -PolicyTable $policyRows -EvidencePolicy $policies -Goal "bring the users in the table under a policy that already blocks $(if ($type -eq 'exchangeActiveSync') { 'Exchange ActiveSync clients' } else { 'other legacy clients' })." -WatchOut $impactNote -Link $link
+            }
+        }
         $history = Read-CAInvSignInHistory
         $signins = @($history.Rows)
         $impactDays = [int](Get-MtSetting -Name 'CAInventory.ImpactLookbackDays' -Default 14)
