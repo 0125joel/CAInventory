@@ -9,7 +9,7 @@ function Test-MpCAInvDevice03 {
         if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' -Fix (Get-CAInvLicenseFix -License 'Microsoft Intune Plan 1') }
         # Beta: v1.0 has no joinType, which tells a hybrid joined device apart.
         $devices = @(Read-CAInvGraph 'deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,model,joinType,complianceState,lastSyncDateTime,userId' -ApiVersion beta)
-        if ($devices.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No managed devices' -Summary 'No Intune managed devices exist, so device compliance could not be assessed.' -Evidence @() -Fix 'Nothing to fix: there is no managed device to judge.' }
+        if ($devices.Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -SkipReason 'No managed devices' -Summary 'No Intune managed devices exist, so device compliance could not be assessed.' -Evidence @() -Fix 'Nothing to fix: there is no managed device to judge.' }
         $compliant = @($devices | Where-Object { $_.complianceState -eq 'compliant' })
         $nonCompliant = @($devices | Where-Object { $_.complianceState -ne 'compliant' })
         # Rounded down, so a tenant with one non-compliant device never reads 100 percent.

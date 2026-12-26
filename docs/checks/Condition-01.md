@@ -7,7 +7,7 @@ Inventories the named locations (IP ranges, countries), whether they are trusted
 **How to read the result**
 - **Passed:** every named location that is not a trusted IP location is referenced in a policy's include or exclude locations (`All` does not count). A policy that includes or excludes `AllTrusted` counts as a user of every trusted IP location, and is named in 'Used by' of those locations. A trusted IP location that no policy uses is not a gap: its row says 'No policy; ID Protection uses it as a trusted location', and the fact 'Trusted locations' says how many there are.
 - **Failed:** at least one untrusted IP, country or other named location is not referenced by any policy. The table lists only those locations.
-- **Skipped:** no named locations exist. Also when the named locations or policies could not be read.
+- **Skipped:** no named locations exist. Also when the named locations or policies could not be read. A skip with nothing in the tenant to judge is marked Nothing to judge (V7, 26 December 2026), so a rollout wave does not wait for it.
 
 The compliant network location (`All Compliant Network locations`) is left out: Global Secure Access creates it when signaling is turned on, and it cannot be deleted on its own. When no policy uses it, the fact 'Compliant network' says so; Condition-12 covers it.
 

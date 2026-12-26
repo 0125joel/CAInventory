@@ -30,7 +30,7 @@ function Test-MpCAInvDevice11 {
         }
         $stepUpNote = Get-CAInvStepUpNote $stepUp.ToArray()
         if ($relevant.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No policy requires app protection' -Summary "No policy that is on or in report-only requires app protection$(if ($stepUpNote) { ' at sign-in' }), so there is no audience to compare." -Fact ([ordered]@{ 'Not counted' = $stepUpNote }) -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy requires app protection.'
+            return Complete-CAInvTest -Skipped -NothingToJudge -SkipReason 'No policy requires app protection' -Summary "No policy that is on or in report-only requires app protection$(if ($stepUpNote) { ' at sign-in' }), so there is no audience to compare." -Fact ([ordered]@{ 'Not counted' = $stepUpNote }) -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy requires app protection.'
         }
 
         $tenantUsers = @(Read-CAInvGraph 'users?$select=id,userPrincipalName,userType,assignedLicenses,accountEnabled,externalUserState,creationType')
@@ -231,9 +231,9 @@ function Test-MpCAInvDevice11 {
         }
         if ($checked.Count -eq 0) {
             if ($empty -gt 0 -or @($relevant | Where-Object Nobody -eq 'Yes').Count -gt 0) {
-                return Complete-CAInvTest -Skipped -SkipReason 'No policy in scope applies to anybody' -Summary 'No policy that requires app protection on iOS or Android applies to an enabled user with an account in this tenant, so there is no audience to compare.' -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Evidence (Get-Device11Raw) -Fix 'Nothing to fix: no policy applies to a user.'
+                return Complete-CAInvTest -Skipped -NothingToJudge -SkipReason 'No policy in scope applies to anybody' -Summary 'No policy that requires app protection on iOS or Android applies to an enabled user with an account in this tenant, so there is no audience to compare.' -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Evidence (Get-Device11Raw) -Fix 'Nothing to fix: no policy applies to a user.'
             }
-            return Complete-CAInvTest -Skipped -SkipReason 'No iOS or Android policy in scope.' -Summary "Policies requiring app protection$(if ($stepUpNote) { ' at sign-in' }) only target platforms other than iOS and Android; this check does not assess Windows app protection." -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Evidence (Get-Device11Raw) -Fix 'Nothing to fix: no policy targets iOS or Android.'
+            return Complete-CAInvTest -Skipped -NothingToJudge -SkipReason 'No iOS or Android policy in scope.' -Summary "Policies requiring app protection$(if ($stepUpNote) { ' at sign-in' }) only target platforms other than iOS and Android; this check does not assess Windows app protection." -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Evidence (Get-Device11Raw) -Fix 'Nothing to fix: no policy targets iOS or Android.'
         }
         Complete-CAInvTest -Passed $true -Summary 'Every user that a policy requires app protection for on iOS or Android has an assigned app protection policy.' -PolicyTable $policyRows -Table @(@($checked | ForEach-Object { [pscustomobject]@{ Covered = $_ } })) -Fact $facts -Evidence (Get-Device11Raw) -Fix 'Nothing to fix.'
     }

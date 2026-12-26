@@ -12,7 +12,7 @@ function Test-MpCAInvAuth12 {
         $disabled = @($disabled | Where-Object { $_ })
         $missing = @($missing | Where-Object { $_ })
         $agents = @($agents | Where-Object { $_ })
-        if ($users.Count -eq 0 -and $agents.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No registration report rows remain after leaving out guests that hold no admin role and synchronization accounts.' -Fix 'Nothing to fix: there is no user to judge.' }
+        if ($users.Count -eq 0 -and $agents.Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No registration report rows remain after leaving out guests that hold no admin role and synchronization accounts.' -Fix 'Nothing to fix: there is no user to judge.' }
 
         # A proven gap is an administrator with no method that counts (false). Null means not established (read error or unknown value).
         $adminGaps = @($users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant })
@@ -162,7 +162,7 @@ function Test-MpCAInvAuth12 {
         }
 
         # Only a disabled account, a synchronization account or an app holds a role: there is no administrator to judge.
-        if (@($users | Where-Object IsAdmin).Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled user with an administrator role is in the registration report, so there is no administrator to judge.' -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: there is no administrator to judge.' }
+        if (@($users | Where-Object IsAdmin).Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No enabled user with an administrator role is in the registration report, so there is no administrator to judge.' -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: there is no administrator to judge.' }
         $otherNote = if ($otherReview.Count -gt 0) { " $(Format-CAInvCount $otherReview.Count 'user has' 'users have') registered for MFA with only methods that are not allowed." } else { '' }
         Complete-CAInvTest -Passed $true -Summary "Every administrator has a phishing-resistant method.$otherNote" -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
     }

@@ -7,7 +7,7 @@ Counts administrators who have no phishing-resistant method that they can use, a
 **How to read the result**
 - **Passed:** Every administrator has a registration row and a phishing-resistant method that they can use. Users whose registered methods are not allowed are listed in the table.
 - **Failed:** One or more administrators have no phishing-resistant method that they can use. See "What counts".
-- **Skipped:** No report rows remain after synchronization-account filtering. Also when there is no enabled user with an administrator role to judge.
+- **Skipped:** No report rows remain after synchronization-account filtering. Also when there is no enabled user with an administrator role to judge. A skip with nothing in the tenant to judge is marked Nothing to judge (V7, 26 December 2026), so a rollout wave does not wait for it.
   - An enabled administrator of this tenant has no row in the registration report. The table names that administrator.
   - An administrator's phishing-resistant methods cannot be read (the strength, the methods policy, group members or the FIDO2 keys), and no administrator has a proven gap.
   - The users cannot be read, because an administrator from another organization can then not be told apart.

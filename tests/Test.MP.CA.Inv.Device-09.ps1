@@ -48,7 +48,7 @@ function Test-MpCAInvDevice09 {
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence (@($mam) + $stepUp + $otherPlatform)); appProtectionPolicies = @($evidence) })
         if ($protections.Count -eq 0 -and $mam.Count -eq 0) {
             if ($unread.Count -gt 0) { throw $unread[0] }
-            return Complete-CAInvTest -Skipped -Summary 'No app protection policy exists and no Conditional Access policy that is on or in report-only and applies to anybody requires one for iOS or Android at sign-in.' -PolicyTable $policyRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no policy requires app protection for iOS or Android at sign-in.'
+            return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No app protection policy exists and no Conditional Access policy that is on or in report-only and applies to anybody requires one for iOS or Android at sign-in.' -PolicyTable $policyRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no policy requires app protection for iOS or Android at sign-in.'
         }
         $link = [ordered]@{ 'Create app protection policies' = 'https://learn.microsoft.com/en-us/intune/app-management/protection/create-policy' }
         $assigned = @($protections | Where-Object { (Get-CAInvProperty $_ 'isAssigned') -eq $true })

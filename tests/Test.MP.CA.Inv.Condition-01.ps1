@@ -7,7 +7,7 @@ function Test-MpCAInvCondition01 {
         $locations = @(Read-CAInvGraph 'identity/conditionalAccess/namedLocations')
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         if ($locations.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -Summary 'No named locations exist, so there is nothing to check.' -Evidence @([pscustomobject]@{ namedLocations = @(); policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix 'Nothing to fix: there is no named location to check.'
+            return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No named locations exist, so there is nothing to check.' -Evidence @([pscustomobject]@{ namedLocations = @(); policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix 'Nothing to fix: there is no named location to check.'
         }
         function Get-LocationType($Location) {
             switch -Wildcard ([string](Get-CAInvProperty $Location '@odata.type' '')) {

@@ -17,6 +17,10 @@ function Complete-CAInvTest {
         [Parameter(ParameterSetName = 'Skipped')]
         [ValidateSet('Custom', 'NotConnectedAzure')]
         [string] $SkippedBecause = 'Custom',
+        # V7 (decision 26 December 2026): nothing in the tenant is there to judge, a normal situation such as no policy that is on.
+        # A rollout wave does not wait for it (Nothing to judge). The test row stays Skipped.
+        [Parameter(ParameterSetName = 'Skipped')]
+        [switch] $NothingToJudge,
         # One or two sentences in plain language: the outcome with its numbers. Caveats belong in the test's .md.
         [Parameter(Mandatory)]
         [string] $Summary,
@@ -136,6 +140,7 @@ function Complete-CAInvTest {
         # An inventory records facts and gives no verdict, so a rollout wave does not wait for it. Any other skip still counts,
         # also one that the target set put in its place (the summary then differs).
         Inventory = $kind -eq 'Skipped' -and $SkipReason -eq 'Inventory, not a control.' -and $Summary -ceq $PSBoundParameters['Summary']
+        NothingToJudge = $kind -eq 'Skipped' -and [bool]$NothingToJudge
     }
 
     # Capture mode (Invoke-CAInvCheckVerdict): record the first verdict instead of writing a Maester result.
@@ -290,7 +295,7 @@ function Invoke-CAInvCheckVerdict {
     $status = switch ($verdict.Kind) {
         'Verdict' { if ($verdict.Passed) { 'Ready' } else { 'Gap' } }
         'Investigate' { 'Review required' }
-        'Skipped' { 'Not assessed' }
+        'Skipped' { if ($verdict.NothingToJudge) { 'Nothing to judge' } else { 'Not assessed' } }
     }
     [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary; Inventory = [bool]$verdict.Inventory; Undecided = [bool]$verdict.Undecided }
 }

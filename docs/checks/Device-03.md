@@ -18,7 +18,7 @@ Microsoft and CIS give no percentage that is good enough. This check therefore f
   - The conclusion gives the compliant percentage, rounded down.
   - The device table lists the blocked devices first, says why each is or is not blocked and shows the first 50.
   - The raw data lists every one.
-- **Skipped:** the Intune Plan 1 capability was not detected, or no Intune managed devices exist.
+- **Skipped:** the Intune Plan 1 capability was not detected, or no Intune managed devices exist. A skip with nothing in the tenant to judge is marked Nothing to judge (V7, 26 December 2026), so a rollout wave does not wait for it.
   - Also when nothing fails, but for a device that is in use or whose last sync is not known, and that a policy may require to be compliant, Intune gives no decided state (such as `unknown`, `error` or `conflict`), no known platform, no last sync date or, for a policy that also accepts a hybrid joined device, no join type.
   - The table and the conclusion name what is missing.
   - Also when the license, device or policy data could not be read.

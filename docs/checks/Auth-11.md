@@ -9,7 +9,7 @@ Summarizes the `userRegistrationDetails` report: how many users registered for M
 - The user account of an agent (`agentUser`) is left out, because it cannot register a method. `Auth-12` names one that holds a directory role.
 
 **How to read the result**
-- **Skipped (Inventory, not a control):** Report rows were returned and counted in an overview table. A second table names the users that need review and why.
+- **Skipped (Inventory, not a control):** Report rows were returned and counted in an overview table. A second table names the users that need review and why. A skip with nothing in the tenant to judge is marked Nothing to judge (V7, 26 December 2026), so a rollout wave does not wait for it.
 - **Skipped:** No rows remain after guest and synchronization accounts are filtered out. Also when the report (user ID, methods or capability fields), role assignments or group members could not be read completely, or a role-assigned group no longer exists.
 
 **Needs:** Graph `reports/authenticationMethods/userRegistrationDetails`, `roleManagement/directory` role definitions and schedule instances, `groups/{id}/transitiveMembers` and `users`. For the phishing-resistant method also `identity/conditionalAccess/authenticationStrength/policies`, `policies/authenticationMethodsPolicy` and `users/{id}/authentication/fido2Methods`. Permissions `AuditLog.Read.All`, `RoleManagement.Read.Directory`, `User.Read.All`, `Group.Read.All`, `Policy.Read.All` and `UserAuthMethod-Passkey.Read.All`. Optional setting `CAInventory.TenantId`. Without Entra ID P2 or Governance (`subscribedSkus`), roles come from `roleManagement/directory/roleAssignments`.

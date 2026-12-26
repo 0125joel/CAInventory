@@ -26,6 +26,9 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 
 ### Changed
 
+- Rollout waves: a skip with nothing in the tenant to judge (no policy that is on, no managed device, no named location, no excluded app) is shown as Nothing to judge. A wave does not wait for it, so a normal tenant can open the wave. Set on `Emergency-03`, `Condition-01`, `Device-02`, `Device-03`, `Device-04`, `Device-09`, `Device-11`, `Auth-11` and `Auth-12` only; the check's own row stays Skipped.
+- Rollout waves: three labels say what their checks measure, with no percentage. The registration label, the token label (`Condition-04`) and the CAE label (`Condition-02` checks a geographic restriction) changed.
+- `Foundation-14` is Skipped, not Passed, when no app is excluded at all. `Auth-18` is Skipped, not Passed, when no domain is federated.
 - `Device-03` tests the user of the device against each policy: a policy for users does not block a device of a user outside its scope; a device without a user is not proven to be blocked.
 - `Device-11` reads app protection assignments from beta, which return the device filter. When every assigned app protection policy of a platform has a filter, the result is Investigate with the policy names, not Passed.
 - `Device-14` counts a browser policy and an apps policy together, per client app group, as platforms already count together. Before, such a pair gave Failed.

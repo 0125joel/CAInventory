@@ -59,7 +59,7 @@ function Test-MpCAInvReport01 {
                 [pscustomobject]@{
                     Wave = [string]$_.Name
                     Gate = $(if ($gateText.ContainsKey([string]$_.Gate)) { $gateText[[string]$_.Gate] } else { [string]$_.Gate })
-                    'Not ready' = @($_.Conditions | Where-Object { $_.Status -ne 'Ready' -and -not $_.Manual } | ForEach-Object Label)
+                    'Not ready' = @($_.Conditions | Where-Object { $_.Status -notin @('Ready', 'Nothing to judge') -and -not $_.Manual } | ForEach-Object Label)
                     'Confirm by hand' = @($_.Conditions | Where-Object { $_.Manual } | ForEach-Object Label)
                 }
             })

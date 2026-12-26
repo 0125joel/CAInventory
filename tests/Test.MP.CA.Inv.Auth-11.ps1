@@ -5,7 +5,7 @@ function Test-MpCAInvAuth11 {
     param()
     try {
         $users = @(Read-CAInvRegistrationReadiness)
-        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No registration report rows remain after guest and synchronization-account filtering.' -Fix 'Nothing to fix: there is no member left to count.' }
+        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No registration report rows remain after guest and synchronization-account filtering.' -Fix 'Nothing to fix: there is no member left to count.' }
         $mfa = @($users | Where-Object { $_.MfaRegistered }).Count
         $passwordless = @($users | Where-Object { $_.Passwordless }).Count
         $phish = @($users | Where-Object { $_.PhishingResistant -eq $true }).Count

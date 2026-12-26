@@ -12,7 +12,7 @@ function Test-MpCAInvAuth18 {
         }
         $federated = @($domains | Where-Object { $_.authenticationType -eq 'Federated' })
         if ($federated.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'No domain uses federation, so there is no federation partner whose MFA claim could be trusted.' -Evidence $domains -Fix 'Nothing to fix.'
+            return Complete-CAInvTest -Skipped -SkipReason 'No domain is federated' -Summary 'No domain uses federation, so there is no federation partner whose MFA claim could be trusted.' -Evidence $domains -Fix 'Nothing to fix.'
         }
         $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Auth-18'
         $unread = [System.Collections.Generic.List[string]]::new()

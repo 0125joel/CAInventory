@@ -6,7 +6,7 @@ These policies do not need the exclusion: policies in report-only, because they 
 
 **How to read the result**
 - **Passed:** every configured emergency account is excluded, directly, through a role it holds or through a group (including nested membership), from every enabled sign-in-restricting policy that includes it (all users, the account itself, a group it is a member of, or any directory role).
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn); no enabled sign-in-restricting policy exists; no such policy includes an emergency account. Also when a Graph read fails and no gap is proven: a group or role that cannot be read is named, and a gap in another policy is still reported.
+- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn); no enabled sign-in-restricting policy exists; no such policy includes an emergency account. Also when a Graph read fails and no gap is proven: a group or role that cannot be read is named, and a gap in another policy is still reported. A skip with nothing in the tenant to judge is marked Nothing to judge (V7, 26 December 2026), so a rollout wave does not wait for it.
 - **Failed:** an account is not excluded from such a policy. A group or role that could not be read does not hide this; the finding says how many policy checks could not be made.
 
 **Needs:** Graph (`identity/conditionalAccess/policies`, `users/{id}`, `groups/{id}/transitiveMembers`, active role assignments for excluded roles). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
