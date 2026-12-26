@@ -54,6 +54,9 @@ function Test-MpCAInvDevice11 {
         # Rows for the finding table: one per policy and platform that blocks users or cannot be decided.
         $reviewRows = [System.Collections.Generic.List[object]]::new()
         $checked = [System.Collections.Generic.List[string]]::new()
+        # Policy and platform where every app protection policy has a device filter: whether it reaches the users is not decided here.
+        $filterOnly = [System.Collections.Generic.List[string]]::new()
+        $filterNames = [System.Collections.Generic.List[string]]::new()
         $notes = [System.Collections.Generic.List[string]]::new()
         # A policy and platform that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
@@ -124,7 +127,15 @@ function Test-MpCAInvDevice11 {
                     $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Not checked'; 'In scope'=0; 'Not covered'=0; Detail='Applies to no enabled user in this tenant' })
                     $empty++
                 }
-                else { $checked.Add($label) }
+                else {
+                    $filtered = @($protection | Where-Object { $_.Filtered })
+                    if ($protection.Count -gt 0 -and $filtered.Count -eq $protection.Count) {
+                        $filterOnly.Add($label)
+                        foreach ($name in @($filtered | ForEach-Object PolicyName)) { if ($name -notin $filterNames) { $filterNames.Add($name) } }
+                        $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Needs review'; 'In scope'=$coverage.TargetCount; 'Not covered'=''; Detail='Every app protection policy of this platform has a device filter' })
+                    }
+                    else { $checked.Add($label) }
+                }
             }
         }
         $blockingPolicies = @($relevant | ForEach-Object { $_.Policy } | Where-Object { $_.displayName -in @($findings | ForEach-Object { $_.Policy }) })
@@ -209,6 +220,14 @@ function Test-MpCAInvDevice11 {
                 'Does it apply? Include them in an app protection policy, or exclude guests of all external organizations from the Conditional Access policy.'
             ) -Link $link
             return Complete-CAInvTest -Investigate -Summary "App protection coverage could not be decided for $(Format-CAInvCount @($reviewRows | Where-Object Result -eq 'Needs review').Count 'policy and platform' 'policies and platforms'); the table says why." -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Expected $expected -Evidence (Get-Device11Raw) -Fix $fix
+        }
+        if ($filterOnly.Count -gt 0) {
+            $fix = Format-CAInvFix -Goal 'decide whether the filtered app protection policies cover the users in the table.' -Steps @(
+                "Open $(Format-CAInvFixName $filterNames.ToArray()) in the Microsoft Intune admin center, under **Apps** > **Protection**, and read the **Assignments** and their filter."
+                'Does the filter leave out the device of a user? Then that user needs another app protection policy.'
+                'Does the filter include the device? Then the user is covered and nothing needs to change.'
+            ) -Link $link
+            return Complete-CAInvTest -Investigate -Summary "Every app protection policy for $(Format-CAInvCount $filterOnly.Count 'policy and platform' 'policies and platforms') has a device filter, so it is not decided whether it reaches the users: $(Format-CAInvFixName $filterNames.ToArray())." -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Expected $expected -Evidence (Get-Device11Raw) -Fix $fix
         }
         if ($checked.Count -eq 0) {
             if ($empty -gt 0 -or @($relevant | Where-Object Nobody -eq 'Yes').Count -gt 0) {

@@ -9,8 +9,8 @@ function Test-MpCAInvDevice14 {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies')
         $expected = 'Every internal user is covered by policies that are on and require a compliant or hybrid joined device, or block, for all resources. Only emergency accounts and Directory Synchronization Accounts may be left out.'
         $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Device-14'
-        $sorted = Get-CAInvManagedDevicePolicy -Policies $policies
-        $none = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted
+        $sorted = Get-CAInvManagedDevicePolicy -Policies $policies -ClientApp
+        $none = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -ClientApp
         $openSlices = @($none.OpenSlices)
         if (@($sorted.Candidates | Where-Object { -not $_.Reason -and $_.AllResources }).Count -eq 0) {
             $affected = @($none.NotCounted | ForEach-Object Policy)
@@ -21,7 +21,7 @@ function Test-MpCAInvDevice14 {
         }
 
         $users = @(Get-CAInvCoverageUser | Where-Object { (Get-CAInvUserGuestType -User $_) -notin 'b2bCollaborationGuest', 'b2bCollaborationMember' })
-        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users
+        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users -ClientApp
         $coverage = $result.Coverage
         Set-CAInvManagedDeviceReason -Result $result
         $facts = Get-CAInvManagedDeviceFact -Result $result

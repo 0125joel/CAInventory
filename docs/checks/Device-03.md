@@ -10,6 +10,7 @@ Microsoft and CIS give no percentage that is good enough. This check therefore f
   - The platform comes from the start of the operating system name (Windows, iOS or iPadOS, Android, macOS, Linux).
   - For a device with another or no operating system, a policy counts for certain only when it includes all platforms and excludes none.
   - A policy with a device filter counts only for a device that the filter does not leave out. The check knows only that the device is not compliant.
+  - A policy for users blocks the device only when the user of the device is in the policy's scope, judged with the rule of the coverage checks. A user outside the scope leaves the policy out for that device. A device without a user, or a user that cannot be judged, is not proven to be blocked.
   - A policy that accepts a compliant or a hybrid joined device counts too, except for a Windows device that is hybrid joined: only Windows supports that (Microsoft Learn).
   - A policy that offers another control with OR, such as MFA, terms of use or a custom control, does not count, because the user has another way in.
   - `inGracePeriod` does not count either: Microsoft keeps access open until the grace period ends.
@@ -22,7 +23,7 @@ Microsoft and CIS give no percentage that is good enough. This check therefore f
   - Also when the license, device or policy data could not be read.
 - **Investigate:** all data is there, and only a device filter with another rule decides whether a policy blocks a device. The result shows the rule.
 
-**Needs:** Graph `subscribedSkus`, `deviceManagement/managedDevices` (beta, because v1.0 has no `joinType`) and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
+**Needs:** Graph `subscribedSkus`, `deviceManagement/managedDevices` (beta, because v1.0 has no `joinType`; it also gives the `userId` of the device) and `identity/conditionalAccess/policies`, with the users (`User.Read.All`), groups (`Group.Read.All`) and role holders (`RoleManagement.Read.Directory`) that the scope of a policy needs; `CAInventory.TenantId` (optional, checked against the connected tenant).
 
 **A policy that applies to nobody** does not count: everything it includes is None, a custom or deleted role, or a user, group, role or guest type that it also excludes (Microsoft Learn: None selects no users, and an exclusion overrides an inclusion).
 
@@ -37,4 +38,4 @@ Whether a group in the policy is empty is not judged here.
 - So a policy that targets only accounts of agents never proves that a device is blocked.
 - When a Cloud PC, or a Windows device without a model, is not compliant, the check is Skipped, because whether an agent works on it is not read.
 
-**Not proven:** whether the user of the device is in scope of the policy; whether a sign-in meets its other conditions, such as a location (the result names those); devices that are not managed by Intune are not counted.
+**Not proven:** whether a sign-in meets the other conditions of the policy, such as a location (the result names those); devices that are not managed by Intune are not counted.

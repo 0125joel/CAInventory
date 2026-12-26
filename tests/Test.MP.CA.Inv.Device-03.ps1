@@ -3,12 +3,12 @@ function Test-MpCAInvDevice03 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
-    $permission = 'Organization.Read.All', 'DeviceManagementManagedDevices.Read.All', 'Policy.Read.All'
+    $permission = 'Organization.Read.All', 'DeviceManagementManagedDevices.Read.All', 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory'
     try {
         $license = Get-CAInvLicense
         if (-not $license.IntunePlan1) { return Complete-CAInvTest -Skipped -Summary 'Intune Plan 1 capability was not detected.' -Fix (Get-CAInvLicenseFix -License 'Microsoft Intune Plan 1') }
         # Beta: v1.0 has no joinType, which tells a hybrid joined device apart.
-        $devices = @(Read-CAInvGraph 'deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,model,joinType,complianceState,lastSyncDateTime' -ApiVersion beta)
+        $devices = @(Read-CAInvGraph 'deviceManagement/managedDevices?$select=id,deviceName,operatingSystem,model,joinType,complianceState,lastSyncDateTime,userId' -ApiVersion beta)
         if ($devices.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No managed devices' -Summary 'No Intune managed devices exist, so device compliance could not be assessed.' -Evidence @() -Fix 'Nothing to fix: there is no managed device to judge.' }
         $compliant = @($devices | Where-Object { $_.complianceState -eq 'compliant' })
         $nonCompliant = @($devices | Where-Object { $_.complianceState -ne 'compliant' })
@@ -43,6 +43,10 @@ function Test-MpCAInvDevice03 {
             $nobody[[string]$policy.id] = Get-CAInvPolicyReachesNobody -Policy $policy -People
             $agentsOnly[[string]$policy.id] = $nobody[[string]$policy.id] -eq 'Yes'
         }
+        # Learn (policy scope): a policy for users stops a device only when the user of the device is in its scope. The rule of the coverage checks decides.
+        $tenantUsers = if ($requiring.Count -gt 0) { @(Read-CAInvGraph 'users?$select=id,userPrincipalName,userType,accountEnabled,externalUserState,creationType') } else { @() }
+        $audience = @{}
+        foreach ($policy in $requiring) { if (-not $agentsOnly[[string]$policy.id]) { $audience[[string]$policy.id] = Get-CAInvPolicyAudience -Policy $policy -TenantUsers $tenantUsers } }
         $recentDays = 30
         $cutoff = [datetimeoffset]::UtcNow.AddDays(-$recentDays)
         $evidence = @($nonCompliant | ForEach-Object {
@@ -65,6 +69,16 @@ function Test-MpCAInvDevice03 {
             $model = [string](Get-CAInvProperty $device 'model' '')
             foreach ($policy in $requiring) {
                 if ($filtered[[string]$policy.id] -eq 'Out') { continue }
+                if (-not $agentsOnly[[string]$policy.id]) {
+                    # The user of the device is the one the policy is judged for. Without a user, or one that could not be read, it is not known.
+                    $owner = [string](Get-CAInvProperty $device 'userId' '')
+                    $who = $audience[[string]$policy.id]
+                    if (-not $owner) { $perhaps.Add($policy); $roleDoubt = $true; continue }
+                    if ($owner -notin @($who.Certain)) {
+                        if ($who.Maybe.ContainsKey($owner) -or $owner -in @($who.Tenant) -or $who.Unread) { $perhaps.Add($policy); $roleDoubt = $true }
+                        continue
+                    }
+                }
                 # A hybrid joined Windows device meets this policy; one that is joined or registered in another way does not.
                 $orHybrid = $notWindows[[string]$policy.id]
                 if ($orHybrid -and $platform -eq 'windows' -and $join -eq 'hybridAzureADJoined') { continue }

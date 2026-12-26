@@ -10,15 +10,22 @@ function Get-CAInvAppProtectionTargets {
         if (-not $assigned) { continue }
         $id = [string](Get-CAInvProperty $policy 'id' '')
         if (-not $id) { throw 'An assigned app protection policy has no ID.' }
-        $assignments = @(Read-CAInvGraph "$CollectionUri/$([uri]::EscapeDataString($id))/assignments")
+        # Beta: only beta returns the device filter of an assignment (Learn, create-policy: a filter limits the policy to managed or unmanaged devices).
+        $assignments = @(Read-CAInvGraph "$CollectionUri/$([uri]::EscapeDataString($id))/assignments" -ApiVersion beta)
         $allLicensed = $false
         $includes = [System.Collections.Generic.List[string]]::new()
         $excludes = [System.Collections.Generic.List[string]]::new()
+        # Filtered: every assignment that includes users has a device filter. A filter only narrows the devices, so one unfiltered assignment reaches the user anyway.
+        $includeCount = 0
+        $unfilteredInclude = $false
         foreach ($assignment in $assignments) {
             $target = Get-CAInvProperty $assignment 'target'
             if (-not $target) { throw "An assignment for app protection policy '$id' has no target." }
             $type = ([string](Get-CAInvProperty $target '@odata.type' '')) -replace '^#microsoft\.graph\.', ''
             $groupId = [string](Get-CAInvProperty $target 'groupId' '')
+            $filterType = [string](Get-CAInvProperty $target 'deviceAndAppManagementAssignmentFilterType' 'none')
+            $hasFilter = ($filterType -in 'include', 'exclude') -and [string](Get-CAInvProperty $target 'deviceAndAppManagementAssignmentFilterId' '')
+            if ($type -ne 'exclusionGroupAssignmentTarget') { $includeCount++; if (-not $hasFilter) { $unfilteredInclude = $true } }
             switch ($type) {
                 'allLicensedUsersAssignmentTarget' { $allLicensed = $true }
                 'groupAssignmentTarget' {
@@ -35,6 +42,7 @@ function Get-CAInvAppProtectionTargets {
         $result.Add([pscustomobject]@{
             PolicyId=$id; PolicyName=[string](Get-CAInvProperty $policy 'displayName' '')
             AllLicensedUsers=$allLicensed; IncludeGroups=$includes.ToArray(); ExcludeGroups=$excludes.ToArray()
+            Filtered=($includeCount -gt 0 -and -not $unfilteredInclude)
         })
     }
     return $result.ToArray()

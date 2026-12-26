@@ -26,6 +26,9 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 
 ### Changed
 
+- `Device-03` tests the user of the device against each policy: a policy for users does not block a device of a user outside its scope; a device without a user is not proven to be blocked.
+- `Device-11` reads app protection assignments from beta, which return the device filter. When every assigned app protection policy of a platform has a filter, the result is Investigate with the policy names, not Passed.
+- `Device-14` counts a browser policy and an apps policy together, per client app group, as platforms already count together. Before, such a pair gave Failed.
 - More settings now change a verdict or text: CAE Disable with conditions, token protection for the browser only, legacy sign-ins when the interactive log is empty, a browser-only device policy for web sessions, unknown risk and policy results, and a workspace without sign-in logs.
 - Authentication method checks no longer call Windows Hello for Business or a multifactor certificate unusable, ask a person while legacy MFA settings still count, and skip when there is no administrator to judge.
 - **Policy plans (preview):** every rule of a Conditional Access policy plan now counts like a policy, under the name `Plan > Rule`, with the conditions of the plan and of the rule added up (Microsoft Learn). Until now the pack did not see them. **Expect different results** when your tenant has policy plans. A rule gets no link to the portal, and `Foundation-11` does not count rules toward the limit of 240. When the plans cannot be read, the checks that read policies are Skipped.

@@ -13,7 +13,9 @@ function Get-CAInvManagedDevicePolicy {
     [CmdletBinding()]
     param(
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
-        [AllowEmptyCollection()] [string[]] $AcceptedApplication = @()
+        [AllowEmptyCollection()] [string[]] $AcceptedApplication = @(),
+        # Browser and apps policies count together, per client app group (Device-14).
+        [switch] $ClientApp
     )
     Write-CAInvTrace 'helper Get-CAInvManagedDevicePolicy'
     $allowed = @(Get-CAInvLearnAppExclusion) + $AcceptedApplication
@@ -25,22 +27,27 @@ function Get-CAInvManagedDevicePolicy {
             if ((Test-CAInvPolicyEnabled $policy) -and ($controls -contains 'compliantDevice' -or $controls -contains 'domainJoinedDevice')) { $alternative.Add($policy) }
             continue
         }
-        $narrowing = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow DeviceFilter, Platforms)
+        $clientTypes = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
+        # With -ClientApp a policy for only browsers, or only apps, is a candidate: the slices decide whether the two together cover every client.
+        $byClient = $ClientApp -and $clientTypes.Count -gt 0 -and 'all' -notin $clientTypes -and -not ('browser' -in $clientTypes -and 'mobileAppsAndDesktopClients' -in $clientTypes)
+        $allow = @('DeviceFilter', 'Platforms') + @(if ($ClientApp) { 'ClientApps' })
+        $narrowing = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow $allow)
         if ((Test-CAInvPolicyBlocks $policy) -and $narrowing.Count -gt 0) { continue }
         $include = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @())
         $all = $include -contains 'All'
         $reach = (Get-CAInvUnmanagedDeviceReach -Policy $policy).Reach
+        $modern = if ($ClientApp) { $clientTypes.Count -eq 0 -or 'all' -in $clientTypes -or 'browser' -in $clientTypes -or 'mobileAppsAndDesktopClients' -in $clientTypes } else { Test-CAInvPolicyModernClients -Policy $policy -IgnoreAuthenticationFlows }
         $reason = if (-not (Test-CAInvPolicyEnabled $policy)) { 'report-only or off' }
-            elseif (-not (Test-CAInvPolicyModernClients -Policy $policy -IgnoreAuthenticationFlows)) { 'not for modern clients' }
+            elseif (-not $modern) { 'not for modern clients' }
             elseif ($reach -eq 'None') { 'the device filter leaves unregistered devices out' }
             elseif ($narrowing.Count -gt 0) { "narrowed by $(@($narrowing | ForEach-Object Label) -join ', ')" }
             else { '' }
         $byPlatform = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow DeviceFilter | Where-Object Condition -eq 'Platforms').Count -gt 0
         $excluded = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ -and $_ -notin $allowed })
         $candidates.Add([pscustomobject]@{
-                Policy = $policy; Reason = $reason; Proven = $reach -eq 'All'; AllResources = $all; ByPlatform = $byPlatform
+                Policy = $policy; Reason = $reason; Proven = $reach -eq 'All'; AllResources = $all; ByPlatform = $byPlatform; ByClient = $byClient
                 # Plain policies count on their own; the others only as part of a set of slices.
-                Plain = $all -and -not $byPlatform -and $excluded.Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $policy)
+                Plain = $all -and -not $byPlatform -and -not $byClient -and $excluded.Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $policy)
             })
     }
     [pscustomobject]@{ Candidates = @($candidates); Alternative = @($alternative) }
@@ -67,24 +74,27 @@ function Get-CAInvManagedDeviceCoverage {
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Users,
         [hashtable] $Roles = @{},
-        [object] $Accepted
+        [object] $Accepted,
+        # Device-14: browser and apps policies count together (V19).
+        [switch] $ClientApp
     )
     Write-CAInvTrace 'helper Get-CAInvManagedDeviceCoverage'
     $acceptedApps = @(if ($Accepted) { $Accepted.Names })
     $leaveOut = @(Get-CAInvLearnAppExclusion) + $acceptedApps
-    $sorted = Get-CAInvManagedDevicePolicy -Policies $Policies -AcceptedApplication $acceptedApps
+    $sorted = Get-CAInvManagedDevicePolicy -Policies $Policies -AcceptedApplication $acceptedApps -ClientApp:$ClientApp
     $countable = @($sorted.Candidates | Where-Object { -not $_.Reason })
     $proven = @($countable | Where-Object Proven)
     $judge = @($countable | Where-Object { -not $_.Proven })
 
     function Get-Set($Items) {
         $limited = @($Items | Where-Object ByPlatform).Count -gt 0
+        $clientLimited = @($Items | Where-Object ByClient).Count -gt 0
         $missing = @()
-        $slices = @(Get-CAInvPolicySlice -Policies @($Items | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication $leaveOut -Missing ([ref]$missing))
+        $slices = @(Get-CAInvPolicySlice -Policies @($Items | ForEach-Object Policy) -Platform:$limited -ClientApp:$clientLimited -Application -IgnoreApplication $leaveOut -Missing ([ref]$missing))
         [pscustomobject]@{
             Policies = @($Items | Where-Object Plain | ForEach-Object Policy)
             Slices   = $slices
-            Narrowed = @(if ($slices.Count -eq 0) { $Items | Where-Object { $_.ByPlatform -and $_.AllResources } | ForEach-Object Policy })
+            Narrowed = @(if ($slices.Count -eq 0) { $Items | Where-Object { ($_.ByPlatform -or $_.ByClient) -and $_.AllResources } | ForEach-Object Policy })
             Missing  = @($missing)
         }
     }

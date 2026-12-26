@@ -184,6 +184,23 @@ function ConvertTo-CAInvPlatformMap {
     $map
 }
 
+function ConvertTo-CAInvClientAppMap {
+    # Client app group -> the policies that apply to it: 'browser', and 'apps' (mobile and desktop clients). A policy for only
+    # legacy clients (Exchange ActiveSync, other clients) is in neither, so it counts for no modern client.
+    [CmdletBinding()]
+    param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
+    Write-CAInvTrace 'helper ConvertTo-CAInvClientAppMap'
+    $browser = [System.Collections.Generic.List[object]]::new()
+    $apps = [System.Collections.Generic.List[object]]::new()
+    foreach ($policy in @($Policies | Where-Object { $_ })) {
+        $types = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
+        $everyone = $types.Count -eq 0 -or 'all' -in $types
+        if ($everyone -or 'browser' -in $types) { $browser.Add($policy) }
+        if ($everyone -or 'mobileAppsAndDesktopClients' -in $types) { $apps.Add($policy) }
+    }
+    [ordered]@{ browser = @($browser); apps = @($apps) }
+}
+
 function Get-CAInvPlatformSlice {
     <#
     .SYNOPSIS
@@ -363,6 +380,8 @@ function Get-CAInvPolicySlice {
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
         [switch] $Platform,
         [switch] $Application,
+        # Client apps: a policy for browsers and one for the apps count together, as the platforms do (Device-14).
+        [switch] $ClientApp,
         [AllowEmptyCollection()] [AllowNull()] [string[]] $IgnoreApplication = @(),
         [ref] $Missing
     )
@@ -371,6 +390,14 @@ function Get-CAInvPolicySlice {
     # Leaving a group of apps out leaves its members out.
     $IgnoreApplication = @($IgnoreApplication) + @($IgnoreApplication | ForEach-Object { Get-CAInvApplicationMember -Group $_ })
     $platforms = if ($Platform) { ConvertTo-CAInvPlatformMap -Policies $Policies } else { [ordered]@{ '' = $Policies } }
+    if ($ClientApp) {
+        $clients = ConvertTo-CAInvClientAppMap -Policies $Policies
+        $crossed = [ordered]@{}
+        foreach ($os in $platforms.Keys) {
+            foreach ($client in $clients.Keys) { $crossed[(@($os, $client) | Where-Object { $_ }) -join ', '] = @($platforms[$os] | Where-Object { $clients[$client] -contains $_ }) }
+        }
+        $platforms = $crossed
+    }
     $resources = [ordered]@{}
     # Per app that a policy leaves out through a group: those groups.
     $through = @{}
