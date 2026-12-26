@@ -67,7 +67,14 @@ function Test-MpCAInvCondition02 {
         $expected = 'Policies that are on together block sign-ins from untrusted locations for all users and all resources (CIS 5.2.2.15, Level 2).'
         $on = @($candidates | Where-Object { Test-CAInvPolicyEnabled $_.Policy })
         # The policies that are on count together per user, as Condition-07 does: a policy for one group covers only that group.
-        $coverage = if ($on.Count -gt 0) { Get-CAInvUserCoverage -Policies @($on | ForEach-Object { $_.Policy }) -Users @(Get-CAInvCoverageUser) }
+        # An excluded user is only named, so an exclusion of guests or external users is left out of the count: whom it covers in
+        # another organization is not knowable, and it never makes this check fail.
+        $counted = @($on | ForEach-Object {
+            $copy = $_.Policy | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            if ($copy.conditions.users.PSObject.Properties['excludeGuestsOrExternalUsers']) { $copy.conditions.users.excludeGuestsOrExternalUsers = $null }
+            $copy
+        })
+        $coverage = if ($on.Count -gt 0) { Get-CAInvUserCoverage -Policies $counted -Users @(Get-CAInvCoverageUser) }
         # A user that a policy excludes, and that no policy reaches, is only named (travel exceptions are normal): Failed needs a user that nobody excludes.
         $gaps = @($coverage.Uncovered | Where-Object { @($_.Exclusions).Count -eq 0 })
         if ($on.Count -gt 0 -and $coverage.Verdict -ne 'Passed' -and ($coverage.Verdict -ne 'Failed' -or $gaps.Count -gt 0)) {

@@ -57,7 +57,7 @@ function Test-MpCAInvAuth08 {
             return Complete-CAInvTest -Investigate -Summary 'The registration campaign targets only a deleted or unknown group, so it is not known who is asked to register.' -Table $rows -Expected 'The campaign targets the people who must register.' -Evidence $campaign.Raw -Fix $fix
         }
         if ($campaign.State -eq 'default') {
-            return Complete-CAInvTest -Skipped -SkipReason 'Managed by Microsoft' -Summary 'The registration campaign is managed by Microsoft. When it targets passkeys, people can snooze without a limit.' -Table $rows -Evidence $campaign.Raw -Fix 'Nothing to fix: Microsoft sets the method and the snoozes. To choose them yourself, set the state to **Enabled** under **Entra ID** > **Authentication methods** > **Registration campaign**.'
+            return Complete-CAInvTest -Skipped -NothingToJudge -SkipReason 'Managed by Microsoft' -Summary 'The registration campaign is managed by Microsoft. When it targets passkeys, people can snooze without a limit.' -Table $rows -Evidence $campaign.Raw -Fix 'Nothing to fix: Microsoft sets the method and the snoozes. To choose them yourself, set the state to **Enabled** under **Entra ID** > **Authentication methods** > **Registration campaign**.'
         }
         $summary = if ($campaign.State -eq 'enabled') { 'The registration campaign is on, and people have to register after the allowed snoozes.' } else { 'The registration campaign is off.' }
         Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Evidence $campaign.Raw -Fix 'Nothing to fix.'

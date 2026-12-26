@@ -26,7 +26,10 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 
 ### Changed
 
-- `Condition-02`: the policies that are on count together per user, as `Condition-07` does. A policy for one group covers only that group; two policies that together reach every user pass, and a user that no block reaches is Failed. Excluded users and groups are only named. An enumerated external organisation that a policy excludes can make the result Skipped, because its home tenant cannot be read.
+- `Condition-02`: the policies that are on count together per user, as `Condition-07` does. A policy for one group covers only that group; two policies that together reach every user pass, and a user that no block reaches is Failed. Excluded users and groups are only named. Excluded guests of named organisations do not change the verdict either.
+- `Auth-19`: a blocked administrator with an active role is judged too.
+- `Auth-08` and the End users wave: a campaign that Microsoft manages no longer keeps the wave open, and the condition that the registration path is open is confirmed by a person.
+- `Auth-11`, `Auth-12` and `Auth-13` know the report methods `securityQuestion` and `qrCode`; neither is MFA.
 - `Condition-10`: policies count together per user and per legacy client type, as `Condition-07` does. A user that no block reaches, for example because an excluded group leaves the user out of the only block, is Failed. Emergency accounts and Directory Synchronization Accounts are left out.
 - `Condition-15`: a session policy that excludes Exchange Online, SharePoint Online, Teams or the Office 365 app group does not count, the same as `Condition-16` treats an excluded app. Other excluded apps keep the note.
 - `Auth-13` and `Identity-03`: a registered external MFA method counts as MFA. The registration report leaves it out (Microsoft Learn), so the pack reads it per user, only for users who would otherwise be judged unable to do MFA, and only when an external method is on in the methods policy. External MFA satisfies no authentication strength, also not the built-in MFA strength.

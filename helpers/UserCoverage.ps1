@@ -32,10 +32,10 @@ function Get-CAInvCoverageUser {
     out: a policy for all users does not include it and a group does not bring it into scope (Learn, policy-agent-user).
     #>
     [CmdletBinding()]
-    param([string[]] $Id, [string[]] $GuestType = @())
+    param([string[]] $Id, [string[]] $GuestType = @(), [switch] $IncludeBlocked)
     Write-CAInvTrace 'helper Get-CAInvCoverageUser'
     $agentUsers = Get-CAInvAgentUserId
-    $users = @(Read-CAInvDirectoryUser | Where-Object { $_ -and $_.accountEnabled -eq $true -and $_.id -and
+    $users = @(Read-CAInvDirectoryUser | Where-Object { $_ -and ($IncludeBlocked -or $_.accountEnabled -eq $true) -and $_.id -and
         -not $agentUsers.Contains([string]$_.id) -and [string](Get-CAInvProperty -InputObject $_ -Path '@odata.type' -Default '') -ne '#microsoft.graph.agentUser' })
     if ($PSBoundParameters.ContainsKey('Id')) {
         $wanted = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Id | Where-Object { $_ }), [System.StringComparer]::OrdinalIgnoreCase)
@@ -51,13 +51,14 @@ function Get-CAInvRoleHolderUser {
     The enabled users that actively hold one of the roles in -RoleMap (template id -> name), with their roles.
     .DESCRIPTION
     Holders come from Get-CAInvRoleHolderIds (active assignments at tenant scope, groups expanded), once per role
-    and run. Eligible assignments count only once activated, as Conditional Access sees them.
+    and run. Eligible assignments count only once activated, as Conditional Access sees them. -IncludeBlocked also
+    returns a blocked account: it keeps its role and can be switched on again.
     .OUTPUTS
     Users (Get-CAInvCoverageUser objects), Roles (user id -> 'Role A, Role B') and Unread (names of the roles
     whose holders could not be read).
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [System.Collections.IDictionary] $RoleMap)
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $RoleMap, [switch] $IncludeBlocked)
     Write-CAInvTrace 'helper Get-CAInvRoleHolderUser'
     $held = @{}
     $unread = [System.Collections.Generic.List[string]]::new()
@@ -74,7 +75,7 @@ function Get-CAInvRoleHolderUser {
             $unread.Add([string]$RoleMap[$roleId])
         }
     }
-    $users = if ($held.Count -gt 0) { @(Get-CAInvCoverageUser -Id @($held.Keys)) } else { @() }
+    $users = if ($held.Count -gt 0) { @(Get-CAInvCoverageUser -Id @($held.Keys) -IncludeBlocked:$IncludeBlocked) } else { @() }
     $roles = @{}
     foreach ($user in $users) { $roles[[string]$user.id] = @($held[[string]$user.id] | Sort-Object -Unique) -join ', ' }
     [pscustomobject]@{ Users = $users; Roles = $roles; Unread = @($unread | Sort-Object) }

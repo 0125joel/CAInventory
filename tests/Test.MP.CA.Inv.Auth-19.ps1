@@ -67,7 +67,7 @@ function Test-MpCAInvAuth19 {
             $facts = [ordered]@{}
             $coverage = $null
             try {
-                $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap
+                $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap -IncludeBlocked
                 if ($holders.Unread.Count -gt 0) { $facts['Not read'] = "The holders of $($holders.Unread -join ', ')." }
                 if (@($holders.Users).Count -gt 0) { $coverage = Get-CAInvUserCoverage -Policies @() -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles }
             }
@@ -109,7 +109,7 @@ function Test-MpCAInvAuth19 {
             return Complete-CAInvTest -Passed $false -Summary $summary -PolicyTable $policyRows -Table $(if ($coverage) { $coverage.ShortRows }) -MaxRows 60 -Fact $facts -Expected $expected -AffectedObjects $near -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix
         }
 
-        $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap
+        $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap -IncludeBlocked
         $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
         $facts = [ordered]@{}
         if ($holders.Unread.Count -gt 0) { $facts['Not read'] = "The holders of $($holders.Unread -join ', '), so it is not known whether they are covered." }

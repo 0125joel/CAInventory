@@ -5,7 +5,7 @@ Records whether the registration campaign (the prompt to register a method) is o
 **What counts**
 - When an Authenticator campaign is on and `enforceRegistrationAfterAllowedSnoozes` is false, users can snooze without a limit (Microsoft Learn). Microsoft sets unlimited snoozes for passkeys, so a passkey campaign is not failed for that.
 - The state `default` means Microsoft managed. Microsoft sets the method and the snoozes; you can still include or exclude users and groups.
-- A Microsoft managed campaign is Skipped. When it targets passkeys, people can snooze without a limit.
+- A Microsoft managed campaign is Skipped. When it targets passkeys, people can snooze without a limit. A rollout wave does not wait for it: there is nothing to set.
 
 **How to read the result**
 - **Passed:** The campaign is off, or on with required registration after the allowed snoozes. The table shows state, targets, exclusions and whether registration is required.

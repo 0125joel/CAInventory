@@ -1,6 +1,6 @@
 # Auth-19: Phishing-resistant MFA enforced for administrators
 
-Judges every enabled user who actively holds one of the 14 directory roles that Microsoft recommends for phishing-resistant MFA (`config/admin-roles.json`). Members of a group that holds a role count too.
+Judges every user who actively holds one of the 14 directory roles that Microsoft recommends for phishing-resistant MFA (`config/admin-roles.json`). A blocked account counts too: it keeps its role and can be switched on again. Members of a group that holds a role count too.
 
 **How to read the result**
 - **Passed:** Every administrator is covered by a policy that counts.
