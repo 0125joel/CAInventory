@@ -1,6 +1,6 @@
 # Test sources
 
-This page lists every check with its purpose and the source that decides its verdict. Use it to see why a check passes or fails, and which norm to check when you disagree with it.
+This page lists every check with its purpose and the source that decides its verdict. Use it to see why a check passes or fails, and which norm to check when you disagree with it. A row that starts with "Not built" is a planned check: the pack does not run it yet.
 
 ## How a source is chosen
 
@@ -167,9 +167,9 @@ Sources were read on 2026-12-17 and again on 2026-12-19 and 2026-12-22 for the c
 | Identity-24 | Checks that no enabled policy requires an approved client app or app protection from external users. | Norm | Learn, Authentication and Conditional Access for External ID: these grant controls are not supported for B2B users | External users count through every route, as in Identity-20. Membership or guest type that cannot be read is Skipped. A policy with approved client app is replaced, because it can only be turned off or deleted since June 30, 2026 (Learn, 2026-12-26). |
 | Identity-25 | Checks that no guest holds a privileged Microsoft Entra role. | Norm | ZT 22128, also on Learn (Configure Microsoft Entra for Zero Trust): "Guests are not assigned high privileged directory roles" | Privileged is the label Microsoft gives the role (`isPrivileged`, Graph beta), custom roles included. Active, eligible and group assignments count. ZT 22128 looks at user type Guest, so an external member is listed and does not fail. No CIS or MCSB control: MCSB PA-1 does not name guests. ATT&CK T1078.004 through its mitigation M1026, reviewing who holds privileged cloud roles. Decision of 2026-12-22. |
 | Identity-26 | Checks that every enabled guest has to sign in again within 24 hours. | Norm | ZT 21824 | The 24 hours come from the code of that test; Learn gives no number for guests. An app that a policy excludes must be covered by another policy, except the ones Learn recommends to exclude (Subscription Activation, Defender for mobile and, for guests, Entitlement Management). Other apps can be accepted for a year (own rule, as CIS 5.2.2.9 does for managed devices). An interval the check does not know is Investigate when the result depends on it. Decision of 2026-12-22. |
-| Identity-27 | Checks that every single-tenant app registered in this tenant is blocked at high service principal risk. | Norm | Learn, secure app identities: block high-risk workload identities; ZT 21883 | The code of ZT 21883 does not check the risk level; this check does. Needs a Workload Identities Premium license. Decision of 2026-12-22. |
-| Identity-28 | Shows which apps with a secret or certificate can sign in from any network. | Judgement | Learn asks this for crown-jewel apps only; ZT 21884 asks it for all | Which apps matter is a human decision: some apps open is Investigate, no app restricted is Failed. Decision of 2026-12-22. |
-| Identity-29 | Checks that no app, managed identity or agent holds a privileged Microsoft Entra role. | Norm | ZT 21836 | Privileged is the label Microsoft gives the role (`isPrivileged`, Graph beta), as in Identity-25. Decision of 2026-12-22. |
+| Identity-27 | Not built. Checks that every single-tenant app registered in this tenant is blocked at high service principal risk. | Norm | Learn, secure app identities: block high-risk workload identities; ZT 21883 | The code of ZT 21883 does not check the risk level; this check does. Needs a Workload Identities Premium license. Decision of 2026-12-22. |
+| Identity-28 | Not built. Shows which apps with a secret or certificate can sign in from any network. | Judgement | Learn asks this for crown-jewel apps only; ZT 21884 asks it for all | Which apps matter is a human decision: some apps open is Investigate, no app restricted is Failed. Decision of 2026-12-22. |
+| Identity-29 | Not built. Checks that no app, managed identity or agent holds a privileged Microsoft Entra role. | Norm | ZT 21836 | Privileged is the label Microsoft gives the role (`isPrivileged`, Graph beta), as in Identity-25. Decision of 2026-12-22. |
 
 ## Auth
 
@@ -244,10 +244,10 @@ Sources were read on 2026-12-17 and again on 2026-12-19 and 2026-12-22 for the c
 
 | Test | Purpose | Basis | Source of truth | Note |
 |---|---|---|---|---|
-| Agent-01 | Counts agent identities, blueprints and the user accounts of agents. | Inventory | none | |
-| Agent-02 | Checks that Conditional Access blocks agent identities and the user accounts of agents unless they are approved. | Norm | ZT 61009; Learn: a policy for one type does not cover the other | Decision of 2026-12-22. |
-| Agent-03 | Checks that agents at high risk are blocked. | Norm | Learn, best practices for Agent ID; ZT 61012 (agent identities only) | Medium risk for the user accounts of agents is an example in Learn: it is shown and does not decide. Decision of 2026-12-22. |
-| Agent-05 | Checks that every agent has a sponsor and an owner, and that no disabled agent remains. | Norm | Learn: at least one sponsor is required; ZT 61014 for the owner and disabled agents; ZT 61013 for the sponsor | Learn is not consistent about the owner, so ZT 61014 decides. Decision of 2026-12-22. |
+| Agent-01 | Not built. Counts agent identities, blueprints and the user accounts of agents. | Inventory | none | |
+| Agent-02 | Not built. Checks that Conditional Access blocks agent identities and the user accounts of agents unless they are approved. | Norm | ZT 61009; Learn: a policy for one type does not cover the other | Decision of 2026-12-22. |
+| Agent-03 | Not built. Checks that agents at high risk are blocked. | Norm | Learn, best practices for Agent ID; ZT 61012 (agent identities only) | Medium risk for the user accounts of agents is an example in Learn: it is shown and does not decide. Decision of 2026-12-22. |
+| Agent-05 | Not built. Checks that every agent has a sponsor and an owner, and that no disabled agent remains. | Norm | Learn: at least one sponsor is required; ZT 61014 for the owner and disabled agents; ZT 61013 for the sponsor | Learn is not consistent about the owner, so ZT 61014 decides. Decision of 2026-12-22. |
 
 ## Emergency
 
@@ -262,7 +262,7 @@ Sources were read on 2026-12-17 and again on 2026-12-19 and 2026-12-22 for the c
 | Emergency-07 | Checks that the emergency account can sign in with a strong method. | Norm | Learn, emergency access: passkey (FIDO2) with a security key, or certificate-based authentication; ZT 21835 | Decision of 2026-12-21 replaces the one of 2026-12-19: what counts is Microsoft's built-in Phishing-resistant MFA strength (the combinations of the strength in Graph), so a security key, a passkey in Authenticator or on Windows, a synced passkey, Windows Hello for Business, Platform Credential and a multifactor certificate count, as far as the methods policy allows them: turned on, targets, passkey profiles and key restrictions (AAGUID, read from the FIDO2 keys only when a profile enforces them). Attestation is not checked; Learn says no attribute is guaranteed without it, so the AAGUID that Graph returns is trusted. A single-factor certificate does not count. An unknown report value is Investigate and names the detected value. |
 | Emergency-08 | Checks that a way in exists that does not depend on PIM activation. | Norm | Learn, emergency access: Global Administrator permanently active, not eligible | A role held through a group counts; with PIM it is Investigate, because the membership can be temporary (2026-12-24). Learn does not name the route through a group; counting it is our reading. |
 | Emergency-09 | Checks that the emergency account uses the .onmicrosoft.com domain. | Norm | Learn, emergency access | CIS 1.1.2 audit names the domain, but it is not tagged: Maester's cis-m365 framework has no 1.1.2 entry. Decided 2026-12-18. |
-| Emergency-10 | Checks that an alert is raised for every sign-in of an emergency account. | Norm | Learn, emergency access: alerts for every use | Azure Monitor and Microsoft Sentinel rules can be read. An alert in another tool needs a person to confirm it. Decision of 2026-12-22. |
+| Emergency-10 | Not built. Checks that an alert is raised for every sign-in of an emergency account. | Norm | Learn, emergency access: alerts for every use | Azure Monitor and Microsoft Sentinel rules can be read. An alert in another tool needs a person to confirm it. Decision of 2026-12-22. |
 
 ## Evidence
 
