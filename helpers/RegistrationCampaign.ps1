@@ -12,8 +12,13 @@ function Read-CAInvRegistrationCampaign {
     $exclude = @(Get-CAInvProperty $campaign 'excludeTargets' @())
     $unknown = @(@($include) + @($exclude) | Where-Object { $_.targetType -notin @('user', 'group') -or -not $_.id })
     if ($unknown.Count -gt 0) { throw 'The registration campaign contains missing or unrecognized targeting.' }
+    # The targeted method (Learn: Microsoft Authenticator or passkey). Only its text is matched; a value not returned is kind ''.
+    $method = [string](Get-CAInvProperty $campaign 'targetedAuthenticationMethod' '')
+    $kind = if ($method -match 'authenticator') { 'Authenticator' } elseif ($method -match 'passkey|fido') { 'Passkey' } elseif ($method) { 'Other' } else { '' }
     [pscustomobject]@{
         Raw = $campaign
+        Method = $method
+        MethodKind = $kind
         State = $state
         Include = $include
         Exclude = $exclude

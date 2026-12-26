@@ -214,3 +214,27 @@ function Read-CAInvRegistrationReadiness {
         }
     }
 }
+
+function Get-CAInvExternalMfaUser {
+    # Learn: the registration report leaves out external MFA, so a user with only that method looks unable to do MFA. Read only when
+    # the methods policy has an enabled external method, and only for the ids passed in (the users who would otherwise be judged
+    # unable to do MFA). Returns a hashtable: id -> $true when an external method is registered, otherwise $false.
+    [CmdletBinding()]
+    param(
+        [AllowEmptyCollection()] [string[]] $UserId = @()
+    )
+    Write-CAInvTrace 'helper Get-CAInvExternalMfaUser'
+    $found = @{}
+    if ($UserId.Count -eq 0) { return $found }
+    # A read error throws (Investigate of the caller). A policy that is not returned at all means no external method is known to be on.
+    $policy = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
+    if ($policy.Count -gt 1) { throw 'Authentication methods policy returned more than one object.' }
+    $configs = @(if ($policy.Count -eq 1) { Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @() })
+    $on = @($configs | Where-Object {
+        [string](Get-CAInvProperty $_ '@odata.type' '') -eq '#microsoft.graph.externalAuthenticationMethodConfiguration' -and [string](Get-CAInvProperty $_ 'state' '') -eq 'enabled'
+    })
+    foreach ($id in $UserId) {
+        $found[$id] = $on.Count -gt 0 -and @(Read-CAInvGraph "users/$id/authentication/externalAuthenticationMethods").Count -gt 0
+    }
+    $found
+}

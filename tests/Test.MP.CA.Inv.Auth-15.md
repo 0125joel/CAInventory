@@ -1,6 +1,6 @@
 Self-service password reset that is set up weakly lets an attacker reset a password. Set up too narrowly, people depend on the help desk.
 
-**Not proven:** that reset is set up well, because Graph does not show enablement, targeting and writeback.
+**Not proven:** that reset is set up well. Graph shows only whether a user may reset (`isSsprEnabled`), not the targeting or the writeback.
 
 [What to confirm, and how to record it](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Auth-15.md).
 

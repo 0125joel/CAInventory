@@ -10,6 +10,6 @@ Graph shows only a part of self-service password reset. The registration report 
 
 `MP.CA.Inv.Auth-20` checks the separate setting for administrators.
 
-**Needs:** No Graph, ARM or Log Analytics read. Optional Maester setting `CAInventory.ManualConfirmations`.
+**Needs:** Graph `reports/authenticationMethods/userRegistrationDetails` for `isSsprEnabled`, permission `AuditLog.Read.All`, already in the pack. No ARM or Log Analytics read. Optional Maester setting `CAInventory.ManualConfirmations`.
 
-**Not proven:** The check reads nothing itself. For the users who have it on, look at **Authentication methods** > **User registration details** in the Entra admin center.
+**Not proven:** The check reads only `isSsprEnabled` per user, so it shows who may reset their password, not the methods, notifications or writeback. For the rest, look at **Authentication methods** > **User registration details** in the Entra admin center.

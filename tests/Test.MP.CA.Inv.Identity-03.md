@@ -1,6 +1,6 @@
 A member who cannot do MFA is stuck as soon as a policy for all users requires it, and cannot work until a method is registered.
 
-**Not proven:** that MFA is enforced for these members.
+**Not proven:** that MFA is enforced for these members. External MFA is read only for a registered method; a member who uses it through a group enabled for it, without registering, is not seen.
 
 [Which members count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Identity-03.md).
 

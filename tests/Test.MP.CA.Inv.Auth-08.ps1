@@ -24,7 +24,8 @@ function Test-MpCAInvAuth08 {
         })
         $link = [ordered]@{ 'Run a registration campaign' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-mfa-registration-campaign' }
         $where = 'Go to **Entra ID** > **Authentication methods** > **Registration campaign** and select **Edit**.'
-        if ($campaign.State -eq 'enabled' -and $enforce -eq $false) {
+        # V11 (Learn): unlimited snoozes are Microsoft's setting for passkeys, so only an Authenticator campaign is judged here.
+        if ($campaign.State -eq 'enabled' -and $enforce -eq $false -and $campaign.MethodKind -eq 'Authenticator') {
             $fix = Format-CAInvFix -Goal 'make people register after the allowed snoozes.' -Steps @(
                 $where
                 'Turn on **Limited number of snoozes** and save.'
@@ -38,6 +39,22 @@ function Test-MpCAInvAuth08 {
                 'Run the test again.'
             ) -Link $link
             return Complete-CAInvTest -Skipped -SkipReason 'Setting not returned' -Summary 'The registration campaign is on, but Graph did not return whether registration is required after the snoozes.' -Table $rows -Evidence $campaign.Raw -Fix $fix
+        }
+        if ($campaign.State -eq 'enabled' -and $enforce -eq $false -and $campaign.MethodKind -notin @('Authenticator', 'Passkey')) {
+            $fix = Format-CAInvFix -Goal 'find out which method the campaign targets.' -Steps @(
+                $where
+                'Look at the **Authentication method** that is selected. Run the test again.'
+            ) -Link $link
+            return Complete-CAInvTest -Investigate -Summary 'The registration campaign is on with unlimited snoozes, and Graph does not say which method it targets, so it is not known whether that is allowed.' -Table $rows -Expected 'Microsoft Authenticator campaigns require registration after the allowed snoozes; unlimited snoozes are the Microsoft setting for passkeys.' -Evidence $campaign.Raw -Fix $fix
+        }
+        # A campaign with only a deleted or unknown group as target reaches nobody that Graph can name: not Passed.
+        $reachable = @($campaign.Include | Where-Object { $_.id -eq 'all_users' -or $_.targetType -eq 'user' -or ($names[[string]$_.id] -and $names[[string]$_.id] -ne [string]$_.id) })
+        if ($campaign.State -eq 'enabled' -and $campaign.Include.Count -gt 0 -and $reachable.Count -eq 0) {
+            $fix = Format-CAInvFix -Goal 'let the campaign target groups that exist.' -Steps @(
+                $where
+                'Under **Include**, select a group that exists, or **All users**. Run the test again.'
+            ) -Link $link
+            return Complete-CAInvTest -Investigate -Summary 'The registration campaign targets only a deleted or unknown group, so it is not known who is asked to register.' -Table $rows -Expected 'The campaign targets the people who must register.' -Evidence $campaign.Raw -Fix $fix
         }
         if ($campaign.State -eq 'default') {
             return Complete-CAInvTest -Skipped -SkipReason 'Managed by Microsoft' -Summary 'The registration campaign is managed by Microsoft. When it targets passkeys, people can snooze without a limit.' -Table $rows -Evidence $campaign.Raw -Fix 'Nothing to fix: Microsoft sets the method and the snoozes. To choose them yourself, set the state to **Enabled** under **Entra ID** > **Authentication methods** > **Registration campaign**.'

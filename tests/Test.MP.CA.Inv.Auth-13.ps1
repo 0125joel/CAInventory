@@ -19,6 +19,17 @@ function Test-MpCAInvAuth13 {
             if ($null -eq $measure.MeetsMinimum) { $unknown.Add($user); $open[[string]$user.Id] = [string]$measure.Open }
             elseif ($measure.MeetsMinimum -eq $false) { $below.Add($user) }
         }
+        # V10 (Learn): a registered external MFA method counts as MFA. It is read only for the users who would be judged unable to do MFA.
+        # With a weight minimum an external method has no weight in the strength map, so it is Investigate, not Failed.
+        $external = Get-CAInvExternalMfaUser -UserId @($below | ForEach-Object { [string]$_.Id })
+        $belowNow = @($below.ToArray())
+        $below.Clear()
+        foreach ($user in $belowNow) {
+            if (-not $external[[string]$user.Id]) { $below.Add($user); continue }
+            if ($null -eq $map.defaultMinimumWeight) { continue }
+            $open[[string]$user.Id] = 'External'
+            $unknown.Add($user)
+        }
         $rows = @(foreach ($group in @(@{ Users = $below; Issue = $(if ($null -ne $map.defaultMinimumWeight) { 'Strongest method is below the minimum' } else { 'No registered method counts as MFA' }) }, @{ Users = $unknown; Issue = 'Has methods the strength map does not recognize' })) {
             foreach ($user in $group.Users) {
                 $labels = @(foreach ($method in @($user.Methods)) {
@@ -31,6 +42,7 @@ function Test-MpCAInvAuth13 {
                         'Certificate' { 'The certificate rules decide whether it counts as MFA' }
                         'Legacy' { 'Not allowed in the methods policy, but a legacy setting can still allow it' }
                         'NotRead' { 'The methods policy could not be read' }
+                        'External' { 'Registered external MFA: a weight minimum cannot judge it' }
                         default { $group.Issue }
                     } })
                     Methods = $(if ($labels.Count -gt 0) { $labels } else { 'none' })
@@ -46,6 +58,7 @@ function Test-MpCAInvAuth13 {
             if ('Certificate' -in $causes) { 'Go to **Entra ID** > **Authentication methods** > **Policies** > **Certificate-based authentication** > **Configure** and check that the certificate of these users counts as multifactor.' }
             if ('Legacy' -in $causes) { 'Complete the migration to the methods policy (`MP.CA.Inv.Auth-02`). Until then a legacy MFA setting can still allow the method.' }
             if ('NotRead' -in $causes) { 'Give the account or app that runs Maester `Policy.Read.All`, so that the check can read the methods policy.' }
+            if ('External' -in $causes) { 'The strength map gives an external method no weight, so `defaultMinimumWeight` cannot judge it. Check whether that minimum should apply to external MFA.' }
             if ('Method' -in $causes) { 'For a method the pack does not know, look at the user in the Entra admin center and add the method to `config/method-strength-map.json`, or update the pack.' }
         )
         $onlyMethod = @($causes | Where-Object { $_ -ne 'Method' }).Count -eq 0

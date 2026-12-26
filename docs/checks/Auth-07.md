@@ -20,7 +20,7 @@ Looks for a method with real use that is in no allowed combination of an authent
 
 A diagnostic workspace that no longer exists is treated as absent.
 
-**Not proven:** The check does not show that a strength is enforced or that all use was collected. It compares with all returned strengths, not only those a policy enforces.
+**Not proven:** The check does not show that a strength is enforced or that all use was collected. It compares with all returned strengths, not only those a policy enforces. The use of external MFA is not measured: the sign-in log name for it is not known, so it is not guessed.
 
 Gaps in Log Analytics are found with the non-interactive table. A silent period counts as a gap only when Graph has a non-interactive sign-in in it, or could not be asked.
 

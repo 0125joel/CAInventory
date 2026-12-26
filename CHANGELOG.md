@@ -26,6 +26,11 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 
 ### Changed
 
+- `Auth-13` and `Identity-03`: a registered external MFA method counts as MFA. The registration report leaves it out (Microsoft Learn), so the pack reads it per user, only for users who would otherwise be judged unable to do MFA, and only when an external method is on in the methods policy.
+- `Auth-08`: unlimited snoozes are judged only for a Microsoft Authenticator campaign; Microsoft sets them for passkeys. An unknown method, or a campaign that targets only a deleted group, is Investigate and never Passed.
+- `Auth-15`: the rows show how many users `isSsprEnabled` allows to reset their password. The check reads that one value from the registration report; the verdict stays Investigate.
+- `Auth-07`: the Not proven text says that use of external MFA is not measured.
+
 - Rollout waves: a skip with nothing in the tenant to judge (no policy that is on, no managed device, no named location, no excluded app) is shown as Nothing to judge. A wave does not wait for it, so a normal tenant can open the wave. Set on `Emergency-03`, `Condition-01`, `Device-02`, `Device-03`, `Device-04`, `Device-09`, `Device-11`, `Auth-11` and `Auth-12` only; the check's own row stays Skipped.
 - Rollout waves: three labels say what their checks measure, with no percentage. The registration label, the token label (`Condition-04`) and the CAE label (`Condition-02` checks a geographic restriction) changed.
 - `Foundation-14` is Skipped, not Passed, when no app is excluded at all. `Auth-18` is Skipped, not Passed, when no domain is federated.

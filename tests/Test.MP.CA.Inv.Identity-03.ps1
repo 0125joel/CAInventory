@@ -60,6 +60,9 @@ function Test-MpCAInvIdentity03 {
             elseif ($userUnread -and -not $missingRegistration.Contains($userId) -and -not ($detail -and $detail.isMfaCapable)) { $unread.Add($userUnread) }
         })
         if ($candidates.Count -eq 0 -and $unread.Count -gt 0) { throw $unread[0] }
+        # V10 (Learn): a registered external MFA method counts as MFA. Read only for the members that would be proven unable to do MFA.
+        $externalMfa = Get-CAInvExternalMfaUser -UserId @($candidates | ForEach-Object { [string]$_.id })
+        $candidates = @($candidates | Where-Object { -not $externalMfa[[string]$_.id] })
         $activity = Get-CAInvIdentityActivity -Users $candidates
         $evidence = @(foreach ($row in $activity.Rows) {
             [pscustomobject]@{
