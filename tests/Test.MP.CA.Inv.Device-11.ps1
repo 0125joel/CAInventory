@@ -92,6 +92,13 @@ function Test-MpCAInvDevice11 {
                 try {
                     if (-not $audience) { $audience = Get-CAInvPolicyAudience -Policy $policy -TenantUsers $tenantUsers }
                     $coverage = Test-CAInvAppProtectionAudience -Policy $policy -Protections $protection -TenantUsers $tenantUsers -Audience $audience
+                    # A filter narrows an assignment to some devices, so a user that only a filtered policy reaches is not proven to be covered.
+                    $filterOnlyUsers = @()
+                    if (@($protection | Where-Object { $_.Filtered }).Count -gt 0) {
+                        $plain = @($protection | Where-Object { -not $_.Filtered })
+                        $filterOnlyUsers = @((Test-CAInvAppProtectionAudience -Policy $policy -Protections $plain -TenantUsers $tenantUsers -Audience $audience).Uncovered |
+                                Where-Object { $_ -notin @($coverage.Uncovered) })
+                    }
                 }
                 catch {
                     if (-not (Test-CAInvReadError $_)) { throw }
@@ -129,10 +136,10 @@ function Test-MpCAInvDevice11 {
                 }
                 else {
                     $filtered = @($protection | Where-Object { $_.Filtered })
-                    if ($protection.Count -gt 0 -and $filtered.Count -eq $protection.Count) {
+                    if ($filterOnlyUsers.Count -gt 0) {
                         $filterOnly.Add($label)
                         foreach ($name in @($filtered | ForEach-Object PolicyName)) { if ($name -notin $filterNames) { $filterNames.Add($name) } }
-                        $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Needs review'; 'In scope'=$coverage.TargetCount; 'Not covered'=''; Detail='Every app protection policy of this platform has a device filter' })
+                        $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Needs review'; 'In scope'=$coverage.TargetCount; 'Not covered'=''; Detail="$(Format-CAInvCount $filterOnlyUsers.Count 'user') reached only by an app protection policy with a device filter" })
                     }
                     else { $checked.Add($label) }
                 }
@@ -227,7 +234,7 @@ function Test-MpCAInvDevice11 {
                 'Does the filter leave out the device of a user? Then that user needs another app protection policy.'
                 'Does the filter include the device? Then the user is covered and nothing needs to change.'
             ) -Link $link
-            return Complete-CAInvTest -Investigate -Summary "Every app protection policy for $(Format-CAInvCount $filterOnly.Count 'policy and platform' 'policies and platforms') has a device filter, so it is not decided whether it reaches the users: $(Format-CAInvFixName $filterNames.ToArray())." -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Expected $expected -Evidence (Get-Device11Raw) -Fix $fix
+            return Complete-CAInvTest -Investigate -Summary "For $(Format-CAInvCount $filterOnly.Count 'policy and platform' 'policies and platforms') some users are reached only by app protection with a device filter, so it is not decided whether they get it:$(Format-CAInvFixName $filterNames.ToArray())." -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Expected $expected -Evidence (Get-Device11Raw) -Fix $fix
         }
         if ($checked.Count -eq 0) {
             if ($empty -gt 0 -or @($relevant | Where-Object Nobody -eq 'Yes').Count -gt 0) {

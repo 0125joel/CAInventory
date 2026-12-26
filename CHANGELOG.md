@@ -28,6 +28,7 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 
 - `Condition-02`: the policies that are on count together per user, as `Condition-07` does. A policy for one group covers only that group; two policies that together reach every user pass, and a user that no block reaches is Failed. Excluded users and groups are only named. Excluded guests of named organisations do not change the verdict either.
 - `Auth-19`: a blocked administrator with an active role is judged too.
+- `Device-11` asks a human when a user is reached only by app protection with a device filter. The End users wave counts registered external MFA as registered.
 - `Auth-08` reads the targeted method from the include targets, `Condition-02` counts only who the policies include, and `Device-03`, `Device-14` and `Identity-23` say what was and was not measured.
 - `Auth-08` and the End users wave: a campaign that Microsoft manages no longer keeps the wave open, and the condition that the registration path is open is confirmed by a person.
 - `Auth-11`, `Auth-12` and `Auth-13` know the report methods `securityQuestion` and `qrCode`; neither is MFA.
@@ -42,7 +43,7 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 - Rollout waves: three labels say what their checks measure, with no percentage. The registration label, the token label (`Condition-04`) and the CAE label (`Condition-02` checks a geographic restriction) changed.
 - `Foundation-14` is Skipped, not Passed, when no app is excluded at all. `Auth-18` is Skipped, not Passed, when no domain is federated.
 - `Device-03` tests the user of the device against each policy: a policy for users does not block a device of a user outside its scope; a device without a user is not proven to be blocked.
-- `Device-11` reads app protection assignments from beta, which return the device filter. When every assigned app protection policy of a platform has a filter, the result is Investigate with the policy names, not Passed.
+- `Device-11` reads app protection assignments from beta, which return the device filter. When a user is reached only by a filtered policy, the result is Investigate with the policy names, not Passed.
 - `Device-14` counts a browser policy and an apps policy together, per client app group, as platforms already count together. Before, such a pair gave Failed.
 - More settings now change a verdict or text: CAE Disable with conditions, token protection for the browser only, legacy sign-ins when the interactive log is empty, a browser-only device policy for web sessions, unknown risk and policy results, and a workspace without sign-in logs.
 - Authentication method checks no longer call Windows Hello for Business or a multifactor certificate unusable, ask a person while legacy MFA settings still count, and skip when there is no administrator to judge.

@@ -31,7 +31,7 @@
       "name": "End users",
       "intro": "The registration campaign only works after a successful first verification; for a greenfield tenant it's a way to move people along, not a starting point.",
       "conditions": [
-        { "label": "The registration path is open before the registration policy goes hard", "why": "The registration policy filters both combined registration and the campaign, and so determines who can even start on the rest of the chain.", "checkIds": [] },
+        { "label": "The registration path is open before the registration policy goes hard", "why": "The registration policy filters both combined registration and the campaign, and so determines who can even start on the rest of the chain. Confirm it by hand; Identity-22 shows how registration is protected and Auth-03 whether a Temporary Access Pass can bootstrap it.", "checkIds": [] },
         { "label": "The target method is on and self-service is enabled", "why": "A hard condition for a passkey campaign; without self-service the user can't add the method themselves.", "checkIds": ["Auth-01"] },
         { "label": "The campaign has a limited number of snoozes", "why": "Without that limit the user can postpone indefinitely and permanently avoid registration.", "checkIds": ["Auth-08"] },
         { "label": "The registration rate is measured and no user is left without MFA registration", "why": "The actual gate. Agree on a percentage up front and account for reporting latency (measure, wait a day, measure again).", "checkIds": ["Auth-11", "Auth-12"], "userDrilldown": "notMfaRegistered" },

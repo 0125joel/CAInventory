@@ -108,6 +108,14 @@ function Get-CAInvRegistrationReport {
     $map = $null
     try { $map = Read-CAInvConfig 'method-strength-map' } catch { $map = $null }
 
+    # Learn: the registration report leaves out external MFA. A user with a registered external method counts as registered, as in Auth-13.
+    $external = @{}
+    try { $external = Get-CAInvExternalMfaUser -UserId @($readiness | Where-Object { $_ -and -not $_.IsGuest -and -not $_.NoRegistrationRow -and -not $_.MfaRegistered } | ForEach-Object { [string]$_.Id }) }
+    catch {
+        # Without this read those users stay listed as not registered.
+        Write-CAInvTrace "registration report without external MFA: $($_.Exception.Message)"
+    }
+
     $users = @(foreach ($user in $(if ($null -ne $readiness) { $readiness } else { @() })) {
         # This page lists members with a registration row only.
         if ($user.IsGuest -or $user.NoRegistrationRow) { continue }
@@ -132,7 +140,7 @@ function Get-CAInvRegistrationReport {
             else { @{ StrongestMethod = $null; MeetsMinimum = $null } }
         [pscustomobject]@{
             Id = $id; UserPrincipalName = $user.UserPrincipalName; DisplayName = $displayName
-            IsAdmin = $user.IsAdmin; MfaRegistered = $user.MfaRegistered; PhishingResistant = $user.PhishingResistant
+            IsAdmin = $user.IsAdmin; MfaRegistered = ($user.MfaRegistered -or [bool]$external[$id]); PhishingResistant = $user.PhishingResistant
             Methods = [string[]]@($user.Methods); DefaultMethod = $user.DefaultMethod; DefaultMethodKnown = $user.DefaultMethodKnown
             StrongestMethod = $minimum.StrongestMethod; MeetsMinimum = $minimum.MeetsMinimum
             LastSuccessfulSignIn = $lastSignIn; LastSuccessfulSignInKnown = ($null -ne $lastSignIn)
