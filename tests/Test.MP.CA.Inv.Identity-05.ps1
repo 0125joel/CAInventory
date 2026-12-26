@@ -59,7 +59,7 @@ function Test-MpCAInvIdentity05 {
                     $doubt = Get-CAInvExclusionDoubt -Excluded $excludedIds -UserId ([string]$holder.principalId)
                     if ($doubt) { throw $doubt }
                     [pscustomobject]@{
-                        Principal=$holder.principalId; Name=$holder.principalName; Policy=$policy.displayName
+                        Principal=$holder.principalId; Name=$holder.principalName; Policy=$policy.displayName; PolicyId=[string]$policy.id
                     }
                 }
                 catch {
@@ -77,7 +77,7 @@ function Test-MpCAInvIdentity05 {
         })
         $affected = @($evidence | ForEach-Object { [pscustomobject]@{ id = $_.Principal; displayName = $(if ($_.Name) { $_.Name } else { $_.Principal }) } })
         $accountCount = @($evidence | ForEach-Object { [string]$_.Principal } | Select-Object -Unique).Count
-        $policyCount = @($evidence | ForEach-Object { [string]$_.Policy } | Select-Object -Unique).Count
+        $policyCount = @($evidence | ForEach-Object { [string]$_.PolicyId } | Select-Object -Unique).Count
         $accountText = "$(Format-CAInvCount $accountCount 'synchronization account') $(if ($accountCount -eq 1) { 'is' } else { 'are' })"
         $expected = 'Every account with the Directory Synchronization Accounts role is excluded from every policy that is on, includes it and targets apps.'
         if ($evidence.Count -gt 0) {
@@ -92,9 +92,14 @@ function Test-MpCAInvIdentity05 {
             ) -WatchOut @(
                 'Exclude the role, not the account: a reinstall of Entra Connect can replace the account.'
                 'Does a person hold this role? Remove it from that person: the exclusion would let them skip the policy.'
-            ) -Link ([ordered]@{ 'Plan a Conditional Access deployment' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/plan-conditional-access' })
-            $affectedPolicies = @($policies | Where-Object { $_.displayName -in @($evidence.Policy) })
-            return Complete-CAInvTest -Passed $false -Summary "$accountText not excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') that $(if ($policyCount -eq 1) { 'applies' } else { 'apply' }) to them, so directory synchronization can be blocked." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence ([pscustomobject]@{ notExcluded = $evidence; policies = @(Get-CAInvPolicyEvidence $affectedPolicies) }) -Fix $fix
+                'Does Entra Connect sign in with an application? Then it no longer uses the account: remove it instead.'
+            ) -Link ([ordered]@{ 'Plan a Conditional Access deployment' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/plan-conditional-access'; 'Application identity for Entra Connect' = 'https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/authenticate-application-id' })
+            $affectedPolicies = @($policies | Where-Object { [string]$_.id -in @($evidence.PolicyId) })
+            # A policy for part of the sign-ins, such as legacy authentication, stops the synchronization only there.
+            $limitNote = Get-CAInvPolicyLimitNote $affectedPolicies
+            if ($limitNote) { $facts['Applies to part of the sign-ins'] = $limitNote }
+            $where = if (@($affectedPolicies | Where-Object { -not (Get-CAInvPolicyLimitNote $_) }).Count -eq 0) { ' where the policy applies' } else { '' }
+            return Complete-CAInvTest -Passed $false -Summary "$accountText not excluded from $(Format-CAInvCount $policyCount 'policy' 'policies') that $(if ($policyCount -eq 1) { 'applies' } else { 'apply' }) to them, so directory synchronization can be blocked$where." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence ([pscustomobject]@{ notExcluded = $evidence; policies = @(Get-CAInvPolicyEvidence $affectedPolicies) }) -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
         $holderRows = @($holders | Sort-Object principalName | ForEach-Object { [pscustomobject]@{ Account = $(if ($_.principalName) { $_.principalName } else { $_.principalId }); Result = 'Excluded or not included' } } | Sort-Object Account -Unique)

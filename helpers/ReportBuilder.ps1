@@ -836,12 +836,16 @@ function New-CAInvRegistrationHtml {
             $obsClass = if ($null -ne $observed) { 'num' } else { 'num unk' }
             $obsTitle = if ($null -eq $observed -and $measured) { ' title="Unknown, unmapped usage present"' } else { '' }
             $state = [string](Get-CAInvReportValue $row 'State' '')
-            $eligible = Get-CAInvYesNo (Get-CAInvReportValue $row 'StrengthEligible')
-            $registered = [long](Get-CAInvReportValue $row 'RegisteredUsers' 0)
+            $method = [string](Get-CAInvReportValue $row 'Method' '')
+            # The same words as in Auth-05.
+            $eligible = if ($method -eq 'password') { 'Only with a second method' } elseif ($method -eq 'x509Certificate' -and $null -eq (Get-CAInvReportValue $row 'StrengthEligible')) { 'Depends on the certificate rules' } else { Get-CAInvYesNo (Get-CAInvReportValue $row 'StrengthEligible') }
+            # External MFA is not in the registration report (Learn), so its number is not known.
+            $registered = Get-CAInvReportValue $row 'RegisteredUsers' $null
+            $registeredText = if ($null -eq $registered) { 'Not in the report' } else { ([long]$registered).ToString('N0', $inv) }
             $default = [long](Get-CAInvReportValue $row 'DefaultUsers' 0)
             $method = [string](Get-CAInvReportValue $row 'Method' '')
-            [void]$sbm.Append('<tr><td class="upn">' + (ConvertTo-CAInvHtmlText $method) + '</td><td' + $(if ($state -eq 'enabled') { '' } else { ' class="unk"' }) + '>' + (ConvertTo-CAInvHtmlText $state) + '</td><td class="num">' + $registered.ToString('N0', $inv) + '</td><td class="num">' + $default.ToString('N0', $inv) + '</td><td' + $(if ($eligible -eq 'Unknown') { ' class="unk"' } else { '' }) + '>' + $eligible + '</td><td class="' + $obsClass + '"' + $obsTitle + '>' + $obsText + '</td></tr>')
-            $matrixCsv += , @($method, $state, [string]$registered, [string]$default, $eligible, $(if ($null -ne $observed) { [string][long]$observed } else { $obsText }))
+            [void]$sbm.Append('<tr><td class="upn">' + (ConvertTo-CAInvHtmlText $method) + '</td><td' + $(if ($state -eq 'enabled') { '' } else { ' class="unk"' }) + '>' + (ConvertTo-CAInvHtmlText $state) + '</td><td class="' + $(if ($null -eq $registered) { 'num unk' } else { 'num' }) + '">' + $registeredText + '</td><td class="num">' + $default.ToString('N0', $inv) + '</td><td' + $(if ($eligible -eq 'Unknown') { ' class="unk"' } else { '' }) + '>' + $eligible + '</td><td class="' + $obsClass + '"' + $obsTitle + '>' + $obsText + '</td></tr>')
+            $matrixCsv += , @($method, $state, $(if ($null -eq $registered) { $registeredText } else { [string][long]$registered }), [string]$default, $eligible, $(if ($null -ne $observed) { [string][long]$observed } else { $obsText }))
         }
         [void]$sbm.Append('</tbody></table></div>')
 

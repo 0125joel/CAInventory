@@ -7,7 +7,6 @@ function Test-MpCAInvCondition11 {
         # The same rows, settings and reads as Condition-09.
         $history = Read-CAInvSignInHistory
         $signins = @($history.Rows)
-        if ($signins.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No sign-ins were returned, so there is no legacy use to break down.' -Fact (Add-CAInvNotReadFact -History $history) -Fix 'Nothing to fix: there is nothing to list. If you expect sign-ins, give the account that runs Maester `AuditLog.Read.All`; the sign-in logs need Microsoft Entra ID P1.' }
         $impactDays = [int](Get-MtSetting -Name 'CAInventory.ImpactLookbackDays' -Default 14)
         if ($impactDays -lt 1 -or $impactDays -gt 30) { throw 'CAInventory.ImpactLookbackDays must be a whole number of days between 1 and 30.' }
         $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins)
@@ -26,6 +25,7 @@ function Test-MpCAInvCondition11 {
         }
         $legacyNon = @(Get-CAInvSuccessfulLegacySignIn -SignIn $nonInteractive)
         if ($legacy.Count -eq 0 -and $legacyNon.Count -eq 0) {
+            if ($signins.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No interactive sign-ins were returned, so there is no legacy use to break down.' -Fact (Add-CAInvNotReadFact -History $history) -Fix 'Nothing to fix: there is nothing to list. If you expect sign-ins, give the account that runs Maester `AuditLog.Read.All`; the sign-in logs need Microsoft Entra ID P1.' }
             $counts = @([pscustomobject]@{ interactivePeriod = $history.Period; interactiveSignIns = (Measure-CAInvSignIn $signins); nonInteractiveDays = $impactDays; nonInteractiveLegacySignIns = (Measure-CAInvSignIn $nonInteractive); successfulLegacySignIns = 0 })
             if ($nonInteractiveError) {
                 return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "The interactive log of $($history.Period) holds no successful legacy sign-in. The non-interactive sign-ins could not be read." -Fact (Add-CAInvNotReadFact -History $history -Fact ([ordered]@{ 'Read error' = $nonInteractiveError })) -Evidence $counts -Fix (Get-CAInvLegacyFix -Permission 'AuditLog.Read.All')

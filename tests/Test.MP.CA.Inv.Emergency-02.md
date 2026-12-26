@@ -1,4 +1,4 @@
-An emergency account that is synchronized, disabled or only PIM-eligible can fail in the same outage you need it for.
+An emergency account that is synchronized, external, disabled or only PIM-eligible can fail in the same outage you need it for.
 
 **Not proven:** that the account can actually sign in.
 

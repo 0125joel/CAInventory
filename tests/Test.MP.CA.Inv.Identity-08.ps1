@@ -14,12 +14,14 @@ function Test-MpCAInvIdentity08 {
         }) | Where-Object { $_ } | Select-Object -Unique)
         $enabledPolicies = @($policies | Where-Object { $_.state -eq 'enabled' })
         if ($ids.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on includes or excludes a group.' -Evidence @(Get-CAInvPolicyEvidence $enabledPolicies) -Fix 'Nothing to fix: no policy that is on uses a group.' }
+        # Learn: groupTypes makes a group dynamic. A group that was changed to assigned members can keep its old rule.
+        function Test-Dynamic($Group) { @(Get-CAInvProperty $Group 'groupTypes' @()) -contains 'DynamicMembership' }
         $missing = [System.Collections.Generic.List[string]]::new()
         # A group that could not be read never hides one that is proven to be open.
         $unread = [System.Collections.Generic.List[string]]::new()
         $groups = @(foreach ($id in $ids) {
             try {
-                $group = @(Read-CAInvGraph -Uri "groups/$id`?`$select=id,displayName,isAssignableToRole,isManagementRestricted,visibility,membershipRule,onPremisesSyncEnabled" -ApiVersion v1.0)
+                $group = @(Read-CAInvGraph -Uri "groups/$id`?`$select=id,displayName,isAssignableToRole,isManagementRestricted,visibility,groupTypes,membershipRule,onPremisesSyncEnabled" -ApiVersion v1.0)
             }
             catch {
                 if (Test-CAInvGraphNotFound $_) { $missing.Add($id); continue }
@@ -53,7 +55,7 @@ function Test-MpCAInvIdentity08 {
             $public = @($open | Where-Object { (Get-CAInvProperty $_ 'isManagementRestricted') -eq $true })
             $bare = @($open | Where-Object { $_ -notin $public })
             $rows = @(@($open | Sort-Object displayName | ForEach-Object {
-                [pscustomobject]@{ Group = $_.displayName; Protection = $(if ($_ -in $public) { 'Restricted unit, but public' } else { 'None' }); 'Dynamic rule' = [bool]$_.membershipRule; 'Synced from on-premises' = ($_.onPremisesSyncEnabled -eq $true) }
+                [pscustomobject]@{ Group = $_.displayName; Protection = $(if ($_ -in $public) { 'Restricted unit, but public' } else { 'None' }); 'Dynamic rule' = (Test-Dynamic $_); 'Synced from on-premises' = ($_.onPremisesSyncEnabled -eq $true) }
             }) + $deletedRows)
             $openIds = @($open | ForEach-Object { [string]$_.id })
             $nameOf = @{}
@@ -84,13 +86,13 @@ function Test-MpCAInvIdentity08 {
             $steps.Add('Run the test again.')
             $watch = @(
                 if ($bare.Count -gt 0) { 'After the move only the administrators of the unit can change the members. Give that role first. Groups in such a unit cannot be used in PIM for Groups or access reviews.' }
-                if (@($bare | Where-Object { $_.membershipRule -or $_.onPremisesSyncEnabled -eq $true }).Count -gt 0) { 'A role-assignable group cannot be dynamic, synced from on-premises or nested. Use an administrative unit for such a group.' }
+                if (@($bare | Where-Object { (Test-Dynamic $_) -or $_.onPremisesSyncEnabled -eq $true }).Count -gt 0) { 'A role-assignable group cannot be dynamic, synced from on-premises or nested. Use an administrative unit for such a group.' }
             )
             $fix = Format-CAInvFix -Goal 'protect every group that decides who a policy applies to.' -Steps $steps -WatchOut $watch -Link $link
             return Complete-CAInvTest -Passed $false -Summary $summary -PolicyTable $policyRows -Table $rows -Fact $facts -MaxRows 40 -Expected 'Every group that decides who a policy applies to is role-assignable, or in a restricted management administrative unit and not public.' -AffectedObjects $open -AffectedObjectType Groups -Evidence $evidence -Fix $fix
         }
         $rows = @(@($groups | Sort-Object displayName | ForEach-Object {
-            [pscustomobject]@{ Group = $_.displayName; Protection = $(if ($_.isAssignableToRole -eq $true) { 'Role-assignable' } else { 'Restricted management unit' }); 'Dynamic rule' = [bool](Get-CAInvProperty $_ 'membershipRule' ''); 'Synced from on-premises' = ((Get-CAInvProperty $_ 'onPremisesSyncEnabled') -eq $true) }
+            [pscustomobject]@{ Group = $_.displayName; Protection = $(if ($_.isAssignableToRole -eq $true) { 'Role-assignable' } else { 'Restricted management unit' }); 'Dynamic rule' = (Test-Dynamic $_); 'Synced from on-premises' = ((Get-CAInvProperty $_ 'onPremisesSyncEnabled') -eq $true) }
         }) + $deletedRows)
         if ($unread.Count -gt 0) {
             return Complete-CAInvTest -Skipped -Summary "CA group protection data unavailable: $($unread[0])" -Table $rows -Fact $facts -Evidence $evidence -Fix (Get-CAInvReadFix -Permission $permission)

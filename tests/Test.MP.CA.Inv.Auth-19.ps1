@@ -123,7 +123,8 @@ function Test-MpCAInvAuth19 {
             return Complete-CAInvTest -Skipped -Summary "Not measured: the holders of $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read. $($coverage.Count)" -Fix (Get-CAInvReadFix -Permission $permission) @common
         }
         if ($coverage.Verdict -ne 'Passed') {
-            $summary = if ($coverage.Total -eq 0) { 'Nobody actively holds one of these administrator roles, so there is nobody to judge.' }
+            $summary = if ($coverage.Total -eq 0 -and $coverage.Allowed.Count -gt 0) { "Not measured: there is no administrator to judge. $($coverage.Count)" }
+                elseif ($coverage.Total -eq 0) { 'Nobody actively holds one of these administrator roles, so there is nobody to judge.' }
                 else { "Not measured: for $(Format-CAInvCount ($coverage.Unknown.Count + $coverage.Uncovered.Count) 'administrator') the table says what is missing or could not be read. $($coverage.Count)" }
             return Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $coverage -Permission $permission) @common
         }

@@ -37,17 +37,28 @@ function Test-MpCAInvFoundation04 {
         $uncheckedRows = @($unmeasured | Sort-Object UserPrincipalName | ForEach-Object { [pscustomobject]@{ User = $_.UserPrincipalName; 'Why it could not be checked' = $_.Reason } })
         $evidence = [pscustomobject]@{ enabledAccounts = $targets.Count; users = $judged.ToArray(); legacy = $legacy.ToArray(); notChecked = $unmeasured.ToArray() }
         if ($legacy.Count -gt 0) {
+            $uses = "$($legacy.Count) of $(Format-CAInvCount $targets.Count 'enabled account') $(if ($legacy.Count -eq 1) { 'uses' } else { 'use' }) legacy per-user MFA"
             $rows = @($legacy | Sort-Object UserPrincipalName | ForEach-Object {
                 [pscustomobject]@{ User = $_.UserPrincipalName; 'Per-user MFA' = if ($_.State -eq 'enforced') { 'Enforced' } else { 'Enabled' } }
             })
             $affected = @($legacy | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })
+            # Microsoft Learn keeps per-user MFA for a tenant whose licenses do not include Conditional Access.
+            $licenses = $null
+            try { $licenses = Get-CAInvLicense }
+            catch {
+                if (-not (Test-CAInvReadError $_)) { throw }
+                return Complete-CAInvTest -Skipped -Summary "$uses. The licenses could not be read, so it is not known whether Conditional Access can replace it: $($_.Exception.Message)" -Table $rows -Evidence $evidence -Fix (Get-CAInvReadFix -Permission 'Organization.Read.All')
+            }
+            if (-not $licenses.EntraIdP1) {
+                return Complete-CAInvTest -Skipped -SkipReason 'No Entra ID P1 license' -Summary "$uses, and the tenant has no Entra ID P1 license for Conditional Access. Keep it on, or use security defaults." -Table $rows -Evidence $evidence -Fix 'Nothing to fix: keep per-user MFA until security defaults are on, or until the tenant has Entra ID P1 and your own policies ask for MFA.'
+            }
             $skippedText = if ($unmeasured.Count -gt 0) { " $(Format-CAInvCount $unmeasured.Count 'other account') could not be checked." } else { '' }
             $fix = Format-CAInvFix -Goal "turn per-user MFA off for $(Format-CAInvFixName @($rows | ForEach-Object User))." -Steps @(
                 'Check first that a policy that is on asks these users for MFA. `MP.CA.Inv.Foundation-09` shows that.'
                 'Go to **Entra ID** > **Users** and select **Per-user MFA**.'
                 'Select the users in the table and choose **Disable MFA**.'
             ) -WatchOut 'Without a policy that asks for MFA, these users sign in without it. Their registered methods stay.' -Link $link
-            return Complete-CAInvTest -Passed $false -Summary "$($legacy.Count) of $(Format-CAInvCount $targets.Count 'enabled account') $(if ($legacy.Count -eq 1) { 'uses' } else { 'use' }) legacy per-user MFA.$skippedText" -Table $rows -UserTable $uncheckedRows -Expected 'No account uses legacy per-user MFA. Turn it off per user and let Conditional Access enforce MFA.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Passed $false -Summary "$uses.$skippedText" -Table $rows -UserTable $uncheckedRows -Expected 'No account uses legacy per-user MFA. Turn it off per user and let Conditional Access enforce MFA.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }
         if ($unmeasured.Count -gt 0) {
             $affected = @($unmeasured | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })

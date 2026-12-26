@@ -15,6 +15,7 @@ function Test-MpCAInvDevice14 {
         if (@($sorted.Candidates | Where-Object { -not $_.Reason -and $_.AllResources }).Count -eq 0) {
             $affected = @($none.NotCounted | ForEach-Object Policy)
             $summary = if ($none.HasCounted) { "Managed devices are required for only part of the resources. Open to any device: $($none.MissingSlices -join '; ')." }
+                elseif (@($none.NotCounted | Where-Object { Test-CAInvPolicyEnabled $_.Policy }).Count -gt 0) { 'No single policy that is on requires a managed device for all resources and every sign-in.' }
                 else { 'No policy that is on requires a managed device for all resources. Every user can sign in from any device.' }
             return Complete-CAInvTest -Passed $false -Summary $summary -Table @(Get-CAInvManagedDeviceRow -Result $none) -Fact (Get-CAInvManagedDeviceFact -Result $none) -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence (@($affected) + @($none.Counted) + @($none.Alternative))) -Fix (Get-CAInvManagedDeviceFix -Result $none)
         }

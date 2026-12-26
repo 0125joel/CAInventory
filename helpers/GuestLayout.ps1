@@ -99,7 +99,8 @@ function Get-CAInvGuestMfaPolicyRow {
     The MFA policies that can matter for guests, with why each one counts or not.
     .DESCRIPTION
     -PhoneFree judges for an authentication strength without SMS or voice (-StrengthIds); without it the grant control
-    Require multifactor authentication is judged. -Used are policies that cover a user or a guest type.
+    Require multifactor authentication is judged. -Used are policies that cover a user or a guest type. -GuestType are the
+    types the check is about: a policy that includes none of them, or excludes all of them, reaches nobody here.
     .OUTPUTS
     Rows (Policy, State, Counted), Policies (the objects behind the rows), Ready (names that only need to be switched
     on) and Narrowed (names that are on but narrowed by something other than a risk condition).
@@ -108,6 +109,7 @@ function Get-CAInvGuestMfaPolicyRow {
     param(
         [AllowNull()] [AllowEmptyCollection()] [object[]] $Policies,
         [AllowNull()] [AllowEmptyCollection()] [object[]] $Used,
+        [Parameter(Mandatory)] [string[]] $GuestType,
         [switch] $PhoneFree,
         [AllowNull()] [AllowEmptyCollection()] [string[]] $StrengthIds
     )
@@ -132,7 +134,13 @@ function Get-CAInvGuestMfaPolicyRow {
         $row = Get-CAInvPolicyRow -Policy $policy
         $on = Test-CAInvPolicyEnabled -Policy $policy
         $limits = @(Get-CAInvPolicyNarrowing -Policy $policy)
+        $identity = Get-CAInvPolicyIdentity -Policy $policy
+        $excluded = @($identity.Exclude.Guests)
+        # Named by guest type only: a group can hold any guest.
+        $byType = -not $isUsed -and $include -notcontains 'All' -and $include -notcontains 'GuestsOrExternalUsers' -and @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.includeGroups' -Default @()).Count -eq 0
         $reasons = @(
+            if ($byType -and @($identity.Include.Guests | Where-Object { $_.Type -in $GuestType }).Count -eq 0) { 'does not include these external users' }
+            elseif (@($GuestType | Where-Object { -not (Test-CAInvGuestIncluded -Guest ([pscustomobject]@{ Type = $_; Tenants = @() }) -In $excluded) }).Count -eq 0) { 'these external users are excluded' }
             if (-not $on) { $row.State.ToLowerInvariant() }
             if (-not $blocks) {
                 if (-not (Test-CAInvPolicyRequiresMfa -Policy $policy)) { if (Test-CAInvPolicyWeakStrength -Policy $policy) { 'the authentication strength is not MFA' } else { 'another control is enough' } }

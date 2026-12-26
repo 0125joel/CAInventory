@@ -6,7 +6,7 @@ A user who must use app protection but gets no app protection policy is blocked 
 
 ## How to fix
 
-Assign the app protection policies to every user that the Conditional Access policy applies to.
+Assign the app protection policies to every user that the Conditional Access policy applies to. A policy that asks for an approved client app can only be turned off or deleted since June 30, 2026.
 
 See [Create app protection policies](https://learn.microsoft.com/en-us/intune/app-management/protection/create-policy).
 

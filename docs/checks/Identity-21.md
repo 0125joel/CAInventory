@@ -8,7 +8,7 @@ The other four types (B2B collaboration member, B2B direct connect, local guest 
 
 **How to read the result**
 - **Passed:** Every enabled B2B collaboration guest is covered, and a counted policy reaches Other external users.
-- **Failed:** At least one guest is not covered, or Other external users are not fully covered. The first table shows the policies and why each counts or not. The second table has a row per guest type and per user that is not covered.
+- **Failed:** At least one guest is not covered, or Other external users are not fully covered. The first table shows the policies and why each counts or not. The second table has a row per guest type and per user that is not covered. When a policy asks these guests for an authentication strength, the finding says for how many: a strength applies only to external users who sign in with Microsoft Entra ID (Microsoft Learn), so it does not count.
 - **Skipped:** The policies cannot be read. Also when a read that decides whether a user is covered fails (users, group members, role holders), unless another user is proven not covered. Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant is not on the user object. Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment: set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
 
 **What counts**
@@ -21,7 +21,7 @@ The other four types (B2B collaboration member, B2B direct connect, local guest 
 - A group that no longer exists includes and excludes nobody (`MP.CA.Inv.Foundation-05`).
 - Custom roles: Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role, or a role that no longer exists, includes and excludes nobody. The role definitions are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides cannot be read, the check is Skipped.
 
-**Needs:** Graph `identity/conditionalAccess/policies` (`Policy.Read.All`). `users` with id, userPrincipalName, displayName, userType, accountEnabled, externalUserState and creationType (`User.Read.All`). `groups/{id}/transitiveMembers` (`Group.Read.All`) for the groups that the policies use. `roleManagement/directory/roleAssignmentScheduleInstances`, or `roleAssignments` without Entra ID P2 or Governance (`RoleManagement.Read.Directory`), for the roles that the policies use. When a user is not covered also the emergency accounts in the settings, and `directoryObjects` and `roleDefinitions` for names. Setting `CAInventory.TenantId` (optional).
+**Needs:** Graph `identity/conditionalAccess/policies` (`Policy.Read.All`). `users` with id, userPrincipalName, displayName, userType, accountEnabled, onPremisesSyncEnabled, externalUserState and creationType (`User.Read.All`). `groups/{id}/transitiveMembers` (`Group.Read.All`) for the groups that the policies use. `roleManagement/directory/roleAssignmentScheduleInstances`, or `roleAssignments` without Entra ID P2 or Governance (`RoleManagement.Read.Directory`), for the roles that the policies use. When a user is not covered also the emergency accounts in the settings, and `directoryObjects` and `roleDefinitions` for names. Setting `CAInventory.TenantId` (optional).
 
 **Not proven:**
 - The result is a point-in-time view. Dynamic groups update with a delay.

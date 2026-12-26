@@ -5,8 +5,11 @@ function Test-MpCAInvIdentity02 {
     param()
     try {
         $users = @(Read-CAInvIdentityUser)
+        # Learn: a policy for users does not apply to the user account of an agent.
+        $agentUsers = Get-CAInvAgentUserId
         $candidates = @($users | Where-Object {
-            $_.userType -eq 'Member' -and "$($_.userPrincipalName) $($_.displayName)" -match '(?i)\b(svc|service|sa-|admin-svc|shared|room|equip|test|automation|noreply|no-reply)\b'
+            # Only the name in front of the domain counts; an external member has the home domain in it (name_domain#EXT#).
+            $_.userType -eq 'Member' -and -not $agentUsers.Contains([string]$_.id) -and ("$($_.userPrincipalName) $($_.displayName)" -replace '(_[^_\s]*#EXT#)?@\S*') -match '(?i)(?<!\p{L})(svc|sa-|(equip|equipment|service|shared|room|test|automation|noreply|no-reply)(?!\p{L}))'
         })
         # Package 5 (decision 2026-12-19): a name pattern never proves that there are none; a person must confirm it.
         if ($candidates.Count -eq 0) {
@@ -60,7 +63,7 @@ function Test-MpCAInvIdentity02 {
             'A person uses it: give it a normal name, or accept it.'
             'A script or application uses it: replace it with a managed identity or service principal. Until then, give it its own policy and leave it out of the policies for people.'
             'Several people share it: give each their own account. For a room or device, use a resource account.'
-            'Nobody uses it: disable it, and delete it later.'
+            'Nobody uses it: disable it first, and delete it when nothing breaks. A disabled account stays in the list.'
             'To accept one, add `MP.CA.Inv.Identity-02|<user principal name>=yyyy-MM-dd` to `CAInventory.AcceptedFindings`. It is valid for 365 days.'
         ) -WatchOut 'Disabling or excluding an account that a script uses can break the script or leave it without a policy. Check its sign-ins first.'
         Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $open.Count 'account') $verb a name that looks like a service, shared or test account. Confirm what each one is used for." -Table $rows -Fact $facts -Expected 'Each of these accounts is either a regular user, or is handled as a service or shared account outside the policies meant for people.' -AffectedObjects $open -AffectedObjectType Users -Evidence $evidence -Fix $fix

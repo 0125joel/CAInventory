@@ -14,4 +14,4 @@ Checks that every group excluded from an enabled policy has at least two owners.
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}` with `onPremisesSyncEnabled`, `mailEnabled` and `groupTypes`, `groups/{id}/owners` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Groups that no longer exist are not checked. Groups synced from on-premises and groups managed in Exchange are not checked, because Graph does not return their owners (Learn, List group owners).
+**Not proven:** Whether an owner can change the members: in a restricted management administrative unit only the administrators of that unit can (Microsoft Learn). `MP.CA.Inv.Identity-08` reads that. Groups that no longer exist are not checked. Groups synced from on-premises and groups managed in Exchange are not checked, because Graph does not return their owners (Learn, List group owners).

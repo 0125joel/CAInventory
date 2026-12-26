@@ -2,12 +2,12 @@
 
 Finds enabled policies that include all users and exclude nobody. Your emergency accounts then fall under the policy too, so one mistake in it can lock everyone out, with no account left to repair it. The check looks only at policies that can stop a normal sign-in: policies in report-only, policies for legacy authentication only, and policies that apply only to an authentication context, a user action or no resource at all (None) do not count.
 
-**Review question:** Is it deliberate that this policy excludes no one?
+**Review question:** Is it deliberate that this policy excludes no emergency account?
 
 **How to read the result**
-- **Passed:** No enabled sign-in-restricting policy includes All users with zero excluded users, groups and built-in roles. Legacy-only policies are not counted.
+- **Passed:** No enabled sign-in-restricting policy includes All users without an excluded user, group or built-in role that an emergency account can be, be in or hold. Legacy-only policies are not counted.
 - **Skipped:** Data cannot be read.
-- **Failed:** Such a policy exists and every account is in scope.
+- **Failed:** Such a policy exists. An exclusion of only guests, or of only the roles for directory synchronization, does not count: an emergency account is neither, so it is still in scope.
 
 **Needs:** Graph `identity/conditionalAccess/policies`. Maester settings `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

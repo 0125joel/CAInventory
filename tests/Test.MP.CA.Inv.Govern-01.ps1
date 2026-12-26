@@ -28,7 +28,10 @@ function Test-MpCAInvGovern01 {
                 ExcludedGuests = $excludedGuests
                 ExcludedGroups = @(Get-CAInvProperty $users 'excludeGroups' @() | Where-Object { $_ })
                 ExcludedRoles = @(Get-CAInvProperty $users 'excludeRoles' @() | Where-Object { $_ })
-                ExcludedApplications = @(Get-CAInvProperty $apps 'excludeApplications' @() | Where-Object { $_ -and $_ -ne 'Office365' })
+                ExcludedApplications = @(
+                    Get-CAInvProperty $apps 'excludeApplications' @() | Where-Object { $_ }
+                    if (Test-CAInvPolicyFiltersAppsOut $policy) { "Apps that match the filter: $([string](Get-CAInvProperty $apps 'applicationFilter.rule' ''))" }
+                )
                 Open = @(); Candidate = @()
             }
             if (($signal.ExcludedUsers.Count + $signal.ExcludedGuests.Count + $signal.ExcludedGroups.Count + $signal.ExcludedRoles.Count + $signal.ExcludedApplications.Count) -gt 0) { $signal }
@@ -136,7 +139,7 @@ function Test-MpCAInvGovern01 {
         }
         $maxRows = 20
         $sorted = @($signals | Sort-Object @{ Expression = { $_.Open.Count -eq 0 } }, @{ Expression = { $_.State -ne 'enabled' } }, PolicyName)
-        $appNames = @{}
+        $appNames = @{ Office365 = 'Office 365'; MicrosoftAdminPortals = 'Microsoft Admin Portals' }
         foreach ($appId in @($sorted | Select-Object -First $maxRows | ForEach-Object { $_.ExcludedApplications } | Select-Object -Unique -First 20)) {
             if ([string]$appId -notmatch '^[0-9a-fA-F-]{36}$') { continue }
             try { $appNames[[string]$appId] = [string](Get-CAInvProperty @(Read-CAInvGraph "servicePrincipals?`$filter=appId eq '$appId'&`$select=displayName")[0] 'displayName' '') }
@@ -173,7 +176,7 @@ function Test-MpCAInvGovern01 {
             })
         $objects = @($excluded | Group-Object Id | ForEach-Object {
                 $id = [string]$_.Name
-                [pscustomobject]@{ Id = $id; Name = [string](@(Get-ExclusionLabel $id $names)[0]); Type = $_.Group[0].Type; Judged = [string]$judged[$id]; Policies = @($_.Group.Policy | Select-Object -Unique) }
+                [pscustomobject]@{ Id = $id; Name = [string](@(Get-ExclusionLabel $id $names)[0]); Type = $_.Group[0].Type; Judged = [string]$judged[$id]; Policies = @($_.Group.Policy) }
             } | Sort-Object { $rank[$_.Judged] }, Name)
         $objectRows = @($objects | ForEach-Object { [pscustomobject]@{ Excluded = $_.Name; Type = $_.Type; Result = $(if ($_.Judged -eq 'Allowed') { $why[$_.Id] } else { $verdictText[$_.Judged] }); 'Excluded from' = $_.Policies } })
 

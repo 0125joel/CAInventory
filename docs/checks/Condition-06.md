@@ -6,8 +6,9 @@ When a policy enables strict location enforcement, all traffic must come from kn
 
 **How to read the result**
 - **Passed:** No policy that is on changes the CAE mode, so CAE runs with standard location enforcement (the default), or a policy that is on enforces strict location (`strictLocation` or `strictEnforcement`). Strict location needs dedicated, known egress IP addresses in IP-based named locations and a test on a small group first; the result says so. Policies in report-only or off that set a mode are listed.
-- **Failed:** A policy that is on turns CAE off (`disabled`).
-- **Skipped:** A policy that is on uses a mode this check does not recognize and no policy turns CAE off. Also when the policies could not be read.
+- **Failed:** A policy that is on turns CAE off (`disabled`) for all resources, without conditions. With other resources or with conditions Disable does not work (Microsoft Learn), and the policy does not count.
+- **Investigate:** A policy that is on uses a mode this check does not recognize and no policy turns CAE off.
+- **Skipped:** The policies could not be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies` (beta); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
@@ -17,4 +18,4 @@ When something that decides the result cannot be read or was not returned (a rol
 
 **Accounts of agents:** a policy for users never applies to the user account of an agent, and the other way round (Microsoft Learn). A policy that targets only accounts of agents does count here, because it changes Continuous Access Evaluation for them.
 
-**Not proven:** whether your egress IP addresses are really dedicated and all in named locations. Policies in report-only or off are listed but never need a decision.
+**Not proven:** whether your egress IP addresses are really dedicated and all in named locations. Policies in report-only or off are listed but never need a decision. A policy for only guests is treated as any other policy, although Microsoft only supports Disable for all users.

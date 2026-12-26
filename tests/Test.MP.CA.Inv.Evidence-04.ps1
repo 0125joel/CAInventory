@@ -13,7 +13,7 @@ function Test-MpCAInvEvidence04 {
         $required = @('AuditLogs', 'SignInLogs', 'NonInteractiveUserSignInLogs', 'ServicePrincipalSignInLogs', 'ManagedIdentitySignInLogs', 'ProvisioningLogs',
             'ADFSSignInLogs', 'RiskyUsers', 'UserRiskEvents', 'RiskyServicePrincipals', 'ServicePrincipalRiskEvents', 'NetworkAccessTrafficLogs',
             'RemoteNetworkHealthLogs', 'EnrichedOffice365AuditLogs', 'MicrosoftGraphActivityLogs')
-        $expected = 'Diagnostic settings send every Entra log category to a destination that exists, such as a Log Analytics workspace, storage account or event hub.'
+        $expected = "Diagnostic settings send each of the $($required.Count) log categories of Zero Trust 21860 to a destination that exists, such as a Log Analytics workspace, storage account or event hub."
         $link = [ordered]@{ 'Configure diagnostic settings' = 'https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-configure-diagnostic-settings' }
         $open = 'Go to **Entra ID** > **Monitoring & health** > **Diagnostic settings**'
         $cost = 'Storing logs costs money. Non-interactive sign-ins and Microsoft Graph activity logs are usually the largest.'
@@ -121,11 +121,11 @@ function Test-MpCAInvEvidence04 {
                 'Give the account that runs Maester **Reader** on the resource group or subscription of each destination that the table marks as not checked.'
                 'Run the test again.'
             )
-            return Complete-CAInvTest -Skipped -SkipReason 'Destination not read' -Summary 'Not every destination could be checked, so it is not established that every Entra log category arrives.' -Table $rows -Fact ([ordered]@{ 'Read error' = $unread[0] }) -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Skipped -SkipReason 'Destination not read' -Summary 'Not every destination could be checked, so it is not established that every log category in the table arrives.' -Table $rows -Fact ([ordered]@{ 'Read error' = $unread[0] }) -Evidence $raw -Fix $fix
         }
         $facts = [ordered]@{}
         if ($unreadNote) { $facts['Not checked'] = $unreadNote }
-        Complete-CAInvTest -Passed $true -Summary "All $($required.Count) Entra log categories are sent to at least one destination." -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary "All $($required.Count) log categories that Microsoft's Zero Trust Assessment asks for are sent to at least one destination." -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Entra diagnostic settings could not be completely assessed: $($_.Exception.Message)" -Fix (Format-CAInvFix -Goal 'let the check read the Entra diagnostic settings.' -Steps @(
         'Connect to Azure with `Connect-AzAccount` in the tenant of this run, with an account that may read the diagnostic settings.'

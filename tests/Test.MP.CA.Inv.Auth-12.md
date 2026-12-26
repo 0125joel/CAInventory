@@ -1,4 +1,4 @@
-An administrator without a phishing-resistant method can be tricked into handing over a sign-in, or is locked out once a policy requires such a method. A user who can do MFA but never registered gets stuck at enforcement.
+An administrator without a phishing-resistant method can be tricked into handing over a sign-in, or is locked out once a policy requires such a method. A user who registered only methods that are not allowed gets stuck at enforcement.
 
 **Not proven:** that a registered method is actually used, or that a method in another tenant exists.
 

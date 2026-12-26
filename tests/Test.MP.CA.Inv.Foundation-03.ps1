@@ -11,7 +11,24 @@ function Test-MpCAInvFoundation03 {
             return Complete-CAInvTest -Skipped -Summary 'Security defaults could not be read: the setting is missing from the response.' -Evidence $policies -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All')
         }
         $rows = @([pscustomobject]@{ Setting = 'Security defaults'; Value = if ($enabled) { 'On' } else { 'Off' }; Wanted = 'Off' })
+        # Without Entra ID P1 there is no Conditional Access to take over, and security defaults are what asks for MFA (Microsoft Learn).
+        $licenses = $null
+        try { $licenses = Get-CAInvLicense }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            return Complete-CAInvTest -Skipped -Summary "Security defaults are $(if ($enabled) { 'on' } else { 'off' }). The licenses could not be read, so it is not known whether Conditional Access can replace them: $($_.Exception.Message)" -Table $rows -Evidence $policies -Fix (Get-CAInvReadFix -Permission 'Organization.Read.All')
+        }
+        if (-not $licenses.EntraIdP1 -and -not $enabled) {
+            $fix = Format-CAInvFix -Goal 'turn security defaults on.' -Steps @(
+                'Go to **Entra ID** > **Overview** > **Properties** and select **Manage security defaults**.'
+                'Set **Security defaults** to **Enabled** and save.'
+            ) -WatchOut 'Policies from an expired license keep working and stop security defaults from being turned on. Delete them just before you turn security defaults on.' -Link ([ordered]@{ 'Security defaults in Microsoft Entra ID' = 'https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults' })
+            return Complete-CAInvTest -Skipped -SkipReason 'No Entra ID P1 license' -Summary 'Security defaults are off, and the tenant has no Entra ID P1 license for Conditional Access. Microsoft provides security defaults for such a tenant.' -Evidence $policies -Fix $fix
+        }
         if ($enabled) {
+            if (-not $licenses.EntraIdP1) {
+                return Complete-CAInvTest -Skipped -SkipReason 'No Entra ID P1 license' -Summary 'Security defaults are on, and the tenant has no Entra ID P1 license for Conditional Access. Keep them on: they are what asks for MFA here.' -Evidence $policies -Fix 'Nothing to fix: keep security defaults on until the tenant has Entra ID P1 and your own policies are ready.'
+            }
             $fix = Format-CAInvFix -Goal 'turn security defaults off and let your Conditional Access policies take over.' -Steps @(
                 'Prepare policies that require MFA for all users and administrators and block legacy authentication.'
                 'Go to **Entra ID** > **Overview** > **Properties** and select **Manage security defaults**.'

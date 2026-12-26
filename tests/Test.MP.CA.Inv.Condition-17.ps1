@@ -15,7 +15,7 @@ function Test-MpCAInvCondition17 {
             ($types.Count -eq 0 -or $types -contains 'all' -or $types -contains 'browser') -and
             ((Get-DefenderType $Policy) -in 'blockDownloads', 'mcasConfigured' -or (Get-CAInvProperty $Policy 'sessionControls.applicationEnforcedRestrictions.isEnabled' $false))
         }
-        $access = Get-CAInvUnmanagedAccessPolicy -Policies $policies -Application $files
+        $access = Get-CAInvUnmanagedAccessPolicy -Policies $policies -Application $files -Browser
         $restrictingAny = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-Restriction $_) -and (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -ne 'None' })
         # An application filter can leave these files out or add them. The policy does not show which, so a person looks.
         $restricting = @($restrictingAny | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $files) -or (Test-CAInvPolicyMayIncludeApplication -Policy $_ -Application $files) })
@@ -110,18 +110,21 @@ function Test-MpCAInvCondition17 {
         # Users are only added to a policy that restricts downloads. One that keeps unmanaged devices away would block them.
         $session = @($all | Where-Object { -not (Test-CAInvPolicyKeepsUnmanagedOut $_) })
         # A user whose coverage could not be read is not a judgement for a person, and a confirmation must not hide it.
-        if (@($coverage.Unknown).Count -gt 0 -and $coverage.Covered -gt 0) { $coverage.Verdict = 'Skipped' }
+        # A user who is proven to be open stays the result: that is a gap, whatever the others turn out to be.
+        $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Condition-17'
+        $notRead = @($coverage.Unknown).Count
+        if ($notRead -gt 0 -and $coverage.Covered -gt 0 -and (@($coverage.Uncovered).Count -eq 0 -or $confirmation.Valid)) { $coverage.Verdict = 'Skipped' }
+        elseif ($notRead -gt 0 -and $coverage.Covered -gt 0) { $facts['Not known'] = "For $(Format-CAInvCount $notRead 'user') a read failed; the table says which one." }
         $rows = @($all | ForEach-Object { Get-RestrictionRow $_ })
         if ($coverage.Verdict -eq 'Skipped' -or ($coverage.Covered -eq 0 -and $coverage.Verdict -eq 'Failed')) {
             if ($coverage.Verdict -eq 'Failed') { Add-ActedFact }
-            return Complete-CAInvUserCoverage -CountedPolicy $session -Settings $settings -Coverage $coverage -Lead $(if ($coverage.Verdict -eq 'Failed') { 'No user has downloads restricted on unmanaged devices.' } else { 'Whether downloads are restricted for every user could not be fully measured.' }) -Expected $expected -AffectedObjects $all -PolicyTable $rows -Fact $facts -Goal 'bring the users in the table under a policy that restricts downloads.' -WatchOut $(if ($unclear.Count -gt 0) { 'Graph does not show every restriction. After the users are covered, a confirmation is still needed: `MP.CA.Inv.Condition-17=yyyy-MM-dd` in `CAInventory.ManualConfirmations`.' }) -Link $link
+            return Complete-CAInvUserCoverage -CountedPolicy $session -Settings $settings -Coverage $coverage -Lead $(if ($coverage.Verdict -eq 'Failed' -and $notRead -gt 0) { 'Downloads on unmanaged devices are not restricted for every user.' } elseif ($coverage.Verdict -eq 'Failed') { 'No user has downloads restricted on unmanaged devices.' } else { 'Whether downloads are restricted for every user could not be fully measured.' }) -Expected $expected -AffectedObjects $all -PolicyTable $rows -Fact $facts -Goal 'bring the users in the table under a policy that restricts downloads.' -WatchOut $(if ($unclear.Count -gt 0) { 'Graph does not show every restriction. After the users are covered, a confirmation is still needed: `MP.CA.Inv.Condition-17=yyyy-MM-dd` in `CAInventory.ManualConfirmations`.' }) -Link $link
         }
         $provenCount = if ($provenCoverage) { $provenCoverage.Covered } else { 0 }
         $open = @($coverage.Uncovered).Count
         $found = "$provenCount of $(Format-CAInvCount $coverage.Total 'user') $(if ($provenCount -eq 1) { 'is' } else { 'are' }) proven covered."
         if ($open -gt 0) { $found = "$found $(Format-CAInvCount $open 'user') $(if ($open -eq 1) { 'has' } else { 'have' }) no restriction at all." }
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $all); users = @($coverage.Evidence) })
-        $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Condition-17'
         if ($confirmation.Valid) {
             $facts['Confirmation'] = "Valid until $($confirmation.Expires)."
             Add-ActedFact

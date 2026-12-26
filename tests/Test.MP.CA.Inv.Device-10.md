@@ -1,4 +1,4 @@
-A compliance policy that asks for a device threat level needs a connector that sends threat data. Without it the threat level is not enforced, or devices stay not compliant.
+A compliance policy that asks for a device threat level or a machine risk score needs a connector that sends threat data. Without it the threat level is not enforced, or devices stay not compliant.
 
 **Not proven:** that the threat defense app runs on each device, or that the heartbeat is recent enough.
 

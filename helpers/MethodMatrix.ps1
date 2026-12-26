@@ -198,14 +198,22 @@ function Get-CAInvMethodRegistrationMatrixCore {
             else { [string](Get-CAInvProperty $config 'id' '') }
         $state = [string](Get-CAInvProperty $config 'state' '')
         if (-not $id -or $state -notin @('enabled', 'disabled')) { throw 'A method configuration has no recognized ID or state.' }
-        $methodList.Add([pscustomobject]@{ Id = $id; State = $state })
+        # External MFA has a name of its own, and a tenant can have more than one.
+        if ($id -eq 'external') { $id = "External MFA: $(Get-CAInvProperty $config 'displayName' 'without a name')" }
+        # A certificate counts as one factor or as multifactor: the default of the tenant, and rules that differ from it.
+        $certificateModes = @(if ($id -eq 'x509Certificate') {
+            @([string](Get-CAInvProperty $config 'authenticationModeConfiguration.x509CertificateAuthenticationDefaultMode' '')) +
+                @(Get-CAInvProperty $config 'authenticationModeConfiguration.rules' @() | ForEach-Object { [string](Get-CAInvProperty $_ 'x509CertificateAuthenticationMode' '') }) |
+                Where-Object { $_ } | Sort-Object -Unique
+        })
+        $methodList.Add([pscustomobject]@{ Id = $id; State = $state; CertificateModes = $certificateModes })
     }
     # Some methods people sign in with have no row in the methods policy, because they are managed elsewhere:
     # Windows Hello for Business is set up through Intune or Group Policy. They get a row of their own, so their
     # sign-ins and strength eligibility are still shown instead of making the matrix incomplete.
     foreach ($outside in @(Get-CAInvProperty $modes 'outsidePolicy' @())) {
         if (@($methodList | Where-Object { $_.Id -eq [string]$outside }).Count -eq 0) {
-            $methodList.Add([pscustomobject]@{ Id = [string]$outside; State = 'managedOutsidePolicy' })
+            $methodList.Add([pscustomobject]@{ Id = [string]$outside; State = 'managedOutsidePolicy'; CertificateModes = @() })
         }
     }
 
@@ -214,7 +222,15 @@ function Get-CAInvMethodRegistrationMatrixCore {
         $state = $methodList[$i].State
         $mode = $modes.methodModes.PSObject.Properties[$id]
         $eligible = $null
-        if ($mode) {
+        # Microsoft Learn: external MFA does not satisfy an authentication strength.
+        if ($id -like 'External MFA: *') { $eligible = $false }
+        elseif ($methodList[$i].CertificateModes.Count -gt 0) {
+            $accepted = @($combinations | ForEach-Object { "$_".Split(',') } | ForEach-Object { $_.Trim() })
+            $hits = @($methodList[$i].CertificateModes | Where-Object { $_ -in $accepted }).Count
+            # Only a part of the certificates fits: the rules decide per certificate, so it stays unknown ($null).
+            $eligible = if ($hits -eq $methodList[$i].CertificateModes.Count) { $true } elseif ($hits -eq 0) { $false } else { $null }
+        }
+        elseif ($mode) {
             $eligible = $false
             foreach ($combo in $combinations) {
                 $atoms = @("$combo".Split(',') | ForEach-Object { $_.Trim() })
@@ -303,7 +319,7 @@ function Get-CAInvMethodRegistrationMatrixCore {
     $rows = @(for ($i = 0; $i -lt $configEntries.Count; $i++) {
         $entry = $configEntries[$i]
         [pscustomobject]@{
-            Method=$entry.Id; State=$entry.State; RegisteredUsers=$registeredCounts[$i]; DefaultUsers=$defaultCounts[$i]
+            Method=$entry.Id; State=$entry.State; RegisteredUsers=$(if ($entry.Id -like 'External MFA: *') { $null } else { $registeredCounts[$i] }); DefaultUsers=$defaultCounts[$i]
             StrengthEligible=$entry.Eligible
         }
     })
@@ -362,6 +378,7 @@ function Get-CAInvMethodLabel {
         password = 'Password'; windowshelloforbusiness = 'Windows Hello for Business'; verifiablecredentials = 'Verifiable credentials'
         federatedidentitycredential = 'Federated identity credential'
     }
+    if ($Method -like 'External MFA: *') { return $Method }
     $key = ([string]$Method).ToLowerInvariant()
     if ($labels.ContainsKey($key)) { return $labels[$key] }
     return ([string]$Method) -creplace '([a-z0-9])([A-Z])', '$1 $2'

@@ -33,11 +33,24 @@ function Test-MpCAInvFoundation15 {
             }
         })
         $evidence = @([pscustomobject]@{ Agreements=$agreements; AuthenticationContexts=$contexts; MissingReferences=$missing; Policies=@(Get-CAInvPolicyEvidence $policies) })
-        $inventory = "$(if ($termsRead) { Format-CAInvCount $agreements.Count 'Terms of Use agreement' } else { 'Terms of Use agreements not readable and not used by a policy' }) and $(if ($contextsRead) { Format-CAInvCount $contexts.Count 'authentication context' } else { 'authentication contexts not readable and not used by a policy' })"
+        $inventory = "$(if ($termsRead) { Format-CAInvCount $agreements.Count 'Terms of Use agreement' } else { "Terms of Use agreements not readable$(if (-not $usesTerms) { ' and not used by a policy' })" }) and $(if ($contextsRead) { Format-CAInvCount $contexts.Count 'authentication context' } else { "authentication contexts not readable$(if (-not $usesContexts) { ' and not used by a policy' })" })"
         $facts = [ordered]@{ 'In the tenant' = "$inventory." }
-        if ($missing.Count -eq 0 -and $unread.Count -gt 0) { throw $unread[0] }
+        # Shown, not judged: a context that is not published cannot be chosen for an app, a site or a role (Microsoft Learn).
+        $inUse = @($policies | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeAuthenticationContextClassReferences' -Default @() } | Select-Object -Unique)
+        $unpublished = @($contexts | Where-Object { $_ -and $_.id -in $inUse -and (Get-CAInvProperty -InputObject $_ -Path 'isAvailable' -Default $null) -eq $false } | ForEach-Object { "'$(Get-CAInvProperty -InputObject $_ -Path 'displayName' -Default $_.id)'" })
+        if ($unpublished.Count -gt 0) { $facts['Not published'] = "$($unpublished -join ', ') $(if ($unpublished.Count -eq 1) { 'is' } else { 'are' }) used in a policy but not published to apps, so nothing can ask for $(if ($unpublished.Count -eq 1) { 'it' } else { 'them' })." }
+        if ($missing.Count -eq 0 -and $unread.Count -gt 0) {
+            # Each list has its own permission, and Terms of Use can be read only for a signed-in user (Graph: no application permission).
+            $steps = @(
+                if (-not $contextsRead -and $usesContexts) { 'Give the account or app that runs Maester the Microsoft Graph permission `AuthenticationContext.Read.All`.' }
+                if (-not $termsRead -and $usesTerms) { 'Connect as a signed-in user with the Microsoft Graph permission `Agreement.Read.All`. Graph does not give Terms of Use agreements to an app.' }
+                'Connect again and run the test again. If the permissions were already there, the read failed for another reason, such as throttling: try again later.'
+            )
+            return Complete-CAInvTest -Skipped -Summary "Not measured: $(if ($unread.Count -eq 1) { 'a list that a policy refers to' } else { 'the lists that policies refer to' }) could not be read. $($unread[0])" -Fact $facts -Evidence $evidence -Fix (Format-CAInvFix -Goal 'let the check read what the policies refer to.' -Steps $steps)
+        }
         if ($missing.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'Every Terms of Use agreement and authentication context that a policy refers to exists.' -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
+            $summary = if ($usesTerms -or $usesContexts) { 'Every Terms of Use agreement and authentication context that a policy refers to exists.' } else { 'No policy refers to a Terms of Use agreement or an authentication context, so none is missing.' }
+            return Complete-CAInvTest -Passed $true -Summary $summary -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
         }
         $rows = @($missing | Sort-Object Policy | ForEach-Object {
             [pscustomobject]@{
@@ -70,5 +83,5 @@ function Test-MpCAInvFoundation15 {
         $fix = Format-CAInvFix -Goal 'every policy refers only to items that exist.' -Steps $steps -WatchOut $watch -Link $link
         Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $affected.Count 'policy' 'policies') $(if ($affected.Count -eq 1) { 'refers' } else { 'refer' }) to a Terms of Use agreement or authentication context that does not exist." -Table $rows -Fact $facts -Expected 'Every Terms of Use agreement and authentication context that a policy refers to exists.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Agreement/context reference data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'Agreement.Read.All') }
+    catch { Complete-CAInvTest -Investigate -Summary "Agreement/context reference data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
 }

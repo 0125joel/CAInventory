@@ -10,7 +10,7 @@ A stolen password or a tricked MFA approval of an administrator then opens nothi
 - **Passed:** Every enabled user who actively holds such a role, directly or through a group, is covered by policies that count.
 - **Failed:** At least one of these administrators is not covered, or no policy for all resources counts. The finding names the roles with uncovered holders and the resources or platforms that are open. The policy table says why a policy was not counted. Holders of other roles are listed as Not judged and do not decide.
 - **Investigate:** The administrators are covered only when a policy counts whose device filter may leave out some unmanaged devices. The table shows the rule.
-- **Skipped:** The policies, users, role assignments or role definitions could not be read, and nothing proves a gap. Also when no enabled internal user holds such a role, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
+- **Skipped:** The policies, users, role assignments or role definitions could not be read, and nothing proves a gap. Also when no enabled internal user holds such a role, when the only holders are emergency accounts that no counted policy covers, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
 
 **What counts**
 - The policy is on, applies to all modern clients, and requires a compliant or hybrid joined device, or blocks. A policy that accepts MFA or app protection instead (**Require one of the selected controls**) does not count, because the device is then not required.

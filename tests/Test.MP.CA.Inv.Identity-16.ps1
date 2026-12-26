@@ -6,13 +6,13 @@ function Test-MpCAInvIdentity16 {
     $permission = 'Policy.Read.All', 'User.Read.All'
     $link = [ordered]@{ 'Configure external collaboration settings' = 'https://learn.microsoft.com/en-us/entra/external-id/external-collaboration-settings-configure' }
     try {
-        $guests = @(Read-CAInvIdentityUser | Where-Object userType -eq Guest)
+        $guests = @(Read-CAInvDirectoryUser | Where-Object userType -eq Guest)
         if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Your tenant has no guests, so the guest access level does not apply.' -Evidence ([pscustomobject]@{ guestCount = 0 }) -Fix 'Nothing to fix: there is no guest to judge.' }
         $policies = @(Read-CAInvGraph -Uri 'policies/authorizationPolicy' -ApiVersion v1.0)
         if ($policies.Count -ne 1 -or -not $policies[0].guestUserRoleId) { throw 'Guest role restriction identifier unavailable.' }
         $roleId = [string]$policies[0].guestUserRoleId
         $level = switch ($roleId) {
-            '2af84b1e-32c8-42b7-82bc-daa82404023b' { 'Restricted: guests see only their own properties and memberships' }
+            '2af84b1e-32c8-42b7-82bc-daa82404023b' { 'Restricted: guests see only their own profile' }
             '10dae51f-b6af-4016-8d66-8c2a99b929b3' { 'Limited: guests see limited properties of other users and groups' }
             'a0b1b346-4d3e-4e8b-98f8-753987be4970' { 'Same as members: guests see as much as members do' }
             default { $roleId }

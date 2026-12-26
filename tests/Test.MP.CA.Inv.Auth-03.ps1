@@ -27,7 +27,7 @@ function Test-MpCAInvAuth03 {
                 'Save, and tell the service desk how to give out a code.'
             ) -Settings ([ordered]@{ 'Enable' = 'On'; 'Include' = 'All users'; 'Configure > Require one-time use' = 'Yes' }) -WatchOut $desk, $onceNote -Link $link
             $raw = if ($tap.Count -gt 0) { $tap } else { $configs }
-            return Complete-CAInvTest -Passed $false -Summary 'Temporary Access Pass is off. A person without a registered method cannot sign in to register one.' -Table $offRows -Expected 'Temporary Access Pass is on for all users and a code works only once.' -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Passed $false -Summary 'Temporary Access Pass is off. Someone without a registered method has no safe way to register the first one where a policy asks for MFA.' -Table $offRows -Expected 'Temporary Access Pass is on for all users and a code works only once.' -Evidence $raw -Fix $fix
         }
         $config = $tap[0]
         $targetIds = @(@(Get-CAInvProperty $config 'includeTargets' @()) | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') } | Where-Object { $_ -and $_ -ne 'all_users' })
@@ -63,14 +63,15 @@ function Test-MpCAInvAuth03 {
             ) -Settings $settings -WatchOut (@($desk) + @(if ($multi) { $onceNote })) -Link $link
             return Complete-CAInvTest -Passed $false -Summary "Temporary Access Pass is on, but $($gaps -join ' and ')." -Table $rows -Expected 'Temporary Access Pass is on for all users and a code works only once (Microsoft Zero Trust Assessment, tests 21845 and 21846).' -Evidence $tap -Fix $fix
         }
+        $reach = if ($excluded.Count -gt 0) { "all users except $(Format-CAInvCount $excluded.Count 'excluded group')" } else { 'all users' }
         if ($once -isnot [bool]) {
-            return Complete-CAInvTest -Skipped -SkipReason 'One-time use not returned' -Summary 'Temporary Access Pass is on for all users, but the setting that says whether a code works only once was not returned.' -Table $rows -Evidence $tap -Fix (Format-CAInvFix -Goal 'check one-time use by hand.' -Steps @(
+            return Complete-CAInvTest -Skipped -SkipReason 'One-time use not returned' -Summary "Temporary Access Pass is on for $reach, but the setting that says whether a code works only once was not returned." -Table $rows -Evidence $tap -Fix (Format-CAInvFix -Goal 'check one-time use by hand.' -Steps @(
                 $where
                 'Under **Configure**, **Require one-time use** must be **Yes**.'
                 'Run the test again.'
             ) -Link $link)
         }
-        Complete-CAInvTest -Passed $true -Summary "Temporary Access Pass is on for all users, and a code works only once." -Table $rows -Evidence $tap -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary "Temporary Access Pass is on for $reach, and a code works only once." -Table $rows -Evidence $tap -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Temporary Access Pass could not be checked: $($_.Exception.Message)" -Expected 'The authentication methods policy can be read, so the Temporary Access Pass setting can be checked.' -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
 }

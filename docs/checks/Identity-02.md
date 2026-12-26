@@ -15,4 +15,4 @@ An account whose name resembles a service, shared, or test account. Those call f
 
 **Needs:** Graph `users` including `signInActivity` (Read-CAInvGraph). Settings `CAInventory.AcceptedFindings` and `CAInventory.ManualConfirmations` (`MP.CA.Inv.Identity-02=yyyy-MM-dd`). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** That no service accounts exist. The check only recognizes names that contain svc, service, sa-, admin-svc, shared, room, equip, test, automation, noreply or no-reply.
+**Not proven:** That no service accounts exist. The check recognizes a name that holds svc or sa- at the start of a word, or equip, equipment, service, shared, room, test, automation, noreply or no-reply as a word of its own. The domain of a name does not count, and the user account of an agent is left out. An underscore, a digit, a dot or a hyphen separates words, so svc_backup, svcsql and test1 count, and testuser does not.

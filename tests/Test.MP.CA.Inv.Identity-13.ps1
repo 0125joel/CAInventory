@@ -182,7 +182,10 @@ function Test-MpCAInvIdentity13 {
                         }
                         'Skipped' {
                             if ($found.Unread.Count -gt 0 -and $strength.Error) { $skipped.Add("The authentication strengths could not be read ($($strength.Error)), so it is not known whether the strength for the context $label counts.") }
-                            elseif ($measured.Coverage.Total -eq 0) { $skipped.Add("Nobody was found who can change $what.") }
+                            elseif ($measured.Coverage.Total -eq 0) {
+                                $reason = if ($measured.Coverage.Allowed.Count -gt 0) { "Nobody is left to judge who can change $what. $($measured.Coverage.Count)" } else { "Nobody was found who can change $what." }
+                                $skipped.Add($reason); $coverageReasons.Add($reason); $skipCoverage.Add($measured.Coverage)
+                            }
                             else {
                                 $reason = "For some users it is not known whether the context $label covers them; the table says why."
                                 $skipped.Add($reason)
@@ -210,7 +213,7 @@ function Test-MpCAInvIdentity13 {
         $common = @{ PolicyTable = $actionRows; Table = $policyRows.ToArray(); UserTable = $gapRows.ToArray(); MaxRows = 60; Fact = $facts; Evidence = $evidence }
         $reasons = @($skipped | Select-Object -Unique)
         if ($failed.Count -gt 0) {
-            if ($reasons.Count -gt 0) { $facts['Not read'] = $reasons -join ' ' }
+            if ($reasons.Count -gt 0) { $facts['Not checked'] = $reasons -join ' ' }
             $bad = @($deciding | Where-Object { $results[[string]$_.id] -eq 'Failed' } | ForEach-Object { Get-PermissionName $_ } | Sort-Object -Unique).Count
             $total = @($deciding | ForEach-Object { Get-PermissionName $_ } | Sort-Object -Unique).Count
             if ($enforces) { $steps.Insert(0, 'Check first that everyone who changes policies has a phishing-resistant method (`MP.CA.Inv.Auth-12`), and keep your emergency accounts excluded from the policy.') }
@@ -218,11 +221,11 @@ function Test-MpCAInvIdentity13 {
             return Complete-CAInvTest -Passed $false -Summary "$bad of $(Format-CAInvCount $total 'permission') to change Conditional Access or its protection $(if ($bad -eq 1) { 'is' } else { 'are' }) not protected for everyone. $(@($failed | Select-Object -Unique)[0])" -Expected $expected -AffectedObjects $counted.ToArray() -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($reasons.Count -gt 0) {
-            if ($reasons.Count -gt 1) { $facts['Also not read'] = @($reasons | Select-Object -Skip 1) -join ' ' }
+            if ($reasons.Count -gt 1) { $facts['Also not judged'] = @($reasons | Select-Object -Skip 1) -join ' ' }
             # When every reason is about users who could not be judged, the fix names what is missing for them.
             $fix = if (@($reasons | Where-Object { $_ -notin $coverageReasons }).Count -eq 0) {
-                $open = @($skipCoverage | Where-Object { $_.Uncovered.Count -gt 0 })
-                Get-CAInvCoverageSkipFix -Coverage $(if ($open.Count -gt 0) { $open[0] } else { $skipCoverage[0] }) -Permission $permission
+                # First the one with something to do: a possible emergency account, then users who are not known. With nobody to judge there is nothing to fix.
+                Get-CAInvCoverageSkipFix -Coverage @($skipCoverage | Sort-Object { $_.Uncovered.Count -eq 0 }, { $_.Total -eq 0 } -Stable)[0] -Permission $permission
             }
             else { Get-CAInvReadFix -Permission $permission }
             return Complete-CAInvTest -Skipped -Summary "Not measured. $($reasons[0])" -Fix $fix @common

@@ -91,7 +91,6 @@
       "date": "2026-09-01",
       "relatedCheckIds": [
         "Auth-01",
-        "Auth-08",
         "Auth-11"
       ],
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement"
@@ -104,9 +103,7 @@
       "relatedCheckIds": [
         "Auth-01",
         "Auth-05",
-        "Auth-06",
-        "Auth-11",
-        "Auth-13"
+        "Auth-11"
       ],
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement"
     },

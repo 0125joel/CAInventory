@@ -10,12 +10,13 @@ function Test-MpCAInvAuth05 {
             [pscustomobject]@{
                 Method             = (Get-CAInvMethodLabel $row.Method)
                 Status             = (Get-CAInvMethodStateLabel $row.State)
-                'Registered users' = $row.RegisteredUsers
-                'In a strength'    = $(if ($null -eq $row.StrengthEligible) { 'Unknown' } elseif ($row.StrengthEligible) { 'Yes' } else { 'No' })
+                'Registered users' = $(if ($null -eq $row.RegisteredUsers) { 'Not in the report' } else { $row.RegisteredUsers })
+                'In a strength'    = $(if ($row.Method -eq 'password') { 'Only with a second method' } elseif ($null -eq $row.StrengthEligible) { if ($row.Method -eq 'x509Certificate') { 'Depends on the certificate rules' } else { 'Unknown' } } elseif ($row.StrengthEligible) { 'Yes' } else { 'No' })
                 'Sign-ins'         = $(if ($null -eq $row.Observed) { 'Unknown' } else { $row.Observed })
             }
         })
-        $unknownModes = @($matrix.Rows | Where-Object { $null -eq $_.StrengthEligible })
+        # For a certificate the rules of the tenant decide; the pack does know the method.
+        $unknownModes = @($matrix.Rows | Where-Object { $null -eq $_.StrengthEligible -and $_.Method -ne 'x509Certificate' })
         $raw = $matrix
         $gapFact = ([string]$gapNote).Trim()
         if ($matrix.UnknownMethods.Count -gt 0 -or $unknownModes.Count -gt 0) {

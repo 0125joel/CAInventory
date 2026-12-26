@@ -362,7 +362,7 @@ function Get-CAInvUserCoverage {
     A custom role in a policy includes and excludes nobody (Get-CAInvPolicyRoleHolder). When it is not known whether a role
     is custom, a user for whom it decides is Unknown.
     .OUTPUTS
-    Verdict (Passed, Failed or Skipped), Total, Covered, Rows (uncovered, unknown, allowed users and deleted groups),
+    Verdict (Passed, Failed or Skipped), Total (0 when only allowed users were found), Covered, Rows (uncovered, unknown, allowed users and deleted groups),
     Evidence, Summary (for Failed and Skipped), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
     Uncovered, Unknown, Allowed and Gone (the deleted group ids). For a short finding: Count ('3 of 5 users are covered.'),
     ShortRows (Rows with a short Why, and the policies that cover a user for part of the sign-ins in a column of their own),
@@ -613,8 +613,11 @@ function Get-CAInvUserCoverage {
     $uncovered = @($open | Where-Object Status -eq 'Uncovered')
     $unknownItems = @($open | Where-Object Status -eq 'Unknown')
     $allowed = @($open | Where-Object { $_.Status -in @('Emergency', 'Sync') })
-    $total = $Users.Count
-    $count = if ($total -eq 0) { 'No users are in scope, so no user was tested against the policy.' }
+    # An emergency account or Directory Synchronization Account that no policy covers is allowed. With nobody else, nobody is left to judge.
+    $onlyAllowed = $Users.Count -gt 0 -and $allowed.Count -eq $Users.Count
+    $total = if ($onlyAllowed) { 0 } else { $Users.Count }
+    $count = if ($onlyAllowed) { "The only $(if ($allowed.Count -eq 1) { 'user found is an emergency account or a Directory Synchronization Account' } else { 'users found are emergency accounts or Directory Synchronization Accounts' }), and no policy that counts covers $(if ($allowed.Count -eq 1) { 'it' } else { 'them' })." }
+        elseif ($total -eq 0) { 'No users are in scope, so no user was tested against the policy.' }
         else { "$covered of $(Format-CAInvCount $total 'user') $(if ($covered -eq 1 -or $total -eq 1) { 'is' } else { 'are' }) covered." }
     $names = Format-CAInvNameList -Names @($uncovered | Sort-Object { Format-CAInvUserName $_.User } | ForEach-Object { Format-CAInvUserName $_.User })
     $parts = [System.Collections.Generic.List[string]]::new()
@@ -758,7 +761,7 @@ function Complete-CAInvUserCoverage {
         return Complete-CAInvTest -Passed $false -Summary "$Lead $($Coverage.Count)" -Expected $Expected -AffectedObjects $policies -AffectedObjectType ConditionalAccess -Fix $Fix @common
     }
     # The lead states a gap, which nothing proved here.
-    $summary = if ($Coverage.Total -eq 0) { 'Not measured: there is no user to judge.' }
+    $summary = if ($Coverage.Total -eq 0) { "Not measured: there is no user to judge.$(if ($Coverage.Allowed.Count -gt 0) { " $($Coverage.Count)" })" }
         elseif ($Coverage.Unknown.Count -eq 0) { "Not decided: $(Format-CAInvCount $Coverage.Uncovered.Count 'user') without such a policy may be $(if ($Coverage.Uncovered.Count -eq 1) { 'an emergency account' } else { 'emergency accounts' }), and none are configured. $($Coverage.Count)" }
         else { "Not measured: for $(Format-CAInvCount ($Coverage.Unknown.Count + $Coverage.Uncovered.Count) 'user') the table says what is missing. $($Coverage.Count)" }
     Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $Coverage -Permission $Permission) @common

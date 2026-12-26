@@ -6,11 +6,14 @@ function Test-MpCAInvAuth09 {
     try {
         $campaign = Read-CAInvRegistrationCampaign
         if ($campaign.State -eq 'disabled') { return Complete-CAInvTest -Skipped -Summary 'The registration campaign is disabled.' -Evidence $campaign.Raw -Fix 'Nothing to fix: the campaign is off, so no account is asked to register.' }
-        $users = @(Read-CAInvIdentityUser)
+        $users = @(Read-CAInvDirectoryUser)
         if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No users were returned; service-account candidates cannot be assessed.' -Evidence $campaign.Raw -Fix (Get-CAInvReadFix -Permission 'User.Read.All') }
+        $agentUsers = Get-CAInvAgentUserId
         $candidates = @($users | Where-Object {
-            $_.userType -eq 'Member' -and
-                "$($_.userPrincipalName) $($_.displayName)" -match '(?i)\b(svc|service|sa-|admin-svc|shared|room|equip|test|automation|noreply|no-reply)\b'
+            # Only the name in front of the domain counts; an external member has the home domain in it (name_domain#EXT#).
+            # Who cannot sign in, such as a room or shared mailbox, never gets the question to register.
+            $_.userType -eq 'Member' -and $_.accountEnabled -ne $false -and -not $agentUsers.Contains([string]$_.id) -and
+                ("$($_.userPrincipalName) $($_.displayName)" -replace '(_[^_\s]*#EXT#)?@\S*') -match '(?i)(?<!\p{L})(svc|sa-|(equip|equipment|service|shared|room|test|automation|noreply|no-reply)(?!\p{L}))'
         })
         $includeGroups = @($campaign.Include | Where-Object { $_.targetType -eq 'group' -and $_.id -ne 'all_users' } | ForEach-Object { $_.id })
         $excludeGroups = @($campaign.Exclude | Where-Object { $_.targetType -eq 'group' } | ForEach-Object { $_.id })

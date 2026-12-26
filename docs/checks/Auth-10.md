@@ -2,7 +2,7 @@
 
 The Microsoft Entra service limits page lists the scenarios that support nested groups, such as Conditional Access. The registration campaign is not among them. Learn does not say literally that they are unsupported, so this check does not count on them.
 
-It finds every targeted group, included or excluded, that has members only through nested groups. Learn does state that a user in both an excluded and an included group is excluded.
+It finds every targeted group, included or excluded, that has members only through nested groups. A nested group itself does not count as a member. Learn does state that a user in both an excluded and an included group is excluded.
 
 **How to read the result**
 - **Passed:** No targeted group has nested-only members. Deleted targeted groups are listed and do not change the result.

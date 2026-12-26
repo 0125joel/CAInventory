@@ -99,21 +99,28 @@ function Test-MpCAInvFoundation09 {
         }
         # A policy that excludes applications or narrows the sign-ins does not count; it is named for an uncovered user.
         $narrowed = @($allScoped | Where-Object { $_.Policy -notin $complete -and $_.Reasons -notcontains 'does not target All resources' } | ForEach-Object Policy)
-        $coverage = Get-CAInvUserCoverage -Policies $complete -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed
+        # Whoever a policy blocks on every resource at every sign-in needs no MFA: a block wins from every other policy (Microsoft Learn).
+        $blocking = @($policies | Where-Object {
+                (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyBlocks $_) -and @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 -and
+                @(Get-CAInvProperty $_ 'conditions.applications.includeApplications' @()) -contains 'All' -and
+                @(Get-CAInvProperty $_ 'conditions.applications.excludeApplications' @() | Where-Object { $_ }).Count -eq 0 -and
+                -not (Get-CAInvProperty $_ 'conditions.applications.applicationFilter' $null)
+            })
+        $coverage = Get-CAInvUserCoverage -Policies @(@($complete) + @($blocking)) -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed
         if ($coverage.Verdict -ne 'Passed') {
             $policyRows = @($allScoped | Sort-Object { $_.Policy.displayName } | ForEach-Object {
                 $row = Get-CAInvPolicyRow -Policy $_.Policy
                 $counted = if ($_.Policy -in $complete) { 'Yes' } elseif ($_.Reasons.Count) { "No, $(@($_.Reasons) -join ', ')" } else { 'No, excludes applications' }
                 [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = $counted }
-            })
+            }) + @($blocking | Sort-Object displayName | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = 'Yes, it blocks' } })
             return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'The MFA baseline does not reach every user.' -Expected $expected -AffectedObjects $complete -PolicyTable $policyRows -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory' -Link $link
         }
         $rows = if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($allScoped | Where-Object { $_.Policy -in $complete } | Sort-Object { $_.Policy.displayName } | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_.Policy
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Requires = $_.Requires }
-        }) }
+        }) + @($blocking | Sort-Object displayName | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Requires = 'Block' } }) }
         $facts = [ordered]@{ 'Coverage' = ([string]$coverage.Note).Trim() }
-        Complete-CAInvTest -Passed $true -Summary "Every user has to use MFA on All resources, through $($complete.Count) $(if ($complete.Count -eq 1) { 'policy that is on' } else { 'policies that are on' })." -Table $rows -Fact $facts -AffectedObjects $complete -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $complete); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary "Every user has to use MFA on All resources, through $($complete.Count) $(if ($complete.Count -eq 1) { 'policy that is on' } else { 'policies that are on' })$(if ($blocking.Count -gt 0) { ', or is blocked' })." -Table $rows -Fact $facts -AffectedObjects $complete -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $complete); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'
     }
     catch {
         Complete-CAInvTest -Investigate -Summary "Could not read baseline MFA policy data: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory', 'Application.Read.All')

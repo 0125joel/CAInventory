@@ -20,6 +20,17 @@ function Test-MpCAInvFoundation12 {
         function Get-TransferMethod($Policy) {
             @(@(Get-CAInvProperty $Policy 'conditions.authenticationFlows.transferMethods' @()) -join ',' -split '[,\s]+' | Where-Object { $_ })
         }
+        # The apps that Microsoft Learn asks to leave out of a policy like this one: next to a block or a managed device the apps that
+        # cannot meet it, and for guests the app to request access with. An MFA baseline has no exclusions, so it is judged before this.
+        function Get-LearnExclusion($Policy) {
+            if (@(Get-CAInvProperty $Policy 'grantControls.builtInControls' @()) | Where-Object { $_ -in 'block', 'compliantDevice', 'domainJoinedDevice' }) { Get-CAInvLearnAppExclusion }
+            # Learn asks this for a policy that affects guests: one that includes a kind of guest that it does not exclude again.
+            $who = Get-CAInvPolicyIdentity -Policy $Policy
+            $guests = @(if ($who.Include.All) { 'internalGuest', 'b2bCollaborationGuest', 'b2bCollaborationMember', 'b2bDirectConnectUser', 'otherExternalUser', 'serviceProvider' | ForEach-Object { [pscustomobject]@{ Type = $_; Tenants = @() } } } else { $who.Include.Guests })
+            if (@($guests | Where-Object { -not (Test-CAInvGuestIncluded -Guest $_ -In $who.Exclude.Guests) }).Count -gt 0) {
+                Get-CAInvLearnAppExclusion -Guest | Where-Object { $_ -notin (Get-CAInvLearnAppExclusion) }
+            }
+        }
         function Test-PolicyWhole($Policy) { (Test-CAInvPolicyModernClients $Policy) -and @(Get-CAInvPolicyNarrowing -Policy $Policy).Count -eq 0 }
         # An authentication strength that is not 'none' also asks for MFA, but MFA never satisfies a demand for a strength.
         function Get-ProvenStrength($Policy) {
@@ -67,11 +78,12 @@ function Test-MpCAInvFoundation12 {
                 'All' -in @(Get-CAInvProperty $policy 'conditions.applications.includeApplications' @()) -and (Test-PolicyWhole $policy)
             # A policy for workload or agent identities includes no users, but it does apply.
             $nobody = if ((Get-CAInvPolicyIdentity -Policy $policy).Workload) { 'No' } else { Get-CAInvPolicyReachesNobody -Policy $policy }
+            $learnExclusions = @(Get-LearnExclusion $policy)
             # Why no exclusion of this policy needs another policy.
             $settled = if (-not (Test-CAInvPolicyEnabled $policy)) { 'Not counted: the policy is not on' }
                 elseif (@(Get-PolicyDemand $policy).Count -eq 0) { 'Not counted: the policy only sets session controls' }
                 elseif ($nobody -eq 'Yes') { 'Not counted: the policy applies to nobody' }
-                elseif ((Test-CAInvPolicyBlocks $policy) -and (Test-PolicyWhole $policy)) { 'By design: the policy blocks every app except the ones it allows' }
+                elseif ((Test-CAInvPolicyBlocks $policy) -and (Test-PolicyWhole $policy)) { "By design: the policy blocks $(if ('All' -in @(Get-CAInvProperty $policy 'conditions.applications.includeApplications' @())) { 'every app' } else { 'the apps it names' }) except the ones it allows" }
             # The policies that ask at least as much of the same users, whatever their apps are. Same is Unknown when their users could not be read.
             $others = @(if (-not $settled) {
                 foreach ($entry in $whole) {
@@ -86,6 +98,14 @@ function Test-MpCAInvFoundation12 {
             $sameUsers = @{}
             foreach ($other in $others) { $sameUsers[[string]$other.Policy.id] = $other.Same }
             $wholeBaseline = @(if ($baseline) { $others | Where-Object { $_.All -and (Test-CAInvPolicyRequiresMfa $_.Policy) } | Sort-Object { $_.Same -ne 'Yes' } -Stable })
+            # Next to another complete MFA baseline for the same users this policy only adds to it, so its exclusions are judged like those of any policy.
+            $mfaElsewhere = @(if ($baseline -and $wholeBaseline.Count -eq 0) {
+                foreach ($entry in $whole) {
+                    if ($entry.Policy.id -eq $policy.id -or -not ((Test-CAInvPolicyRequiresMfa $entry.Policy) -or (Test-CAInvPolicyBlocks $entry.Policy))) { continue }
+                    if ($entry.Include.Contains('All') -and $entry.Exclude.Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $entry.Policy)) { Test-CAInvPolicyCoversIdentity -Other $entry.Policy -Policy $policy }
+                }
+            })
+            if ($mfaElsewhere -contains 'Yes') { $baseline = $false }
             foreach ($target in $targets) {
                 $appKey = $target.Key
                 $name = if ($target.Filter) { "Apps that match the filter: $($appKey -replace '^filter: ', '')" } else { Get-AppName $appKey }
@@ -97,7 +117,9 @@ function Test-MpCAInvFoundation12 {
                     elseif ((Test-CAInvPolicyBlocks $policy) -and (Get-TransferMethod $policy) -contains 'deviceCodeFlow' -and $appKey -eq '01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9') { 'By design: Microsoft Learn asks for this exclusion when device code flow is blocked' }
                     elseif ($wholeBaseline.Count -gt 0 -and $wholeBaseline[0].Same -eq 'Yes') { "Covered: $($wholeBaseline[0].Policy.displayName) is an MFA baseline for all users without app exclusions" }
                     elseif ($wholeBaseline.Count -gt 0) { $unread = $true; $notKnown }
+                    elseif ($baseline -and $mfaElsewhere -contains 'Unknown') { $unread = $true; $notKnown }
                     elseif ($baseline) { $gap = $true; 'Gap: the MFA baseline for all users must apply to every app' }
+                    elseif ($appKey -in $learnExclusions) { 'By design: Microsoft Learn asks to leave this app out of a policy like this one' }
                     elseif ($accepted.Names.Contains($appKey) -or ($name -and $accepted.Names.Contains($name))) { 'Accepted in CAInventory.AcceptedFindings' }
                 if (-not $judgement) {
                     # A policy that shows by itself that it holds the app settles it, without a question to What If.

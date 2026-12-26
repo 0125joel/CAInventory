@@ -4,7 +4,7 @@ Checks whether access from unknown or unsupported device platforms is blocked fo
 
 **How to read the result**
 - **Passed:** Every enabled user, member or guest, is covered by an enabled block policy for all resources that includes any device platform (`all`) and excludes at least one specific platform.
-  - The policies may exclude different platforms.
+  - The policies may exclude different platforms. **Platforms still allowed** names those that every policy excludes, or says that there is none, **Allowed for part of the users** those that only some of them exclude.
   - When nobody is left out, the table lists the policies and the platforms they exclude.
   - A user is covered when at least one such policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways; Microsoft Learn: the exclude action overrides the include action in a policy.
   - The policies may target any users: one all-users policy, a policy per persona (members, guests, admins), numbered schemes or any other design passes when every user ends up covered.
@@ -30,7 +30,7 @@ Checks whether access from unknown or unsupported device platforms is blocked fo
 **Needs:**
 
 - Graph `identity/conditionalAccess/policies` (Read-CAInvGraph).
-- `users` with id, userPrincipalName, displayName, userType, accountEnabled, externalUserState and creationType (permission `User.Read.All`), read once per run and shared by the coverage checks.
+- `users` with id, userPrincipalName, displayName, userType, accountEnabled, onPremisesSyncEnabled, externalUserState and creationType (permission `User.Read.All`), read once per run and shared by the coverage checks.
 - `groups/{id}/transitiveMembers` (permission `Group.Read.All`) for each group that a qualifying policy includes or excludes, once per group and run; groups that only a narrowed or non-qualifying policy uses are not read, except the groups of a narrowed policy when a user is not covered, to name that policy.
 - `roleManagement/directory/roleAssignmentScheduleInstances` (or `roleManagement/directory/roleAssignments` in a tenant without Entra ID P2 or Governance) (permission `RoleManagement.Read.Directory`) for each role that a qualifying policy includes or excludes, and for Directory Synchronization Accounts when a user is not covered, once per role and run.
 - When a user is not covered, `users/{id}` for the emergency accounts in `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` (optional), and `directoryObjects/{id}` and `roleManagement/directory/roleDefinitions` for the names in the table.

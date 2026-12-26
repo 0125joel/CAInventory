@@ -69,12 +69,24 @@ function Test-MpCAInvIdentity24 {
             $that = switch ($timing.When) { 'Now' { if ($hits.Count -eq 1) { ' that is on' } else { ' that are on' } } 'Mixed' { ", of which $($timing.On) $(if ($timing.On -eq 1) { 'is' } else { 'are' }) on," } }
             $blocked = @($hits | ForEach-Object { $_.Reached } | ForEach-Object { [string]$_.id } | Select-Object -Unique).Count
             $facts['Why'] = 'Microsoft does not support these controls for external users: only their home tenant can manage their device.'
+            # Learn: since 2026-06-30 a policy with Require approved client app can only be turned off or deleted.
+            $readOnly = @($hits | Where-Object { 'approvedApplication' -in $_.Claims } | ForEach-Object { [string]$_.Policy.displayName })
+            $editable = @($hits | Where-Object { 'approvedApplication' -notin $_.Claims } | ForEach-Object { [string]$_.Policy.displayName })
             $fix = Format-CAInvFix -Goal "keep external users out of $(Format-CAInvFixName @($hitRules | ForEach-Object displayName))." -Steps @(
-                'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
-                'Under **Users** > **Exclude**, select **Guest or external users** with the values below, then save.'
+                if ($editable.Count -gt 0) {
+                    "Go to **Entra ID** > **Conditional Access** > **Policies** and open $(if ($readOnly.Count -gt 0) { Format-CAInvFixName $editable } else { 'the policy' })."
+                    'Under **Users** > **Exclude**, select **Guest or external users** with the values below, then save.'
+                }
+                if ($readOnly.Count -gt 0) {
+                    "$(Format-CAInvFixName $readOnly) $(if ($readOnly.Count -eq 1) { 'asks' } else { 'ask' }) for **Require approved client app**. Since June 30, 2026 such a policy can only be turned off or deleted. Make a new policy with the same settings and controls, but with **Require app protection policy** in place of **Require approved client app**, and the external users below under **Exclude**."
+                    'Check the new policy in **Report-only**, set it to **On**, and then turn the old one off.'
+                }
                 'Protect external users with controls that work for them: MFA (`MP.CA.Inv.Identity-21`), a sign-in frequency (`MP.CA.Inv.Identity-26`) or limited web access (`MP.CA.Inv.Condition-17`).'
             ) -Settings ([ordered]@{ 'Guest or external user types' = 'B2B collaboration guest users and B2B collaboration member users'; 'External organizations' = 'All' }) `
-                -WatchOut 'Do not add MFA as an alternative in the same policy. Your own users could then skip app protection too.' `
+                -WatchOut @(
+                    'Do not add MFA as an alternative in the same policy. Your own users could then skip app protection too.'
+                    if ($readOnly.Count -gt 0) { 'An app that does not support app protection is blocked by the new policy.' }
+                ) `
                 -Link ([ordered]@{ 'Conditional Access for external users' = 'https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access#mobile-application-management-policies' })
             return Complete-CAInvTest -Passed $false -Summary "$blocked of $($external.Count) external users $($effect): $(Format-CAInvCount $hits.Count 'policy' 'policies')$that $(if ($hits.Count -eq 1) { 'asks' } else { 'ask' }) them for an approved app or app protection." -UserTable @(Get-CAInvGuestReachUserRow -Reach $hits) -Expected $expected -AffectedObjects $hitRules -AffectedObjectType ConditionalAccess -Fix $fix @common
         }

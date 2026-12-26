@@ -1,4 +1,4 @@
-Without a review, privileged roles pile up. People keep access that nobody checks anymore.
+Without a review, privileged roles pile up. People keep access that nobody checks anymore. A review of only inactive users or only eligible assignments misses the others.
 
 **Not proven:** that reviews are completed, or that their reviewers and settings are right.
 

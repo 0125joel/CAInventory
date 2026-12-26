@@ -1,4 +1,4 @@
-Microsoft creates policies in your tenant and can switch them on by itself. Without an exclusion they can lock your emergency accounts out.
+Microsoft creates policies in your tenant and can switch them on by itself. Without an exclusion, what they ask or block also applies to your emergency accounts.
 
 **Not proven:** who created a policy; recognition is by the name prefix only.
 

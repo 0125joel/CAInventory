@@ -1,4 +1,4 @@
-A policy that requires a compliant device on a platform without a compliance policy blocks every user there, because no device can become compliant.
+A policy that requires a compliant device protects nothing on a platform without a compliance policy: a device there is blocked, or gets in unchecked.
 
 **Not proven:** that the compliance policy reaches every user or device the Conditional Access policy applies to.
 

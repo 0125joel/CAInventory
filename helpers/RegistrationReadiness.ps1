@@ -8,7 +8,9 @@ function Read-CAInvRegistrationReadiness {
         [ref] $MissingAdmin,
         # Receives the user accounts of agents that hold a role (Id, Name, Role). They are left out of the list: Learn says such
         # an account cannot have a password or passkey, so registration says nothing about it.
-        [ref] $AgentUser
+        [ref] $AgentUser,
+        # Receives the ids of disabled accounts that hold a role and have no row: the report never lists a disabled account (Learn).
+        [ref] $DisabledAdmin
     )
     Write-CAInvTrace 'helper Read-CAInvRegistrationReadiness'
     $details = @(Read-CAInvGraph 'reports/authenticationMethods/userRegistrationDetails')
@@ -69,6 +71,7 @@ function Read-CAInvRegistrationReadiness {
         if (-not (Test-CAInvReadError $_)) { throw }
         $phishRuleError = [string]$_.Exception.Message
     }
+    $mfaMethods = @((Read-CAInvConfig -Name 'method-strength-map').methods.PSObject.Properties | Where-Object { (Get-CAInvProperty $_.Value 'mfaStrength') -eq $true } | ForEach-Object Name)
     # Which administrators sign in with an account of another organization. Learn: such a user cannot register a passkey
     # here, and a phishing-resistant method counts only when it is used in the home tenant.
     $directory = @{}
@@ -93,7 +96,10 @@ function Read-CAInvRegistrationReadiness {
         $_.principalType -eq '#microsoft.graph.user' -and $_.principalId -and
             ([string]$_.principalId -notin $sync) -and -not $rowIds.Contains([string]$_.principalId)
     } | ForEach-Object { [string]$_.principalId } | Sort-Object -Unique)
-    # A disabled account cannot sign in, so without a row it stays missing instead of a gap.
+    # The report leaves out disabled accounts, so a missing row says nothing about them: they are not missing and no gap.
+    $disabledWithoutRow = @($withoutRow | Where-Object { $directory[$_] -and $false -eq $directory[$_].accountEnabled })
+    if ($null -ne $DisabledAdmin) { $DisabledAdmin.Value = $disabledWithoutRow }
+    $withoutRow = @($withoutRow | Where-Object { $_ -notin $disabledWithoutRow })
     $externalWithoutRow = @(if ($IncludeGuestAdmin) { $withoutRow | Where-Object { $isExternalUser[$_] -and $true -eq $directory[$_].accountEnabled } })
     if ($null -ne $MissingAdmin) { $MissingAdmin.Value = @($withoutRow | Where-Object { $_ -notin $externalWithoutRow }) }
     foreach ($id in $externalWithoutRow) {
@@ -107,6 +113,7 @@ function Read-CAInvRegistrationReadiness {
             IsAdmin = $true
             MfaCapable = $null
             MfaRegistered = $null
+            Allowed = 'Yes'
             Passwordless = $null
             PhishingResistant = $false
             PhishingResistance = [pscustomobject]@{ State = 'No'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = ''; KeyRestrictionsNotChecked = $false }
@@ -175,6 +182,13 @@ function Read-CAInvRegistrationReadiness {
                 $phishing = [pscustomobject]@{ State = 'NotRead'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = $directoryError; KeyRestrictionsNotChecked = $false }
             }
         }
+        # Learn: capable means that the methods policy allows a registered method. So someone who has a method for MFA and is not capable
+        # has none that is allowed. Windows Hello for Business and Platform Credential are not in that policy, so for them it says nothing.
+        # Until the migration is complete the legacy settings can still allow the method.
+        $allowed = if ($capable -or $phishing.State -eq 'Yes' -or @($methods | Where-Object { $_ -in $mfaMethods }).Count -eq 0 -or @($methods | Where-Object { $_ -in 'windowsHelloForBusiness', 'macOsSecureEnclaveKey' }).Count -gt 0) { 'Yes' }
+            elseif ($null -eq $phishRule -or $phishRule.PolicyError) { 'NotRead' }
+            elseif ($phishRule.MigrationState -eq 'migrationComplete') { 'No' }
+            else { 'Legacy' }
         # Yes is $true, No is $false; NotRead and Investigate stay $null.
         $phishCapable = switch ($phishing.State) { 'Yes' { $true } 'No' { $false } default { $null } }
         [pscustomobject]@{
@@ -186,10 +200,12 @@ function Read-CAInvRegistrationReadiness {
             IsAdmin = $isAdmin
             MfaCapable = $capable
             MfaRegistered = $registered
+            # Yes, No (no method for MFA is allowed), Legacy (the legacy settings can still allow it) or NotRead.
+            Allowed = $allowed
             Passwordless = $passwordless
             PhishingResistant = $phishCapable
             PhishingResistance = $phishing
-            NeedsReview = ($capable -and -not $registered) -or ($isAdmin -and $false -eq $phishCapable)
+            NeedsReview = $allowed -eq 'No' -or ($isAdmin -and $false -eq $phishCapable)
             IsGuest = $isGuest
             # Administrators only: '' for a member or when the users were not read, otherwise the type Get-CAInvUserGuestType gives.
             GuestType = $guestType

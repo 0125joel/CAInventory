@@ -35,8 +35,13 @@ function Test-MpCAInvEmergency03 {
                     if ($excludedIds.Ids.Contains([string]$account.id)) { continue }
                     $doubt = Get-CAInvExclusionDoubt -Excluded $excludedIds -UserId ([string]$account.id)
                     if ($doubt) { throw $doubt }
+                    # The policy names roles only, and not Global Administrator: it reaches the account with one of those roles.
+                    $users = Get-CAInvProperty $policy 'conditions.users'
+                    $roles = @(Get-CAInvProperty $users 'includeRoles' @() | Where-Object { $_ -and (Get-CAInvPolicyRoleKind -RoleId ([string]$_)) -eq 'BuiltIn' })
+                    $byRole = $roles.Count -gt 0 -and $roles -notcontains '62e90394-69f5-4237-9190-012177145e10' -and
+                        @(@(Get-CAInvProperty $users 'includeUsers' @()) + @(Get-CAInvProperty $users 'includeGroups' @()) | Where-Object { $_ -and $_ -ne 'None' }).Count -eq 0
                     [pscustomobject]@{
-                        User=$account.userPrincipalName; Policy=$policy.displayName
+                        User=$account.userPrincipalName; Policy=$policy.displayName; PolicyId=[string]$policy.id; ByRole=$byRole
                     }
                 }
                 catch {
@@ -48,14 +53,14 @@ function Test-MpCAInvEmergency03 {
         $applicable = @($restricting | Where-Object { $candidate = $_; @($accounts | Where-Object { $scope[$_.id] -contains $candidate }).Count -gt 0 })
         $expected = 'Every emergency account is excluded, directly or through a role or group, from every policy that is on and restricts sign-in.'
         $rows = @($evidence | ForEach-Object {
-            [pscustomobject]@{ User = $_.User; Policy = $_.Policy; Issue = 'Not excluded' }
+            [pscustomobject]@{ User = $_.User; Policy = $_.Policy; Issue = $(if ($_.ByRole) { 'Not excluded; applies as soon as the account has one of its built-in roles' } else { 'Not excluded' }) }
         })
-        $gapList = @($restricting | Where-Object { $_.displayName -in @($evidence.Policy) })
+        $gapList = @($restricting | Where-Object { [string]$_.id -in @($evidence.PolicyId) })
         $gapPolicies = @($gapList | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName } })
         $firm = $evidence
         if ($firm.Count -gt 0) {
             $firmUsers = @($firm.User | Select-Object -Unique).Count
-            $firmPolicies = @($firm.Policy | Select-Object -Unique).Count
+            $firmPolicies = $gapList.Count
             $facts = [ordered]@{ Risk = 'A policy without the exclusion can block the account when you need it most.' }
             if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'policy check').Trim() }
             $fix = Format-CAInvFix -Goal "exclude $(Format-CAInvFixName @($firm.User)) from $(Format-CAInvFixName @($firm.Policy))." -Steps @(
@@ -68,7 +73,7 @@ function Test-MpCAInvEmergency03 {
         if ($unread.Count -gt 0) { throw $unread[0] }
         if ($applicable.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy includes the emergency accounts' -Summary $(if ($restricting.Count -eq 1) { 'The one policy that is on and restricts sign-in does not include an emergency account.' } else { "None of the $($restricting.Count) policies that are on and restrict sign-in includes an emergency account." }) -Fact ([ordered]@{ Why = "$(if ($restricting.Count -eq 1) { 'It targets' } else { 'They target' }) other users or groups, guests, or agent or workload identities." }) -Evidence ([pscustomobject]@{ Policies = @(Get-CAInvPolicyEvidence $restricting); Accounts = $accounts }) -Fix 'Nothing to fix: no policy that restricts sign-in includes an emergency account.' }
         $proof = @($accounts | ForEach-Object { [pscustomobject]@{ User = $_.userPrincipalName; 'Excluded from' = Format-CAInvCount @($scope[$_.id]).Count 'policy' 'policies' } })
-        Complete-CAInvTest -Passed $true -Summary "Every emergency account is excluded from the $(Format-CAInvCount $applicable.Count 'policy that is on' 'policies that are on') and restrict their sign-in." -Table $proof -Evidence ([pscustomobject]@{ Accounts = $accounts; Policies = @(Get-CAInvPolicyEvidence $applicable) }) -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary "Every emergency account is excluded from the $(Format-CAInvCount $applicable.Count 'policy that is on and restricts' 'policies that are on and restrict') their sign-in." -Table $proof -Evidence ([pscustomobject]@{ Accounts = $accounts; Policies = @(Get-CAInvPolicyEvidence $applicable) }) -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Emergency CA exclusions could not be fully resolved: $($_.Exception.Message)" -Fix (Get-CAInvEmergencyCatchFix -Message $_.Exception.Message -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') }
 }

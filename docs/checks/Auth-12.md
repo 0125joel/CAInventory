@@ -1,14 +1,14 @@
 # Auth-12: Every administrator has a phishing-resistant method
 
-Counts administrators who have no phishing-resistant method that they can use, and users who are MFA-capable but not registered. An MFA-capable but unregistered user gets stuck once CA enforcement kicks in. An administrator without a strong method is elevated risk.
+Counts administrators who have no phishing-resistant method that they can use, and users who registered for MFA with only methods that the methods policy does not allow. Such a user gets stuck once a policy requires MFA. An administrator without a strong method is elevated risk.
 
 **Review question:** Which of these users do we help before a policy requires the method?
 
 **How to read the result**
-- **Passed:** Every administrator has a registration row and a phishing-resistant method that they can use. Users who are reported as MFA-capable but not registered are listed in the table.
+- **Passed:** Every administrator has a registration row and a phishing-resistant method that they can use. Users whose registered methods are not allowed are listed in the table.
 - **Failed:** One or more administrators have no phishing-resistant method that they can use. See "What counts".
-- **Skipped:** No report rows remain after synchronization-account filtering.
-  - An administrator of this tenant, or a disabled external account with a role, has no row in the registration report. The table names that administrator.
+- **Skipped:** No report rows remain after synchronization-account filtering. Also when there is no enabled user with an administrator role to judge.
+  - An enabled administrator of this tenant has no row in the registration report. The table names that administrator.
   - An administrator's phishing-resistant methods cannot be read (the strength, the methods policy, group members or the FIDO2 keys), and no administrator has a proven gap.
   - The users cannot be read, because an administrator from another organization can then not be told apart.
   - An invited account with a method has a user principal name of this tenant. It may have been converted to an internal user, and Graph does not say so.
@@ -16,6 +16,7 @@ Counts administrators who have no phishing-resistant method that they can use, a
   - Also when the user account of an agent (`agentUser`) holds a directory role, no other administrator has a proven gap and all of them could be checked. Such an account cannot have a password or passkey, and Microsoft says it cannot get a privileged administrator role. A person checks whether it needs the role.
 
 **What counts**
+- A disabled account with a role does not count when it has no row: the report leaves out disabled accounts (Microsoft Learn). The finding gives their number.
 - Guest administrators count.
 - A guest with an account in this tenant can register a method and is judged like a member.
 - An administrator who signs in with an account of another organization (B2B guest or member, `#EXT#` in the user principal name) always counts, also without a row in the registration report. Microsoft does not support registering a passkey for an external user in your tenant, and accepts a phishing-resistant method only from the home tenant. Remove the role, or give the person an administrator account in this tenant.

@@ -15,6 +15,7 @@ A Failed result means that external users lose access to the apps of that policy
 - External users are the enabled B2B collaboration guests and B2B collaboration members. They count through every route: all users, guest types, groups, roles and direct assignment.
 - With **Require all the selected controls**, a policy counts when one of the two controls is selected.
 - With **Require one of the selected controls**, a policy counts only when it offers nothing else. If it also accepts MFA, for example, the user has another way in.
+- A policy that asks for an approved client app still works, but since June 30, 2026 it can only be turned off or deleted ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/migrate-approved-client-app)). The steps then replace it with a new policy.
 - A policy for only an authentication context does not count: a normal sign-in never meets it. The result names it, because an external user it applies to needs an approved client app or app protection for the step that asks for the context. Do not exclude guests from it: when no policy applies, the context is granted without a control ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity-platform/developer-guide-conditional-access-authentication-context)).
 - Custom roles: Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role, or a role that no longer exists, includes and excludes nobody. When a role definition that decides cannot be read, the check is Skipped.
 

@@ -1,4 +1,4 @@
-An administrator in an excluded group skips the policy. That leaves exactly the most powerful accounts without MFA or device rules.
+An administrator in an excluded group skips the policy. Without another policy that asks the same, exactly the most powerful accounts are left without it.
 
 **Not proven:** that the members of groups that could not be read hold no admin role.
 

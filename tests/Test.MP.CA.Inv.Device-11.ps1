@@ -47,6 +47,8 @@ function Test-MpCAInvDevice11 {
         }
         $findings = [System.Collections.Generic.List[object]]::new()
         $uncoveredIds = [System.Collections.Generic.List[string]]::new()
+        $unlicensed = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $unassigned = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $allUncovered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $uncertain = [System.Collections.Generic.List[string]]::new()
         # Rows for the finding table: one per policy and platform that blocks users or cannot be decided.
@@ -99,6 +101,8 @@ function Test-MpCAInvDevice11 {
                 }
                 if ($coverage.Uncovered.Count -gt 0) {
                     foreach ($userId in $coverage.Uncovered) { [void]$allUncovered.Add([string]$userId) }
+                    foreach ($userId in $coverage.Unlicensed) { [void]$unlicensed.Add([string]$userId) }
+                    if ($protection.Count -gt 0) { foreach ($userId in $coverage.Unassigned) { [void]$unassigned.Add([string]$userId) } }
                     $findings.Add([pscustomobject]@{
                         Policy=$policy.displayName; Platform=$platform; Result=$(if ($item.Mode -eq 'migration') { 'Not covered' } else { 'Users blocked' }); 'In scope'=$coverage.TargetCount
                         'Not covered'=$coverage.Uncovered.Count; Detail=$(if ($protection.Count -gt 0) { , @($coverage.Uncovered | Select-Object -First 10) }
@@ -132,7 +136,7 @@ function Test-MpCAInvDevice11 {
         $appProtection = @(foreach ($name in $byPlatform.Keys) { foreach ($target in @($byPlatform[$name])) { [pscustomobject]@{ platform = $name; assigned = $target } } })
         function Get-Device11Raw { @([pscustomobject]@{ policies = $rawPolicies; appProtectionPolicies = $appProtection; findings = @($findings.ToArray()); uncertain = @($uncertain.ToArray()); notes = @($notes.ToArray()) }) }
         $facts = [ordered]@{ 'Not counted' = $stepUpNote }
-        $expected = 'Every user a policy requires app protection for is in the audience of an assigned iOS or Android app protection policy.'
+        $expected = 'Every user a policy requires app protection for has an Intune license and is in the audience of an assigned iOS or Android app protection policy.'
         $link = [ordered]@{ 'Create app protection policies' = 'https://learn.microsoft.com/en-us/intune/app-management/protection/create-policy' }
         if ($findings.Count -gt 0) {
             # Show people, not object ids: users outside the app protection audience cannot satisfy the grant.
@@ -153,8 +157,10 @@ function Test-MpCAInvDevice11 {
             $limitNote = Get-CAInvPolicyLimitNote $blockingPolicies -Allow Platforms
             # A report-only policy stops nobody yet.
             $timing = Get-CAInvPolicyTiming @($blockingPolicies | Where-Object { $_.displayName -in @($findings | Where-Object Result -eq 'Users blocked' | ForEach-Object { $_.Policy }) })
-            if ($blockedCount -gt 0) { $parts.Add("$(Format-CAInvCount $blockedCount 'policy') $(if ($timing.When -eq 'Later') { 'will block' } elseif ($blockedCount -eq 1) { 'blocks' } else { 'block' }) users on iOS or Android who have no app protection policy$(if ($limitNote) { ', where the policy applies' })$(switch ($timing.When) { 'Later' { ", $($timing.Once)" } 'Mixed' { ', or will once every policy is on' } }).") }
-            if ($notCoveredCount -gt 0) { $parts.Add("$(Format-CAInvCount $notCoveredCount 'policy') $(if ($notCoveredCount -eq 1) { 'requires' } else { 'require' }) app protection or an approved client app, and users there have no app protection policy.") }
+            # Everyone can have a policy and still miss the license.
+            $lack = if ($unlicensed.Count -eq 0) { 'have no app protection policy' } elseif ($unassigned.Count -eq 0 -and @($findings | Where-Object { $_.Detail -like 'No app protection policy assigned*' }).Count -eq 0) { 'have no Intune license, so app protection does not work for them' } else { 'have no app protection policy or no Intune license' }
+            if ($blockedCount -gt 0) { $parts.Add("$(Format-CAInvCount $blockedCount 'policy') $(if ($timing.When -eq 'Later') { 'will block' } elseif ($blockedCount -eq 1) { 'blocks' } else { 'block' }) users on iOS or Android who $lack$(if ($limitNote) { ', where the policy applies' })$(switch ($timing.When) { 'Later' { ", $($timing.Once)" } 'Mixed' { ', or will once every policy is on' } }).") }
+            if ($notCoveredCount -gt 0) { $parts.Add("$(Format-CAInvCount $notCoveredCount 'policy') $(if ($notCoveredCount -eq 1) { 'requires' } else { 'require' }) app protection or an approved client app, and users there $lack.") }
             if ($limitNote) { $facts['Applies to part of the sign-ins'] = $limitNote }
             if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'policy and platform' -Plural 'policies and platforms').Trim() }
             if ($partly.Count -gt 0) { $facts['Partly checked'] = "For $(Format-CAInvCount $partly.Count 'policy and platform' 'policies and platforms') not every user could be checked: $($partly[0])" }
@@ -165,20 +171,33 @@ function Test-MpCAInvDevice11 {
             # Learn: the device of an external user is managed by the home tenant, so app protection usually cannot reach them.
             $guests = @($tenantUsers | Where-Object { $allUncovered.Contains([string]$_.id) -and (Get-CAInvUserGuestType -User $_) -in 'b2bCollaborationGuest', 'b2bCollaborationMember' }).Count
             $members = $allUncovered.Count - $guests
+            # A member can need a license, an assignment, or both.
+            $noLicense = @($tenantUsers | Where-Object { $unlicensed.Contains([string]$_.id) -and (Get-CAInvUserGuestType -User $_) -notin 'b2bCollaborationGuest', 'b2bCollaborationMember' } | ForEach-Object userPrincipalName | Sort-Object)
+            $toAssign = @($tenantUsers | Where-Object { $unassigned.Contains([string]$_.id) -and (Get-CAInvUserGuestType -User $_) -notin 'b2bCollaborationGuest', 'b2bCollaborationMember' }).Count -gt 0
+            if ($noLicense.Count -gt 0) { $facts['Without an Intune license'] = "$(Format-CAInvCount $noLicense.Count 'user'): $(@($noLicense | Select-Object -First 5) -join ', ')$(if ($noLicense.Count -gt 5) { " and $($noLicense.Count - 5) more" }). App protection does not work for them." }
+            # Learn: since 2026-06-30 a policy with Require approved client app can only be turned off or deleted.
+            $readOnly = @($blockingPolicies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'grantControls.builtInControls' -Default @()) -contains 'approvedApplication' } | ForEach-Object displayName)
+            $editable = @($blockingNames | Where-Object { $_ -notin $readOnly })
+            $readOnlyNote = if ($readOnly.Count -gt 0) { "$(Format-CAInvFixName $readOnly) $(if ($readOnly.Count -eq 1) { 'asks' } else { 'ask' }) for **Require approved client app** and can only be turned off or deleted since June 30, 2026. To leave $(if ($members -eq 0) { 'guests' } else { 'someone' }) out, make a new policy with the same settings and controls, but with **Require app protection policy** in place of **Require approved client app** and with that exclusion. Then turn the old one off.$(if ($guests -gt 0) { ' Check first that another policy requires MFA for guests (`MP.CA.Inv.Identity-21`).' })" }
             $steps = @(
-                if ($members -gt 0) {
+                if ($noLicense.Count -gt 0) { 'Give the users under **Without an Intune license** a license with Microsoft Intune, and check that Intune is selected in it: Microsoft 365 admin center, **Users** > **Active users** > **Licenses and apps**.' }
+                if ($members -gt 0 -and ($toAssign -or $none.Count -gt 0)) {
                     'In the Microsoft Intune admin center, go to **Apps** > **Protection**.'
                     if ($none.Count -gt 0) { "Create a policy for $($none -join ' and '), choose the apps and assign it to the users of $(Format-CAInvFixName $blockingNames)." }
-                    if (@($findings | Where-Object { $_.Detail -notlike 'No app protection policy assigned*' }).Count -gt 0) {
+                    if ($toAssign) {
                         "Open the policy for the platform in the table. Under **Assignments**, include the missing users, for example the same groups as $(Format-CAInvFixName $blockingNames)."
                         'Check the excluded groups: someone in an excluded group does not get the policy.'
                     }
                 }
-                if ($guests -gt 0) { "For guests: an external user usually cannot meet this requirement. In $(Format-CAInvFixName $blockingNames), under **Users** > **Exclude**, select **Guest or external users**. After this, guests no longer need app protection. Check first that another policy requires MFA for them (``MP.CA.Inv.Identity-21``)." }
-                if ($members -gt 0) { "Should they not need app protection? Then exclude them from $(Format-CAInvFixName $blockingNames) instead." }
+                if ($guests -gt 0 -and $editable.Count -gt 0) { "For guests: an external user usually cannot meet this requirement. In $(Format-CAInvFixName $editable), under **Users** > **Exclude**, select **Guest or external users**. After this, guests no longer need app protection. Check first that another policy requires MFA for them (``MP.CA.Inv.Identity-21``)." }
+                if ($members -gt 0 -and $editable.Count -gt 0) { "Should they not need app protection? Then exclude them from $(Format-CAInvFixName $editable) instead." }
+                if ($editable.Count -eq 0) { $readOnlyNote }
             )
-            $goal = if ($members -gt 0) { 'give every user in the table an app protection policy.' } else { "keep external users out of $(Format-CAInvFixName $blockingNames)." }
-            $watch = if ($blockedCount -gt 0) { 'These users are blocked, or will be once the Conditional Access policy is on.' }
+            $goal = if ($members -gt 0) { "give every user in the table an app protection policy$(if ($noLicense.Count -gt 0) { ' and an Intune license' })." } else { "keep external users out of $(Format-CAInvFixName $blockingNames)." }
+            $watch = @(
+                if ($blockedCount -gt 0) { 'These users are blocked, or will be once the Conditional Access policy is on.' }
+                if ($editable.Count -gt 0) { $readOnlyNote }
+            )
             $fix = Format-CAInvFix -Goal $goal -Steps $steps -WatchOut $watch -Link $link
             return Complete-CAInvTest -Passed $false -Summary ($parts -join ' ') -PolicyTable $policyRows -Table $rows -Fact $facts -Expected $expected -AffectedObjects $blockingPolicies -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix
         }

@@ -8,12 +8,17 @@ function Test-MpCAInvAuth14 {
         $optIn = Get-MtSetting -Name 'CAInventory.IncludeSensitiveMethodDetails' -Default $false
         if ($optIn -isnot [bool]) { throw 'CAInventory.IncludeSensitiveMethodDetails must be a boolean.' }
         if (-not $optIn) { return Complete-CAInvTest -Skipped -Summary 'Reading each user''s methods is off, so no method types were listed.' -Fix (Get-CAInvSettingFix -Name 'CAInventory.IncludeSensitiveMethodDetails' -Example 'true' -Goal 'turn the list on only if you want method types per user, and treat the report as confidential.') }
-        $users = @(Read-CAInvIdentityUser | Where-Object { $_.userType -eq 'Member' })
+        $users = @(Read-CAInvDirectoryUser | Where-Object { $_.userType -eq 'Member' })
         if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No member users were returned.' -Fix 'Nothing to fix: there is no user to list.' }
         $inventory = @(foreach ($user in $users) {
             $id = [string](Get-CAInvProperty $user 'id' '')
             if (-not $id) { throw 'A member user has no object ID.' }
-            $methods = @(Read-CAInvGraph -Uri "users/$([uri]::EscapeDataString($id))/authentication/methods")
+            try { $methods = @(Read-CAInvGraph -Uri "users/$([uri]::EscapeDataString($id))/authentication/methods") }
+            catch {
+                # Deleted after the users were read: the others are still listed.
+                if (Test-CAInvGraphNotFound -ErrorRecord $_) { continue }
+                throw
+            }
             $types = @(foreach ($method in $methods) {
                 $type = [string](Get-CAInvProperty $method '@odata.type' '')
                 if (-not $type) { throw "An authentication method for user '$id' has no type." }

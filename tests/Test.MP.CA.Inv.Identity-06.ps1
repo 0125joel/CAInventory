@@ -78,8 +78,8 @@ function Test-MpCAInvIdentity06 {
             $fix = Format-CAInvFix -Goal "give $groupNames at least two owners." -Steps @(
                 "Go to **Entra ID** > **Groups** > **All groups** and open $groupNames."
                 'Select **Owners** > **Add owners** and add people until there are at least two. Choose people who can decide who may skip the policy.'
-                'Let the owners check the current members and remove who no longer belongs there.'
-            ) -WatchOut 'An owner can add members, and so let people skip the policy. `MP.CA.Inv.Identity-08` checks how the group is protected.' -Link ([ordered]@{ 'Manage groups and group membership' = 'https://learn.microsoft.com/en-us/entra/fundamentals/how-to-manage-groups' })
+                'Let the owners check the current members and remove who no longer belongs there. In a dynamic group they do that through its rule.'
+            ) -WatchOut 'An owner can add members, and so let people skip the policy. Only in a restricted management administrative unit the administrators of that unit do this, not the owners. `MP.CA.Inv.Identity-08` checks how the group is protected.' -Link ([ordered]@{ 'Manage groups and group membership' = 'https://learn.microsoft.com/en-us/entra/fundamentals/how-to-manage-groups' })
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $noOwner.Count 'group') excluded from policies that are on $(if ($noOwner.Count -eq 1) { 'has' } else { 'have' }) fewer than two owners." -Table $rows -Fact $facts -Expected 'Every group excluded from an enabled policy has at least two owners (Microsoft Learn).' -AffectedObjects @($noOwner | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $raw -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }

@@ -16,4 +16,4 @@ This is a rule of this pack. Maester asks the same (`Test-MtCaGroupsRestricted`)
 
 **Needs:** Graph `identity/conditionalAccess/policies`, `groups/{id}` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Not proven:** Only these two protections are checked, not every possible membership-management path. PIM for Groups is not read: it needs a permission this pack does not ask for.
+**Not proven:** Only these two protections are checked, not every possible membership-management path. A group inside a group that a policy uses is not checked. PIM for Groups is not read: it needs a permission this pack does not ask for.

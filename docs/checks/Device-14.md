@@ -10,7 +10,7 @@ A stolen password or a tricked MFA approval then opens no company data on the de
 - **Passed:** Every enabled internal user is covered by policies that count.
 - **Failed:** At least one internal user is not covered, or no policy for all resources counts. The finding names the resources or platforms that are open, and per policy why it does not count. App protection alone is Failed; `MP.CA.Inv.Device-11` judges app protection on mobile devices.
 - **Investigate:** The users are covered only when a policy counts whose device filter may leave out some unmanaged devices. The table shows the rule.
-- **Skipped:** The policies, users, group members, role definitions or role holders could not be read, and nothing proves a gap. Also when there is no enabled internal user, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
+- **Skipped:** The policies, users, group members, role definitions or role holders could not be read, and nothing proves a gap. Also when there is no enabled internal user, when the only users are emergency accounts that no counted policy covers, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
 
 **What counts**
 - The policy is on, applies to all modern clients, and requires a compliant or hybrid joined device, or blocks. A policy that accepts MFA or app protection instead (**Require one of the selected controls**) does not count, because the device is then not required.

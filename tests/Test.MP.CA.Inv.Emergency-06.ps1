@@ -12,6 +12,7 @@ function Test-MpCAInvEmergency06 {
         [pscustomobject]@{ Item = 'Workstation'; 'What to confirm' = 'Only used from a privileged access workstation.' }
         [pscustomobject]@{ Item = 'Physical access'; 'What to confirm' = 'Keys, tokens and printouts are locked away; you know who may get them.' }
         [pscustomobject]@{ Item = 'Runbook'; 'What to confirm' = 'A written emergency procedure exists and was tested, with a report.' }
+        [pscustomobject]@{ Item = 'Alert'; 'What to confirm' = 'An alert goes off on every sign-in by an emergency account, and someone acts on it.' }
         [pscustomobject]@{ Item = 'Assignment'; 'What to confirm' = 'Global Administrator is permanently active, not PIM-eligible.' }
         [pscustomobject]@{ Item = 'Test cadence'; 'What to confirm' = 'Tested at least every 90 days, and after IT staff or subscription changes.' }
     )

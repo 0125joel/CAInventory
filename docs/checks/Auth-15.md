@@ -1,6 +1,6 @@
 # Auth-15: Self-service password reset
 
-SSPR is only partly readable via Graph: the enablement status, target audience, and password writeback remain largely portal-dependent. This check flags that a human needs to confirm this. SSPR and MFA registration share methods; a combined registration avoids double nudges.
+Graph shows only a part of self-service password reset. The registration report says per user whether it is on (`isSsprEnabled`). The number of methods, the notifications and password writeback are not in it, so this check asks a person to confirm the whole. SSPR and MFA registration share methods; a combined registration avoids double nudges.
 
 **Review question:** Is self-service password reset set up as intended?
 
@@ -12,4 +12,4 @@ SSPR is only partly readable via Graph: the enablement status, target audience, 
 
 **Needs:** No Graph, ARM or Log Analytics read. Optional Maester setting `CAInventory.ManualConfirmations`.
 
-**Not proven:** Graph does not establish enablement, targeting and password writeback.
+**Not proven:** The check reads nothing itself. For the users who have it on, look at **Authentication methods** > **User registration details** in the Entra admin center.

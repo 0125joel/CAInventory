@@ -52,7 +52,7 @@ function Test-MpCAInvDevice02 {
             'A device that fails the new policy becomes not compliant and can be blocked by Conditional Access.'
             'A platform managed by a partner, such as Jamf, gets its compliance from the partner and can stay Failed.'
         ) -Link ([ordered]@{ 'Create a compliance policy' = 'https://learn.microsoft.com/en-us/intune/device-security/compliance/create-policy' })
-        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact ([ordered]@{ Effect = 'A grant that requires a compliant device cannot be met on a platform without a compliance policy.' }) -Expected 'Each platform that has Intune managed devices has at least one compliance policy assigned to users or devices.' -Evidence $evidence -Fix $fix
+        Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact ([ordered]@{ Effect = 'A device without a compliance policy is blocked by a compliant-device grant or gets in unchecked. `MP.CA.Inv.Device-05` judges the setting that decides.' }) -Expected 'Each platform that has Intune managed devices has at least one compliance policy assigned to users or devices.' -Evidence $evidence -Fix $fix
     }
     catch { Complete-CAInvTest -Investigate -Summary "Compliance policies could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

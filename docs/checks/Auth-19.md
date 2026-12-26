@@ -5,7 +5,7 @@ Judges every enabled user who actively holds one of the 14 directory roles that 
 **How to read the result**
 - **Passed:** Every administrator is covered by a policy that counts.
 - **Failed:** No policy counts, or at least one administrator is not covered.
-- **Skipped:** The policies, strengths, role list, users, group members or role holders could not be read, and nothing proves a gap. Also when nobody holds one of the roles, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
+- **Skipped:** The policies, strengths, role list, users, group members or role holders could not be read, and nothing proves a gap. Also when a policy counts and nobody holds one of the roles, when the only holders are emergency accounts or Directory Synchronization Accounts that no counted policy covers, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
 
 **What counts**
 - The policy is on, targets all resources without an exclusion (by name or with an application filter), and requires an authentication strength with only phishing-resistant methods: FIDO2, Windows Hello for Business or certificate-based multifactor. The built-in strength and a custom one both count. A policy that accepts another control instead does not count.

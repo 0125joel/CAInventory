@@ -8,12 +8,13 @@ A policy on All resources without an exclusion for the app also counts. Microsof
 - **Passed:** Every enabled user, member or guest, is covered by an enabled policy that targets the Windows Azure Service Management API directly or through All resources without excluding it, sets no narrowing condition, and requires MFA or an authentication strength with no OR alternative that bypasses it.
   - A user is covered when at least one such policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways; Microsoft Learn: the exclude action overrides the include action in a policy.
   - The policies may target any users: one all-users policy, a policy per persona (members, guests, admins), numbered schemes or any other design passes when every user ends up covered.
+  - A user is also covered by a policy that blocks Azure management at every sign-in: a block wins from every other policy. Without an MFA policy, blocks count only when they leave out nobody but the allowed accounts.
   - A user that no such policy covers is allowed only as a configured emergency account (`CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`) or as a holder of Directory Synchronization Accounts (Microsoft's Conditional Access templates exclude that role, as Identity-05 notes); the table lists them as Allowed.
   - A group that no longer exists includes and excludes nobody; the table shows it as a deleted group (see MP.CA.Inv.Foundation-05).
   - The summary says how many of how many users are covered.
   - The app is a group: it also holds the Azure portal, the Log Analytics API and the Application Insights API. Every one of them must be covered, by one policy or by several.
 - **Investigate:** Every user is covered, but for some that depends on an application filter that leaves apps out or adds apps, and What If of Conditional Access does not say whether Azure management is in the policy. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). When What If gives an answer for the app and for every known app of its group, the result is Passed or Failed. One app that the filter keeps out of every policy is enough for Failed.
-- **Skipped:** The CA policies cannot be read.
+- **Skipped:** The CA policies cannot be read. Also when the only enabled users are emergency accounts that no counted policy covers.
   - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
   - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
@@ -29,7 +30,7 @@ A policy on All resources without an exclusion for the app also counts. Microsof
   - A policy in report-only or off does not count.
   - When a policy that applies to only part of the sign-ins would cover such a user, the column 'Partly covered by' names it: the policy would cover them, but only for part of the sign-ins.
 
-**Needs:** Graph `identity/conditionalAccess/policies` (Read-CAInvGraph). `users` with id, userPrincipalName, displayName, userType, accountEnabled, externalUserState and creationType (permission `User.Read.All`), read once per run and shared by the coverage checks.
+**Needs:** Graph `identity/conditionalAccess/policies` (Read-CAInvGraph). `users` with id, userPrincipalName, displayName, userType, accountEnabled, onPremisesSyncEnabled, externalUserState and creationType (permission `User.Read.All`), read once per run and shared by the coverage checks.
 
 `groups/{id}/transitiveMembers` (permission `Group.Read.All`) for each group that a qualifying policy includes or excludes, once per group and run; groups that only a narrowed or non-qualifying policy uses are not read, except the groups of a narrowed policy when a user is not covered, to name that policy.
 

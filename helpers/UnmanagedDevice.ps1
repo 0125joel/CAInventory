@@ -489,7 +489,7 @@ function Get-CAInvUnmanagedAccessPolicy {
     A user covered by one of the Proven policies has no session on an unmanaged device, so a check about such sessions
     counts the user as covered. -Application holds 'All' or appIds (Test-CAInvPolicyIncludesApplication); the policy must
     include each of them. An application filter can leave out or add a given appId, which the policy does not show, so
-    such a policy is Unclear.
+    such a policy is Unclear. -Browser is for a check about web sessions: a policy for only the browser then counts too.
     .OUTPUTS
     Proven (applies to every unmanaged device), Unclear (Get-CAInvUnmanagedDeviceReach gives Part or Unknown, or an
     application filter decides) and Narrowed (another condition limits it to part of the sign-ins).
@@ -498,19 +498,23 @@ function Get-CAInvUnmanagedAccessPolicy {
     [CmdletBinding()]
     param(
         [AllowEmptyCollection()] [AllowNull()] [object[]] $Policies,
-        [string[]] $Application = @('All')
+        [string[]] $Application = @('All'),
+        [switch] $Browser
     )
     Write-CAInvTrace 'helper Get-CAInvUnmanagedAccessPolicy'
+    $allow = @('DeviceFilter') + @(if ($Browser) { 'ClientApps' })
     $matching = @($Policies | Where-Object {
-            $_ -and (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyModernClients $_) -and (Test-CAInvPolicyKeepsUnmanagedOut $_) -and
+            $_ -and (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyKeepsUnmanagedOut $_) -and
+            ((Test-CAInvPolicyModernClients $_) -or ($Browser -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.clientAppTypes' -Default @()) -contains 'browser' -and
+                -not [string](Get-CAInvProperty -InputObject $_ -Path 'conditions.authenticationFlows.transferMethods' -Default ''))) -and
             @(foreach ($app in $Application) { (Test-CAInvPolicyIncludesApplication -Policy $_ -Application $app) -or ($app -ne 'All' -and (Test-CAInvPolicyMayIncludeApplication -Policy $_ -Application $app)) }) -notcontains $false
         } | ForEach-Object {
             $policy = $_
             $hidden = @($Application | Where-Object { $_ -ne 'All' -and (Test-CAInvPolicyMayIncludeApplication -Policy $policy -Application $_) }).Count -gt 0
             [pscustomobject]@{
                 Policy = $_; Reach = (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach; Hidden = $hidden
-                Narrow = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter).Count -gt 0
-                ByPlatform = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter, Platforms).Count -eq 0
+                Narrow = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow $allow).Count -gt 0
+                ByPlatform = @(Get-CAInvPolicyNarrowing -Policy $_ -Allow ($allow + 'Platforms')).Count -eq 0
             }
         } | Where-Object Reach -NE 'None')
     [pscustomobject]@{

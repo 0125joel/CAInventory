@@ -27,7 +27,8 @@ function Test-MpCAInvCondition15 {
             ) -join ' and on '
         }
 
-        $access = Get-CAInvUnmanagedAccessPolicy -Policies $policies
+        # A managed device in only the browser leaves no browser session on an unmanaged device, but it leaves the apps open.
+        $keepers = @{ signInFrequency = Get-CAInvUnmanagedAccessPolicy -Policies $policies; persistentBrowser = Get-CAInvUnmanagedAccessPolicy -Policies $policies -Browser }
         $keptOutOff = @($policies | Where-Object {
             -not (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyKeepsUnmanagedOut $_) -and (Test-CAInvPolicyModernClients $_) -and
             @(Get-CAInvPolicyNarrowing -Policy $_ -Allow DeviceFilter).Count -eq 0 -and
@@ -39,6 +40,7 @@ function Test-MpCAInvCondition15 {
             @{ Name = 'Browser session'; Need = 'a browser session that is never persistent'; Path = 'persistentBrowser'; Allow = @('DeviceFilter', 'ClientApps') }
         )
         $controls = foreach ($definition in $definitions) {
+            $access = $keepers[$definition.Path]
             $own = [ordered]@{ Proven = @(); Unclear = @(); Narrowed = @(); Off = @(); UnclearPlatform = @() }
             $listed = [System.Collections.Generic.List[object]]::new()
             foreach ($policy in @($policies | Where-Object { Get-CAInvProperty $_ "sessionControls.$($definition.Path).isEnabled" $false } | Sort-Object displayName)) {
@@ -182,7 +184,7 @@ function Test-MpCAInvCondition15 {
             try { $emergency = @((Get-CAInvUserCoverage -Policies @() -Users $users).Allowed | ForEach-Object Id) }
             catch { if (-not (Test-CAInvReadError $_)) { throw } }
             $never = @($persistent | Where-Object { [string](Get-CAInvProperty $_ 'sessionControls.persistentBrowser.mode' '') -eq 'never' })
-            $always = @(Get-CAInvPolicyCollision -First $always -Second $never -Keeper @(@($access.Proven) + $access.ProvenPlatform) -Users @($users | Where-Object { [string]$_.id -notin $emergency }))
+            $always = @(Get-CAInvPolicyCollision -First $always -Second $never -Keeper @(@($keepers.persistentBrowser.Proven) + $keepers.persistentBrowser.ProvenPlatform) -Users @($users | Where-Object { [string]$_.id -notin $emergency }))
         }
         if ($always.Count -gt 0 -and $browser.Verdict -in 'Passed', 'Investigate') {
             $conflict = "$(Get-Names $always) $(if ($always.Count -eq 1) { 'makes' } else { 'make' }) the browser session always persistent, and Microsoft Learn does not say which policy wins."
@@ -265,8 +267,8 @@ function Test-MpCAInvCondition15 {
         $raw = @([pscustomobject]@{ policiesRead = $policies.Count; policies = $slim; users = @($covered | Group-Object Id | ForEach-Object { $_.Group[0] }) })
         if ($verdict -eq 'Passed') {
             $facts['Coverage'] = @($controls | ForEach-Object { "$($_.Name): $($_.Coverage.Count)" }) -join ' '
-            $excluded = Get-CAInvExcludedApplicationNote -Policies @($counted)
-            if ($excluded) { $facts['Excluded applications'] = $excluded.Trim() }
+            $excluding = @($counted | Where-Object { (Get-CAInvPolicyTarget -Policy $_).LeavesOut })
+            if ($excluding.Count -gt 0) { $facts['Excluded applications'] = "$(Format-CAInvCount $excluding.Count 'counted policy' 'counted policies') $(if ($excluding.Count -eq 1) { 'excludes' } else { 'exclude' }) applications, by name or with a filter. The limits do not hold there." }
             return Complete-CAInvTest -Passed $true -Summary 'Every enabled user has both session limits on unmanaged devices, or can only get in from a managed device.' -PolicyTable $policyRows -Table @(Get-CoverageRow $controls) -MaxRows 100 -Fact $facts -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix 'Nothing to fix.'
         }
         if ($verdict -eq 'Failed') {

@@ -18,6 +18,11 @@ function Test-MpCAInvDevice04 {
         # An item that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
         $relevant = 0
+        # Policies that ask for a compliant device only where this check has nothing to compare.
+        $nothing = 0
+        # Learn (grant): only Windows supports hybrid join, so next to a compliant device it is a way around it only there.
+        $hybrid = [System.Collections.Generic.List[object]]::new()
+        $linux = [System.Collections.Generic.List[object]]::new()
         $stepUp = [System.Collections.Generic.List[object]]::new()
         $gaps = @(foreach ($policy in $policies) {
             try {
@@ -28,14 +33,14 @@ function Test-MpCAInvDevice04 {
                 $controls = @(Get-CAInvProperty $policy 'grantControls.builtInControls' @())
                 if ('compliantDevice' -notin $controls) { continue }
                 if (-not (Get-CAInvProperty $policy 'grantControls.operator')) { throw 'A policy requiring device compliance has no grant operator.' }
-                if (-not (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantDevice')) { continue }
+                if (-not (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantDevice', 'domainJoinedDevice')) { continue }
+                $orHybrid = -not (Test-CAInvPolicyRequiresControl -Policy $policy -Control 'compliantDevice')
                 if (Test-CAInvPolicyNoTarget $policy) { $stepUp.Add($policy); continue }
                 $nobody = Get-CAInvPolicyReachesNobody -Policy $policy
                 # A policy that applies to nobody blocks nobody.
                 if ($nobody -eq 'Yes') { continue }
                 # First where the policy applies, then what it asks: one for only an authentication context never meets a normal sign-in.
                 if (Test-CAInvPolicyOnlyStepUp $policy) { $stepUp.Add($policy); continue }
-                $relevant++
                 $include = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
                 $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
                 $target = if ($include.Count -eq 0 -or 'all' -in $include) { @($allPlatforms) } else {
@@ -46,6 +51,8 @@ function Test-MpCAInvDevice04 {
                         $names[[string]$item]
                     })
                 }
+                if (($include.Count -eq 0 -or 'all' -in $include) -and 'linux' -notin $exclude) { $linux.Add($policy) }
+                if ($orHybrid -and 'Windows' -in $target -and 'windows' -notin $exclude) { $target = @($target | Where-Object { $_ -ne 'Windows' }); $hybrid.Add($policy) }
                 # Learn (policy-agent-user): only a Windows 365 Cloud PC for Agents can be compliant for the account of an agent.
                 $people = Get-CAInvPolicyReachesNobody -Policy $policy -People
                 if ($people -eq 'Yes') { $target = @($target | Where-Object { $_ -eq 'Windows' }) }
@@ -55,7 +62,9 @@ function Test-MpCAInvDevice04 {
                     if (-not $names.ContainsKey([string]$item)) { throw "Unknown excluded platform '$item'." }
                     $names[[string]$item]
                 })
-                $open = @($target | Sort-Object -Unique | Where-Object { $_ -notin $excluded -and -not $coverage[$_] })
+                $target = @($target | Sort-Object -Unique | Where-Object { $_ -notin $excluded })
+                if ($target.Count -gt 0) { $relevant++ } else { $nothing++ }
+                $open = @($target | Where-Object { -not $coverage[$_] })
                 $proven = @($open | Where-Object { $people -eq 'No' -or ($nobody -eq 'No' -and $_ -eq 'Windows') })
                 if ($proven.Count -eq 0 -and $open.Count -gt 0) {
                     $reason = 'It is not known whether the policy applies to anybody: its user conditions, a role definition or the accounts of agents could not be judged.'
@@ -80,6 +89,8 @@ function Test-MpCAInvDevice04 {
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies); compliancePolicies = @($compliancePolicies); gaps = @($gaps) })
         $facts = [ordered]@{}
         if ($stepUp.Count -gt 0) { $facts['Not counted'] = Get-CAInvStepUpNote $stepUp.ToArray() }
+        if ($hybrid.Count -gt 0) { $facts['Not counted on Windows'] = "$(Format-CAInvFixName @($hybrid | ForEach-Object displayName)): a hybrid joined device is enough there." }
+        if ($linux.Count -gt 0) { $facts['Not judged'] = "Linux. $(Format-CAInvFixName @($linux | ForEach-Object displayName)) $(if ($linux.Count -eq 1) { 'covers' } else { 'cover' }) it too." }
         if ($gaps.Count -gt 0) {
             $gapPolicies = @($policies | Where-Object { [string]$_.id -in @($gaps | ForEach-Object { [string]$_.PolicyId }) })
             $rows = @(foreach ($gap in $gaps) {
@@ -90,7 +101,9 @@ function Test-MpCAInvDevice04 {
             $timing = Get-CAInvPolicyTiming $gapPolicies
             $limitNote = Get-CAInvPolicyLimitNote $gapPolicies -Allow Platforms
             if ($limitNote) { $facts['Applies to part of the sign-ins'] = $limitNote }
-            $effect = "$(if ($timing.When -eq 'Later') { 'Once on, users there are blocked' } else { 'Users there are blocked' })$(if ($limitNote) { ' where the policy applies' })$(if ($timing.When -eq 'Mixed') { ', or will be once every policy is on' })."
+            # Learn: a device without a compliance policy is compliant by default, and not compliant when the tenant sets that.
+            $effect = "$(if ($timing.When -eq 'Later') { 'Once on, a device there' } else { 'A device there' }) is blocked or gets in unchecked$(if ($limitNote) { ' where the policy applies' })$(if ($timing.When -eq 'Mixed') { ', or will be once every policy is on' })."
+            $facts['Blocked or unchecked'] = '`MP.CA.Inv.Device-05` judges the setting that decides, for a device without a compliance policy.'
             $affected = @($gaps | Group-Object PolicyId | ForEach-Object { [pscustomobject]@{ id = $_.Name; displayName = $_.Group[0].PolicyName } })
             $summary = "$(Format-CAInvCount $affected.Count 'policy' 'policies') $(if ($affected.Count -eq 1) { 'requires' } else { 'require' }) a compliant device on a platform without a compliance policy. $effect"
             if ($unread.Count -gt 0) { $facts['Not checked'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'policy' -Plural 'policies').Trim() }
@@ -104,8 +117,9 @@ function Test-MpCAInvDevice04 {
             return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact $facts -Expected 'Every platform that a compliant-device policy covers has an assigned compliance policy. Assign one, or exclude the platform from the policy.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
+        if ($relevant -eq 0 -and $nothing -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'No platform to compare' -Summary "$(Format-CAInvCount $nothing 'policy' 'policies') $(if ($nothing -eq 1) { 'asks' } else { 'ask' }) for a compliant device, but not on a platform that this check can compare." -Fact $facts -Evidence $raw -Fix 'Nothing to fix for this check.' }
         if ($relevant -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a compliant device' -Summary "No policy that is on and applies to anybody requires a compliant device$(if ($stepUp.Count -gt 0) { ' at sign-in' }), so there is no coverage to compare." -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no policy requires a compliant device.' }
-        Complete-CAInvTest -Passed $true -Summary 'Every platform that a compliant-device policy covers has an assigned compliance policy.' -Table $platformRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary 'Every checked platform that a compliant-device policy covers has an assigned compliance policy.' -Table $platformRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
     }
     catch {
         $message = $_.Exception.Message

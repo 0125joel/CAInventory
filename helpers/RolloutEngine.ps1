@@ -2,7 +2,7 @@ function Get-CAInvRolloutEngineRule {
     [CmdletBinding()]
     param()
     [pscustomobject]@{
-        # Emergency-06 is a manual procedure and always Investigate; it must not keep the Emergency wave closed (B6).
+        # Emergency-06 is a manual procedure and Investigate until a person confirms it; it must not keep the Emergency wave closed (B6).
         ManualByDesign   = @('Emergency-06')
         # Auth-12 judges the administrators, so for registration the user list decides (B7). For the administrators Auth-12
         # itself decides: it also knows guest administrators and administrators without a registration row.
@@ -99,7 +99,8 @@ function Get-CAInvConditionStatus {
     }
     $checks = @($checks)
 
-    $contributors = @($checks | Where-Object { $_.CheckId -notin $rule.ManualByDesign -and $_.CheckId -ne $replaced -and -not $_.Inventory } |
+    # A manual check counts once a person confirmed it: then it is Ready, and otherwise it waits for that person.
+    $contributors = @($checks | Where-Object { ($_.CheckId -notin $rule.ManualByDesign -or $_.Status -eq 'Ready') -and $_.CheckId -ne $replaced -and -not $_.Inventory } |
             ForEach-Object { [pscustomobject]@{ Status = $_.Status; Summary = $_.Summary } })
     if ($drilldown -and $null -eq $drilldown.Error) {
         $count = @($drilldown.Users).Count

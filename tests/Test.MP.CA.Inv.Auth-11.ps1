@@ -25,7 +25,7 @@ function Test-MpCAInvAuth11 {
         $userRows = @($needs | ForEach-Object {
                 [pscustomobject]@{
                     'Needs review' = [string]$_.UserPrincipalName
-                    Why            = $(if ($_.IsAdmin -and $false -eq $_.PhishingResistant) { 'Administrator without a phishing-resistant method' } else { 'Can do MFA, but has not registered' })
+                    Why            = $(if ($_.IsAdmin -and $false -eq $_.PhishingResistant) { 'Administrator without a phishing-resistant method' } else { 'Registered for MFA, but the method is not allowed' })
                 }
             })
         $affected = @($needs | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })

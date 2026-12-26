@@ -68,19 +68,21 @@ function Test-MpCAInvCondition02 {
         $expected = 'A policy that is on blocks sign-ins from untrusted locations for all users and all resources (CIS 5.2.2.15, Level 2).'
         $on = @($candidates | Where-Object { Test-CAInvPolicyEnabled $_.Policy })
         if ($on.Count -gt 0) {
-            $summary = "$(Format-CAInvCount $on.Count 'policy' 'policies') that $(if ($on.Count -eq 1) { 'is' } else { 'are' }) on $(if ($on.Count -eq 1) { 'blocks' } else { 'block' }) sign-ins by location for all users and all resources."
+            $leftOut = @($on | ForEach-Object { $side = Get-CAInvPolicyUserSideText -Policy $_.Policy -Side exclude; if ($side) { "'$($_.Policy.displayName)' leaves out $side" } }) -join '; '
+            $summary = "$(Format-CAInvCount $on.Count 'policy' 'policies') that $(if ($on.Count -eq 1) { 'is' } else { 'are' }) on $(if ($on.Count -eq 1) { 'blocks' } else { 'block' }) sign-ins by location for all users and all resources$(if ($leftOut) { ', apart from the users it leaves out' })."
             $facts = [ordered]@{}
+            if ($leftOut) { $facts['Left out'] = "$leftOut. The block does not reach them." }
             $excludedText = Get-CAInvExcludedApplicationNote -Policies @($on | ForEach-Object { $_.Policy })
             if ($excludedText) { $facts['Excluded applications'] = $excludedText.Trim() }
             return Complete-CAInvTest -Passed $true -Summary $summary -Table @($on | ForEach-Object { $_.Row }) -Fact $facts -AffectedObjects @($on | ForEach-Object { $_.Policy }) -AffectedObjectType ConditionalAccess -Evidence (Get-Evidence @($on | ForEach-Object { $_.Policy })) -Fix 'Nothing to fix.'
         }
         $off = @($candidates | Where-Object { -not (Test-CAInvPolicyEnabled $_.Policy) })
-        $summary = 'No policy that is on blocks untrusted locations for all users and resources, so people can sign in from anywhere.'
+        $summary = 'No single policy that is on blocks untrusted locations for all users and all resources.'
         if ($off.Count -gt 0) { $summary += " $(Format-CAInvCount $off.Count 'policy' 'policies') would do so but $(if ($off.Count -eq 1) { 'is' } else { 'are' }) not on." }
         # The first row sets the columns of the table, so policies and countries cannot share one.
         $rows = if ($off.Count -gt 0) { @($off | ForEach-Object { $_.Row }) } else { @($allCountry | ForEach-Object { Get-CountryRow $_ }) }
         $facts = [ordered]@{}
-        if ($off.Count -eq 0) { $facts['Policies'] = 'None, in any state, blocks an untrusted location for all users and all resources.' }
+        if ($off.Count -eq 0) { $facts['Policies'] = 'No single policy, in any state, blocks an untrusted location for all users and all resources.' }
         if ($off.Count -eq 0 -and $allCountry.Count -eq 0) { $facts['Country locations'] = 'No country location exists.' }
         $countryNames = Format-CAInvFixName @($allCountry | ForEach-Object { [string]$_.displayName })
         $first = if ($countryNames) { "Go to **Entra ID** > **Conditional Access** > **Named locations** and check that $countryNames holds the countries people work from." }

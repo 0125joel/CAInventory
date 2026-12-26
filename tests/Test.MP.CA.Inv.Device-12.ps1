@@ -55,8 +55,12 @@ function Test-MpCAInvDevice12 {
         if ($coverage.Verdict -ne 'Passed') {
             return Complete-CAInvUserCoverage -Block -Coverage $coverage -Lead 'Unknown and unsupported device platforms are not blocked for every user.' -Expected $expected -AffectedObjects $qualifying -PolicyTable $policyRows -Goal 'bring the users in the table under a policy that already blocks these platforms.' -WatchOut $spoof -Link $link -Permission $permission
         }
-        $excluded = @($qualifying | ForEach-Object { Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @() } | Sort-Object -Unique)
-        $facts = [ordered]@{ 'Platforms still allowed' = "$($excluded -join ', ')." }
+        # A block wins, so a platform is allowed only where every policy for the user leaves it out.
+        $left = @($qualifying | ForEach-Object { Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @() | Sort-Object -Unique } | Group-Object | Sort-Object Name)
+        $always = @($left | Where-Object Count -eq $qualifying.Count | ForEach-Object Name)
+        $sometimes = @($left | Where-Object Count -lt $qualifying.Count | ForEach-Object Name)
+        $facts = [ordered]@{ 'Platforms still allowed' = "$(if ($always.Count -gt 0) { $always -join ', ' } else { 'None that every policy leaves open' })." }
+        if ($sometimes.Count -gt 0) { $facts['Allowed for part of the users'] = "$($sometimes -join ', '), only for users whom no other policy in the table blocks there." }
         $note = [string](Get-CAInvExcludedApplicationNote -Policies $qualifying)
         if ($note.Trim()) { $facts['Excluded applications'] = $note.Trim() }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $qualifying.Count 'policy' 'policies') that $(if ($qualifying.Count -eq 1) { 'is' } else { 'are' }) on block$(if ($qualifying.Count -eq 1) { 's' }) every unlisted device platform for every user.$($coverage.Note)" -PolicyTable $policyRows -Table $coverage.Rows -Fact $facts -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $qualifying); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'

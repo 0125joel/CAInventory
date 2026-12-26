@@ -5,12 +5,19 @@ function Test-MpCAInvEvidence05 {
     param()
     try {
         $window = Read-CAInvLogWindow
-        $retentionText = if ($window.Source -eq 'Graph') { "Without a diagnostic workspace, Entra keeps sign-in logs for $($window.Retention) days" } else { "The Log Analytics workspace keeps sign-in logs for $($window.Retention) days" }
+        # A workspace that does not receive the sign-in logs keeps none, so then the time that Entra keeps them counts.
+        $notSent = ''
+        if ($window.Source -ne 'Graph' -and 'SignInLogs' -notin @($window.Categories)) {
+            $notSent = ([string]$window.Workspace -split '/')[-1]
+            $kept = if ((Get-CAInvLicense).EntraIdP1) { 30 } else { 7 }
+            $window = [pscustomobject]@{ Source = 'Graph'; Desired = $window.Desired; Retention = $kept; Effective = [Math]::Min($window.Desired, $kept); Workspace = $window.Workspace; Categories = $window.Categories; GoneWorkspaces = @() }
+        }
+        $retentionText = if ($notSent) { "The workspace '$notSent' does not receive the sign-in logs, and Entra keeps sign-in logs for $($window.Retention) days" } elseif ($window.Source -eq 'Graph') { "Without a diagnostic workspace, Entra keeps sign-in logs for $($window.Retention) days" } else { "The Log Analytics workspace keeps sign-in logs for $($window.Retention) days" }
         $goneNote = Format-CAInvGoneWorkspaceNote -Window $window
         $facts = [ordered]@{}
         if ($goneNote) { $facts['Workspace'] = $goneNote }
         $rows = @(
-            [pscustomobject]@{ Setting = 'Log source'; Value = if ($window.Source -eq 'Graph') { 'Entra (no diagnostic workspace)' } else { 'Log Analytics workspace' }; Wanted = '' }
+            [pscustomobject]@{ Setting = 'Log source'; Value = if ($notSent) { 'Entra (the workspace does not receive SignInLogs)' } elseif ($window.Source -eq 'Graph') { 'Entra (no diagnostic workspace)' } else { 'Log Analytics workspace' }; Wanted = '' }
             [pscustomobject]@{ Setting = 'Retention'; Value = "$($window.Retention) days"; Wanted = "At least $($window.Desired) days (your lookback)" }
         )
         if ($window.Effective -lt $window.Desired) {
@@ -18,7 +25,8 @@ function Test-MpCAInvEvidence05 {
             $settingsTable = $null
             if ($window.Source -eq 'Graph') {
                 $steps = @(
-                    'Go to **Entra ID** > **Monitoring & health** > **Diagnostic settings** and send the sign-in and audit logs to a Log Analytics workspace (`MP.CA.Inv.Evidence-04`).'
+                    if ($notSent) { "Go to **Entra ID** > **Monitoring & health** > **Diagnostic settings**, edit the setting that sends logs to $(Format-CAInvFixName $notSent) and select **SignInLogs** and **NonInteractiveUserSignInLogs**." }
+                    else { 'Go to **Entra ID** > **Monitoring & health** > **Diagnostic settings** and send the sign-in and audit logs to a Log Analytics workspace (`MP.CA.Inv.Evidence-04`).' }
                     "Set the retention of its sign-in and audit tables to at least $($window.Desired) days."
                     $lower
                 )

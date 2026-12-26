@@ -6,7 +6,7 @@ Microsoft does not support approved client apps or app protection policies for e
 
 ## How to fix
 
-Exclude guest or external users from the policy and protect them with controls that work for them, such as MFA. See [Conditional Access for external users](https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access#mobile-application-management-policies).
+Exclude guest or external users from the policy and protect them with controls that work for them, such as MFA. A policy that asks for an approved client app can only be turned off or deleted since June 30, 2026, so replace it with a new policy. See [Conditional Access for external users](https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access#mobile-application-management-policies).
 
 <!--- Results --->
 %TestResult%

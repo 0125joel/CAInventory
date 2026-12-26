@@ -1,4 +1,4 @@
-A platform without a compliance policy cannot meet 'require compliant device'. Users on it are blocked, or the grant is left out and the device stays unchecked.
+A device without a compliance policy is blocked by a policy that requires a compliant device, or gets in unchecked. One Intune setting decides which (Device-05).
 
 **Not proven:** that a policy reaches every device, or that its settings are strict enough.
 

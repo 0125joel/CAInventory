@@ -21,12 +21,12 @@ function Test-MpCAInvCondition13 {
         }
         # An extra fact next to the verdict; nothing is added when the sign-in logs cannot be read.
         function Get-TransferFact {
-            $fact = Get-CAInvSignInFact -Query 'SigninLogs | where TimeGenerated > ago({days}d) | where OriginalTransferMethod == "authenticationTransfer" | summarize SignIns = count(), Users = dcount(UserId)'
-            if (-not $fact.Read -or $fact.Rows.Count -eq 0) { return '' }
-            # One sentence for the Use fact.
+            $fact = Get-CAInvSignInFact -Query 'SigninLogs | where TimeGenerated > ago({days}d) | extend Transfer = OriginalTransferMethod == "authenticationTransfer" and ResultType == "0" | summarize Total = count(), SignIns = countif(Transfer), Users = dcountif(UserId, Transfer)'
+            # Without any sign-in the log says nothing about use. A later sign-in in the same session keeps the mark (Learn, protocol tracking).
+            if (-not $fact.Read -or $fact.Rows.Count -eq 0 -or [long](Get-CAInvProperty $fact.Rows[0] 'Total' 0) -eq 0) { return '' }
             $signIns = [int]$fact.Rows[0].SignIns
-            if ($signIns -eq 0) { return "Authentication transfer was not used in the last $($fact.Days) days." }
-            "Authentication transfer was used in $(Format-CAInvCount $signIns 'sign-in') by $(Format-CAInvCount ([int]$fact.Rows[0].Users) 'user') in the last $($fact.Days) days."
+            if ($signIns -eq 0) { return "No successful sign-in of the last $($fact.Days) days belongs to a session that started with authentication transfer." }
+            "$(Format-CAInvCount $signIns 'successful sign-in') by $(Format-CAInvCount ([int]$fact.Rows[0].Users) 'user') in the last $($fact.Days) days $(if ($signIns -eq 1) { 'belongs' } else { 'belong' }) to a session that started with authentication transfer."
         }
         $transfer = @($policies | Where-Object { (Get-TransferMethod $_) -contains 'authenticationTransfer' })
         # Which users a policy targets does not matter: every enabled user must end up blocked.

@@ -142,11 +142,11 @@ function Test-MpCAInvIdentity22 {
         $link = [ordered]@{ 'Protect security info registration' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-security-info-registration' }
         $watch = @(
             'Give people without a method a Temporary Access Pass first (`MP.CA.Inv.Auth-03`), or they cannot register.'
-            'A Temporary Access Pass does not work for guests. Microsoft has a separate policy for them that blocks registration outside trusted locations.'
+            'A Temporary Access Pass does not work for guests from another organization, so Microsoft leaves guests out of this policy. Make a second policy for all guests and external users that blocks this user action outside your trusted locations.'
         )
         $settings = [ordered]@{
             'Users, include'            = 'All users'
-            'Users, exclude'            = 'Emergency accounts and the role Directory Synchronization Accounts'
+            'Users, exclude'            = 'Emergency accounts, the role Directory Synchronization Accounts, and all guests and external users (they need the second policy)'
             'Target resources'          = 'User actions: Register security information'
             'Conditions'                = 'None, or Locations that exclude trusted locations'
             'Grant'                     = 'Require multifactor authentication'
@@ -160,7 +160,7 @@ function Test-MpCAInvIdentity22 {
                     $fix = Get-CAInvPolicyFix -Goal 'use one policy that protects registering security information from every location.' -Settings $settings -WatchOut $watch -Link $link
                     return Complete-CAInvTest -Skipped -Summary 'Not measured: the policies name locations in more combinations than this check can compare.' -Table $policyRows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $targeting) -Fix $fix
                 }
-                return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Registering security information is not protected for every user.' -Expected $expected -AffectedObjects @(if ($counting.Count -gt 0) { $counting } else { $narrowed }) -PolicyTable $policyRows -EvidencePolicy $targeting -Goal 'bring the users in the table under a policy that already protects registration.' -WatchOut $watch[0] -Link $link -Permission $permission
+                return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Registering security information is not protected for every user.' -Expected $expected -AffectedObjects @(if ($counting.Count -gt 0) { $counting } else { $narrowed }) -PolicyTable $policyRows -EvidencePolicy $targeting -Goal 'bring the users in the table under a policy that already protects registration.' -WatchOut $(if (@($coverage.Uncovered | Where-Object { (Get-CAInvUserGuestType -User $_.User) -in 'b2bCollaborationGuest', 'b2bCollaborationMember' }).Count -gt 0) { $watch } else { $watch[0] }) -Link $link -Permission $permission
             }
             # Microsoft's template uses MFA or a trusted location; say so when the protection rests on the device alone.
             $deviceOnly = @($counting | Where-Object { -not (Test-CAInvPolicyRequiresMfa -Policy $_) -and (Test-CAInvPolicyRequiresControl -Policy $_ -Control 'compliantDevice', 'domainJoinedDevice') })
@@ -169,7 +169,7 @@ function Test-MpCAInvIdentity22 {
             $facts['Counted'] = $coverage.Count
             if ($rest) { $facts['Users'] = $rest }
             if ($together.Count -gt 0) { $facts['Locations'] = 'The policies for different locations count together: a user they protect meets one of them from every location that is not trusted.' }
-            if ($deviceOnly.Count -eq $counting.Count) { $facts['Device only'] = 'The protection rests on a compliant or hybrid joined device, not on MFA. New users without a managed device need another way in, such as a Temporary Access Pass.' }
+            if ($deviceOnly.Count -eq $counting.Count) { $facts['Device only'] = 'The protection rests on a compliant or hybrid joined device, not on MFA. New users without a managed device cannot register. MFA as a second choice in the policy lets them in with a Temporary Access Pass.' }
             $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $targeting); users = @($coverage.Evidence) })
             $left = if ($coverage.Allowed.Count -gt 0) { "; $($coverage.Allowed.Count) $(if ($coverage.Allowed.Count -eq 1) { 'is' } else { 'are' }) left out as allowed" } else { '' }
             return Complete-CAInvTest -Passed $true -Summary "Every user is protected when registering security information, through $(Format-CAInvCount $counting.Count 'policy' 'policies') that $(if ($counting.Count -eq 1) { 'is' } else { 'are' }) on$left." -PolicyTable $policyRows -Table $coverage.ShortRows -Fact $facts -AffectedObjects $counting -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix 'Nothing to fix.'

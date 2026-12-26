@@ -11,8 +11,12 @@ function Test-MpCAInvAuth10 {
         $ids = @($targets | ForEach-Object { $_.id } | Sort-Object -Unique)
         $missingDirect = @()
         $missingTransitive = @()
-        $direct = Read-CAInvIdentityMembership -GroupIds $ids -Direct -MissingGroupIds ([ref]$missingDirect)
-        $transitive = Read-CAInvIdentityMembership -GroupIds $ids -MissingGroupIds ([ref]$missingTransitive)
+        $direct = Read-CAInvIdentityMembership -GroupIds $ids -Direct -MissingGroupIds ([ref]$missingDirect) -WithType
+        $transitive = Read-CAInvIdentityMembership -GroupIds $ids -MissingGroupIds ([ref]$missingTransitive) -WithType
+        # A nested group is itself listed as a member. Only the people in it matter here. The kept lists are shared, so new ones are made.
+        foreach ($members in $direct, $transitive) {
+            foreach ($id in $ids) { $members[$id] = @($members[$id] | Where-Object { $_.type -ne '#microsoft.graph.group' } | ForEach-Object { [string]$_.id }) }
+        }
         $nested = @(foreach ($id in $ids) {
             $members = @($transitive[$id] | Where-Object { $_ -notin @($direct[$id]) })
             if ($members.Count -gt 0) { [pscustomobject]@{ GroupId = $id; NestedMembers = $members.Count } }

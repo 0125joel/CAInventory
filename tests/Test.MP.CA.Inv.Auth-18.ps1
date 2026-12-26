@@ -62,7 +62,7 @@ function Test-MpCAInvAuth18 {
                 'First find out who does MFA for the users of the domain, and check that they have a method in Entra ID.'
                 "If Entra ID should do MFA, run ``Connect-MgGraph -Scopes Domain-InternalFederation.ReadWrite.All`` and then this for each domain, with its own id from the raw data: ``$command``"
                 if (@($open | Where-Object { $_.'MFA from the federation partner' -eq 'Not set' }).Count -gt 0) { 'The behavior is not set, so also look at `SupportsMfa` with `Get-EntraDomainFederationSettings`.' }
-                'If an MFA provider behind the federation does MFA and you want that, accept the domain: add `MP.CA.Inv.Auth-18|<domain>=yyyy-MM-dd` to `CAInventory.AcceptedFindings`. It is valid for 365 days.'
+                'If the federation partner does the MFA and you want that, set the behavior to `enforceMfaByFederatedIdp` (Microsoft recommends it for AD FS) and accept the domain: add `MP.CA.Inv.Auth-18|<domain>=yyyy-MM-dd` to `CAInventory.AcceptedFindings`. It is valid for 365 days.'
                 'If federation is no longer needed, move the domain to cloud authentication.'
                 if ($unread.Count -gt 0) { "Not every domain was read. Give the account or app that runs Maester $(@($permission | ForEach-Object { '`{0}`' -f $_ }) -join ' and '), and run the test again." }
             ) -WatchOut 'After the change users must use a method in Entra ID. Register them first, or they cannot finish MFA.' -Link ([ordered]@{ 'Migrate from federation to cloud authentication' = 'https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/migrate-from-federation-to-cloud-authentication' })

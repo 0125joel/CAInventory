@@ -1,4 +1,4 @@
-Security defaults and Conditional Access cannot be used together. While security defaults are on, your own policies cannot take over.
+Security defaults and Conditional Access cannot be used together. While security defaults are on, your own policies cannot take over. Without Entra ID P1 there is no Conditional Access: keep security defaults on then.
 
 **Not proven:** that the tenant is protected. With security defaults off, only your own policies ask for MFA.
 

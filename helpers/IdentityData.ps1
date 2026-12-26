@@ -2,7 +2,7 @@ function Read-CAInvIdentityUser {
     [CmdletBinding()]
     param()
     Write-CAInvTrace 'helper Read-CAInvIdentityUser'
-    Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,signInActivity&$top=500' -ApiVersion v1.0
+    Read-CAInvGraph -Uri 'users?$select=id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,externalUserState,creationType,signInActivity&$top=500' -ApiVersion v1.0
 }
 
 function Read-CAInvDirectoryUser {
@@ -20,7 +20,7 @@ function Read-CAInvDirectoryUser {
     $store = Get-CAInvRunStore -Name Directory
     if (-not $store.ContainsKey('users')) {
         try {
-            $select = @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,externalUserState,creationType' }
+            $select = @{ '$select' = 'id,userPrincipalName,displayName,userType,accountEnabled,onPremisesSyncEnabled,externalUserState,creationType' }
             $store['users'] = @{ Users = @(Read-CAInvGraph -Uri 'users' -QueryParameters $select -ApiVersion v1.0); Error = '' }
         }
         catch {

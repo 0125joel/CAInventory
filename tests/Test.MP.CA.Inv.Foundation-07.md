@@ -1,4 +1,4 @@
-A policy for all users that excludes nobody also applies to your emergency accounts. One mistake in it can then lock everyone out, with no account left to repair it.
+A policy for all users that excludes nobody, or only guests, also applies to your emergency accounts. One mistake in it can then lock everyone out, with no account left to repair it.
 
 **Not proven:** that the excluded accounts are really emergency accounts, and that they work.
 

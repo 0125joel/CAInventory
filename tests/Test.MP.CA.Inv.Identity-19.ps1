@@ -27,9 +27,14 @@ function Test-MpCAInvIdentity19 {
         })
         $unread = [System.Collections.Generic.List[string]]::new()
         $viaGroup = [System.Collections.Generic.List[object]]::new()
+        # A service principal is no administrator who can use PIM: it is named, never counted as a user.
+        $applications = [System.Collections.Generic.HashSet[string]]::new([string[]]@($ga | Where-Object { $_.principalType -like '*servicePrincipal' -and $_.assignmentType -eq 'Assigned' -and -not $_.endDateTime } | ForEach-Object { [string]$_.principalId }))
         foreach ($group in $permanentGroups) {
             try {
-                foreach ($memberId in @((Get-CAInvGroupMemberSet -GroupId ([string]$group.principalId)).Ids)) {
+                $memberIds = @((Get-CAInvGroupMemberSet -GroupId ([string]$group.principalId)).Ids)
+                $services = @((Read-CAInvIdentityMembership -GroupIds ([string]$group.principalId) -WithType)[[string]$group.principalId] | Where-Object { $_.type -like '*servicePrincipal' } | ForEach-Object id)
+                foreach ($id in $services) { [void]$applications.Add([string]$id) }
+                foreach ($memberId in @($memberIds | Where-Object { $_ -notin $services })) {
                     $viaGroup.Add([pscustomobject]@{ Id = [string]$memberId; Group = $(if ($group.principalName) { [string]$group.principalName } else { [string]$group.principalId }) })
                 }
             }
@@ -38,10 +43,13 @@ function Test-MpCAInvIdentity19 {
                 $unread.Add($_.Exception.Message)
             }
         }
+        $appFact = [ordered]@{}
+        if ($applications.Count -gt 0) { $appFact['Not judged'] = "$(Format-CAInvCount $applications.Count 'service principal') $(if ($applications.Count -eq 1) { 'holds' } else { 'hold' }) the role permanently. This check judges only users." }
         function Get-AdminName($Assignment) { $(if ($Assignment.principalName) { [string]$Assignment.principalName } else { [string]$Assignment.principalId }) }
         $allRows = @($ga | Sort-Object principalName | ForEach-Object { [pscustomobject]@{ 'Global Administrator' = Get-AdminName $_; Type = ([string]$_.principalType) -replace '^#microsoft\.graph\.', ''; Assignment = $(if ($_.assignmentType -eq 'Assigned' -and -not $_.endDateTime) { 'Permanent' } elseif ($_.assignmentType -eq 'Eligible') { 'Eligible' } else { 'Active until a set date' }) } })
         if ($permanent.Count -eq 0 -and $viaGroup.Count -eq 0 -and $noType.Count -eq 0 -and $unread.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'No user has a permanent Global Administrator assignment; all assignments are eligible or time-bound.' -Table $allRows -Evidence $ga -Fix 'Nothing to fix.'
+            $rest = if ($allRows.Assignment -notcontains 'Permanent') { '; all assignments are eligible or time-bound' } else { '' }
+            return Complete-CAInvTest -Passed $true -Summary "No user has a permanent Global Administrator assignment$rest." -Table $allRows -Fact $appFact -Evidence $ga -Fix 'Nothing to fix.'
         }
         $daily = @()
         $groupRows = @()
@@ -94,7 +102,7 @@ function Test-MpCAInvIdentity19 {
             ) -WatchOut 'Keep your emergency accounts permanent: they must work when PIM does not.' -Link $link
             return Complete-CAInvTest -Skipped -SkipReason 'Assigned through a group' -Summary "$(Format-CAInvCount $groupUserCount 'user') $(if ($groupUserCount -eq 1) { 'holds' } else { 'hold' }) Global Administrator through a group with a permanent assignment. This check cannot tell whether the membership is temporary." -Table $groupRows -Evidence $viaGroup -Fix $fix
         }
-        Complete-CAInvTest -Passed $true -Summary 'Only your emergency accounts have a permanent Global Administrator assignment.' -Table $allRows -Evidence $ga -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary "$(if ($applications.Count -gt 0) { 'Of the users, only' } else { 'Only' }) your emergency accounts have a permanent Global Administrator assignment." -Table $allRows -Fact $appFact -Evidence $ga -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Permanent administrator inventory could not be completed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

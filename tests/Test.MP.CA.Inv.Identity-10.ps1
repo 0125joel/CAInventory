@@ -16,10 +16,15 @@ function Test-MpCAInvIdentity10 {
         # A role held through a role-assignable group belongs to the members of that group, so the group is replaced by them.
         $expanded = [System.Collections.Generic.List[object]]::new()
         $viaGroup = [System.Collections.Generic.List[object]]::new()
+        # Learn: policies for users do not apply to service principals or to agents, so an exclusion changes nothing for them.
+        $notPeople = '#microsoft.graph.servicePrincipal', '#microsoft.graph.agentIdentity', '#microsoft.graph.agentIdentityBlueprintPrincipal', '#microsoft.graph.agentUser'
         foreach ($role in $privileged) {
+            if ([string]$role.principalType -in $notPeople) { continue }
             if ([string]$role.principalType -notlike '*group') { $expanded.Add($role); continue }
             try {
-                foreach ($memberId in @((Get-CAInvGroupMemberSet -GroupId ([string]$role.principalId)).Ids)) {
+                $memberIds = @((Get-CAInvGroupMemberSet -GroupId ([string]$role.principalId)).Ids)
+                $skip = @((Read-CAInvIdentityMembership -GroupIds ([string]$role.principalId) -WithType)[[string]$role.principalId] | Where-Object { $_.type -in $notPeople } | ForEach-Object id)
+                foreach ($memberId in @($memberIds | Where-Object { $_ -notin $skip })) {
                     $row = [pscustomobject]@{ principalId = [string]$memberId; principalType = ''; principalName = ''; roleName = $role.roleName; roleTemplate = $role.roleTemplate; assignmentType = $role.assignmentType; endDateTime = $role.endDateTime }
                     $expanded.Add($row)
                     $viaGroup.Add($row)
@@ -103,17 +108,35 @@ function Test-MpCAInvIdentity10 {
             if (@($exposed | Where-Object { [string]$_.Principal -notin $candidates }).Count -gt 0) {
                 $maybe = @($exposed | Where-Object { [string]$_.Principal -in $candidates } | ForEach-Object { [string]$_.Principal } | Select-Object -Unique).Count
                 $who = @($rows | ForEach-Object Account)
+                # A group with its own policy can stay as it is, because all policies that apply count together (Learn), but only
+                # when each member is in the table: without the exclusion the others get the policies too, also an emergency account.
+                $exposedIds = @($exposed | ForEach-Object { [string]$_.Principal })
+                $ownGroups = @($exposedGroups | Where-Object { $id = $_; @($memberSets[$id] | Where-Object { [string]$_ -notin $exposedIds }).Count -eq 0 -and @($policies | Where-Object { $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeGroups' -Default @()) -contains $id }).Count -gt 0 })
+                # Nobody can meet a block (Learn): without the exclusion the administrators are shut out, so only the other policies get a step.
+                $involved = @($excluding | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { [string]$_ -in $exposedGroups }).Count -gt 0 })
+                $blocking = @($involved | Where-Object { 'block' -in @(Get-CAInvProperty -InputObject $_ -Path 'grantControls.builtInControls' -Default @()) })
+                $asking = @($involved | Where-Object { $_ -notin $blocking })
+                $askingGroups = @($asking | ForEach-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeGroups' -Default @() } | ForEach-Object { [string]$_ })
+                $ownGroups = @($ownGroups | Where-Object { $_ -in $askingGroups })
+                $otherGroups = @($exposedGroups | Where-Object { $_ -notin $ownGroups -and $_ -in $askingGroups })
+                # Whoever does not need to get in leaves the exclusion of the block. Taking an account out of a group with its own policy would end that policy too.
+                $blockGroups = @($exposedGroups | Where-Object { $_ -notin $askingGroups })
+                $blockOwn = @($blockGroups | Where-Object { $id = $_; @($policies | Where-Object { $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeGroups' -Default @()) -contains $id }).Count -gt 0 }).Count -gt 0
+                $leave = if ($blockGroups.Count -eq 0) { '' } elseif ($blockOwn) { " If not, open $(Format-CAInvFixName @($blocking | ForEach-Object displayName)) and remove the group under **Users** > **Exclude**." } else { " If not, open the group $(Format-CAInvFixName @($blockGroups | ForEach-Object { Get-GroupLabel $_ })) and remove the accounts in the table." }
+                $these = if ($blocking.Count -gt 0) { Format-CAInvFixName @($asking | ForEach-Object displayName) } else { 'the policies in the table' }
                 $steps = @(
-                    "Check first that $(Format-CAInvFixName $who) can meet the policies in the table, for example with a passkey or a managed device."
-                    "Go to **Entra ID** > **Groups** > **All groups**, open $(Format-CAInvFixName @($exposedGroups | ForEach-Object { Get-GroupLabel $_ })) and remove the accounts in the table, also when the membership comes through a nested group."
-                    'Does someone need the exclusion for normal work? Give them a separate account for administration that is not in the group.'
+                    if ($blocking.Count -gt 0) { "$(Format-CAInvFixName @($blocking | ForEach-Object displayName)) $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }): without the exclusion these administrators are shut out there. Do they need to get in? Exclude them $(if ($asking.Count -gt 0) { 'there ' })with a group that no other policy excludes. This result then stays Failed for that group.$leave" }
+                    if ($asking.Count -gt 0) { "Check that $(Format-CAInvFixName $who) can meet $these, for example with a passkey or a managed device." }
+                    if ($ownGroups.Count -gt 0) { "$(Format-CAInvFixName @($ownGroups | ForEach-Object { Get-GroupLabel $_ })) $(if ($ownGroups.Count -eq 1) { 'has its own policy: leave the accounts in it' } else { 'have their own policy: leave the accounts in them' }). Open $these and remove the group under **Users** > **Exclude**. All policies that apply count together." }
+                    if ($otherGroups.Count -gt 0) { "Go to **Entra ID** > **Groups** > **All groups**, open $(Format-CAInvFixName @($otherGroups | ForEach-Object { Get-GroupLabel $_ })) and remove the accounts in the table, also when the membership comes through a nested group." }
+                    if ($otherGroups.Count -gt 0) { 'Does someone need the exclusion for normal work? Give them a separate account for administration that is not in the group.' }
                     'Run the test again.'
                 )
                 $watch = @(
-                    'An account that leaves the group gets the policies at once. Without a method that fits, it is locked out.'
-                    if ($maybe -gt 0) { "$maybe of these $(if ($maybe -eq 1) { 'is a permanent Global Administrator and may be an emergency account' } else { 'are permanent Global Administrators and may be emergency accounts' }): set ``CAInventory.EmergencyAccountUpn`` before you remove them." }
+                    if ($asking.Count -gt 0) { 'An account that is no longer excluded gets the policies at once. Without a method that fits, it is locked out.' }
+                    if ($maybe -gt 0) { "$maybe of these $(if ($maybe -eq 1) { 'is a permanent Global Administrator and may be an emergency account' } else { 'are permanent Global Administrators and may be emergency accounts' }): set ``CAInventory.EmergencyAccountUpn`` before you change anything." }
                 )
-                $fix = Format-CAInvFix -Goal 'take the administrators out of the excluded groups.' -Steps $steps -WatchOut $watch -Link $link
+                $fix = Format-CAInvFix -Goal $(if ($asking.Count -eq 0) { 'decide whether these administrators need the exclusion from a policy that blocks.' } elseif ($otherGroups.Count -gt 0) { 'take the administrators out of the excluded groups.' } else { 'let the policies in the table apply to the administrators too.' }) -Steps $steps -WatchOut $watch -Link $link
                 return Complete-CAInvTest -Passed $false -Summary $summary -PolicyTable $policyRows -Table $rows -Fact $facts -MaxRows 40 -Expected 'Only emergency accounts and Directory Synchronization Accounts with an admin role are in a group that a policy excludes.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $exposed -Fix $fix
             }
             if ($unread.Count -gt 0) {

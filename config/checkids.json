@@ -442,7 +442,7 @@
       "category": "Authentication methods activity",
       "title": "Every administrator has a phishing-resistant method",
       "reviewQuestion": "Which of these users do we help before a policy requires the method?",
-      "description": "Lists users who are MFA-capable but not registered, and fails on an admin without a phishing-resistant method they can use. An MFA-capable but unregistered user gets stuck once CA enforcement kicks in; an admin without a strong method is elevated risk.",
+      "description": "Fails on an admin without a phishing-resistant method they can use, and lists users who registered for MFA with only methods that are not allowed. Such a user gets stuck once a policy requires MFA; an admin without a strong method is elevated risk.",
       "reliability": "medium",
       "defaultSeverity": "Medium",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-methods-activity"
@@ -510,7 +510,7 @@
       "domain": "6.5",
       "category": "Authentication methods",
       "title": "No unused method is still on",
-      "description": "A method that is on and registered, but shows no observable usage within the window. Candidate for phase-out. The check passes and lists them, because no norm asks to turn off an unused method and a long tail of occasional usage can fall outside the window.",
+      "description": "A method that is on and registered, but shows no observable usage within the window. Candidate for phase-out. The check lists them and gives Investigate, because no norm asks to turn off an unused method and a long tail of occasional usage can fall outside the window.",
       "reliability": "medium",
       "defaultSeverity": "Low",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-methods-activity"
@@ -607,7 +607,7 @@
       "domain": "6.18",
       "category": "Intune compliance policies",
       "title": "Compliance policy per platform",
-      "description": "Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy, for each platform that Intune manages a device on. If it's missing for such a platform, a CA control 'require compliant device' cannot be met there. A platform without managed devices is not judged (Skipped when Intune Plan 1 is missing, when no platform has devices, or when the data cannot be read). An assignment that only excludes groups targets nobody and does not count as assigned.",
+      "description": "Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy, for each platform that Intune manages a device on. If it's missing for such a platform, a device there is blocked by a CA control 'require compliant device' or gets in unchecked; Device-05 judges the setting that decides. A platform without managed devices is not judged (Skipped when Intune Plan 1 is missing, when no platform has devices, or when the data cannot be read). An assignment that only excludes groups targets nobody and does not count as assigned.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"
@@ -621,7 +621,7 @@
       "domain": "6.18",
       "category": "Intune compliance policies",
       "title": "Compliance status of devices",
-      "description": "Counts how many Intune-managed devices are compliant. Based solely on /deviceManagement/managedDevices (literally Intune's own complianceState), so only actually managed devices count. Every managed device that is not compliant can be blocked by a policy that requires a compliant device. Microsoft and CIS give no percentage that is good enough, so this check fails only on a device that is in use (synchronized in the last 30 days), not compliant and on a platform where a policy that is on requires a compliant device. That line and the 30 days are this pack's own choice, not a norm. Otherwise it passes and lists the devices that are not compliant, with the compliant percentage.",
+      "description": "Counts how many Intune-managed devices are compliant. Based solely on /deviceManagement/managedDevices (literally Intune's own complianceState), so only actually managed devices count. A managed device that is not compliant can be blocked by a policy that requires a compliant device; in its grace period it still has access. Microsoft and CIS give no percentage that is good enough, so this check fails only on a device that is in use (synchronized in the last 30 days), not compliant and blocked by a policy that is on. That line and the 30 days are this pack's own choice, not a norm. Otherwise it passes and lists the devices that are not compliant, with the compliant percentage.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"
@@ -646,7 +646,7 @@
       "category": "Intune connectors",
       "title": "Defender connector",
       "reviewQuestion": "Do you want to use the Defender connection as a CA signal?",
-      "description": "Checks whether a mobile threat defense connector (e.g. Defender for Endpoint) is linked. Precheck: only relevant if the compliance policy actually uses device threat protection (reuses Device-02); without that dependency this check passes when a connector is enabled and is Skipped when none is. If the license is missing or the data cannot be read, this is Skipped.",
+      "description": "Checks that every assigned compliance policy that requires a device threat level or a machine risk score gets its threat data from an enabled mobile threat defense connector; only Microsoft Defender for Endpoint gives the machine risk score. When no compliance policy requires one of the two, the check is Skipped. If the license is missing or the data cannot be read, this is Skipped.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"
@@ -945,7 +945,7 @@
       "domain": "6.18",
       "category": "Intune compliance policies",
       "title": "Every platform that must be compliant has a compliance policy",
-      "description": "Cross-checks CA policies with the 'compliant device' grant control against the compliance policies per platform (see Device-02). If a policy requires a compliant device for a platform with no assigned compliance policy on that platform, the control is technically unenforceable for that platform.",
+      "description": "Cross-checks CA policies with the 'compliant device' grant control against the compliance policies per platform (see Device-02). If a policy requires a compliant device for a platform with no assigned compliance policy, a device there is blocked or gets in unchecked; Device-05 judges the setting that decides.",
       "reliability": "high",
       "defaultSeverity": "High"
     },
@@ -1128,7 +1128,7 @@
       "domain": "6.18",
       "category": "Intune app protection policies",
       "title": "App protection policy as a CA dependency",
-      "description": "The Conditional Access control 'Require app protection policy' only works together with app protection policy from Intune. If that policy doesn't exist, or is assigned to nobody, no user can satisfy the control and everyone it applies to gets blocked. In the portal, an unassigned policy looks like it's handled. The check reads the iOS and Android policies separately, since only there does it show whether a policy is actually assigned. A Conditional Access policy counts only when users cannot meet the grant another way (operator AND, or app protection is the only control), and the check fails only when no assigned app protection policy has deployed apps.",
+      "description": "The Conditional Access control 'Require app protection policy' only works together with app protection policy from Intune. If that policy doesn't exist, or is assigned to nobody, no user can satisfy the control and everyone it applies to gets blocked. In the portal, an unassigned policy looks like it's handled. The check reads the iOS and Android policies separately, since only there does it show whether a policy is actually assigned. A Conditional Access policy counts only when users cannot meet the grant another way (operator AND, or app protection is the only control), and the check fails when no assigned app protection policy with apps exists for a platform, iOS or Android, that the policy covers.",
       "reliability": "high",
       "defaultSeverity": "High",
       "licenseRequirement": [
@@ -1143,7 +1143,7 @@
       "category": "Intune app protection policies",
       "title": "App protection policy coverage across the CA target audience",
       "reviewQuestion": "Do all users of this CA policy fall under an app protection policy?",
-      "description": "Compares per platform who falls under a CA policy that enforces app protection with who falls under an assigned app protection policy. Where Device-09 only checks whether a policy exists and whether something is assigned, this check counts whether the target audience is actually covered: a policy on all users next to a policy only assigned to a pilot group blocks everyone outside it on iOS and Android. The criterion isn't equality of groups but coverage in one direction, since broader policy than the CA scope is fine. Policies with 'one of the selected controls' don't count, except in the migration state where only approved client app remains as the alternative. The active holders of a targeted role are looked up. Uncovered users who may be guests that the policy excludes give Investigate, because the user type alone cannot tell.",
+      "description": "Compares per platform who falls under a CA policy that enforces app protection with who falls under an assigned app protection policy. Where Device-09 only checks whether a policy exists and whether something is assigned, this check counts whether the target audience is actually covered: a policy on all users next to a policy only assigned to a pilot group blocks everyone outside it on iOS and Android. The criterion isn't equality of groups but coverage in one direction, since broader policy than the CA scope is fine. Policies with 'one of the selected controls' don't count, except in the migration state where only approved client app remains as the alternative. The active holders of a targeted role are looked up. A user without a license with Microsoft Intune is not covered. Uncovered external users give Investigate when the policy names specific external organizations, because their home tenant is not read.",
       "reliability": "medium",
       "defaultSeverity": "High",
       "licenseRequirement": [
@@ -1157,7 +1157,7 @@
       "domain": "6.19",
       "category": "Intune enrollment restrictions",
       "title": "BYOD enrollment restriction",
-      "description": "Checks whether personal (BYOD) device enrollment is blocked per platform. No block means any personal device can register unless other controls catch it. The check follows CIS 4.2: the default restriction must block personal devices on every platform.",
+      "description": "Checks whether personal (BYOD) device enrollment is blocked per platform. No block means any personal device can register unless other controls catch it. The check follows CIS 4.2: the default restriction must block personal devices on Windows, iOS, macOS and Android.",
       "reliability": "high",
       "licenseRequirement": [
         "IntunePlan1"

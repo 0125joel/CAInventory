@@ -16,7 +16,7 @@ function Test-MpCAInvIdentity04 {
         $users = @(Read-CAInvIdentityUser | Where-Object {
             $_.userType -eq 'Member' -and $_.accountEnabled -and -not $agentUsers.Contains([string]$_.id) -and
             [string](Get-CAInvProperty -InputObject $_ -Path '@odata.type' -Default '') -ne '#microsoft.graph.agentUser' -and
-            "$($_.userPrincipalName) $($_.displayName)" -match '(?i)\b(svc|service|sa-|admin-svc|shared|room|equip|test|automation|noreply|no-reply)\b'
+            ("$($_.userPrincipalName) $($_.displayName)" -replace '(_[^_\s]*#EXT#)?@\S*') -match '(?i)(?<!\p{L})(svc|sa-|(equip|equipment|service|shared|room|test|automation|noreply|no-reply)(?!\p{L}))'
         })
         $roles = @(Read-CAInvIdentityRole -IncludeEligible)
         $syncIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -25,24 +25,32 @@ function Test-MpCAInvIdentity04 {
                 if (-not [string]::IsNullOrEmpty([string]$role.principalId)) { [void]$syncIds.Add([string]$role.principalId) }
             }
         }
+        # Learn: an external member is excluded by its guest type too. Its home tenant is not on the user object.
+        $external = [pscustomobject]@{ Type = 'b2bCollaborationMember'; Tenants = @() }
         $policyScopes = @(foreach ($policy in $policies) {
+            $guests = @((Get-CAInvPolicyIdentity -Policy $policy).Exclude.Guests)
             $excluded = Get-CAInvPolicyExcludedId -Policy $policy
-            [pscustomobject]@{ ExcludedIds = $excluded.Ids; Excluded = $excluded }
+            [pscustomobject]@{ ExcludedIds = $excluded.Ids; Excluded = $excluded; NoExternal = Test-CAInvGuestIncluded -Guest $external -In $guests; SomeExternal = $external.Type -in $guests.Type }
         })
         $unread = [System.Collections.Generic.List[string]]::new()
+        $maybe = [System.Collections.Generic.HashSet[string]]::new()
         $candidates = @(foreach ($user in $users) {
             $userId = [string]$user.id
             if ($syncIds.Contains($userId)) { continue }
+            $isExternal = (Get-CAInvUserGuestType -User $user) -eq $external.Type
             $userUnread = ''
             $proven = $false
             foreach ($scope in $policyScopes) {
-                if ($scope.ExcludedIds.Contains($userId)) { continue }
+                if ($scope.ExcludedIds.Contains($userId) -or ($isExternal -and $scope.NoExternal)) { continue }
+                # Everything is read, but only a person can tell which organization an external member comes from.
+                if ($isExternal -and $scope.SomeExternal) { [void]$maybe.Add($userId); continue }
                 $doubt = Get-CAInvExclusionDoubt -Excluded $scope.Excluded -UserId $userId
                 if ($doubt) { if (-not $userUnread) { $userUnread = $doubt }; continue }
                 $proven = $true
                 break
             }
-            if ($proven) { $user } elseif ($userUnread) { $unread.Add($userUnread) }
+            if ($proven) { [void]$maybe.Remove($userId) }
+            if ($proven -or $maybe.Contains($userId)) { $user } elseif ($userUnread) { $unread.Add($userUnread) }
         })
         # Package 5 (decision 2026-12-19): a name pattern never proves that no such account is in scope; a person must confirm it.
         $policyRows = @($policies | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
@@ -89,6 +97,7 @@ function Test-MpCAInvIdentity04 {
         $acceptedCount = $candidates.Count - $open.Count
         $facts = [ordered]@{}
         if ($accepted.Note) { $facts['Accepted findings'] = $accepted.Note.Trim() }
+        if ($maybe.Count -gt 0) { $facts['Maybe not in scope'] = "$(Format-CAInvFixName @($candidates | Where-Object { $maybe.Contains([string]$_.id) } | ForEach-Object userPrincipalName)): the policy excludes external users of specific organizations. If it excludes this one, accept the account." }
         if ($open.Count -eq 0) { $facts['Accepted'] = 'You accepted each of them in CAInventory.AcceptedFindings.' }
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies); accounts = $evidence })
         if ($open.Count -gt 0) {
@@ -106,7 +115,7 @@ function Test-MpCAInvIdentity04 {
                 'Nobody uses it: disable it.'
                 'To accept one, add `MP.CA.Inv.Identity-04|<user principal name>=yyyy-MM-dd` to `CAInventory.AcceptedFindings`. It is valid for 365 days.'
             ) -WatchOut $(if ($unmet.Count -gt 0) { 'Make the account''s own policy before you exclude it, or it is left without protection.' })
-            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $open.Count 'account') that $(if ($open.Count -eq 1) { 'looks' } else { 'look' }) like a service or shared account $(if ($open.Count -eq 1) { 'falls' } else { 'fall' }) in scope of an all-users policy." -PolicyTable $policyRows -Table $rows -Fact $facts -Expected 'Each of these accounts is outside the all-users policies, or accepted after a person looked at it: a regular user, or an account with its own policy.' -AffectedObjects $open -AffectedObjectType Users -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $open.Count 'account') that $(if ($open.Count -eq 1) { 'looks' } else { 'look' }) like a service or shared account $(if ($open.Count -eq 1) { 'falls' } else { 'fall' })$(if (@($open | Where-Object { $maybe.Contains([string]$_.id) }).Count -gt 0) { ', or may fall,' }) in scope of an all-users policy." -PolicyTable $policyRows -Table $rows -Fact $facts -Expected 'Each of these accounts is outside the all-users policies, or accepted after a person looked at it: a regular user, or an account with its own policy.' -AffectedObjects $open -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $candidates.Count 'account') that $(if ($candidates.Count -eq 1) { 'looks' } else { 'look' }) like a service or shared account $(if ($candidates.Count -eq 1) { 'is' } else { 'are' }) in scope, and you accepted each of them." -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'

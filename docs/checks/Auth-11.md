@@ -3,7 +3,7 @@
 Summarizes the `userRegistrationDetails` report: how many users registered for MFA, can sign in without a password, and have a phishing-resistant method such as a passkey or Windows Hello for Business. It is a readiness report, not the only source of truth: it has a reporting delay.
 
 **What counts**
-- A user needs review when they can do MFA but did not register, or when an administrator has no phishing-resistant method.
+- A user needs review when they registered for MFA with only methods that the methods policy does not allow, or when an administrator has no phishing-resistant method. Microsoft counts a user as able to do MFA only when a registered method is allowed.
 - A method of an administrator from another organization (B2B member) does not count, as in `MP.CA.Inv.Auth-12`.
 - A phishing-resistant method is recognized by the same rule as in Auth-12: the built-in strength, the methods policy and, for administrators only, the key restrictions of their passkeys.
 - The user account of an agent (`agentUser`) is left out, because it cannot register a method. `Auth-12` names one that holds a directory role.

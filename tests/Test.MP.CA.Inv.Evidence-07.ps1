@@ -26,6 +26,7 @@ function Test-MpCAInvEvidence07 {
             elseif ([datetimeoffset]::TryParse([string]$updated, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$date)) { $updated = $date.UtcDateTime.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture) }
             [pscustomobject]@{
                 Kind  = $kind
+                Empty = -not $state -or ($state -eq 'atRisk' -and -not $level)
                 Order = [array]::IndexOf(@('High', 'Unknown', 'Lower', 'Deleted'), $kind) * 10 + $(if ($level -eq 'low') { 1 } else { 0 })
                 User  = $user
                 Name  = if ($name) { $name } else { [string]$user.id }
@@ -71,6 +72,16 @@ function Test-MpCAInvEvidence07 {
                 'A user without a password cannot reset one: use a policy with **Require risk remediation**.'
             ) -Link $link
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $high.Count 'user') $(if ($high.Count -eq 1) { 'has' } else { 'have' }) high risk or $(if ($high.Count -eq 1) { 'is' } else { 'are' }) confirmed compromised, and that risk is still open." -Table $table -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $raw -Fix $fix
+        }
+        # Returned, but the value is not one that this check knows: a person looks. An empty value was not measured.
+        if ($unknown.Count -gt 0 -and @($unknown | Where-Object Empty).Count -eq 0) {
+            $values = @($unknown | ForEach-Object { "state '$($_.Row.'Risk state')' with level '$($_.Row.'Risk level')'" } | Select-Object -Unique) -join ', '
+            $fix = Format-CAInvFix -Goal 'look at the users with **Not known** under Counts.' -Steps @(
+                'Open **ID Protection** > **Risky users** and look at the risk of each of these users.'
+                'High risk that nobody handled: investigate it, and then remediate, dismiss or confirm the user safe.'
+                'The result stays Investigate until this check knows the value. Look for a newer version of this pack.'
+            ) -Link $link
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $unknown.Count 'risky user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) a risk that this check does not know: $values." -Table $table -Fact $facts -Expected $expected -Evidence $raw -Fix $fix
         }
         if ($unknown.Count -gt 0) {
             $fix = Format-CAInvFix -Goal 'get a risk state and level for the users with **Not known** under Counts.' -Steps @(

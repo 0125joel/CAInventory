@@ -23,11 +23,19 @@ function Test-MpCAInvCondition04 {
             [pscustomobject]@{ Name = 'Teams'; Id = 'cc15fd57-2c6c-4117-a88c-83b1d56b4bbe' }
         )
         function Get-Limit($Policy) { Get-CAInvPolicyNarrowing -Policy $Policy -Allow Platforms, ClientApps, DeviceFilter | ForEach-Object Label }
+        # Learn: for these apps it works in desktop and mobile apps on Windows, macOS and iOS. The browser is in preview, for Azure Resource Manager only.
+        function Get-Unsupported($Policy) {
+            $types = @(Get-CAInvProperty $Policy 'conditions.clientAppTypes' @() | Where-Object { $_ })
+            $on = @(Get-CAInvProperty $Policy 'conditions.platforms.includePlatforms' @() | Where-Object { $_ })
+            $off = @(Get-CAInvProperty $Policy 'conditions.platforms.excludePlatforms' @() | Where-Object { $_ })
+            if ($types.Count -gt 0 -and $types -notcontains 'all' -and $types -notcontains 'mobileAppsAndDesktopClients') { 'these client apps' }
+            if (@('windows', 'macOS', 'iOS' | Where-Object { ($on.Count -eq 0 -or $on -contains 'all' -or $on -contains $_) -and $off -notcontains $_ }).Count -eq 0) { 'these platforms' }
+        }
         function Get-CoveredApp($Policy) {
             # Which users a policy targets is not judged (Microsoft advises a pilot group), only that it targets somebody.
             if ((Get-CAInvPolicyReachesNobody -Policy $Policy -People) -eq 'Yes') { return @() }
             # Learn's own recipe limits the policy to Windows and to desktop apps, and excludes devices with a filter. Any other condition leaves sign-ins without it.
-            if (@(Get-Limit $Policy).Count -gt 0) { return @() }
+            if (@(Get-Limit $Policy).Count -gt 0 -or @(Get-Unsupported $Policy).Count -gt 0) { return @() }
             @($apps | Where-Object { (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application $_.Id) -or (Test-CAInvPolicyMayIncludeApplication -Policy $Policy -Application $_.Id) })
         }
         # The apps that the policy itself shows, without those that only its application filter decides.
@@ -45,7 +53,7 @@ function Test-MpCAInvCondition04 {
             $row = Get-CAInvPolicyRow -Policy $_
             $names = @(Get-AppText $_)
             $reach = Get-CAInvPolicyReachesNobody -Policy $_ -People
-            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody)' })" } elseif ($reach -eq 'Yes') { 'Nobody: includes no person' } elseif (@(Get-Limit $_).Count -gt 0) { "Not every sign-in: only under a condition ($(@(Get-Limit $_) -join ', '))" } else { 'None of the three apps' }) }
+            [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Token protection for' = $(if ($names.Count -gt 0) { "$($names -join ', ')$(if ($reach -eq 'Unknown') { ' (not known whether the policy applies to anybody)' })" } elseif ($reach -eq 'Yes') { 'Nobody: includes no person' } elseif (@(Get-Unsupported $_).Count -gt 0) { "None: token protection does not work for $(@(Get-Unsupported $_) -join ' and ')" } elseif (@(Get-Limit $_).Count -gt 0) { "Not every sign-in: only under a condition ($(@(Get-Limit $_) -join ', '))" } else { 'None of the three apps' }) }
         })
         $facts = [ordered]@{}
         if ($withTokenProtection.Count -eq 0) { $facts['Policies'] = 'None has token protection.' }
@@ -72,13 +80,15 @@ function Test-MpCAInvCondition04 {
                 $nobody = @($enabled | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -eq 'Yes' })
                 if ($nobody.Count -gt 0) { $facts['Applies to nobody'] = "$(Format-CAInvCount $nobody.Count 'policy' 'policies') $(if ($nobody.Count -eq 1) { 'applies' } else { 'apply' }) to nobody." }
                 $limited = @($enabled | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Yes' -and @(Get-Limit $_).Count -gt 0 })
+                $unsupported = @($enabled | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Yes' -and $_ -notin $limited -and @(Get-Unsupported $_).Count -gt 0 })
                 if ($limited.Count -gt 0) { $facts['Only under a condition'] = "$(Format-CAInvCount $limited.Count 'policy' 'policies') $(if ($limited.Count -eq 1) { 'protects' } else { 'protect' }) only the sign-ins that meet a condition, such as a location or a risk level." }
+                $limited = @($limited) + @($unsupported)
                 $appNames = @{ 'Exchange Online' = 'Office 365 Exchange Online'; 'SharePoint Online' = 'Office 365 SharePoint Online'; 'Teams' = 'Microsoft Teams Services' }
                 $add = @($missing | ForEach-Object { "**$($appNames[$_])**" }) -join ', '
                 # An app that a policy excludes is not added by selecting it: it has to leave the exclusions.
                 $excluding = @{}
                 $viaGroup = @()
-                foreach ($policy in @($enabled | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Yes' -and @(Get-Limit $_).Count -eq 0 })) {
+                foreach ($policy in @($enabled | Where-Object { (Get-CAInvPolicyReachesNobody -Policy $_ -People) -ne 'Yes' -and @(Get-Limit $_).Count -eq 0 -and @(Get-Unsupported $_).Count -eq 0 })) {
                     $out = @(Get-CAInvProperty $policy 'conditions.applications.excludeApplications' @())
                     foreach ($app in @($apps | Where-Object { $_.Name -in $missing -and ($_.Id -in $out -or 'Office365' -in $out) })) { if ($app.Id -notin $out) { $viaGroup += $app.Name }; $excluding[$app.Name] = @(@($excluding[$app.Name]) + $policy.displayName | Where-Object { $_ }) }
                 }

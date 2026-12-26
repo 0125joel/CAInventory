@@ -11,10 +11,10 @@ Microsoft recommends two cloud-only accounts, each with a phishing-resistant met
 
 **How to read the result**
 - **Passed:** at least two distinct configured emergency accounts resolve to users. Other cloud-only permanent or expiring Global Administrators are listed, so you can add one that is missing from the settings.
-- **Skipped:** no emergency account is configured and two or more enabled, cloud-only users hold a permanent Global Administrator assignment; the table names them. Also when a Graph read fails.
+- **Skipped:** no emergency account is configured and two or more enabled, cloud-only users hold a permanent Global Administrator assignment; the table names them. Also when a configured account cannot be read, or when none is configured and the roles or users cannot be read.
 - **Failed:** fewer than two distinct accounts are configured, or a configured account does not exist in this tenant. The table names that account; the other checks go on with the accounts that do exist. Also Failed when none is configured and fewer than two enabled, cloud-only users hold a permanent Global Administrator assignment, because then there cannot be two.
 
-A user who holds the role through a group counts too, also in the list of other Global Administrators. With PIM that membership can be temporary, and the text then says "directly or through a group". The result is **Skipped** when such a group cannot be read and fewer than two users are left.
+A user who holds the role through a group counts too, also in the list of other Global Administrators. With PIM that membership can be temporary, and the text then says "directly or through a group". Without a configured account the result is **Skipped** when such a group cannot be read and fewer than two users are left. With configured accounts their number decides: when the other Global Administrators cannot be read, the result says so and stays the same.
 
 **Needs:** Graph (`users`, `users/{id}`, directory role definitions and role assignment schedule instances, `groups/{id}/transitiveMembers` for a group that holds the role). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`. In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
 

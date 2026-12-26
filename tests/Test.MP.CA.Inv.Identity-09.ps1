@@ -72,20 +72,21 @@ function Test-MpCAInvIdentity09 {
         if ($userIds.Count -lt 5 -and $untyped -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'Principal type not returned' -Summary "$(Format-CAInvCount $untyped 'Global Administrator principal') $(if ($untyped -eq 1) { 'has' } else { 'have' }) no type that Graph returned, so the number of people with the role is not known.$spText" -Table $rows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission) }
         if ($userIds.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No users with the role' -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Evidence $ga -Fix 'Nothing to fix from this result: no user with the role was read, so there is nobody to count.' }
         $groupNames = @($people | ForEach-Object ViaGroup | Where-Object { $_ } | Sort-Object -Unique)
+        $pim = Test-CAInvPimAvailable
         if ($userIds.Count -eq 1) {
             $fix = Format-CAInvFix -Goal 'have a second account that can step in: two emergency accounts with the role.' -Steps @(
                 'Create a second emergency access account that is cloud-only.'
-                'Go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Assignments** and add it to **Global Administrator**, permanently active.'
+                $(if ($pim) { 'Go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Assignments** and add it to **Global Administrator**, permanently active.' } else { 'Go to **Entra ID** > **Roles & admins**, open **Global Administrator**, select **Add assignments** and add it.' })
                 'Run the test again.'
             ) -Link $link
             return Complete-CAInvTest -Passed $false -Summary "$summary With one, nobody can step in when that account is locked out." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga -Fix $fix
         }
         if ($userIds.Count -ge 5) {
             $steps = @(
-                'Go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Assignments** and open **Global Administrator**.'
+                $(if ($pim) { 'Go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Assignments** and open **Global Administrator**.' } else { 'Go to **Entra ID** > **Roles & admins** and open **Global Administrator**.' })
                 "Ask which work needs this role for each of the $($userIds.Count) people, and give a smaller role that fits, such as Exchange Administrator or User Administrator."
                 if ($groupNames.Count -gt 0) { "Also review $(Format-CAInvFixName $groupNames): every member of a group with the role counts." }
-                'Remove the Global Administrator assignment until two to four people are left. Making it eligible does not lower the number.'
+                "Remove the Global Administrator assignment until two to four people are left.$(if ($pim) { ' Making it eligible does not lower the number.' })"
                 'Run the test again.'
             )
             $fix = Format-CAInvFix -Goal "bring the people with Global Administrator from $($userIds.Count) down to four or fewer." -Steps $steps -WatchOut 'Keep your two emergency accounts in the role. They are part of the two to four.' -Link $link

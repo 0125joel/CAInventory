@@ -18,6 +18,9 @@ function Test-MpCAInvFoundation05 {
                 [pscustomobject]@{ Policy=$policy.displayName; PolicyId=$policy.id; GroupId=$id; UsedAs=$as }
             }
         })
+        if ($references.Count -eq 0) {
+            return Complete-CAInvTest -Skipped -SkipReason 'No policy uses a group' -Summary 'No policy includes or excludes a group, so there is no group to look for.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy uses a group.'
+        }
         $used = @($policies | Where-Object { @($references | ForEach-Object PolicyId) -contains $_.id })
         $missing = @($references | Where-Object { -not $activeIds.Contains([string]$_.GroupId) })
         if ($missing.Count -eq 0) {

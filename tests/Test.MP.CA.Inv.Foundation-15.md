@@ -1,6 +1,6 @@
 A policy that points to a deleted Terms of Use agreement or authentication context does not do what you expect.
 
-**Not proven:** that the policies enforce anything, or that an authentication context is published.
+**Not proven:** that the policies enforce anything. A context in use that is not published is named, not judged.
 
 [Which references are checked, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Foundation-15.md).
 

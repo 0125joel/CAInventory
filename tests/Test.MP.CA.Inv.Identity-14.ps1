@@ -6,22 +6,25 @@ function Test-MpCAInvIdentity14 {
     $permission = 'Policy.Read.All', 'User.Read.All'
     $link = [ordered]@{ 'Manage cross-tenant access settings' = 'https://learn.microsoft.com/en-us/entra/external-id/cross-tenant-access-settings-b2b-collaboration' }
     try {
-        $guests = @(Read-CAInvIdentityUser | Where-Object userType -eq Guest)
-        if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Your tenant has no guests, so partner trust does not apply.' -Evidence ([pscustomobject]@{ guestCount = 0 }) -Fix 'Nothing to fix: there is no guest to judge.' }
+        # An external member, for example from cross-tenant synchronization, uses the trust like a guest.
+        $external = @(Read-CAInvDirectoryUser | Where-Object { (Get-CAInvUserGuestType -User $_) -in 'b2bCollaborationGuest', 'b2bCollaborationMember' })
+        if ($external.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Your tenant has no external users with an account, so there is nobody to judge partner trust for.' -Evidence ([pscustomobject]@{ externalUserCount = 0 }) -Fix 'Nothing to fix: there is no external user to judge.' }
         $partners = @(Read-CAInvGraph -Uri 'policies/crossTenantAccessPolicy/partners' -ApiVersion v1.0)
         $trusting = @($partners | Where-Object {
             (Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isMfaAccepted' -Default $false) -eq $true -or
             (Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $false) -eq $true -or
             (Get-CAInvProperty -InputObject $_ -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $false) -eq $true
         })
-        $evidence = [pscustomobject]@{ guestCount = $guests.Count; partners = $partners }
-        $facts = [ordered]@{ 'Not judged' = 'The default setting for all other organizations is not part of this check.' }
+        $evidence = [pscustomobject]@{ externalUserCount = $external.Count; partners = $partners }
+        $facts = [ordered]@{ 'Not judged' = 'The default setting, which applies to every other organization and to a partner without its own setting. `MP.CA.Inv.Identity-15` lists it.' }
+        # Learn: a partner without its own inbound trust follows the default setting.
+        function Get-Claim($partner, $Name) { if ($null -eq (Get-CAInvProperty -InputObject $partner -Path 'inboundTrust' -Default $null)) { 'Default setting' } else { (Get-CAInvProperty -InputObject $partner -Path "inboundTrust.$Name" -Default $false) -eq $true } }
         function Get-PartnerRow($partner, $Accepted) {
             $row = [ordered]@{
                 'Partner tenant' = [string](Get-CAInvProperty -InputObject $partner -Path 'tenantId' -Default '')
-                'Accepts MFA' = ((Get-CAInvProperty -InputObject $partner -Path 'inboundTrust.isMfaAccepted' -Default $false) -eq $true)
-                'Accepts compliant device' = ((Get-CAInvProperty -InputObject $partner -Path 'inboundTrust.isCompliantDeviceAccepted' -Default $false) -eq $true)
-                'Accepts hybrid joined device' = ((Get-CAInvProperty -InputObject $partner -Path 'inboundTrust.isHybridAzureADJoinedDeviceAccepted' -Default $false) -eq $true)
+                'Accepts MFA' = Get-Claim $partner 'isMfaAccepted'
+                'Accepts compliant device' = Get-Claim $partner 'isCompliantDeviceAccepted'
+                'Accepts hybrid joined device' = Get-Claim $partner 'isHybridAzureADJoinedDeviceAccepted'
             }
             if ($Accepted) { $row['Accepted'] = $Accepted }
             [pscustomobject]$row
@@ -49,8 +52,8 @@ function Test-MpCAInvIdentity14 {
             ) -WatchOut 'Without the trust their users do MFA in your tenant. A policy that asks them for a managed device blocks them.' -Link $link
             return Complete-CAInvTest -Investigate -Summary "Your tenant accepts MFA or device claims from $(Format-CAInvCount $open.Count 'partner organization'). Only you can confirm that trust." -Table $rows -Fact $facts -Expected 'Only partner organizations you know and trust are accepted for MFA, compliant device or hybrid joined device claims.' -Evidence $evidence -Fix $fix
         }
-        $passedSummary = if ($partners.Count -eq 0) { 'You have no partner organization settings, so no partner is trusted for MFA or device claims.' }
-            else { "None of your $(Format-CAInvCount $partners.Count 'partner organization') is trusted for MFA or device claims." }
+        $passedSummary = if ($partners.Count -eq 0) { 'You have no settings for partner organizations, so none has its own trust for MFA or device claims.' }
+            else { "None of your $(Format-CAInvCount $partners.Count 'partner organization') has its own trust for MFA or device claims." }
         Complete-CAInvTest -Passed $true -Summary $passedSummary -Table @($partners | ForEach-Object { Get-PartnerRow $_ }) -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Cross-tenant partner trust review unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }

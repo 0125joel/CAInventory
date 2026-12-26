@@ -1,6 +1,6 @@
 # Device-02: Compliance policy per platform
 
-Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy, for each platform that Intune manages a device on. If a platform has managed devices and no compliance policy, a CA control 'require compliant device' cannot be met there. A platform without managed devices is not judged: a policy for it would protect no device. Devices with another operating system, such as Linux, are listed and not judged. An assignment that only excludes groups targets nobody and does not count as assigned.
+Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy, for each platform that Intune manages a device on. A device without a compliance policy is blocked by a CA control 'require compliant device', or gets in unchecked. The Intune setting for devices without a policy decides which one, and `MP.CA.Inv.Device-05` judges it. A platform without managed devices is not judged: a policy for it would protect no device. Devices with another operating system, such as Linux, are listed and not judged. An assignment that only excludes groups targets nobody and does not count as assigned.
 
 **How to read the result**
 - **Passed:** every platform with managed devices has at least one compliance policy with an assignment (exclusion assignments do not count). The table shows per platform the managed devices and the result; a platform with 0 is not judged.

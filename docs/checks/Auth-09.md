@@ -18,4 +18,4 @@ Exclude them as a user, or as a direct member of an excluded group. Microsoft Le
 
 **Needs:** Graph `policies/authenticationMethodsPolicy`, `users`, `groups/{id}/members` and `transitiveMembers`, permissions `Policy.Read.All`, `User.Read.All` and `Group.Read.All`. Settings `CAInventory.AcceptedFindings` and `CAInventory.ManualConfirmations`; optional `CAInventory.TenantId`.
 
-**Not proven:** The names checked are svc, service, sa-, admin-svc, shared, room, equip, test, automation, noreply and no-reply, in the user name or display name. The list is not exhaustive.
+**Not proven:** That the list is complete. The check recognizes a user name or display name that holds svc or sa- at the start of a word, or equip, equipment, service, shared, room, test, automation, noreply or no-reply as a word of its own. The domain of a name does not count, and the user account of an agent is left out. An underscore, a digit, a dot or a hyphen separates words, so svc_backup, svcsql and test1 count, and testuser does not.

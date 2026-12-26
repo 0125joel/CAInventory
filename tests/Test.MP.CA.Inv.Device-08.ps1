@@ -26,6 +26,14 @@ function Test-MpCAInvDevice08 {
         })
         $open = @($rows | Where-Object 'Personal device enrollment' -eq 'Allowed' | ForEach-Object Platform)
         $unread = @($rows | Where-Object 'Personal device enrollment' -eq 'Not known' | ForEach-Object Platform)
+        # Shown only: these two have their own restriction.
+        $rows += @(foreach ($extra in @{ Key = 'tvosRestriction'; Name = 'tvOS' }, @{ Key = 'visionOSRestriction'; Name = 'visionOS' }) {
+            $restriction = Get-CAInvProperty $default[0] $extra.Key
+            if ($null -eq $restriction) { continue }
+            $personal = Get-CAInvProperty $restriction 'personalDeviceEnrollmentBlocked'
+            $state = if ($true -in (Get-CAInvProperty $restriction 'platformBlocked'), $personal) { 'Blocked' } elseif ($personal -is [bool]) { 'Allowed' } else { 'Not known' }
+            [pscustomobject]@{ Platform = $extra.Name; 'Personal device enrollment' = "$state, not judged" }
+        })
         # Restrictions for groups are shown: they can allow or block what the default does not.
         $other = @($configs | Where-Object { (Get-CAInvProperty $_ '@odata.type' '') -match 'PlatformRestriction' -and $_.id -ne $default[0].id }).Count
         $facts = [ordered]@{}
@@ -41,11 +49,11 @@ function Test-MpCAInvDevice08 {
                 'For work data on private phones, use app protection policies. Those do not need enrollment.'
                 $(if ($open.Count -eq 1) { "To accept a platform on purpose instead, add ``MP.CA.Inv.Device-08|$($open[0])=yyyy-MM-dd`` to ``CAInventory.AcceptedFindings``." } else { "To accept platforms on purpose instead, add one entry per platform to ``CAInventory.AcceptedFindings``, such as ``MP.CA.Inv.Device-08|$($open[0])=yyyy-MM-dd``." })
             ) -WatchOut 'A company device that Intune does not recognize as such is blocked too.' -Link ([ordered]@{ 'Create device platform restrictions' = 'https://learn.microsoft.com/en-us/intune/device-enrollment/create-platform-restrictions' })
-            return Complete-CAInvTest -Passed $false -Summary "The default enrollment restriction lets users enroll personal devices on $($open -join ', ')." -Table $rows -Fact $facts -Expected 'The default restriction blocks personally owned devices, or the whole platform, for every platform.' -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Passed $false -Summary "The default enrollment restriction lets users enroll personal devices on $($open -join ', ')." -Table $rows -Fact $facts -Expected 'The default restriction blocks personally owned devices, or the whole platform, for Windows, iOS, macOS and Android.' -Evidence $raw -Fix $fix
         }
         if ($unread.Count -gt 0) { throw "The default enrollment restriction did not return a value for $($unread -join ', ')." }
         $allowed = @($rows | Where-Object 'Personal device enrollment' -eq 'Allowed, accepted' | ForEach-Object Platform)
-        $text = if ($allowed.Count -gt 0) { "The default enrollment restriction blocks personal devices, except on $($allowed -join ', '), which you accepted." } else { 'The default enrollment restriction blocks personal devices on every platform.' }
+        $text = if ($allowed.Count -gt 0) { "The default enrollment restriction blocks personal devices, except on $($allowed -join ', '), which you accepted." } else { 'The default enrollment restriction blocks personal devices on Windows, iOS, macOS and Android.' }
         Complete-CAInvTest -Passed $true -Summary $text -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "BYOD enrollment restrictions could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }

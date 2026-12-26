@@ -8,9 +8,11 @@ function Measure-CAInvUserMethodMinimum {
     $strongest = $null
     $hasMfaMethod = $false
     $unresolved = $false
+    $unknownMethod = $false
+    $certificate = $false
     foreach ($method in $User.Methods) {
         $entry = $Map.methods.PSObject.Properties[$method]
-        if (-not $entry) { $unresolved = $true; continue }
+        if (-not $entry) { $unresolved = $true; $unknownMethod = $true; continue }
         $weight = [int]$entry.Value.weight
         if ($weight -gt $best) { $best = $weight }
         if ($null -eq $strongest -or $weight -gt $strongestWeight -or ($weight -eq $strongestWeight -and [string]::CompareOrdinal([string]$method, $strongest) -lt 0)) {
@@ -18,16 +20,26 @@ function Measure-CAInvUserMethodMinimum {
             $strongestWeight = $weight
         }
         if ((Get-CAInvProperty $entry.Value 'mfaStrength') -eq $true) { $hasMfaMethod = $true }
-        elseif ($null -eq (Get-CAInvProperty $entry.Value 'mfaStrength')) { $unresolved = $true }
+        elseif ($null -eq (Get-CAInvProperty $entry.Value 'mfaStrength')) { $unresolved = $true; $certificate = $true }
     }
+    # Why it is open: Method (not in the map), Certificate (the tenant rules decide), Legacy or NotRead.
+    $open = ''
     $meets = $true
     if ($null -ne $Map.defaultMinimumWeight) {
         if ($best -lt [int]$Map.defaultMinimumWeight) { $meets = if ($unresolved) { $null } else { $false } }
     }
     elseif (-not $hasMfaMethod) {
-        $meets = if ($unresolved -and $User.MfaRegistered) { $null } else { $false }
+        # Learn: a multifactor certificate meets the MFA strength. What the tenant made of its certificates is known already.
+        $state = [string](Get-CAInvProperty $User 'PhishingResistance.State' '')
+        if ($certificate -and $state -eq 'Yes') { $meets = $true }
+        elseif ($certificate -and $state -ne 'No') { $meets = $null; $open = if ($state -eq 'NotRead') { 'NotRead' } else { 'Certificate' } }
+        else { $meets = if ($unknownMethod -and $User.MfaRegistered) { $null } else { $false } }
     }
-    @{ StrongestMethod = $strongest; BestWeight = $best; Unresolved = $unresolved; MeetsMinimum = $meets }
+    $allowed = [string](Get-CAInvProperty $User 'Allowed' 'Yes')
+    if ($allowed -eq 'No') { $meets = $false }
+    elseif ($allowed -ne 'Yes' -and $false -ne $meets) { $meets = $null; $open = $allowed }
+    if ($null -eq $meets -and -not $open) { $open = 'Method' }
+    @{ StrongestMethod = $strongest; BestWeight = $best; Unresolved = $unresolved; MeetsMinimum = $meets; NotAllowed = $allowed -eq 'No'; Open = $open }
 }
 
 function Get-CAInvMethodReport {

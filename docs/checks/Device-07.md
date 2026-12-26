@@ -21,7 +21,7 @@ Joining a device without MFA undermines 'require compliant/hybrid device' contro
   - Failed when policies require MFA on the user action but every one of them applies to only part of the sign-ins (a device platform, location, client app, risk or device filter condition); the table lists what narrows each one.
   - Failed when any enabled user is not covered by a policy that requires MFA: the conclusion says how many of how many users are covered, and the table names the others and why.
   - Failed when the device limit per user is above 10.
-- **Skipped:** The MFA value is missing or unrecognized, or data cannot be read.
+- **Skipped:** Nobody may register or join a device: both settings are **None**. Also when the MFA value is missing or unrecognized, or data cannot be read.
   - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
@@ -32,7 +32,7 @@ Joining a device without MFA undermines 'require compliant/hybrid device' contro
 **Needs:**
 
 - Graph `policies/deviceRegistrationPolicy` and `identity/conditionalAccess/policies` (Read-CAInvGraph).
-- `users` with id, userPrincipalName, displayName, userType, accountEnabled, externalUserState and creationType (permission `User.Read.All`), read once per run and shared by the coverage checks.
+- `users` with id, userPrincipalName, displayName, userType, accountEnabled, onPremisesSyncEnabled, externalUserState and creationType (permission `User.Read.All`), read once per run and shared by the coverage checks.
 - `groups/{id}/transitiveMembers` (permission `Group.Read.All`) for each group that a qualifying policy includes or excludes, once per group and run.
 - `roleManagement/directory/roleAssignmentScheduleInstances` (or `roleManagement/directory/roleAssignments` in a tenant without Entra ID P2 or Governance) (permission `RoleManagement.Read.Directory`) for each role that a qualifying policy includes or excludes, and for Directory Synchronization Accounts when a user is not covered, once per role and run.
 - When a user is not covered, `users/{id}` for the emergency accounts in `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` (optional), and `directoryObjects/{id}` and `roleManagement/directory/roleDefinitions` for the names in the table.

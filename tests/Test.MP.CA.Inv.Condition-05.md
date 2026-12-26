@@ -1,4 +1,4 @@
-Resilience defaults keep existing sessions working during an outage of Microsoft Entra ID. Turning them off on one policy lowers resilience for the whole tenant, also for your emergency accounts.
+Resilience defaults keep existing sessions working during an outage of Microsoft Entra ID. Turning them off on one policy lowers resilience for everyone the policy applies to; for a policy on all users that includes your emergency accounts.
 
 **Not proven:** how an outage behaves, which was not tested.
 

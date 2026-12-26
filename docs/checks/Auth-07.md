@@ -3,12 +3,12 @@
 Looks for a method with real use that is in no allowed combination of an authentication strength. That is a high risk for a migration: those people lose their way to sign in once a strength is required.
 
 **How to read the result**
-- **Passed:** Every observed method matches a combination of at least one returned strength, and no usage is unmapped or without a policy row.
+- **Passed:** Every observed method matches a combination of at least one returned strength, and no usage is unmapped or without a policy row. A password is shown, but not judged: a strength accepts it only together with a second method.
 - **Passed over fewer days:** Log Analytics misses sign-ins from longer ago than Graph keeps (30 days with Entra ID P1), and every day since is complete. The summary names the days it covers and a line names the missing periods. A Failed result still covers the whole window.
-- **Failed:** An observed method has no mapped mode in any returned strength. This is checked first, so it wins over an unknown one.
+- **Failed:** An observed method has no mapped mode in any returned strength. That includes a certificate when your tenant treats every certificate as one factor, which is the default, and no strength accepts that. This is checked first, so it wins over an unknown one.
 - **Skipped (no source):** no Azure context matches `CAInventory.TenantId` (or the Graph tenant when unset), Log Analytics is not reachable through Azure or `CA.Inv.LogAnalytics`, or no diagnostic workspace with the interactive and non-interactive sign-in categories is available. A workspace that no longer exists counts as absent, and the reason names it. Also when the inputs could not be read.
-- **Skipped (no use):** No sign-in with a known method was observed, so there is nothing to compare.
-- **Skipped (unknown):** No method failed, but a method in use has an unknown strength mapping or no policy row. The finding names it.
+- **Skipped (no use):** No sign-in with a known method was observed, or only sign-ins with a password, so there is nothing to compare.
+- **Investigate:** No method failed, but the pack does not know a method or sign-in value, a method in use has no policy row, or the rules of the tenant decide per certificate. The finding names it.
 - **Skipped (`Log Analytics misses sign-ins` or `Log Analytics gaps not checked`):** No method failed, but recent sign-ins are missing and could not be read from Graph, or the gaps could not be checked.
 
 **Needs:**

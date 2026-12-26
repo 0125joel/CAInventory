@@ -11,10 +11,10 @@ function Test-MpCAInvAuth17 {
         $link = [ordered]@{ 'Smart lockout' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/howto-password-smart-lockout' }
         if ($settings.Count -eq 0) {
             $rows = @(
-                [pscustomobject]@{ Setting = 'Failed attempts before lockout'; Current = '10 (default, not saved)'; Required = 'At most 10 (Microsoft default)' }
+                [pscustomobject]@{ Setting = 'Failed attempts before lockout'; Current = '10, or 3 in Azure US Government (default, not saved)'; Required = 'At most 10 (Microsoft default)' }
                 [pscustomobject]@{ Setting = 'Lockout duration'; Current = '60 seconds (default, not saved)'; Required = 'At least 60 seconds (Microsoft default)' }
             )
-            return Complete-CAInvTest -Passed $true -Summary 'No lockout settings are saved, so the defaults apply: 10 attempts, 60 seconds. This is a default, not a value Microsoft recommends.' -Table $rows -Evidence @([pscustomobject]@{ passwordRuleSettings = 'none returned' }) -Fix 'Nothing to fix.'
+            return Complete-CAInvTest -Passed $true -Summary 'No lockout settings are saved, so the defaults apply: 10 attempts (3 in Azure US Government), 60 seconds. This is a default, not a value Microsoft recommends.' -Table $rows -Evidence @([pscustomobject]@{ passwordRuleSettings = 'none returned' }) -Fix 'Nothing to fix.'
         }
         if ($settings.Count -ne 1) { throw 'More than one Password Rule Settings object was returned.' }
         $thresholds = @($settings[0].values | Where-Object { $_.name -eq 'LockoutThreshold' })

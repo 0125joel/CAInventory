@@ -6,9 +6,9 @@ Measures for every enabled account, member or guest, whether legacy per-user MFA
 
 **How to read the result**
 - **Passed:** Every enabled account was assessed and none has per-user MFA `enabled` or `enforced`.
-- **Skipped:** No users or no enabled accounts are returned. Also when no enabled account has legacy per-user MFA, but some accounts could not be assessed. Also when the user list cannot be read.
-- **Failed:** At least one enabled account has per-user MFA `enabled` or `enforced`.
+- **Skipped:** No users or no enabled accounts are returned. Also when no enabled account has legacy per-user MFA, but some accounts could not be assessed. Also when the user list cannot be read. Also when an account has it and the tenant has no Entra ID P1: Microsoft keeps per-user MFA for a license without Conditional Access. The same when the licenses cannot be read.
+- **Failed:** At least one enabled account has per-user MFA `enabled` or `enforced`, in a tenant with Entra ID P1.
 
-**Needs:** Graph `users`, and beta `users/{id}/authentication/requirements` per enabled account (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+**Needs:** Graph `users`, and beta `users/{id}/authentication/requirements` per enabled account (Read-CAInvGraph). `subscribedSkus` when an account has per-user MFA (permission `Organization.Read.All`). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
 **Not proven:** Passed says only that no legacy per-user MFA was found in this tenant among the enabled accounts. For a guest from another tenant, [the home tenant decides](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/mfa/user-displayed-disabled-or-enabled-mfa), and this tenant shows disabled; that is not read.

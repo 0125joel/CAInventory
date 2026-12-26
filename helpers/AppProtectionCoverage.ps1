@@ -123,6 +123,7 @@ function Test-CAInvAppProtectionAudience {
     .SYNOPSIS
     Which users of a policy that requires app protection are outside every assigned app protection policy.
     .DESCRIPTION
+    Learn (app protection, user requirements): a user needs a license for Microsoft Intune, so nobody without one is covered.
     A user counts as uncovered only when the policy certainly applies and no app protection policy can cover the user, also
     when a group or role could not be read. When nobody is proven to be uncovered and something that could not be read may
     hide a gap, the function throws. Otherwise Unread says what was not checked.
@@ -140,18 +141,36 @@ function Test-CAInvAppProtectionAudience {
     $missingGroups = [System.Collections.Generic.List[string]]::new([string[]]@($Audience.MissingGroups))
     # Users that an app protection policy certainly covers, and users that one may cover when a group could not be read.
     $covered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    # Users whom an assignment certainly reaches, with or without a license.
+    $reached = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $perhaps = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $groupError = ''
+    # The plans that hold Intune per license, as Get-CAInvLicense counts them. A license that the tenant does not list proves nothing.
+    $intune = @{}
+    $names = @((Read-CAInvConfig -Name 'sku-license-map').capabilities.IntunePlan1.servicePlanNames)
+    foreach ($sku in @(Read-CAInvGraph -Uri 'subscribedSkus')) {
+        $usable = [string](Get-CAInvProperty $sku 'capabilityStatus' '') -notin 'Suspended', 'Deleted', 'LockedOut'
+        $intune[[string]$sku.skuId] = @(if ($usable) { Get-CAInvProperty $sku 'servicePlans' @() | Where-Object { [string]$_.servicePlanName -in $names } | ForEach-Object { [string]$_.servicePlanId } })
+    }
+    $licenseMissing = $false
+    $unlicensed = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($user in $TenantUsers) {
+        # Get-CAInvProperty returns nothing for an empty array, so 'missing' tells an omitted property from an unlicensed user.
+        $licenses = Get-CAInvProperty $user 'assignedLicenses' 'missing'
+        if ($licenses -is [string] -and $licenses -eq 'missing') { $licenseMissing = $true; continue }
+        $holds = @($licenses | Where-Object { $_ } | Where-Object {
+                $id = [string](Get-CAInvProperty $_ 'skuId' '')
+                $off = @(Get-CAInvProperty $_ 'disabledPlans' @())
+                -not $intune.ContainsKey($id) -or @($intune[$id] | Where-Object { $_ -notin $off }).Count -gt 0
+            }).Count -gt 0
+        if (-not $holds) { [void]$unlicensed.Add([string]$user.id) }
+    }
     foreach ($protection in $Protections) {
         $sure = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $wide = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         if ($protection.AllLicensedUsers) {
-            foreach ($user in $TenantUsers) {
-                # Get-CAInvProperty returns nothing for an empty array, so 'missing' tells an omitted property from an unlicensed user.
-                $licenses = Get-CAInvProperty $user 'assignedLicenses' 'missing'
-                if ($licenses -is [string] -and $licenses -eq 'missing') { throw 'The user response omits assignedLicenses needed for all-licensed-users targeting.' }
-                if (@($licenses | Where-Object { $_ }).Count -gt 0) { [void]$sure.Add([string]$user.id) }
-            }
+            if ($licenseMissing) { throw 'The user response omits assignedLicenses needed for all-licensed-users targeting.' }
+            foreach ($user in $TenantUsers) { [void]$sure.Add([string]$user.id) }
         }
         $excludeUnread = $false
         $includeUnread = $false
@@ -174,6 +193,9 @@ function Test-CAInvAppProtectionAudience {
         if ($includeUnread) { foreach ($user in $TenantUsers) { [void]$wide.Add([string]$user.id) } }
         if ($excludeUnread) { $sure.Clear() }
         $sure.ExceptWith($out)
+        $reached.UnionWith($sure)
+        $out.UnionWith($unlicensed)
+        $sure.ExceptWith($out)
         $wide.ExceptWith($out)
         $covered.UnionWith($sure)
         $perhaps.UnionWith($wide)
@@ -187,6 +209,8 @@ function Test-CAInvAppProtectionAudience {
     if ($uncovered.Count -eq 0 -and $unread) { throw $unread }
     [pscustomobject]@{
         Uncovered = $uncovered; TargetCount = @($Audience.Certain).Count; Unread = $unread
+        Unlicensed = @($uncovered | Where-Object { $unlicensed.Contains($_) })
+        Unassigned = @($uncovered | Where-Object { -not $reached.Contains($_) })
         GuestAmbiguousCount = $guestAmbiguous.Count; MissingGroups = @($missingGroups)
         Nobody = @($Audience.Certain).Count + @($Audience.Tenant).Count + $Audience.Maybe.Count -eq 0
     }

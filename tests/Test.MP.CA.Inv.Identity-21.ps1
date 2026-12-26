@@ -41,7 +41,7 @@ function Test-MpCAInvIdentity21 {
         $used = @(@($coverage.Used) + @($userCoverage.FirstCover.Values) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
         $missing = @($policyTypes | Where-Object { $coverage.Full[$_].Count -eq 0 })
         $expected = 'Every enabled B2B collaboration guest and every other external user must do MFA on all resources at every sign-in, through Require multifactor authentication or a block. An authentication strength does not count for them.'
-        $view = Get-CAInvGuestMfaPolicyRow -Policies $policies -Used $used
+        $view = Get-CAInvGuestMfaPolicyRow -Policies $policies -Used $used -GuestType $types
         $facts = Get-CAInvGuestCoverageFact -Coverage $userCoverage
         if ($view.Rows.Count -eq 0) { $facts['Policies'] = 'No policy requires MFA for guests or other external users.' }
         $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $view.Policies); guests = @(Get-CAInvGuestEvidenceUser $guests); coverage = @($userCoverage.Evidence) })
@@ -58,7 +58,13 @@ function Test-MpCAInvIdentity21 {
                 else { "Not measured: $(Format-CAInvCount $userCoverage.Uncovered.Count 'guest') without a policy may be an emergency account." }
             return Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $userCoverage -Permission $permission) @common
         }
-        $guestText = if ($userCoverage.Verdict -eq 'Failed') { "$($userCoverage.Uncovered.Count) of $(Format-CAInvCount $userCoverage.Total 'B2B collaboration guest') can reach resources without MFA." }
+        # Learn: an authentication strength applies only to external users who sign in with Microsoft Entra ID, so those guests do have to do MFA.
+        $strengths = @($policies | Where-Object { (Test-CAInvPolicyEnabled -Policy $_) -and $_ -notin $requiring -and -not (Test-CAInvPolicyBlocks -Policy $_) -and (Test-CAInvPolicyRequiresMfa -Policy $_) -and
+                (Get-CAInvProperty -InputObject $_ -Path 'grantControls.authenticationStrength.id' -Default '') -and (Get-CAInvPolicyTarget -Policy $_).All -and -not (Get-CAInvPolicyTarget -Policy $_).LeavesOut -and @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
+        $underStrength = if ($userCoverage.Verdict -eq 'Failed' -and $strengths.Count -gt 0) { (Get-CAInvUserCoverage -Policies $strengths -Users @($guests | Where-Object { $_.id -in @($userCoverage.Uncovered | ForEach-Object Id) })).FirstCover.Count } else { 0 }
+        if ($underStrength -gt 0) { $facts['Authentication strength'] = "$(Format-CAInvCount $underStrength 'guest') $(if ($underStrength -eq 1) { 'falls' } else { 'fall' }) under a policy with an authentication strength. It applies to only guests who sign in with Microsoft Entra ID, not to those who use a one-time passcode, Google or another identity provider." }
+        $guestText = if ($underStrength -gt 0) { "$($userCoverage.Uncovered.Count) of $(Format-CAInvCount $userCoverage.Total 'B2B collaboration guest') $(if ($userCoverage.Uncovered.Count -eq 1) { 'has' } else { 'have' }) no policy that asks every kind of guest for MFA." }
+            elseif ($userCoverage.Verdict -eq 'Failed') { "$($userCoverage.Uncovered.Count) of $(Format-CAInvCount $userCoverage.Total 'B2B collaboration guest') can reach resources without MFA." }
             elseif ($userCoverage.Verdict -eq 'Skipped' -and $userCoverage.Total -gt 0) { 'Coverage of the B2B collaboration guests is not fully measured.' } else { '' }
         $typeText = if ($missing.Count -gt 0) { 'Other external users are not fully required to do MFA.' } else { '' }
 

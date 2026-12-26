@@ -98,7 +98,7 @@ function Test-MpCAInvIdentity23 {
         $used = @(@($coverage.Used) + @($userCoverage.FirstCover.Values) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
         $missing = @($policyTypes | Where-Object { $coverage.Full[$_].Count -eq 0 })
         $expected = 'Every enabled B2B collaboration member and local guest, and all B2B direct connect and service provider users, need an authentication strength without SMS or voice, or are blocked, on all resources at every sign-in.'
-        $view = Get-CAInvGuestMfaPolicyRow -Policies $policies -Used $used -PhoneFree -StrengthIds $phoneFreeIds
+        $view = Get-CAInvGuestMfaPolicyRow -Policies $policies -Used $used -GuestType $types -PhoneFree -StrengthIds $phoneFreeIds
         $facts = Get-CAInvGuestCoverageFact -Coverage $userCoverage
         if ($view.Rows.Count -eq 0) { $facts['Policies'] = 'No policy requires MFA for these external users.' }
         foreach ($type in @($notes.Keys | Sort-Object { $types.IndexOf($_) })) { $facts["May be blocked, $((Get-CAInvGuestTypeNames)[$type])"] = $notes[$type] }

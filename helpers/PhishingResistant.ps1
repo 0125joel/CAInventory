@@ -23,9 +23,10 @@ function Read-CAInvPhishingResistantRule {
 
     $policyError = $null
     $configs = @()
+    $migration = ''
     try {
         $policy = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
-        if ($policy.Count -eq 1) { $configs = @(Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @()) }
+        if ($policy.Count -eq 1) { $configs = @(Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @()); $migration = [string](Get-CAInvProperty $policy[0] 'policyMigrationState' '') }
     }
     catch {
         if (-not (Test-CAInvReadError $_)) { throw }
@@ -58,6 +59,7 @@ function Read-CAInvPhishingResistantRule {
         Fido2           = $fido2Config
         X509            = $x509Config
         PolicyError     = $policyError
+        MigrationState  = $migration
         UserIndependent = @{
             Fido2          = Test-CAInvMethodTargetsShared -Config $fido2Config
             X509Certificate = Test-CAInvMethodTargetsShared -Config $x509Config

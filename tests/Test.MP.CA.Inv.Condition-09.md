@@ -1,4 +1,4 @@
-Legacy clients such as IMAP and POP cannot do MFA. Attackers use them to try stolen passwords, and MFA policies do not stop that.
+Legacy clients such as IMAP and POP cannot do MFA. Attackers use them to try stolen passwords, and An MFA policy stops them only where it applies to all client apps.
 
 **Not proven:** that nobody uses legacy authentication. Only the sign-ins in the log window are seen.
 

@@ -28,7 +28,7 @@ function Test-MpCAInvAuth01 {
         $rows = @(foreach ($config in $configs) {
             $id = [string](Get-CAInvProperty $config 'id' '')
             $key = $id.ToLowerInvariant()
-            $method = if ($labels.ContainsKey($key)) { $labels[$key] } else { $id -creplace '([a-z0-9])([A-Z])', '$1 $2' }
+            $method = if ([string](Get-CAInvProperty $config '@odata.type' '') -like '*externalAuthenticationMethodConfiguration') { "External MFA: $(Get-CAInvProperty $config 'displayName' 'without a name')" } elseif ($labels.ContainsKey($key)) { $labels[$key] } else { $id -creplace '([a-z0-9])([A-Z])', '$1 $2' }
             $on = (Get-CAInvProperty $config 'state' '') -eq 'enabled'
             $include = @(foreach ($target in @(Get-CAInvProperty $config 'includeTargets' @())) {
                 $targetId = [string](Get-CAInvProperty $target 'id' '')

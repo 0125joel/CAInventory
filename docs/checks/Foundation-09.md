@@ -10,10 +10,11 @@ The check judges the outcome per user, not the policy design. Foundation-07 sepa
 - **Passed:** Every enabled user, member or guest, is covered by an enabled policy that targets All resources without excluded applications, sets no narrowing condition, and requires MFA or an authentication strength with no OR alternative that bypasses it.
   - A user is covered when at least one such policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways; Microsoft Learn: the exclude action overrides the include action in a policy.
   - The policies may target any users: one all-users policy, a policy per persona (members, guests, admins), numbered schemes or any other design passes when every user ends up covered.
+  - A user is also covered by a policy that blocks every sign-in to All resources, without conditions or excluded apps: a block wins from every other policy, so nobody gets in there without MFA. One MFA policy must still count.
   - A user that no such policy covers is allowed only as a configured emergency account (`CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`) or as a holder of Directory Synchronization Accounts (Microsoft's Conditional Access templates exclude that role, as Identity-05 notes); the table lists them as Allowed.
   - A group that no longer exists includes and excludes nobody; the table shows it as 'Group no longer exists (see MP.CA.Inv.Foundation-05)'.
   - The finding says how many of how many users are covered.
-- **Skipped:** The CA policies cannot be read.
+- **Skipped:** The CA policies cannot be read. Also when the only enabled users are emergency accounts that no counted policy covers.
   - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
   - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
@@ -28,7 +29,7 @@ The check judges the outcome per user, not the policy design. Foundation-07 sepa
   - Microsoft Learn asks for a baseline MFA policy targeting all users and all resources without any app exclusions; CIS Microsoft 365 Foundations Benchmark 5.2.2.2 asks the same.
   - Microsoft's Zero Trust Assessment (test 35001) asks to exclude Azure Rights Management Services; Microsoft Learn gives that only as a last resort for external users, so it still counts as an exclusion here.
 
-**Needs:** Graph `identity/conditionalAccess/policies` (Read-CAInvGraph) and `servicePrincipals` (names of excluded applications). `users` with id, userPrincipalName, displayName, userType, accountEnabled, externalUserState and creationType (permission `User.Read.All`), read once per run and shared by the coverage checks.
+**Needs:** Graph `identity/conditionalAccess/policies` (Read-CAInvGraph) and `servicePrincipals` (names of excluded applications). `users` with id, userPrincipalName, displayName, userType, accountEnabled, onPremisesSyncEnabled, externalUserState and creationType (permission `User.Read.All`), read once per run and shared by the coverage checks.
 
 `groups/{id}/transitiveMembers` (permission `Group.Read.All`) for each group that a qualifying policy includes or excludes, once per group and run; groups that only a narrowed or non-qualifying policy uses are not read, except the groups of a narrowed policy when a user is not covered, to name that policy.
 

@@ -184,7 +184,7 @@ function Test-MpCAInvEvidence09 {
             if ($user.Count -gt 0) { $levels += "User risk: $($user -join ', ')" }
             if ($signIn.Count -gt 0) { $levels += "Sign-in risk: $($signIn -join ', ')" }
             $requires = @(@(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @()) | Where-Object { $_ } | ForEach-Object {
-                switch ($_) { 'mfa' { 'MFA' } 'block' { 'Block' } 'passwordChange' { 'Password change' } 'riskRemediation' { 'Risk remediation' } default { $_ } }
+                switch ($_) { 'mfa' { 'MFA' } 'block' { 'Block' } 'passwordChange' { 'Password change' } 'riskRemediation' { 'Risk remediation' } 'verifiedID' { 'Identity verification' } default { $_ } }
             })
             if (Get-CAInvProperty -InputObject $Policy -Path 'grantControls.authenticationStrength.id' -Default '') {
                 $strength = [string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.authenticationStrength.displayName' -Default '')
@@ -203,6 +203,7 @@ function Test-MpCAInvEvidence09 {
                 elseif ($signIn.Count -eq 0 -and (Test-CAInvPolicyBlocks -Policy $Policy)) { 'No, it blocks instead of remediating' }
                 elseif ($signIn.Count -gt 0 -and (Test-CAInvPolicyWeakStrength -Policy $Policy)) { 'No, the authentication strength is not MFA' }
                 elseif ([string](Get-CAInvProperty -InputObject $Policy -Path 'grantControls.operator' -Default '') -ne 'AND' -and @(Get-CAInvPolicyControl -Policy $Policy).Count -gt 1) { 'No, another control also satisfies it (OR)' }
+                elseif (@(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @()) -contains 'verifiedID') { 'No, identity verification is in preview and does not count here' }
                 elseif ($signIn.Count -eq 0) { 'No, no risk remediation' }
                 else { 'No, it requires no MFA or block' }
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Applies to' = $levels -join '; '; Requires = $requires -join ', '; 'Sign-in frequency' = $frequency; 'Meets recommendation' = $meets }

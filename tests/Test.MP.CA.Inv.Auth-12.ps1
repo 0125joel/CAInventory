@@ -7,7 +7,9 @@ function Test-MpCAInvAuth12 {
     try {
         $missing = $null
         $agents = $null
-        $users = @(Read-CAInvRegistrationReadiness -IncludeGuestAdmin -MissingAdmin ([ref]$missing) -AgentUser ([ref]$agents))
+        $disabled = $null
+        $users = @(Read-CAInvRegistrationReadiness -IncludeGuestAdmin -MissingAdmin ([ref]$missing) -AgentUser ([ref]$agents) -DisabledAdmin ([ref]$disabled))
+        $disabled = @($disabled | Where-Object { $_ })
         $missing = @($missing | Where-Object { $_ })
         $agents = @($agents | Where-Object { $_ })
         if ($users.Count -eq 0 -and $agents.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No registration report rows remain after leaving out guests that hold no admin role and synchronization accounts.' -Fix 'Nothing to fix: there is no user to judge.' }
@@ -17,7 +19,7 @@ function Test-MpCAInvAuth12 {
         $adminUnknown = @($users | Where-Object { $_.IsAdmin -and $null -eq $_.PhishingResistant })
         $adminNotRead = @($adminUnknown | Where-Object { $_.PhishingResistance.State -eq 'NotRead' })
         $adminInvestigate = @($adminUnknown | Where-Object { $_.PhishingResistance.State -eq 'Investigate' })
-        $otherReview = @($users | Where-Object { $_.MfaCapable -and -not $_.MfaRegistered -and -not ($_.IsAdmin -and $false -eq $_.PhishingResistant) })
+        $otherReview = @($users | Where-Object { $_.Allowed -eq 'No' -and -not ($_.IsAdmin -and $false -eq $_.PhishingResistant) })
         $unknownOnly = @($adminUnknown | Where-Object { $_.Id -notin @($otherReview | ForEach-Object { $_.Id }) })
 
         # An administrator from another organization cannot register a method here (Learn), so the trust in its home tenant is shown.
@@ -34,8 +36,8 @@ function Test-MpCAInvAuth12 {
                 elseif ($_.GuestType -eq 'internalGuest') { 'Guest administrator with an account in this tenant, no phishing-resistant method' }
                 else { 'No phishing-resistant method' }
             }
-            elseif ($_.IsAdmin -and $null -eq $_.PhishingResistant) { "Phishing-resistant method not established$(if ($_.MfaCapable -and -not $_.MfaRegistered) { '; can do MFA but has not registered' })" }
-            else { 'Can do MFA but has not registered' }
+            elseif ($_.IsAdmin -and $null -eq $_.PhishingResistant) { "Phishing-resistant method not established$(if ($_.Allowed -eq 'No') { '; no registered method is allowed for MFA' })" }
+            else { 'Registered for MFA, but the method is not allowed' }
             $row = [ordered]@{
                 User    = $_.UserPrincipalName
                 Admin   = [bool]$_.IsAdmin
@@ -56,6 +58,7 @@ function Test-MpCAInvAuth12 {
         $judged = @($users | Where-Object { $_.IsAdmin -or $_.Id -in @($otherReview | ForEach-Object { $_.Id }) })
         $evidence = @([pscustomobject]@{ users = $judged; administratorsWithoutRegistrationRow = $missing; agentAccounts = $agents; homeTenantMfaTrust = $trust })
         $facts = [ordered]@{}
+        if ($disabled.Count -gt 0) { $facts['Not judged'] = "$(Format-CAInvCount $disabled.Count 'disabled account holds' 'disabled accounts hold') an administrator role. The registration report leaves out disabled accounts." }
         $link = [ordered]@{ 'Enable passkeys (FIDO2)' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-authentication-passkeys-fido2' }
         $expected = 'Every administrator has a phishing-resistant method registered before a policy requires it.'
 
@@ -79,7 +82,7 @@ function Test-MpCAInvAuth12 {
             $turnedOff = @($gaps | Where-Object { $_.Reason -match 'turned off' })
             $excluded = @($gaps | Where-Object { $_.Reason -match 'excluded from the method' })
             $untargeted = @($gaps | Where-Object { $_.Reason -match 'target groups' })
-            if ($otherReview.Count -gt 0) { $facts['Not registered'] = "$(Format-CAInvCount $otherReview.Count 'user') can do MFA but $(if ($otherReview.Count -eq 1) { 'has' } else { 'have' }) not registered." }
+            if ($otherReview.Count -gt 0) { $facts['Not allowed'] = "$(Format-CAInvCount $otherReview.Count 'user has' 'users have') registered for MFA with only methods that are not allowed." }
             $policies = '**Entra ID** > **Authentication methods** > **Policies**'
             $policySteps = @(
                 if ($turnedOff.Count -gt 0) { "Go to $policies, open $(Format-CAInvFixName @($turnedOff | ForEach-Object Label)) and turn it on for $(Format-CAInvFixName @($turnedOff | ForEach-Object User))." }
@@ -94,7 +97,7 @@ function Test-MpCAInvAuth12 {
             $steps = @(
                 if ($plain.Count -gt 0) { "Let $(Format-CAInvFixName @($plain | ForEach-Object UserPrincipalName)) register a passkey, security key or Windows Hello for Business at [aka.ms/mysecurityinfo](https://aka.ms/mysecurityinfo). Use a Temporary Access Pass for someone who cannot sign in strongly yet." }
                 $policySteps
-                if ($otherReview.Count -gt 0) { 'Let the users marked **Can do MFA but has not registered** register at [aka.ms/mysecurityinfo](https://aka.ms/mysecurityinfo).' }
+                if ($otherReview.Count -gt 0) { "Let the users marked **the method is not allowed** register another method at [aka.ms/mysecurityinfo](https://aka.ms/mysecurityinfo), or allow theirs under $policies." }
                 if ($certificate.Count -gt 0) { "Give $(Format-CAInvFixName @($certificate | ForEach-Object User)) a passkey. Or, only when a PIN or biometric protects the key, make the certificate multifactor under **Certificate-based authentication** > **Configure**." }
                 if ($externalGaps.Count -gt 0) { "Remove the role of $(Format-CAInvFixName @($externalGaps | ForEach-Object UserPrincipalName)) under **Entra ID** > **Roles & admins**, or give the person an administrator account in this tenant." }
                 if ($agents.Count -gt 0) { "Remove the role of the agent account $(Format-CAInvFixName @($agents | ForEach-Object Name)), unless the agent really needs it. It cannot register a method." }
@@ -113,7 +116,7 @@ function Test-MpCAInvAuth12 {
             $first = @($missing | Select-Object -First 3 | ForEach-Object { [string]$missingNames[[string]$_] } | Where-Object { $_ }) -join ', '
             $named = if ($first) { " Not checked: $first$(if ($missing.Count -gt 3) { " and $($missing.Count - 3) more" })." } else { '' }
             $fix = Format-CAInvFix -Goal 'let the registration report catch up with the administrators in the table.' -Steps @('The report runs behind. Run the test again later.')
-            return Complete-CAInvTest -Skipped -SkipReason 'Registration row missing for administrator' -Summary "$(Format-CAInvCount $missing.Count 'administrator') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no row in the registration report, so a phishing-resistant method could not be checked.$named" -Table $rows -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Skipped -SkipReason 'Registration row missing for administrator' -Summary "$(Format-CAInvCount $missing.Count 'administrator') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no row in the registration report, so a phishing-resistant method could not be checked.$named" -Table $rows -Fact $facts -Evidence $evidence -Fix $fix
         }
 
         # Not established: the reason comes first; an unknown value or a certificate rule is judged by a person.
@@ -146,7 +149,7 @@ function Test-MpCAInvAuth12 {
                 'It is fine when the method is a passkey, Windows Hello for Business or a multifactor certificate.'
                 'If it is not, let the person register a passkey at [aka.ms/mysecurityinfo](https://aka.ms/mysecurityinfo).'
             ) -Link $link
-            return Complete-CAInvTest -Investigate -Summary "Phishing-resistant method not established for $(Format-CAInvCount $adminInvestigate.Count 'administrator'). Check in the Entra admin center whether the method counts." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Investigate -Summary "Phishing-resistant method not established for $(Format-CAInvCount $adminInvestigate.Count 'administrator'). Check in the Entra admin center whether the method counts." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }
 
         if ($agents.Count -gt 0) {
@@ -155,11 +158,13 @@ function Test-MpCAInvAuth12 {
                 "Check why $(Format-CAInvFixName @($agents | ForEach-Object Name)) holds it. It is fine only when the agent really needs it."
                 'If not, remove the assignment.'
             )
-            return Complete-CAInvTest -Investigate -Summary "No other administrator has a proven gap. $(Format-CAInvCount $agents.Count 'user account of an agent holds' 'user accounts of agents hold') a directory role." -Table $rows -Expected 'No user account of an agent holds a directory role it does not need.' -AffectedObjects @($agents | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Users -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Investigate -Summary "No other administrator has a proven gap. $(Format-CAInvCount $agents.Count 'user account of an agent holds' 'user accounts of agents hold') a directory role." -Table $rows -Fact $facts -Expected 'No user account of an agent holds a directory role it does not need.' -AffectedObjects @($agents | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }
 
-        $otherNote = if ($otherReview.Count -gt 0) { " $(Format-CAInvCount $otherReview.Count 'user') can do MFA but $(if ($otherReview.Count -eq 1) { 'has' } else { 'have' }) not registered." } else { '' }
-        Complete-CAInvTest -Passed $true -Summary "Every administrator has a phishing-resistant method$(if (-not $otherNote) { ', and every user who can do MFA has registered' }).$otherNote" -Table $rows -Evidence $evidence -Fix 'Nothing to fix.'
+        # Only a disabled account, a synchronization account or an app holds a role: there is no administrator to judge.
+        if (@($users | Where-Object IsAdmin).Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled user with an administrator role is in the registration report, so there is no administrator to judge.' -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: there is no administrator to judge.' }
+        $otherNote = if ($otherReview.Count -gt 0) { " $(Format-CAInvCount $otherReview.Count 'user has' 'users have') registered for MFA with only methods that are not allowed." } else { '' }
+        Complete-CAInvTest -Passed $true -Summary "Every administrator has a phishing-resistant method.$otherNote" -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Registration review could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }
