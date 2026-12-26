@@ -131,12 +131,12 @@ function Test-MpCAInvIdentity23 {
 
         $typeRows = @(Get-CAInvGuestTypeRow -Types $types -PolicyTypes $policyTypes -Coverage $coverage -UserCoverage $userCoverage -Users $externals)
         $directRow = $null
+        $directUnknown = $directState -eq 'NotKnown' -and $coverage.Full['b2bDirectConnectUser'].Count -eq 0
         if ($directState -eq 'Closed') { $directRow = [pscustomobject]@{ 'Guest type' = (Get-CAInvGuestTypeNames)['b2bDirectConnectUser']; User = 'No user objects; judged per guest type'; Result = 'Closed'; Why = 'B2B direct connect is closed, nobody can use it' } }
         elseif ($directUnknown) { $directRow = [pscustomobject]@{ 'Guest type' = (Get-CAInvGuestTypeNames)['b2bDirectConnectUser']; User = 'No user objects; judged per guest type'; Result = 'Not measured'; Why = "Not known: $directReason" } }
         if ($directRow) { $typeRows = @($typeRows | ForEach-Object { if ($_.'Guest type' -eq $directRow.'Guest type') { $directRow } else { $_ } }) }
         $rows = $typeRows + @(Get-CAInvGuestCoverageRow -Coverage $userCoverage)
         $used = @(@($coverage.Used) + @($userCoverage.FirstCover.Values) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
-        $directUnknown = $directState -eq 'NotKnown' -and $coverage.Full['b2bDirectConnectUser'].Count -eq 0
         # A closed or unknown direct connect is no proven gap; only an open one without a policy is.
         $missing = @($policyTypes | Where-Object { $coverage.Full[$_].Count -eq 0 -and -not ($_ -eq 'b2bDirectConnectUser' -and $directState -ne 'Open') })
         $expected = 'Every enabled B2B collaboration member and local guest, and all B2B direct connect and service provider users, need an authentication strength without SMS or voice, or are blocked, on all resources at every sign-in.'

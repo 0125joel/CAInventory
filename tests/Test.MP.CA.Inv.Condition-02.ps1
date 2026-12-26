@@ -67,17 +67,17 @@ function Test-MpCAInvCondition02 {
         $expected = 'Policies that are on together block sign-ins from untrusted locations for all users and all resources (CIS 5.2.2.15, Level 2).'
         $on = @($candidates | Where-Object { Test-CAInvPolicyEnabled $_.Policy })
         # The policies that are on count together per user, as Condition-07 does: a policy for one group covers only that group.
-        # An excluded user is only named, so an exclusion of guests or external users is left out of the count: whom it covers in
-        # another organization is not knowable, and it never makes this check fail.
+        # Excluded users are only named (travel exceptions are normal), so the count looks at who the policies include: an
+        # exclusion never makes this check fail, and it never has to be read.
         $counted = @($on | ForEach-Object {
             $copy = $_.Policy | ConvertTo-Json -Depth 20 | ConvertFrom-Json
-            if ($copy.conditions.users.PSObject.Properties['excludeGuestsOrExternalUsers']) { $copy.conditions.users.excludeGuestsOrExternalUsers = $null }
+            foreach ($part in @($copy.conditions.users.PSObject.Properties | Where-Object Name -like 'exclude*')) {
+                $part.Value = if ($part.Name -like '*GuestsOrExternalUsers') { $null } else { @() }
+            }
             $copy
         })
         $coverage = if ($on.Count -gt 0) { Get-CAInvUserCoverage -Policies $counted -Users @(Get-CAInvCoverageUser) }
-        # A user that a policy excludes, and that no policy reaches, is only named (travel exceptions are normal): Failed needs a user that nobody excludes.
-        $gaps = @($coverage.Uncovered | Where-Object { @($_.Exclusions).Count -eq 0 })
-        if ($on.Count -gt 0 -and $coverage.Verdict -ne 'Passed' -and ($coverage.Verdict -ne 'Failed' -or $gaps.Count -gt 0)) {
+        if ($on.Count -gt 0 -and $coverage.Verdict -ne 'Passed') {
             return Complete-CAInvUserCoverage -Block -Coverage $coverage -Lead 'No single policy that is on blocks sign-ins from untrusted locations for every user, and together the policies do not reach everyone.' -Expected $expected -AffectedObjects @($on | ForEach-Object { $_.Policy }) -PolicyTable @($on | ForEach-Object { $_.Row }) -Goal 'bring the users in the table under a policy that blocks sign-ins from untrusted locations.' -Link ([ordered]@{ 'Block access by location' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-by-location' })
         }
         if ($on.Count -gt 0) {

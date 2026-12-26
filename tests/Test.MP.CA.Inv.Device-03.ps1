@@ -131,7 +131,7 @@ function Test-MpCAInvDevice03 {
         })
         # Microsoft: noncompliant is blocked, inGracePeriod still has access. The other states do not say which it is.
         $withoutUser = @($evidence | Where-Object NoUser).Count
-        $userFact = if ($withoutUser -gt 0) { "$(Format-CAInvCount $withoutUser 'device') has no assigned user. It is blocked only by a policy for all users without exclusions." }
+        $userFact = if ($withoutUser -gt 0) { "$(Format-CAInvCount $withoutUser 'device') has no assigned user. It counts only under a policy for all users without exclusions, because nobody can tell who signs in on it." }
         $blocked = @($evidence | Where-Object { $_.State -eq 'noncompliant' -and $_.InUse -eq $true -and $_.Policies.Count -gt 0 })
         $blockedIds = [System.Collections.Generic.HashSet[string]]::new([string[]]@($blocked | ForEach-Object { [string]$_.Id }), [System.StringComparer]::OrdinalIgnoreCase)
         $unclear = @($evidence | Where-Object {
@@ -222,7 +222,7 @@ function Test-MpCAInvDevice03 {
         $why = if ($requiring.Count -eq 0) { 'No policy that is on and applies to anybody requires a compliant device, so none of the others is blocked.' } else { "None of the others is a noncompliant device, used in the last $recentDays days, that a policy blocks." }
         $passFact = [ordered]@{ 'Why' = $why }
         if ($userFact) { $passFact['Devices without a user'] = $userFact }
-        Complete-CAInvTest -Passed $true -Summary "$summary No other device that was used in the last $recentDays days is blocked now." -Fact $passFact -Fix 'Nothing to fix.' @common
+        Complete-CAInvTest -Passed $true -Summary "$summary No other device that was used in the last $recentDays days is proven to be blocked now." -Fact $passFact -Fix 'Nothing to fix.' @common
     }
     catch { Complete-CAInvTest -Investigate -Summary "Managed-device compliance could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

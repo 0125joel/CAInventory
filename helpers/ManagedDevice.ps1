@@ -136,8 +136,8 @@ function Get-CAInvManagedDeviceCoverage {
     $notCounted = @(foreach ($item in @($sorted.Candidates | Where-Object { $_.Policy -notin $silent })) {
             $reason = $item.Reason
             if (-not $reason -and $item.Policy -notin $used) {
-                $reason = if ($item.Plain) { '' } elseif ($item.ByPlatform -and $item.AllResources) { 'narrowed by device platforms' } else { 'not all resources' }
-                if (@($countable | Where-Object AllResources).Count -eq 0) { $reason = 'not all resources' }
+                $reason = if ($item.Plain) { '' } elseif ($item.ByPlatform -and $item.AllResources) { 'narrowed by device platforms' } elseif ($item.ByClient -and $item.AllResources) { 'narrowed by client apps' } else { 'not all resources' }
+                if (@($countable | Where-Object AllResources).Count -eq 0 -and $reason -ne 'narrowed by client apps') { $reason = 'not all resources' }
             }
             if ($reason) { [pscustomobject]@{ Policy = $item.Policy; Reason = $reason } }
         })

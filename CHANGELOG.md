@@ -28,6 +28,7 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 
 - `Condition-02`: the policies that are on count together per user, as `Condition-07` does. A policy for one group covers only that group; two policies that together reach every user pass, and a user that no block reaches is Failed. Excluded users and groups are only named. Excluded guests of named organisations do not change the verdict either.
 - `Auth-19`: a blocked administrator with an active role is judged too.
+- `Auth-08` reads the targeted method from the include targets, `Condition-02` counts only who the policies include, and `Device-03`, `Device-14` and `Identity-23` say what was and was not measured.
 - `Auth-08` and the End users wave: a campaign that Microsoft manages no longer keeps the wave open, and the condition that the registration path is open is confirmed by a person.
 - `Auth-11`, `Auth-12` and `Auth-13` know the report methods `securityQuestion` and `qrCode`; neither is MFA.
 - `Condition-10`: policies count together per user and per legacy client type, as `Condition-07` does. A user that no block reaches, for example because an excluded group leaves the user out of the only block, is Failed. Emergency accounts and Directory Synchronization Accounts are left out.

@@ -59,7 +59,9 @@ function Test-MpCAInvAuth08 {
         if ($campaign.State -eq 'default') {
             return Complete-CAInvTest -Skipped -NothingToJudge -SkipReason 'Managed by Microsoft' -Summary 'The registration campaign is managed by Microsoft. When it targets passkeys, people can snooze without a limit.' -Table $rows -Evidence $campaign.Raw -Fix 'Nothing to fix: Microsoft sets the method and the snoozes. To choose them yourself, set the state to **Enabled** under **Entra ID** > **Authentication methods** > **Registration campaign**.'
         }
-        $summary = if ($campaign.State -eq 'enabled') { 'The registration campaign is on, and people have to register after the allowed snoozes.' } else { 'The registration campaign is off.' }
+        $summary = if ($campaign.State -ne 'enabled') { 'The registration campaign is off.' }
+            elseif ($enforce -eq $false) { 'The registration campaign is on for passkeys, and people can snooze without a limit, as Microsoft sets it for passkeys.' }
+            else { 'The registration campaign is on, and people have to register after the allowed snoozes.' }
         Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Evidence $campaign.Raw -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "The registration campaign could not be read: $($_.Exception.Message)" -Expected 'The authentication methods policy can be read, so the registration campaign can be checked.' -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
