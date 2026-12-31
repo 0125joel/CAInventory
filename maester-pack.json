@@ -111,7 +111,7 @@
     "CAInventory.AcceptedFindings": {
       "Type": "string[]",
       "Default": [],
-      "Description": "Objects you accept for one check as 'TestId|object=yyyy-MM-dd' (for example 'MP.CA.Inv.Device-08|iOS=2026-12-06'). Applies to Identity-04 (user id or user principal name), Auth-18 (federated domain), Auth-21 (Sms or Voice), Identity-29 (object id of the app, managed identity or agent), Condition-13 (All users, a user or an excluded group), Device-08 (platform), Device-13, Device-14, Device-15 and Identity-26 (app id), Foundation-12 (application), Govern-01 (excluded user, group or role) and Identity-14 (partner tenant id); valid for 365 days."
+      "Description": "Objects you accept for one check as 'TestId|object=yyyy-MM-dd' (for example 'MP.CA.Inv.Device-08|iOS=2026-12-06'). Applies to Identity-04 (user id or user principal name), Auth-18 (federated domain), Auth-21 (Sms or Voice), Identity-28 (app id of your own app), Identity-29 (object id of the app, managed identity or agent), Condition-13 (All users, a user or an excluded group), Device-08 (platform), Device-13, Device-14, Device-15 and Identity-26 (app id), Foundation-12 (application), Govern-01 (excluded user, group or role) and Identity-14 (partner tenant id); valid for 365 days."
     },
     "CAInventory.AttachReport": {
       "Type": "bool",

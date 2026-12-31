@@ -42,6 +42,7 @@ Every setting with an example or its default. Copy only the ones you need.
 | `Identity-04` | user id or user principal name | `"MP.CA.Inv.Identity-04\|svc-backup@contoso.onmicrosoft.com=2026-12-06"` |
 | `Auth-18` | federated domain | `"MP.CA.Inv.Auth-18\|fabrikam.com=2026-12-06"` |
 | `Auth-21` | `Sms` or `Voice`, for example with a telephony provider that you need by regulation | `"MP.CA.Inv.Auth-21\|Sms=2026-12-06"` |
+| `Identity-28` | app id of your own app that may sign in from any network | `"MP.CA.Inv.Identity-28\|44444444-5555-6666-7777-888888888888=2026-12-06"` |
 | `Identity-29` | object id of the app, managed identity or agent (enterprise application) | `"MP.CA.Inv.Identity-29\|33333333-4444-5555-6666-777777777777=2026-12-06"` |
 | `Condition-13` | `All users`, or one user (id or user principal name) or excluded group (id or display name) | `"MP.CA.Inv.Condition-13\|All users=2026-12-06"` |
 | `Device-08` | platform: `Windows`, `iOS`, `macOS`, `Android Enterprise` or `Android` | `"MP.CA.Inv.Device-08\|iOS=2026-12-06"` |

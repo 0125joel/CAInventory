@@ -1047,6 +1047,33 @@
       "title": "App protection required on iOS and Android",
       "defaultSeverity": "High",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-approved-app-or-app-protection"
+    },
+    {
+      "checkId": "Device-16",
+      "license": ["EntraIdP1"],
+      "layer": 4,
+      "category": "Conditional Access",
+      "title": "Administration only from chosen workstations",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/security/zero-trust/adopt/implement-privileged-access-enforce"
+    },
+    {
+      "checkId": "Identity-27",
+      "license": ["WorkloadId"],
+      "layer": 1,
+      "category": "Conditional Access",
+      "title": "Own apps are blocked at high risk",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/workload-identity"
+    },
+    {
+      "checkId": "Identity-28",
+      "license": ["WorkloadId"],
+      "layer": 1,
+      "category": "Conditional Access",
+      "title": "Own apps with a credential work only from known networks",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/workload-identity"
     }
   ]
 }
