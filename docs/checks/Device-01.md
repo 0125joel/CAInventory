@@ -4,7 +4,7 @@ Counts the Entra device objects and the Intune managed devices. Baseline context
 
 **How to read the result**
 - **Skipped (Inventory, not a control):** both lists could be read. The finding shows both counts. The raw data holds the first 500 devices of each list.
-- **Skipped:** Either device list could not be read.
+- **Investigate:** Either device list could not be read.
 
 **Needs:** Graph `devices` and `deviceManagement/managedDevices`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 

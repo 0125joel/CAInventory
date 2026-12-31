@@ -189,7 +189,7 @@ function Test-MpCAInvIdentity22 {
                 if ($vias -contains 'location') { throw $places.Error }
                 if ($vias -contains 'combination') {
                     $fix = Get-CAInvPolicyFix -Goal 'use one policy that protects registering security information from every location.' -Settings $settings -WatchOut $watch -Link $link
-                    return Complete-CAInvTest -Skipped -Summary 'Not measured: the policies name locations in more combinations than this check can compare.' -Table $policyRows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $targeting) -Fix $fix
+                    return Complete-CAInvTest -Investigate -Undecided -Summary 'Not measured: the policies name locations in more combinations than this check can compare.' -Table $policyRows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $targeting) -Fix $fix
                 }
                 return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Registering security information is not protected for every user.' -Expected $expected -AffectedObjects @(if ($counting.Count -gt 0) { $counting } elseif ($parts.Count -gt 0) { $parts } else { $narrowed }) -PolicyTable $policyRows -EvidencePolicy $targeting -Goal 'bring the users in the table under a policy that already protects registration.' -WatchOut $(if (@($coverage.Uncovered | Where-Object { (Get-CAInvUserGuestType -User $_.User) -in 'b2bCollaborationGuest', 'b2bCollaborationMember' }).Count -gt 0) { $watch } else { $watch[0] }) -Link $link -Permission $permission
             }

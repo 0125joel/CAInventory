@@ -121,7 +121,7 @@ function Test-MpCAInvEvidence04 {
                 'Give the account that runs Maester **Reader** on the resource group or subscription of each destination that the table marks as not checked.'
                 'Run the test again.'
             )
-            return Complete-CAInvTest -Skipped -SkipReason 'Destination not read' -Summary 'Not every destination could be checked, so it is not established that every log category in the table arrives.' -Table $rows -Fact ([ordered]@{ 'Read error' = $unread[0] }) -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Not every destination could be checked, so it is not established that every log category in the table arrives.' -Table $rows -Fact ([ordered]@{ 'Read error' = $unread[0] }) -Evidence $raw -Fix $fix
         }
         $facts = [ordered]@{}
         if ($unreadNote) { $facts['Not checked'] = $unreadNote }

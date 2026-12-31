@@ -8,7 +8,7 @@ function Test-MpCAInvFoundation03 {
         if ($policies.Count -ne 1) { throw 'Security defaults did not return exactly one policy.' }
         $enabled = Get-CAInvProperty $policies[0] 'isEnabled'
         if ($enabled -isnot [bool]) {
-            return Complete-CAInvTest -Skipped -Summary 'Security defaults could not be read: the setting is missing from the response.' -Evidence $policies -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All')
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Security defaults could not be read: the setting is missing from the response.' -Evidence $policies -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All')
         }
         $rows = @([pscustomobject]@{ Setting = 'Security defaults'; Value = if ($enabled) { 'On' } else { 'Off' }; Wanted = 'Off' })
         # Without Entra ID P1 there is no Conditional Access to take over, and security defaults are what asks for MFA (Microsoft Learn).
@@ -16,7 +16,7 @@ function Test-MpCAInvFoundation03 {
         try { $licenses = Get-CAInvLicense }
         catch {
             if (-not (Test-CAInvReadError $_)) { throw }
-            return Complete-CAInvTest -Skipped -Summary "Security defaults are $(if ($enabled) { 'on' } else { 'off' }). The licenses could not be read, so it is not known whether Conditional Access can replace them: $($_.Exception.Message)" -Table $rows -Evidence $policies -Fix (Get-CAInvReadFix -Permission 'Organization.Read.All')
+            return Complete-CAInvTest -Investigate -Undecided -KeepOnError -Summary "Security defaults are $(if ($enabled) { 'on' } else { 'off' }). The licenses could not be read, so it is not known whether Conditional Access can replace them: $($_.Exception.Message)" -Table $rows -Evidence $policies -Fix (Get-CAInvReadFix -Permission 'Organization.Read.All')
         }
         if (-not $licenses.EntraIdP1 -and -not $enabled) {
             $fix = Format-CAInvFix -Goal 'turn security defaults on.' -Steps @(

@@ -6,7 +6,7 @@ These counts show how much traffic the sign-in based checks can see. A short or 
 
 ## How to fix
 
-Nothing to fix: this check only counts. If no sign-ins appear, check the license and the lookback setting.
+Nothing to fix: this check only lists. If no sign-ins appear, check the license and the lookback setting.
 
 <!--- Results --->
 %TestResult%

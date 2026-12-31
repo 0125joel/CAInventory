@@ -4,7 +4,7 @@ Lists the authentication strengths, their allowed combinations and whether Condi
 
 **How to read the result**
 - **Skipped (Inventory, not a control):** Strengths were returned. The table lists each with its type (built-in or custom), its allowed methods in plain words and the policies that use it.
-- **Skipped:** No strengths were returned, or the strengths or policies could not be read.
+- **Investigate:** The strengths or policies could not be read, or no strengths were returned.
 
 **Needs:** Graph `identity/conditionalAccess/authenticationStrength/policies` and `identity/conditionalAccess/policies`, permission `Policy.Read.All`. Optional setting `CAInventory.TenantId`.
 

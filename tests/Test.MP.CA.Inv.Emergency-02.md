@@ -1,4 +1,4 @@
-An emergency account that is synchronized, external, disabled or only PIM-eligible can fail in the same outage you need it for.
+An emergency account that is synchronized, external or disabled can fail in the same outage you need it for.
 
 **Not proven:** that the account can actually sign in.
 
@@ -6,7 +6,7 @@ An emergency account that is synchronized, external, disabled or only PIM-eligib
 
 ## How to fix
 
-Make every emergency account cloud-only, enabled and permanently Global Administrator. See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
+Make every emergency account cloud-only and enabled. See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
 <!--- Results --->
 %TestResult%

@@ -224,7 +224,7 @@ function Test-MpCAInvGovern01 {
         if ($unread.Count -gt 0) { throw $unread[0] }
         if (@($on | Where-Object { $_.Candidate.Count -gt 0 }).Count -gt 0) {
             $fix = Get-CAInvSettingFix -Name 'CAInventory.EmergencyAccountUpn' -Example '["breakglass1@contoso.onmicrosoft.com"]' -Goal 'tell the check which accounts are your emergency accounts.'
-            return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'The only exclusions that nothing accounts for are Global Administrators, and no emergency accounts are configured.' -Fix $fix @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'The only exclusions that nothing accounts for are Global Administrators, and no emergency accounts are configured.' -Fix $fix @common
         }
         $text = if ($on.Count -eq 0) { 'No policy that is on excludes users, groups or roles.' } else { "Every exclusion of the $(Format-CAInvCount $on.Count 'policy that is on' 'policies that are on') is accounted for." }
         Complete-CAInvTest -Passed $true -Summary $text -Fix 'Nothing to fix.' @common

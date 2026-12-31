@@ -4,7 +4,7 @@ Counts members, guests, synced and cloud-only accounts, plus the number of group
 
 **How to read the result**
 - **Skipped (Inventory, not a control):** The users and groups could be read. The finding shows an overview table of members, guests, synced and cloud-only accounts, and groups.
-- **Skipped:** Either list cannot be read.
+- **Investigate:** Either list cannot be read.
 
 **Needs:** Graph `users` (without `signInActivity`, which this check does not use) and `groups` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

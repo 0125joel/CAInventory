@@ -109,7 +109,8 @@ function Test-MpCAInvDevice13 {
             $fix = if ($administrators.Unread.Count -gt 0) { Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory', 'User.Read.All', 'Group.Read.All' }
                 elseif ($coverage.Total -eq 0) { 'Nothing to fix: there is no user to judge.' }
                 else { Get-CAInvCoverageSkipFix -Coverage $coverage -Permission $permission }
-            return Complete-CAInvTest -Skipped -Summary $lead -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
+            if ($coverage.Total -eq 0 -and $administrators.Unread.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary $lead -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common }
+            return Complete-CAInvTest -Investigate -Undecided -Summary $lead -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($verdict -eq 'Investigate') {
             $names = @($result.Judge | ForEach-Object { [string]$_.displayName })

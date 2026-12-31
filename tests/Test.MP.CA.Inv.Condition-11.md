@@ -6,7 +6,7 @@ Blocking legacy authentication breaks every user and app that still needs it. Th
 
 ## How to fix
 
-Move the users and apps in the list to modern authentication, then block legacy authentication. See [Block legacy authentication](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-legacy-authentication).
+Nothing to fix: this check only lists. Move the users and apps in the list to modern authentication, then block legacy authentication. See [Block legacy authentication](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-legacy-authentication).
 
 <!--- Results --->
 %TestResult%

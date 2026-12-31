@@ -12,13 +12,14 @@ A risk policy acts when Entra ID Protection sees that an account or a sign-in is
   - When one policy excludes a group of apps and another one an app of that group, no policy holds the app, so it must be covered as well. That goes for Office 365, Microsoft Admin Portals and the Windows Azure Service Management API, which also holds the Azure portal, the Log Analytics API and the Application Insights API.
   - Two groups can share an app too, such as the Azure portal.
   - Microsoft Learn does not give every app id of Office 365 and of the Windows Azure Service Management API, so the pack asks What If of Conditional Access whether an app is part of them. Without an answer, an app that the pack does not know must be covered both as part of that group and as an app outside it. The group **All agent resources** is read the same way, because the pack does not read which apps are agents. A policy that names every app of a group holds that group. The same goes for an app that only the application filter of another policy can add to that policy. The apps that a filter leaves out are covered by a policy for all resources, or by one for only the apps of exactly the same filter.
-  - A user for whom that is not proven makes the result Skipped.
+  - A user for whom that is not proven makes the result Investigate.
   - The sign-in risk policies may leave out the apps that Microsoft Learn recommends to exclude: Subscription Activation (`45a330b1-b1ec-4cc1-9161-9f03992aa49f`) and the two Microsoft Defender mobile services (`a0e84e36-b067-4d5c-ab4a-3db38e598ae2` and `e724aa31-0f56-4018-b8be-f8cb82ca1196`).
   - Policies limited to device platforms count together when they leave no platform out.
   - Policies on custom roles are not enforced (Microsoft Learn), so such a role includes and excludes nobody.
   - Emergency accounts and Directory Synchronization Accounts may be left out.
   - External users (B2B guests and B2B members) are left out of the coverage, because Microsoft advises excluding them from risk policies: their user risk cannot be remediated in your tenant.
   - When the same policies cover high and medium sign-in risk, the table shows them once.
+- **Passed** also when no enabled internal user was read (external users are left out): there is no user to cover.
 - **Failed:** a part has no policy, its policies leave resources out, a user is not included, an enabled policy combines both risks, or a user who has to remediate is also blocked at high user risk.
   - The finding lists each gap in a table.
   - Microsoft Learn says that a block overrides remediation and advises to assign a user to only one of these policies.
@@ -27,7 +28,8 @@ A risk policy acts when Entra ID Protection sees that an account or a sign-in is
   - Report-only and disabled policies do not count, and an OR grant that offers another control, an authentication strength, terms of use or a custom factor next to MFA or remediation does not count.
   - A policy that anything but its own risk narrows (location, device filter, client apps, authentication flow or insider risk, among others, or device platforms that are left open) does not count and is named: at another location or platform the risky sign-in is not stopped.
   - When a policy blocks at high user risk, the finding says that this stops the user, but that Microsoft recommends risk remediation.
-- **Skipped:** Entra ID P2 is not detected; `Foundation-01` fails when a policy uses risk without it. Also when the licenses or the policies cannot be read, a user, group or role of the risk policies cannot be read (also when that hides whether a blocked user has to remediate), or no enabled user was read. A gap that is already proven stays Failed. Also when no emergency accounts are configured and every uncovered user is a permanent Global Administrator, because that may be an emergency account.
+- **Investigate:** The licenses, the policies or the users cannot be read, and nothing proves a gap. Also when a group or role of the risk policies cannot be read (also when that hides whether a blocked user has to remediate), and when no emergency accounts are configured and every uncovered user is a permanent Global Administrator, because that may be an emergency account. A gap that is already proven stays Failed.
+- **Skipped:** Entra ID P2 is not detected; `Foundation-01` fails when a policy uses risk without it.
 
 The finding also reports, without failing: counted sign-in risk policies that do not require a sign-in frequency of every time (Microsoft Learn recommends it; an interval that this check does not know shows as Not known in the table), and counted policies at high sign-in risk that do not require a phishing-resistant strength (ZT 41083 asks for it; Microsoft Learn accepts the Multifactor authentication strength). When `CloudAppEvents` holds session control events, it adds how often Defender for Cloud Apps session controls acted. That fact is optional and never changes the result.
 

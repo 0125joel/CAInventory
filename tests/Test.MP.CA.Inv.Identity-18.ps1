@@ -35,7 +35,7 @@ function Test-MpCAInvIdentity18 {
                 'Go to **ID Protection** > **Risky workload identities** and open each one in the table.'
                 'Investigate or dismiss what you find, and run the test again.'
             ) -Link $link
-            return Complete-CAInvTest -Skipped -SkipReason 'Risk state not returned' -Summary "$(Format-CAInvCount $unknownState.Count 'service principal') $(if ($unknownState.Count -eq 1) { 'has' } else { 'have' }) no risk state or one this check does not know, so the result is incomplete." -Table @($unknownState | ForEach-Object { Get-RiskRow $_ }) -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $unknownState.Count 'service principal') $(if ($unknownState.Count -eq 1) { 'has' } else { 'have' }) no risk state or one this check does not know, so the result is incomplete." -Table @($unknownState | ForEach-Object { Get-RiskRow $_ }) -Evidence $evidence -Fix $fix
         }
         Complete-CAInvTest -Passed $true -Summary 'No service principal has an active risk.' -Fact ([ordered]@{ 'Risk records' = "$(Format-CAInvCount $principals.Count 'service principal') with a risk record, none of them active." }) -Evidence $evidence -Fix 'Nothing to fix.'
     }

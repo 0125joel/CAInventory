@@ -10,7 +10,7 @@ function Test-MpCAInvIdentity03 {
                 # First where the policy applies: one for only an authentication context, or with target None, never meets a normal sign-in.
                 -not (Test-CAInvPolicyOnlyStepUp $_) -and -not (Test-CAInvPolicyNoTarget $_)
         })
-        if ($policies.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on targets all users at sign-in, so there is nothing to cross-check.' -Evidence @(Get-CAInvPolicyEvidence $allPolicies) -Fix 'Nothing to fix: no policy that is on targets all users.' }
+        if ($policies.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No policy that is on targets all users at sign-in, so there is nothing to cross-check.' -Evidence @(Get-CAInvPolicyEvidence $allPolicies) -Fix 'Nothing to fix: no policy that is on targets all users.' }
         # Learn: a policy for all users does not apply to the user account of an agent.
         $agentUsers = Get-CAInvAgentUserId
         # E28: signInActivity needs Microsoft Entra ID P1 and AuditLog.Read.All. Refused, the list is read without it; the MFA verdict does not use it.
@@ -83,7 +83,7 @@ function Test-MpCAInvIdentity03 {
         $facts = [ordered]@{}
         if (-not $signInRead) { $facts['Sign-in activity'] = 'Not read. `signInActivity` needs Microsoft Entra ID P1 or P2 and the permission AuditLog.Read.All. The result does not depend on it.' }
         if ($external.Count -gt 0) { $facts['Not judged'] = "$(Format-CAInvCount $external.Count 'external member'). They can do MFA in their own organization, when you trust that. ``MP.CA.Inv.Identity-23`` judges the policies for them." }
-        if ($judged -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled member of your own organization falls in scope of a policy for all users, so there is nobody to judge.' -PolicyTable $policyRows -Fact $facts -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: there is no member to judge.' }
+        if ($judged -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No enabled member of your own organization falls in scope of a policy for all users, so there is nobody to judge.' -PolicyTable $policyRows -Fact $facts -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: there is no member to judge.' }
         if ($evidence.Count -gt 0 -or $missingRegistration.Count -gt 0) {
             $missingUsers = @($users | Where-Object { $missingRegistration.Contains([string]$_.id) })
             if ($missingRegistration.Count -gt 0) { $facts['No registration data'] = "$(Format-CAInvCount $missingRegistration.Count 'member') $(if ($missingRegistration.Count -eq 1) { 'has' } else { 'have' }) no registration data, so MFA readiness is unknown." }
@@ -108,7 +108,7 @@ function Test-MpCAInvIdentity03 {
                     'Give the account or app that runs Maester the Microsoft Graph permission `AuditLog.Read.All`.'
                     'The registration report runs behind: for new accounts, wait and run the test again.'
                 )
-                return Complete-CAInvTest -Skipped -Summary "Not measured: $(Format-CAInvCount $missingRegistration.Count 'member') $(if ($missingRegistration.Count -eq 1) { 'has' } else { 'have' }) no registration data, and nobody is proven unable to do MFA." -PolicyTable $policyRows -Table $missingRows -Fact $facts -Evidence $raw -Fix $fix
+                return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: $(Format-CAInvCount $missingRegistration.Count 'member') $(if ($missingRegistration.Count -eq 1) { 'has' } else { 'have' }) no registration data, and nobody is proven unable to do MFA." -PolicyTable $policyRows -Table $missingRows -Fact $facts -Evidence $raw -Fix $fix
             }
             $active = @($evidence | Where-Object ActivityClassification -eq 'active')
             $activeText = if (-not $activity.HasActivityData) { '' }
@@ -121,7 +121,7 @@ function Test-MpCAInvIdentity03 {
                     "Ask $(Format-CAInvFixName @($inUse | ForEach-Object User)) to register a method at [aka.ms/mysecurityinfo](https://aka.ms/mysecurityinfo)."
                     'Give a member without any method a Temporary Access Pass to start with (`MP.CA.Inv.Auth-03`).'
                 }
-                if ($dormant.Count -gt 0) { "Disable accounts that are no longer used, such as $(Format-CAInvFixName @($dormant | ForEach-Object User)). The check counts only enabled members." }
+                if ($dormant.Count -gt 0) { 'Disable accounts that are no longer used; the table shows the last sign-in. Never disable an emergency account: it rarely signs in. Give it a method instead.' }
                 'For a service account, see `MP.CA.Inv.Identity-04`.'
                 'Run the test again. The registration report runs behind, so a new registration can take a while to show.'
             )

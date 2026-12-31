@@ -11,7 +11,7 @@ function Test-MpCAInvEmergency08 {
         $link = [ordered]@{ 'Manage emergency access accounts' = 'https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access' }
         $untyped = @($ga | Where-Object { -not $_.principalType })
         if ($untyped.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Principal type not returned' -Summary "$(Format-CAInvCount $untyped.Count 'Global Administrator assignment') $(if ($untyped.Count -eq 1) { 'has' } else { 'have' }) no principal type, so permanent user assignments cannot be told apart." -Evidence ([pscustomobject]@{ GlobalAdminAssignments = $ga }) -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory', 'Directory.Read.All')
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $untyped.Count 'Global Administrator assignment') $(if ($untyped.Count -eq 1) { 'has' } else { 'have' }) no principal type, so permanent user assignments cannot be told apart." -Evidence ([pscustomobject]@{ GlobalAdminAssignments = $ga }) -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory', 'Directory.Read.All')
         }
         $permanent = @($ga | Where-Object {
             $_.principalType -like '*user*' -and $_.assignmentType -eq 'Assigned' -and -not $_.endDateTime
@@ -40,7 +40,7 @@ function Test-MpCAInvEmergency08 {
             $names = if ($holderIds.Count -gt 0) { Resolve-CAInvName -Id $holderIds } else { @{} }
             $rows = @($holderIds | ForEach-Object { [pscustomobject]@{ Account = $names[$_]; Role = $(if ($_ -in $permanentIds) { 'Global Administrator (permanent)' } else { 'Global Administrator (through a group)' }) } })
             $held = if ($permanentIds.Count -gt 0) { "$(Format-CAInvCount $permanentIds.Count 'user') $(if ($permanentIds.Count -eq 1) { 'has' } else { 'have' }) a permanent Global Administrator assignment. " } else { '' }
-            return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "$($held)No emergency accounts are configured." -Table $rows -Evidence ([pscustomobject]@{ PermanentAssignments = $permanent }) -Fix (Get-CAInvEmergencyNoneFix)
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$($held)No emergency accounts are configured." -Table $rows -Evidence ([pscustomobject]@{ PermanentAssignments = $permanent }) -Fix (Get-CAInvEmergencyNoneFix)
         }
         # Per account: proven, only through a group, not known because a group cannot be read, or proven without it.
         $status = @{}
@@ -76,7 +76,7 @@ function Test-MpCAInvEmergency08 {
             return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $grouped.Count 'emergency account') $(if ($grouped.Count -eq 1) { 'holds' } else { 'hold' }) Global Administrator through a group. With PIM that membership can be temporary." -Table $rows -Expected $expected -Evidence $raw -Fix $fix
         }
         if (@($status.Values | Where-Object { 'Not known' -eq $_ }).Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Group members not read' -Summary "A group that holds Global Administrator could not be read, so the assignment of every emergency account cannot be proven." -Table $rows -Fact ([ordered]@{ 'Not read' = ($via.Unread -join ' ') }) -Evidence $raw -Fix (Get-CAInvReadFix -Permission 'GroupMember.Read.All')
+            return Complete-CAInvTest -Investigate -Undecided -Summary "A group that holds Global Administrator could not be read, so the assignment of every emergency account cannot be proven." -Table $rows -Fact ([ordered]@{ 'Not read' = ($via.Unread -join ' ') }) -Evidence $raw -Fix (Get-CAInvReadFix -Permission 'GroupMember.Read.All')
         }
         Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $emergency.Count 'emergency account') $(if ($emergency.Count -eq 1) { 'has' } else { 'have' }) a permanent Global Administrator assignment." -Table $rows -Evidence $raw -Fix 'Nothing to fix.'
     }

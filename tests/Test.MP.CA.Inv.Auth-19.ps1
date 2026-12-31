@@ -9,7 +9,7 @@ function Test-MpCAInvAuth19 {
         $roleIds = Get-CAInvProperty -InputObject $roleConfig -Path 'phishingResistantRoleTemplateIds.ids' -Default $null
         $roleMap = [ordered]@{}
         foreach ($property in @($roleIds.PSObject.Properties)) { $roleMap[[string]$property.Value] = [string]$property.Name }
-        if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'Role list not read' -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Fix 'Nothing to fix in your tenant: a file of the pack is missing or damaged. Install the pack again.' }
+        if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Fix 'Nothing to fix in your tenant: a file of the pack is missing or damaged. Install the pack again.' }
 
         # A mode counts as phishing-resistant only when every method that uses it has weight 5. Anything the map
         # does not know, such as 'password' or a mode added later, fails closed.
@@ -168,13 +168,17 @@ function Test-MpCAInvAuth19 {
             return Complete-CAInvTest -Passed $false -Summary $summary -Expected $expected -AffectedObjects $pool -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($holders.Unread.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "Not measured: the holders of $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read. $($coverage.Count)" -Fix (Get-CAInvReadFix -Permission $permission) @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: the holders of $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read. $($coverage.Count)" -Fix (Get-CAInvReadFix -Permission $permission) @common
         }
         if ($coverage.Verdict -ne 'Passed') {
-            $summary = if ($coverage.Total -eq 0 -and $coverage.Allowed.Count -gt 0) { "Not measured: there is no administrator to judge. $($coverage.Count)" }
-                elseif ($coverage.Total -eq 0) { 'Nobody actively holds one of these administrator roles, so there is nobody to judge.' }
-                else { "Not measured: for $(Format-CAInvCount ($coverage.Unknown.Count + $coverage.Uncovered.Count) 'administrator') the table says what is missing or could not be read. $($coverage.Count)" }
-            return Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $coverage -Permission $permission) @common
+            # Nobody actively holds one of these roles: there is no administrator to judge, so nothing is missing (Passed).
+            if ($coverage.Total -eq 0) {
+                $summary = if ($coverage.Allowed.Count -gt 0) { "Besides the accounts that are left out on purpose, nobody actively holds one of these administrator roles. $($coverage.Count)" }
+                    else { 'Nobody actively holds one of these administrator roles, so there is nobody to judge.' }
+                return Complete-CAInvTest -Passed $true -Summary $summary -Fix 'Nothing to fix.' @common
+            }
+            $summary = "Not measured: for $(Format-CAInvCount ($coverage.Unknown.Count + $coverage.Uncovered.Count) 'administrator') the table says what is missing or could not be read. $($coverage.Count)"
+            return Complete-CAInvTest -Investigate -Undecided -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $coverage -Permission $permission) @common
         }
         $facts['Not judged'] = 'Administrators who can only activate a role (eligible) are not counted until they are active, as Conditional Access sees them.'
         Complete-CAInvTest -Passed $true -Summary "Every administrator needs phishing-resistant MFA for all resources. $($coverage.Count)" -AffectedObjects $pool -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common

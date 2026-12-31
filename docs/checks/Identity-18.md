@@ -1,11 +1,11 @@
 # Identity-18: No risky service principals
 
-Checks whether there are workload identities with active risk (Identity Protection). Requires a Workload Identities Premium license (separate from Entra ID P2; not detectable from Graph, so no precheck up front, a missing license makes the read fail and the result Skipped). Risky service principals should be caught by CA for workload identities.
+Checks whether there are workload identities with active risk (Identity Protection). Requires a Workload Identities Premium license (separate from Entra ID P2; not detectable from Graph, so no precheck up front, a missing license makes the read fail and the result Investigate). Risky service principals should be caught by CA for workload identities.
 
 **How to read the result**
 - **Passed:** No risky service principal has an active risk state. Active means `atRisk` or `confirmedCompromised`; `none`, `confirmedSafe`, `dismissed` and `remediated` are not active.
 - **Failed:** A service principal has an active risk state.
-- **Skipped:** Data cannot be read. Also when a risk state is missing or not recognized and no service principal has an active risk.
+- **Investigate:** Data cannot be read, or a risk state is missing or not recognized, and no service principal has an active risk.
 
 **Source:** Microsoft Zero Trust Assessment, test 21862.
 

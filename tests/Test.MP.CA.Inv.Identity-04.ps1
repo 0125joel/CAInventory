@@ -10,7 +10,7 @@ function Test-MpCAInvIdentity04 {
                 # First where the policy applies: one for only an authentication context, or with target None, never meets a normal sign-in.
                 -not (Test-CAInvPolicyOnlyStepUp $_) -and -not (Test-CAInvPolicyNoTarget $_)
         })
-        if ($policies.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on targets all users at sign-in, so there is nothing to cross-check.' -Evidence @(Get-CAInvPolicyEvidence $allPolicies) -Fix 'Nothing to fix: no policy that is on targets all users.' }
+        if ($policies.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No policy that is on targets all users at sign-in, so there is nothing to cross-check.' -Evidence @(Get-CAInvPolicyEvidence $allPolicies) -Fix 'Nothing to fix: no policy that is on targets all users.' }
         # Learn: a policy for all users does not apply to the user account of an agent.
         $agentUsers = Get-CAInvAgentUserId
         # E28: signInActivity needs Microsoft Entra ID P1 and AuditLog.Read.All. Refused, the list is read without it; the scope verdict does not use it.
@@ -56,24 +56,12 @@ function Test-MpCAInvIdentity04 {
             if ($proven) { [void]$maybe.Remove($userId) }
             if ($proven -or $maybe.Contains($userId)) { $user } elseif ($userUnread) { $unread.Add($userUnread) }
         })
-        # Package 5 (decision 2026-12-19): a name pattern never proves that no such account is in scope; a person must confirm it.
         $policyRows = @($policies | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
         if ($candidates.Count -eq 0) {
             if ($unread.Count -gt 0) { throw $unread[0] }
-            $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Identity-04'
             $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies); namedAccounts = $users })
             $facts = [ordered]@{ 'Accounts' = 'No account with such a name is in scope.' }
-            if ($confirmation.Valid) {
-                $facts['Confirmation'] = "A person confirmed on $($confirmation.Date) that none is in scope. Valid until $($confirmation.Expires)."
-                return Complete-CAInvTest -Passed $true -Summary "No account that looks like a service or shared account is in scope, and a person confirmed on $($confirmation.Date) that none is." -PolicyTable $policyRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
-            }
-            if ($confirmation.Note) { $facts['Confirmation'] = $confirmation.Note.Trim() }
-            $fix = Format-CAInvFix -Goal 'confirm that no service or shared account is in scope of a policy for all users.' -Steps @(
-                'Ask which accounts scripts, applications or several people use. A name check misses accounts with a normal name.'
-                'Found one that the policy does not fit? Exclude it from the policy and give it its own policy.'
-                'None? Add `MP.CA.Inv.Identity-04=yyyy-MM-dd` (today) to `CAInventory.ManualConfirmations`. It is valid for 365 days.'
-            )
-            return Complete-CAInvTest -Investigate -Summary 'No account that looks like a service or shared account is in scope. A name does not prove that no such account is in scope. Confirm it.' -PolicyTable $policyRows -Fact $facts -Expected 'A person confirmed that no service or shared account is in scope of an all-users policy, recorded in CAInventory.ManualConfirmations.' -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Passed $true -Summary 'No account that looks like a service or shared account is in scope of a policy for all users.' -PolicyTable $policyRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
         }
         $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Identity-04'
         $activity = Get-CAInvIdentityActivity -Users $candidates

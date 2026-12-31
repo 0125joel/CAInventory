@@ -739,7 +739,7 @@ function Get-CAInvUserCoverage {
     }
     if ($open.Count -gt 50) { $parts.Add("The table shows the first 50 of $($open.Count).") }
 
-    # Only a read that failed, or a home tenant that cannot be read, stands between these users and a verdict: not measured, so Skipped.
+    # Only a read that failed, or a home tenant that cannot be read, stands between these users and a verdict: not measured. The Verdict value stays Skipped; Complete-CAInvUserCoverage reports it as Review required.
     $proven = @($uncovered | Where-Object { $emergencyConfigured -or $_.Id -notin $candidates })
     $verdict = if ($proven.Count -gt 0) { 'Failed' }
         elseif ($uncovered.Count -gt 0 -or $unknownItems.Count -gt 0 -or $total -eq 0) { 'Skipped' }
@@ -781,11 +781,11 @@ function Get-CAInvUserCoverage {
 function Complete-CAInvUserCoverage {
     <#
     .SYNOPSIS
-    Completes a check as Failed or Skipped from a Get-CAInvUserCoverage result that did not pass.
+    Completes a check as Failed or Review required (Investigate, Undecided) from a Get-CAInvUserCoverage result that did not pass.
     .DESCRIPTION
     The finding is -Lead with the count, the table of policies, the table of users and the raw data. The fix brings the
     uncovered users under -CountedPolicy, or is -Fix when the check knows a better one. A Skipped result gets the fix for what
-    is missing (Get-CAInvCoverageSkipFix), whatever -Fix says.
+    is missing (Get-CAInvCoverageSkipFix), whatever -Fix says. A result that is not decided proves no gap, so a target set does not count it as one.
     #>
     [CmdletBinding()]
     param(
@@ -846,5 +846,5 @@ function Complete-CAInvUserCoverage {
     $summary = if ($Coverage.Total -eq 0) { "Not measured: there is no user to judge.$(if ($Coverage.Allowed.Count -gt 0) { " $($Coverage.Count)" })" }
         elseif ($Coverage.Unknown.Count -eq 0) { "Not decided: $(Format-CAInvCount $Coverage.Uncovered.Count 'user') without such a policy may be $(if ($Coverage.Uncovered.Count -eq 1) { 'an emergency account' } else { 'emergency accounts' }), and none are configured. $($Coverage.Count)" }
         else { "Not measured: for $(Format-CAInvCount ($Coverage.Unknown.Count + $Coverage.Uncovered.Count) 'user') the table says what is missing. $($Coverage.Count)" }
-    Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $Coverage -Permission $Permission) @common
+    Complete-CAInvTest -Investigate -Undecided -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $Coverage -Permission $Permission) @common
 }

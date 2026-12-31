@@ -8,7 +8,7 @@ function Test-MpCAInvCondition18 {
         $setting = @(Read-CAInvGraph 'policies/mfaServicePolicy' -ApiVersion beta)
         $enabled = if ($setting.Count -eq 1) { Get-CAInvProperty $setting[0] 'rememberMfaOnTrustedDevice.isEnabled' } else { $null }
         if ($null -eq $enabled) {
-            return Complete-CAInvTest -Skipped -Summary 'Microsoft Graph did not return the Remember MFA setting, so it could not be checked.' -Fix (Get-CAInvReadFix -Permission $permission)
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Microsoft Graph did not return the Remember MFA setting, so it could not be checked.' -Fix (Get-CAInvReadFix -Permission $permission)
         }
         if ($enabled -isnot [bool]) {
             return Complete-CAInvTest -Investigate -Summary "Microsoft Graph returned '$enabled' for Remember MFA, which this check does not know." -Fix 'Look under **Entra ID** > **Users** > **Per-user MFA** > **Service settings** whether users can remember multifactor authentication.'

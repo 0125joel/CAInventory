@@ -6,7 +6,7 @@ function Test-MpCAInvAuth13 {
     $permission = 'AuditLog.Read.All', 'RoleManagement.Read.Directory', 'GroupMember.Read.All', 'User.Read.All'
     try {
         $users = @(Read-CAInvRegistrationReadiness)
-        if ($users.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No registration report rows remain after guest and synchronization-account filtering.' -Fix 'Nothing to fix: there is no user to judge.' }
+        if ($users.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'The registration report returned no rows after guest and synchronization-account filtering, so no user can be judged.' -Fix (Get-CAInvReadFix -Permission $permission) }
         $map = Read-CAInvConfig 'method-strength-map'
         if (-not $map.methods) { throw 'The method strength map is missing methods.' }
         $below = [System.Collections.Generic.List[object]]::new()
@@ -100,7 +100,7 @@ function Test-MpCAInvAuth13 {
                 'Start with the users who have a role or sign in often.'
                 'Let them register a method at [aka.ms/mysecurityinfo](https://aka.ms/mysecurityinfo). A registration campaign helps for large groups, a Temporary Access Pass for people without any method.'
                 if ($blocked.Count -gt 0) { 'Is the registered method not allowed? Let them register another one, or allow it under **Entra ID** > **Authentication methods** > **Policies**.' }
-                'Disable accounts that nobody uses.'
+                'Disable accounts that nobody uses, but never an emergency account: it rarely signs in.'
                 $minimumStep
                 $unknownStep | Select-Object -First 1
             ) -WatchOut 'A user below the minimum is stopped as soon as a policy requires MFA.' -Link ([ordered]@{ 'Authentication strengths' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strengths' })
@@ -108,12 +108,12 @@ function Test-MpCAInvAuth13 {
         }
         if ($unknown.Count -gt 0) {
             $fix = Format-CAInvFix -Goal $(if ($onlyMethod) { 'let the check know the methods in the table.' } else { 'find out whether the users in the table can do MFA.' }) -Steps @($unknownStep + 'Run the test again.')
-            # Only data that could not be read is open: no user is proven below the minimum, so it is Skipped with the reason.
+            # Only data that could not be read is open: no user is proven below the minimum, so it is Investigate with the reason.
             if ($causes.Count -gt 0 -and @($causes | Where-Object { $_ -notin 'NotRead', 'ExternalRead' }).Count -eq 0) {
                 $readReasons = @()
                 if ('NotRead' -in $causes) { $readReasons += 'the methods policy could not be read, so it is not known whether their method is allowed.' }
                 if ('ExternalRead' -in $causes) { $readReasons += [string](@($externalReason.Values | Sort-Object)[0]) }
-                return Complete-CAInvTest -Skipped -Expected $expected -Summary "Not measured for $(Format-CAInvCount $unknown.Count 'user'): $($readReasons -join ' ')" -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
+                return Complete-CAInvTest -Investigate -Undecided -Expected $expected -Summary "Not measured for $(Format-CAInvCount $unknown.Count 'user'): $($readReasons -join ' ')" -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
             }
             return Complete-CAInvTest -Investigate -Expected $expected -Summary "$(if ($onlyMethod) { "$(Format-CAInvCount $unknown.Count 'user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) methods that are not recognized, so it is unclear whether they meet the minimum." } else { "It is not known whether $(Format-CAInvCount $unknown.Count 'user') can do MFA. The table says why." })" -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }

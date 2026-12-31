@@ -67,10 +67,10 @@ function Test-MpCAInvIdentity09 {
         if ($unread.Count -gt 0) { $facts['Not read'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'group').Trim() }
         $expected = 'Two to four people hold Global Administrator, active and eligible together (Microsoft: fewer than five; CIS 1.1.3: two to four).'
         if ($userIds.Count -lt 5 -and $unread.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "Active/eligible role inventory unavailable: $($unread[0])" -Table $rows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission)
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Active/eligible role inventory unavailable: $($unread[0])" -Table $rows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission)
         }
-        if ($userIds.Count -lt 5 -and $untyped -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'Principal type not returned' -Summary "$(Format-CAInvCount $untyped 'Global Administrator principal') $(if ($untyped -eq 1) { 'has' } else { 'have' }) no type that Graph returned, so the number of people with the role is not known.$spText" -Table $rows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission) }
-        if ($userIds.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No users with the role' -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Evidence $ga -Fix 'Nothing to fix from this result: no user with the role was read, so there is nobody to count.' }
+        if ($userIds.Count -lt 5 -and $untyped -gt 0) { return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $untyped 'Global Administrator principal') $(if ($untyped -eq 1) { 'has' } else { 'have' }) no type that Graph returned, so the number of people with the role is not known.$spText" -Table $rows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission) }
+        if ($userIds.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Evidence $ga -Fix 'Nothing to fix from this result: no user with the role was read, so there is nobody to count.' }
         $groupNames = @($people | ForEach-Object ViaGroup | Where-Object { $_ } | Sort-Object -Unique)
         $pim = Test-CAInvPimAvailable
         if ($userIds.Count -eq 1) {

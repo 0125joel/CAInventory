@@ -7,8 +7,8 @@ Reads the MFA service setting "Allow users to remember multifactor authenticatio
 **How to read the result**
 - **Passed:** the setting is off.
 - **Failed:** the setting is on and the tenant has Entra ID P1. The policies that are on and set a sign-in frequency are listed, because the two clash.
-- **Skipped:** the setting or the license could not be read, or the tenant has no Entra ID P1.
-- **Investigate:** Microsoft Graph returned a value that the check does not know.
+- **Skipped:** the tenant has no Entra ID P1.
+- **Investigate:** Microsoft Graph returned a value that the check does not know. Also when the setting or the license could not be read.
 
 **Needs:** beta `policies/mfaServicePolicy` (not documented by Microsoft), `subscribedSkus` and, for the list, `identity/conditionalAccess/policies`; `Policy.Read.All` and `Organization.Read.All`.
 

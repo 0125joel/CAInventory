@@ -60,7 +60,7 @@ function Test-MpCAInvFoundation07 {
         }
         if ($doubt.Count -gt 0) { throw "The role definitions could not be read, so it is not known whether these policies exclude a role that counts: $($doubt -join ', ')." }
         function Get-UncountedRow { @($on | Sort-Object displayName | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Why it does not count' = $why[[string]$_.id] } }) }
-        if ($judged.Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No policy that is on and restricts normal sign-in includes all users, so there is no exclusion to judge.' -Table (Get-UncountedRow) -Evidence @(Get-CAInvPolicyEvidence $on) -Fix 'Nothing to fix.' }
+        if ($judged.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No policy that is on and restricts normal sign-in includes all users, so there is no exclusion to judge.' -Table (Get-UncountedRow) -Evidence @(Get-CAInvPolicyEvidence $on) -Fix 'Nothing to fix.' }
         Complete-CAInvTest -Passed $true -Summary 'No policy that is on and restricts normal sign-in includes all users without an exclusion.' -Table (Get-UncountedRow) -Evidence @(Get-CAInvPolicyEvidence $on) -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "The policies could not be checked: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'RoleManagement.Read.Directory') }

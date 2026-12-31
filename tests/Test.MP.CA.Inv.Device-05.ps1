@@ -13,7 +13,7 @@ function Test-MpCAInvDevice05 {
         if ($settings.Count -ne 1) { throw 'Device management did not return exactly one settings object.' }
         $secure = Get-CAInvProperty $settings[0] 'secureByDefault'
         if ($null -eq $secure -or $secure -isnot [bool]) {
-            return Complete-CAInvTest -Skipped -Summary 'The secureByDefault setting is absent or not a boolean.' -Evidence $settings -Fix 'Nothing to fix yet: Graph did not return a usable value. Run the test again.'
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'The secureByDefault setting is absent or not a boolean.' -Evidence $settings -Fix 'Run the test again: Graph did not return a usable value.'
         }
         $rows = @([pscustomobject]@{ Setting = 'Mark devices with no compliance policy assigned as'; Value = $(if ($secure) { 'Not compliant' } else { 'Compliant' }) })
         if ($secure) {

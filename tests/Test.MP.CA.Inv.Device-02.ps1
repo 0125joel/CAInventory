@@ -35,7 +35,7 @@ function Test-MpCAInvDevice02 {
         $otherNote = if ($other.Count -gt 0) { " Not checked: devices with $((@($other.Keys | ForEach-Object { ConvertTo-CAInvMarkdownCell $_ }) -join ', '))." } else { '' }
         $evidence = @([pscustomobject]@{ compliancePolicies = @($compliancePolicies); managedDevices = @($devices | Select-Object -First 500); platforms = $rows })
         if ($rated.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -NothingToJudge -SkipReason 'No managed devices on these platforms' -Summary "Intune manages no Windows, iOS, Android or macOS device, so no platform could be assessed.$otherNote" -Table $rows -Evidence $evidence -Fix 'Nothing to fix: Intune manages no device on these platforms.'
+            return Complete-CAInvTest -Passed $true -Summary "Intune manages no Windows, iOS, Android or macOS device, so no platform lacks a compliance policy.$otherNote" -Table $rows -Evidence $evidence -Fix 'Nothing to fix: Intune manages no device on these platforms.'
         }
         $note = if ($unrated.Count -gt 0) { " Not judged, because Intune manages no device on $($unrated -join ', ')." } else { '' }
         $note += $otherNote

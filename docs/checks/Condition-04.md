@@ -14,8 +14,8 @@ Microsoft's Zero Trust Assessment (test 21941) and CIS Microsoft 365 Foundations
   - Device platforms, client apps and a device filter are allowed, because Microsoft's deployment guide uses them.
   - The table has a column 'Token protection for' with the apps each policy covers.
 - **Failed:** no enabled policy has token protection turned on. This includes the case where the field is missing and the case where there are no policies at all. Also Failed when token protection is on but not for all three apps; the summary names the apps that no enabled policy covers. Token protection works for these apps only in desktop and mobile apps on Windows, macOS and iOS (Microsoft Learn), so a policy for only the browser or only other platforms does not count.
-- **Investigate:** the three apps are covered, but for at least one of them that depends on an application filter that leaves apps out or adds apps, and What If of Conditional Access does not say whether the app is in the policy. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). When What If does say it, the result is Passed or Failed.
-- **Skipped:** Data cannot be read. Also when policies exist in v1.0, but the second read for token protection (beta) returned none.
+- **Investigate:** the three apps are covered, but for at least one of them that depends on an application filter that leaves apps out or adds apps, and What If of Conditional Access does not say whether the app is in the policy. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). When What If does say it, the result is Passed or Failed. Also when the data cannot be read.
+- **Investigate:** Policies exist in v1.0, but the second read for token protection (beta) returned none.
 
 **Needs:** Graph `identity/conditionalAccess/policies` (always read from beta: the v1.0 list leaves out policies that use beta-only settings); `CAInventory.TenantId` (optional, checked against the connected tenant).
 
@@ -28,6 +28,6 @@ Microsoft's Zero Trust Assessment (test 21941) and CIS Microsoft 365 Foundations
 - Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody.
 - The same goes for a role that no longer exists.
 - The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts.
-- When something that decides the result cannot be read or was not returned (a role definition, the user conditions of the policy, or which accounts belong to agents), the check is Skipped.
+- When something that decides the result cannot be read or was not returned (a role definition, the user conditions of the policy, or which accounts belong to agents), the check is Investigate.
 
 **Not proven:** which users the policies target is not judged: Microsoft advises to start with a pilot group, so user coverage is not judged. Whether the devices and clients support token protection is not checked, and neither are the platforms, client apps and devices a policy limits itself to.

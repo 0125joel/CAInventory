@@ -8,7 +8,7 @@ function Test-MpCAInvAuth03 {
         if ($policy.Count -ne 1) { throw 'Authentication methods policy did not return exactly one object.' }
         $configs = @(Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @())
         if ($configs.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -Summary 'The authentication methods policy returned no method settings, so Temporary Access Pass cannot be checked.' -Evidence $policy -Fix 'Nothing to fix: there is no method setting to judge. `MP.CA.Inv.Auth-02` shows whether the legacy MFA and SSPR policies still decide.'
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'The authentication methods policy returned no method settings, so Temporary Access Pass cannot be checked.' -Evidence $policy -Fix 'Nothing to fix: there is no method setting to judge. `MP.CA.Inv.Auth-02` shows whether the legacy MFA and SSPR policies still decide.'
         }
         $tap = @($configs | Where-Object {
             $_.id -eq 'temporaryAccessPass' -or
@@ -65,7 +65,7 @@ function Test-MpCAInvAuth03 {
         }
         $reach = if ($excluded.Count -gt 0) { "all users except $(Format-CAInvCount $excluded.Count 'excluded group')" } else { 'all users' }
         if ($once -isnot [bool]) {
-            return Complete-CAInvTest -Skipped -SkipReason 'One-time use not returned' -Summary "Temporary Access Pass is on for $reach, but the setting that says whether a code works only once was not returned." -Table $rows -Evidence $tap -Fix (Format-CAInvFix -Goal 'check one-time use by hand.' -Steps @(
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Temporary Access Pass is on for $reach, but the setting that says whether a code works only once was not returned." -Table $rows -Evidence $tap -Fix (Format-CAInvFix -Goal 'check one-time use by hand.' -Steps @(
                 $where
                 'Under **Configure**, **Require one-time use** must be **Yes**.'
                 'Run the test again.'

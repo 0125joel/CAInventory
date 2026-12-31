@@ -61,10 +61,10 @@ function Test-MpCAInvEmergency01 {
             if ($rows.Count -eq 0) { $facts['Permanent Global Administrators'] = 'No user holds a permanent Global Administrator assignment.' }
             $raw = [pscustomobject]@{ GlobalAdminAssignments = @($ga | Where-Object { $_.principalId -in $permanentUserIds }); Users = @($allUsers | Where-Object { $_.id -in $permanentUserIds }) }
             if ($possible -lt 2 -and $via.Unread.Count -gt 0) {
-                return Complete-CAInvTest -Skipped -SkipReason 'Group members not read' -Summary 'No emergency accounts are configured, and a group that holds Global Administrator could not be read, so the users who could be one cannot be counted.' -Table $rows -Fact ([ordered]@{ 'Not read' = ($via.Unread -join ' ') }) -Evidence $raw -Fix (Get-CAInvReadFix -Permission 'GroupMember.Read.All')
+                return Complete-CAInvTest -Investigate -Undecided -Summary 'No emergency accounts are configured, and a group that holds Global Administrator could not be read, so the users who could be one cannot be counted.' -Table $rows -Fact ([ordered]@{ 'Not read' = ($via.Unread -join ' ') }) -Evidence $raw -Fix (Get-CAInvReadFix -Permission 'GroupMember.Read.All')
             }
             if ($possible -ge 2) {
-                return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "No emergency accounts are configured, so none can be counted. $(Format-CAInvCount $permanentUserIds.Count 'user') $(if ($permanentUserIds.Count -eq 1) { 'holds' } else { 'hold' }) $held." -Table $rows -Fact $facts -Evidence $raw -Fix (Get-CAInvEmergencyNoneFix)
+                return Complete-CAInvTest -Investigate -Undecided -Summary "No emergency accounts are configured, so none can be counted. $(Format-CAInvCount $permanentUserIds.Count 'user') $(if ($permanentUserIds.Count -eq 1) { 'holds' } else { 'hold' }) $held." -Table $rows -Fact $facts -Evidence $raw -Fix (Get-CAInvEmergencyNoneFix)
             }
             $steps = @(
                 if ($possible -eq 1) { "Is $(Format-CAInvFixName @($names[$possibleIds[0]])) an emergency account? Then name it in ``CAInventory.EmergencyAccountUpn`` and create one more. Otherwise create two." }

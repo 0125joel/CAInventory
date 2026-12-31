@@ -1,4 +1,4 @@
-If logs are kept shorter than your lookback, you cannot show what was used before. Not measured is not the same as not used.
+The window that the sign-in logs cover shows how far back usage can be seen. Not measured is not the same as not used.
 
 **Not proven:** that logs are collected or can be queried over the whole period.
 
@@ -6,7 +6,7 @@ If logs are kept shorter than your lookback, you cannot show what was used befor
 
 ## How to fix
 
-Keep the sign-in logs longer, or lower the lookback. See [Manage data retention](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure).
+Nothing to fix: this check only lists. `MP.CA.Inv.Evidence-06` judges how long the sign-in logs are kept.
 
 <!--- Results --->
 %TestResult%

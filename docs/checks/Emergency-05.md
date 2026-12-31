@@ -4,7 +4,7 @@ Checks whether the emergency account was tested in the last 90 days. An emergenc
 
 **How to read the result**
 - **Passed:** every configured emergency account has both an interactive sign-in attempt and a successful sign-in in the last 90 days.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a last sign-in timestamp is invalid or a Graph read fails, and no other account has a proven gap.
+- **Investigate:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a last sign-in timestamp is invalid or a Graph read fails, and no other account has a proven gap.
 - **Failed:** at least one configured account misses one of the two, including an account that never signed in (Graph then omits `signInActivity`).
 
 **Needs:** Graph (`users/{id}` with `signInActivity`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.

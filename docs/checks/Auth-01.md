@@ -6,7 +6,7 @@ Records for each authentication method whether it is on or off, and who it targe
 
 **How to read the result**
 - **Skipped (Inventory, not a control):** The policy returned one or more method settings. The table lists each method as On or Off, the groups it targets and the groups it excludes. Password is listed but not counted. A line below the table shows the state of the migration from the legacy MFA and SSPR policies.
-- **Skipped:** The policy could not be read, or it returned no method settings.
+- **Investigate:** The policy could not be read, or it returned no method settings, so the legacy MFA and SSPR policies may still decide.
 
 **Needs:** Graph `policies/authenticationMethodsPolicy`, permission `Policy.Read.All`. The beta version is read, because v1.0 leaves out hardware OATH tokens, password and federated identity credentials. Optional setting `CAInventory.TenantId`.
 

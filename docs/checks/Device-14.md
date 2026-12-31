@@ -7,10 +7,10 @@ A stolen password or a tricked MFA approval then opens no company data on the de
 **Which users:** members and local guests. External users are left out: Microsoft Learn advises against a device requirement for them, unless you trust the devices of their home tenant (see `MP.CA.Inv.Identity-20`).
 
 **How to read the result**
-- **Passed:** Every enabled internal user is covered by policies that count.
+- **Passed:** Every enabled internal user is covered by policies that count. Also when there is no enabled internal user: nobody needs to be judged.
 - **Failed:** At least one internal user is not covered, or no policy for all resources counts. The finding names the resources or platforms that are open, and per policy why it does not count. App protection alone is Failed; `MP.CA.Inv.Device-11` judges app protection on mobile devices.
-- **Investigate:** The users are covered only when a policy counts whose device filter may leave out some unmanaged devices. The table shows the rule.
-- **Skipped:** The policies, users, group members, role definitions or role holders could not be read, and nothing proves a gap. Also when there is no enabled internal user, when the only users are emergency accounts that no counted policy covers, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
+- **Investigate:** The policies could not be read, and nothing proves a gap. Also when the users are covered only when a policy counts whose device filter may leave out some unmanaged devices. The table shows the rule.
+- **Investigate:** The users, group members, role definitions or role holders could not be read, and nothing proves a gap. Also when the only users are emergency accounts that no counted policy covers, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
 
 **What counts**
 - The policy is on, applies to all modern clients, and requires a compliant or hybrid joined device, or blocks. A policy that accepts MFA or app protection instead (**Require one of the selected controls**) does not count, because the device is then not required.

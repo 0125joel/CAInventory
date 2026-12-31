@@ -46,10 +46,10 @@ function Test-MpCAInvFoundation15 {
                 if (-not $termsRead -and $usesTerms) { 'Connect as a signed-in user with the Microsoft Graph permission `Agreement.Read.All`. Graph does not give Terms of Use agreements to an app.' }
                 'Connect again and run the test again. If the permissions were already there, the read failed for another reason, such as throttling: try again later.'
             )
-            return Complete-CAInvTest -Skipped -Summary "Not measured: $(if ($unread.Count -eq 1) { 'a list that a policy refers to' } else { 'the lists that policies refer to' }) could not be read. $($unread[0])" -Fact $facts -Evidence $evidence -Fix (Format-CAInvFix -Goal 'let the check read what the policies refer to.' -Steps $steps)
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: $(if ($unread.Count -eq 1) { 'a list that a policy refers to' } else { 'the lists that policies refer to' }) could not be read. $($unread[0])" -Fact $facts -Evidence $evidence -Fix (Format-CAInvFix -Goal 'let the check read what the policies refer to.' -Steps $steps)
         }
         if ($missing.Count -eq 0) {
-            if (-not $usesTerms -and -not $usesContexts) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No policy refers to a Terms of Use agreement or an authentication context, so there is nothing to check.' -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: no policy refers to them.' }
+            if (-not $usesTerms -and -not $usesContexts) { return Complete-CAInvTest -Passed $true -Summary 'No policy refers to a Terms of Use agreement or an authentication context, so there is nothing to check.' -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: no policy refers to them.' }
             return Complete-CAInvTest -Passed $true -Summary 'Every Terms of Use agreement and authentication context that a policy refers to exists.' -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
         }
         $rows = @($missing | Sort-Object Policy | ForEach-Object {

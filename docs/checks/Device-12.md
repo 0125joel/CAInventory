@@ -23,9 +23,8 @@ Checks whether access from unknown or unsupported device platforms is blocked fo
   - The conclusion says how many of how many users are covered; the table names each uncovered user (the first 50, the raw data up to 500) with why: 'Not included by any policy that meets this check', or 'Excluded by' the policy and the user, group, role or guest type it excludes through.
   - A policy in report-only or off does not count.
   - When a policy that applies to only part of the sign-ins would cover such a user, the table names it: the policies would cover them, but only for part of the sign-ins.
-- **Skipped:** The policies could not be read.
-  - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
-  - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
+- **Investigate:** A read that decides whether a user is covered fails (the users, the members of a group or the holders of a role), unless another user is proven not to be covered. Also when the policies could not be read.
+  - It is also Investigate when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
 - **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition.
@@ -39,7 +38,7 @@ Checks whether access from unknown or unsupported device platforms is blocked fo
 - When a user is not covered, `users/{id}` for the emergency accounts in `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` (optional), and `directoryObjects/{id}` and `roleManagement/directory/roleDefinitions` for the names in the table.
 - Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Investigate.
 
 **Not proven:**
 

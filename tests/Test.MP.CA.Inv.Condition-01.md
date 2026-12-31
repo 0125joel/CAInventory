@@ -1,12 +1,12 @@
-A location that no policy uses is dead configuration. Someone may believe it protects or allows something while it does nothing, and it can be picked up by mistake later. A trusted location also helps ID Protection.
+Without a trusted named location, Entra ID Protection cannot tell sign-ins from your own networks apart, so its risk calculation is less accurate. Microsoft Learn calls the trusted location a choice; this check asks for one.
 
-**Not proven:** that the locations in use still match where people really work.
+**Not proven:** whether a trusted location is marked trusted for a good reason, and whether its addresses are still the ones of a network that you manage.
 
 [Which locations count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Condition-01.md).
 
 ## How to fix
 
-Use each location in the policy it was made for, mark your own networks as trusted, or delete it.
+Mark the public addresses of an office or network that you manage as a trusted location: in **Entra ID** > **Conditional Access** > **Named locations**, open or create the location and select **Mark as trusted location**.
 
 See [Network assignment](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-assignment-network).
 

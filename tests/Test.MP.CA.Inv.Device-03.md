@@ -6,7 +6,7 @@ A device that is not compliant is blocked by a policy that requires a compliant 
 
 ## How to fix
 
-Open the devices in Intune, solve the setting that is not met, and let them sync.
+Nothing to fix: this check only lists. To make a device compliant, open it in Intune from the table, solve the setting that is not met, and let it sync.
 
 See [Monitor device compliance](https://learn.microsoft.com/en-us/intune/device-security/compliance/monitor-policy).
 

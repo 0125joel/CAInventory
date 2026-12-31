@@ -4,8 +4,7 @@ Checks whether the tenant holds the licenses your planned controls need: Entra I
 
 **How to read the result**
 - **Passed:** P1 is present, and P2 and Intune Plan 1 are too, or no policy that is on or in report-only needs the missing one. The result says what cannot be used without the missing license.
-- **Skipped:** License data cannot be read.
-- **Investigate:** a policy that needs a missing license has a state that this pack does not know.
+- **Investigate:** License data cannot be read. Also when a policy that needs a missing license has a state that this pack does not know.
 - **Failed:** No Entra ID P1 capability is detected. Also Failed when a policy that is on or in report-only uses user, sign-in, insider or agent risk without P2, or requires a compliant device or app protection without Intune Plan 1. A policy that also accepts another control, such as MFA or a hybrid joined device, does not need Intune.
 
 A license counts while its subscription is active or in the grace period after its end (`capabilityStatus` Enabled or Warning), not when it is suspended, deleted or locked out.

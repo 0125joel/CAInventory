@@ -7,10 +7,10 @@ A stolen password or a tricked MFA approval of an administrator then opens nothi
 **Which administrators:** the 14 roles that the Microsoft template for administrators names as the minimum (`config/admin-roles.json`), and every role that Microsoft labels as privileged, custom roles included (Zero Trust Assessment test 21830 uses that label). An assignment counts on any scope: the whole tenant, an administrative unit or one application.
 
 **How to read the result**
-- **Passed:** Every enabled user who actively holds such a role, directly or through a group, is covered by policies that count.
+- **Passed:** Every enabled user who actively holds such a role, directly or through a group, is covered by policies that count. Also when no enabled internal user holds such a role: nobody needs to be judged.
 - **Failed:** At least one of these administrators is not covered, or no policy for all resources counts. The finding names the roles with uncovered holders and the resources or platforms that are open. The policy table says why a policy was not counted. Holders of other roles are listed as Not judged and do not decide.
-- **Investigate:** The administrators are covered only when a policy counts whose device filter may leave out some unmanaged devices. The table shows the rule.
-- **Skipped:** The policies, users, role assignments or role definitions could not be read, and nothing proves a gap. Also when no enabled internal user holds such a role, when the only holders are emergency accounts that no counted policy covers, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
+- **Investigate:** The policies could not be read, and nothing proves a gap. Also when the administrators are covered only when a policy counts whose device filter may leave out some unmanaged devices. The table shows the rule.
+- **Investigate:** The users, role assignments or role definitions could not be read, and nothing proves a gap. Also when the only holders are emergency accounts that no counted policy covers, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
 
 **What counts**
 - The policy is on, applies to all modern clients, and requires a compliant or hybrid joined device, or blocks. A policy that accepts MFA or app protection instead (**Require one of the selected controls**) does not count, because the device is then not required.

@@ -11,8 +11,7 @@ function Get-CAInvRolloutEngineRule {
             adminsWithoutPhishingResistant = 'admins without a phishing-resistant method'
             notMfaRegistered               = 'users not MFA registered'
         }
-        # Nothing to judge (V7) is not a fault and does not block a wave: it ranks with Ready.
-        Rank             = @{ 'Gap' = 0; 'Review required' = 1; 'Not assessed' = 2; 'Nothing to judge' = 3; 'Ready' = 3 }
+        Rank             = @{ 'Gap' = 0; 'Review required' = 1; 'Not assessed' = 2; 'Ready' = 3 }
         RequiresSetting  = 'Set CAInventory.EmergencyAccountUpn or CAInventory.EmergencyAccountId.'
         ManualNote       = 'Not measurable from the tenant. Confirm it yourself before this wave opens; it does not block the gate on its own.'
         InventoryNote    = 'This check lists the facts and gives no verdict. Confirm it yourself before this wave opens; it does not block the gate on its own.'
@@ -163,7 +162,7 @@ function Get-CAInvWaveGate {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [object[]] $Conditions)
 
-    if (@($Conditions | Where-Object { $_.Status -notin @('Ready', 'Nothing to judge') -and -not $_.Manual }).Count -gt 0) { return 'Closed' }
+    if (@($Conditions | Where-Object { $_.Status -ne 'Ready' -and -not $_.Manual }).Count -gt 0) { return 'Closed' }
     if (@($Conditions | Where-Object { $_.Manual }).Count -gt 0) { return 'OpenPendingManual' }
     return 'Open'
 }

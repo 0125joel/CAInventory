@@ -71,13 +71,13 @@ function Test-MpCAInvCondition09 {
                 'Check that the tenant has Microsoft Entra ID P1, and give the account or app that runs Maester `AuditLog.Read.All`.'
                 'Run the test again.'
             )
-            return Complete-CAInvTest -Skipped -SkipReason 'No sign-in data' -Summary 'No interactive sign-ins were returned, so legacy authentication use cannot be checked.' -Fact (Add-CAInvNotReadFact -History $history) -Evidence $read -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'No interactive sign-ins were returned, so legacy authentication use cannot be checked.' -Fact (Add-CAInvNotReadFact -History $history) -Evidence $read -Fix $fix
         }
         if ($nonInteractiveError) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "No interactive legacy sign-in in $($history.Period), but the non-interactive sign-ins could not be read, so legacy use is not fully checked." -Fact (Add-CAInvNotReadFact -History $history -Fact ([ordered]@{ 'Read error' = $nonInteractiveError })) -Evidence $read -Fix (Get-CAInvLegacyFix -Permission 'AuditLog.Read.All')
+            return Complete-CAInvTest -Investigate -Undecided -Summary "No interactive legacy sign-in in $($history.Period), but the non-interactive sign-ins could not be read, so legacy use is not fully checked." -Fact (Add-CAInvNotReadFact -History $history -Fact ([ordered]@{ 'Read error' = $nonInteractiveError })) -Evidence $read -Fix (Get-CAInvLegacyFix -Permission 'AuditLog.Read.All')
         }
         if ($nonInteractiveEmpty) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No non-interactive sign-ins returned' -Summary "No interactive legacy sign-in in $($history.Period), but the non-interactive log of the last $impactDays days is empty, so legacy use is not fully checked." -Fact (Add-CAInvNotReadFact -History $history) -Evidence $read -Fix 'Nothing to fix: the non-interactive log returned no sign-ins to judge. Run the test again after users have signed in.'
+            return Complete-CAInvTest -Investigate -Undecided -Summary "No interactive legacy sign-in in $($history.Period), but the non-interactive log of the last $impactDays days is empty, so legacy use is not fully checked." -Fact (Add-CAInvNotReadFact -History $history) -Evidence $read -Fix 'Run the test again after users have signed in: the non-interactive log returned no sign-ins to judge.'
         }
         $clients = @(Get-CAInvLegacyClientApp)
         $failed = Measure-CAInvSignIn @(@($signins) + @($nonInteractive) | Where-Object { ([string](Get-CAInvProperty $_ 'clientAppUsed' '')).Trim() -in $clients })

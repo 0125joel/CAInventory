@@ -88,7 +88,7 @@ function Test-MpCAInvEvidence07 {
                 'Run the test again later.'
                 'Still empty? Open **ID Protection** > **Risky users** and look at each of these users.'
             ) -Link $link
-            return Complete-CAInvTest -Skipped -SkipReason 'Risk state or level not returned' -Summary "For $(Format-CAInvCount $unknown.Count 'risky user') Graph returned no usable risk state or level, so high risk cannot be ruled out." -Table $table -Fact $facts -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "For $(Format-CAInvCount $unknown.Count 'risky user') Graph returned no usable risk state or level, so high risk cannot be ruled out." -Table $table -Fact $facts -Evidence $raw -Fix $fix
         }
         Complete-CAInvTest -Passed $true -Summary "No $(if ($deleted.Count -gt 0) { 'existing ' })user has high risk that is still open." -Table $table -Fact $facts -Evidence $raw -Fix $(if ($lower.Count -gt 0) { 'Nothing to fix. Look at the users with medium or low risk too: a policy for high risk does not reach them.' } else { 'Nothing to fix.' })
     }

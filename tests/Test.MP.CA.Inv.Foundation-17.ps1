@@ -116,13 +116,13 @@ function Test-MpCAInvFoundation17 {
             if ($unreadText) { $facts['Not read'] = $unreadText }
             if ($weak) { $facts['Authentication strength'] = $weak }
             if ($coverage.Verdict -eq 'Skipped' -and $coverage.Total -eq 0 -and $unreadText) {
-                return Complete-CAInvTest -Skipped -Summary "Not measured: the active holders of $(Format-CAInvCount $holders.Unread.Count 'admin role') could not be read." -PolicyTable $policyRows -Fact $facts -Evidence ([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $counted); unreadRoles = @($holders.Unread) }) -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
+                return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: the active holders of $(Format-CAInvCount $holders.Unread.Count 'admin role') could not be read." -PolicyTable $policyRows -Fact $facts -Evidence ([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $counted); unreadRoles = @($holders.Unread) }) -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
             }
             return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every admin has to use MFA for Microsoft Admin Portals.' -Expected $expected -AffectedObjects $counted -CountedPolicy $reach.Whole -PolicyTable $policyRows -Fact $facts -Link $link -Fix $(if ($reach.Whole.Count -eq 0) { $newPolicy })
         }
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $counted); users = @($coverage.Evidence); unreadRoles = @($holders.Unread) })
         if ($holders.Unread.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "Every admin that could be read has to use MFA$(if ($blocking.Count -gt 0) { ' or is blocked' }), but $(Format-CAInvCount $holders.Unread.Count 'admin role') could not be read." -PolicyTable $policyRows -Table $coverage.ShortRows -Fact ([ordered]@{ 'Not read' = $unreadText }) -AffectedObjects $counted -AffectedObjectType ConditionalAccess -Evidence $raw -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Every admin that could be read has to use MFA$(if ($blocking.Count -gt 0) { ' or is blocked' }), but $(Format-CAInvCount $holders.Unread.Count 'admin role') could not be read." -PolicyTable $policyRows -Table $coverage.ShortRows -Fact ([ordered]@{ 'Not read' = $unreadText }) -AffectedObjects $counted -AffectedObjectType ConditionalAccess -Evidence $raw -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
         }
         # Passed may not rest on a policy that only an application filter keeps on these portals.
         $filtered = @($reach.Unsure)

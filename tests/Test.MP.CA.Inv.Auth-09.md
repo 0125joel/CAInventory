@@ -2,7 +2,7 @@ A service or shared account that is asked to register a method may not be able t
 
 **Not proven:** that no other account is a service account; accounts are found by name only.
 
-[How accounts are found, accepted and confirmed](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Auth-09.md).
+[How accounts are found](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Auth-09.md).
 
 ## How to fix
 

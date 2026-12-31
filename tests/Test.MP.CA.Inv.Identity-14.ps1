@@ -3,12 +3,9 @@ function Test-MpCAInvIdentity14 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
-    $permission = 'Policy.Read.All', 'User.Read.All'
+    $permission = 'Policy.Read.All'
     $link = [ordered]@{ 'Manage cross-tenant access settings' = 'https://learn.microsoft.com/en-us/entra/external-id/cross-tenant-access-settings-b2b-collaboration' }
     try {
-        # An external member, for example from cross-tenant synchronization, uses the trust like a guest.
-        $external = @(Read-CAInvDirectoryUser | Where-Object { (Get-CAInvUserGuestType -User $_) -in 'b2bCollaborationGuest', 'b2bCollaborationMember' })
-        if ($external.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Your tenant has no external users with an account, so there is nobody to judge partner trust for.' -Evidence ([pscustomobject]@{ externalUserCount = 0 }) -Fix 'Nothing to fix: there is no external user to judge.' }
         $partners = @(Read-CAInvGraph -Uri 'policies/crossTenantAccessPolicy/partners' -ApiVersion v1.0)
         $claims = 'isMfaAccepted', 'isCompliantDeviceAccepted', 'isHybridAzureADJoinedDeviceAccepted'
         # The default setting applies to every organization without its own setting, so it is read always.
@@ -22,7 +19,7 @@ function Test-MpCAInvIdentity14 {
             if (-not (Test-CAInvReadError $_)) { throw }
             $defaultError = $_.Exception.Message
         }
-        $evidence = [pscustomobject]@{ externalUserCount = $external.Count; partners = $partners; defaultTrust = $defaultTrust }
+        $evidence = [pscustomobject]@{ partners = $partners; defaultTrust = $defaultTrust }
         $facts = [ordered]@{}
         $facts['Default setting'] = if ($defaultError) { 'Not read: the default setting could not be read, so its trust is not known. Partners that follow it are not judged.' }
             else { 'It applies to every organization without its own setting. `MP.CA.Inv.Identity-15` lists it too.' }
@@ -115,7 +112,7 @@ function Test-MpCAInvIdentity14 {
         if ($defaultUnknown -or $unknown.Count -gt 0) {
             $summary = if ($unknown.Count -gt 0) { "$(Format-CAInvCount $unknown.Count 'partner organization') $(if ($unknown.Count -eq 1) { 'follows' } else { 'follow' }) the default setting, which could not be read or has no value, so its trust is not known." }
                 else { 'The default setting could not be read or has no value, so it is not known whether it trusts every other organization.' }
-            return Complete-CAInvTest -Skipped -SkipReason 'Default setting not read' -Summary $summary -Table $rows -Fact $facts -Evidence $evidence -Fix $(if ($defaultError) { Get-CAInvReadFix -Permission $permission } else { Format-CAInvFix -Goal 'give every setting of the default a value.' -Steps @('Go to **Entra ID** > **External Identities** > **Cross-tenant access settings** > **Default settings** and check the trust settings.') -Link $link })
+            return Complete-CAInvTest -Investigate -Undecided -Summary $summary -Table $rows -Fact $facts -Evidence $evidence -Fix $(if ($defaultError) { Get-CAInvReadFix -Permission $permission } else { Format-CAInvFix -Goal 'give every setting of the default a value.' -Steps @('Go to **Entra ID** > **External Identities** > **Cross-tenant access settings** > **Default settings** and check the trust settings.') -Link $link })
         }
         if ($ownTrusting.Count -gt 0) {
             return Complete-CAInvTest -Passed $true -Summary "Your tenant accepts MFA or device claims from $(Format-CAInvCount $ownTrusting.Count 'partner organization'), and you accepted $(if ($ownTrusting.Count -eq 1) { 'it' } else { 'each of them' })." -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'

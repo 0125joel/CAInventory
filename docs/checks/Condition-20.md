@@ -5,9 +5,8 @@ Reads whether the MFA service settings allow app passwords. Only users with per-
 **Review question:** Does an app still need an app password?
 
 **How to read the result**
-- **Passed:** the setting does not allow app passwords.
-- **Skipped:** the setting could not be read.
-- **Investigate:** the setting allows app passwords, or Microsoft Graph returned a value that the check does not know.
+- **Passed:** the setting does not allow app passwords, or it allows them and a person confirmed in `CAInventory.ManualConfirmations` within 365 days that they are needed (`MP.CA.Inv.Condition-20=yyyy-MM-dd`).
+- **Investigate:** the setting allows app passwords, or Microsoft Graph returned a value that the check does not know. Also when the setting could not be read.
 
 Existing app passwords keep working after the option is turned off. An admin can delete them, and blocking legacy authentication stops them for the users that the block covers (`MP.CA.Inv.Condition-10`).
 

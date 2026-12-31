@@ -7,7 +7,7 @@ function Test-MpCAInvAuth04 {
         # Learn: qrCodePin comes back only with this header; without it Graph answers unknownFutureValue (E20).
         $strengths = @(Read-CAInvGraph 'identity/conditionalAccess/authenticationStrength/policies' -Headers @{ Prefer = 'include-unknown-enum-members' })
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
-        if ($strengths.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No authentication strengths were returned.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
+        if ($strengths.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'No authentication strengths were returned.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
         $references = @($policies | ForEach-Object { Get-CAInvProperty $_ 'grantControls.authenticationStrength.id' '' })
         $words = @{
             password = 'Password'; fido2 = 'Passkey (FIDO2)'; windowshelloforbusiness = 'Windows Hello for Business'

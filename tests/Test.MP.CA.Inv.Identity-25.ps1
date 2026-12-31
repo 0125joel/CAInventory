@@ -7,7 +7,7 @@ function Test-MpCAInvIdentity25 {
     try {
         # The privileged label exists only in beta (Learn, privileged roles and permissions).
         $privileged = @(Read-CAInvGraph -Uri 'roleManagement/directory/roleDefinitions' -ApiVersion beta -Filter 'isPrivileged eq true')
-        if ($privileged.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No privileged roles returned' -Summary 'Graph returned no role with the privileged label. Global Administrator always has it, so the read is incomplete.' -Evidence @([pscustomobject]@{ privilegedRoles = @() }) -Fix (Get-CAInvReadFix -Permission $permission) }
+        if ($privileged.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'Graph returned no role with the privileged label. Global Administrator always has it, so the read is incomplete.' -Evidence @([pscustomobject]@{ privilegedRoles = @() }) -Fix (Get-CAInvReadFix -Permission $permission) }
         $privilegedIds = @($privileged | ForEach-Object { [string]$_.id; [string]$_.templateId } | Where-Object { $_ } | Select-Object -Unique)
 
         # ZT 22128 reads the PIM schedules with Entra ID P2 or Governance, and the plain role assignments without it.
@@ -22,7 +22,7 @@ function Test-MpCAInvIdentity25 {
         $readErrors = $null
         $assignments = @(if ($pim) { Read-CAInvIdentityRole -IncludeEligible -ReadErrors ([ref]$readErrors) } else { Read-CAInvIdentityRole -WithoutPim })
         foreach ($readError in @($readErrors | Where-Object { $_ })) { $partErrors.Add($readError) }
-        if ($assignments.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No role assignments read' -Summary 'No role assignment was read. A tenant always has a Global Administrator, so the read is incomplete.' -Evidence @([pscustomobject]@{ privilegedRoles = @($privileged); assignments = @() }) -Fix (Get-CAInvReadFix -Permission $permission) }
+        if ($assignments.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'No role assignment was read. A tenant always has a Global Administrator, so the read is incomplete.' -Evidence @([pscustomobject]@{ privilegedRoles = @($privileged); assignments = @() }) -Fix (Get-CAInvReadFix -Permission $permission) }
         # A role that could not be read can be privileged. It only matters when a user or a group holds it.
         foreach ($roleError in @($assignments | Where-Object { (Get-CAInvProperty -InputObject $_ -Path 'roleError' -Default '') -and $_.principalType -notin '#microsoft.graph.servicePrincipal', '#microsoft.graph.agentIdentity', '#microsoft.graph.agentIdentityBlueprintPrincipal', '#microsoft.graph.agentUser' } | ForEach-Object roleError | Select-Object -Unique)) { $partErrors.Add($roleError) }
         $assignments = @($assignments | Where-Object { $_.roleDefinitionId -in $privilegedIds -or $_.roleTemplate -in $privilegedIds -or (Get-CAInvProperty -InputObject $_ -Path 'isPrivileged' -Default $false) -eq $true })
@@ -121,10 +121,10 @@ function Test-MpCAInvIdentity25 {
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $guests.Count 'guest') $(if ($guests.Count -eq 1) { 'holds' } else { 'hold' }) a privileged role, so a takeover of that account reaches your tenant." -Expected 'No guest holds a privileged role.' -AffectedObjects $affected -AffectedObjectType Users -Fix $fix @common
         }
         if ($partErrors.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Role assignments not fully read' -Summary 'No guest with a privileged role was found, but not every role assignment could be checked.' -Fix (Get-CAInvReadFix -Permission $permission) @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'No guest with a privileged role was found, but not every role assignment could be checked.' -Fix (Get-CAInvReadFix -Permission $permission) @common
         }
         if ($unread.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Group with a privileged role not read' -Summary "No guest was found, but the members of $(Format-CAInvCount $unread.Count 'group') with a privileged role could not be read." -Fix (Get-CAInvReadFix -Permission 'Group.Read.All', 'User.Read.All') @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary "No guest was found, but the members of $(Format-CAInvCount $unread.Count 'group') with a privileged role could not be read." -Fix (Get-CAInvReadFix -Permission 'Group.Read.All', 'User.Read.All') @common
         }
         if ($unresolved.Count -gt 0) {
             $fix = Format-CAInvFix -Goal 'find out what the role holders are that are not among the users.' -Steps @(
@@ -133,7 +133,7 @@ function Test-MpCAInvIdentity25 {
                 'Is the account gone? Then remove its role assignment under **Entra ID** > **Roles & admins**.'
                 'Run the test again.'
             )
-            return Complete-CAInvTest -Skipped -SkipReason 'Role holder not found' -Summary "No guest was found, but $(Format-CAInvCount $unresolved.Count 'role holder') could not be found among the users." -Fix $fix @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary "No guest was found, but $(Format-CAInvCount $unresolved.Count 'role holder') could not be found among the users." -Fix $fix @common
         }
         Complete-CAInvTest -Passed $true -Summary 'No guest holds a privileged role.' -Fix 'Nothing to fix.' @common
     }

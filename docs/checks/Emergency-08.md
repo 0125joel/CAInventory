@@ -4,12 +4,12 @@ Checks whether there is a way in that does not depend on a PIM activation. Micro
 
 Microsoft names this lockout scenario: all Global Administrator and Privileged Role Administrator assignments are eligible, activation requires approval, and no approvers are selected.
 
-Emergency-02 judges per configured account and is skipped when none is configured. This check is also skipped then, but it names the users with a permanent assignment.
+Emergency-02 judges the state of each configured account. This check judges the permanent assignment. Without a configured account it is Investigate, but it names the users with a permanent assignment.
 
 **How to read the result**
 - **Passed:** every configured emergency account has a permanent active Global Administrator assignment.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a Graph read fails. Also when an assignment has no principal type.
-- **Failed:** no user has a permanent active Global Administrator assignment, or at least one configured account has none. The table shows which account has none. A role held through a group counts in a tenant without PIM. With PIM the result is **Investigate**, because the membership can be temporary. **Skipped** when such a group cannot be read and may hold an account. Without Entra ID P2 or Governance the steps point to **Roles & admins**, not to PIM.
+- **Investigate:** no emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn), a Graph read fails, or an assignment has no principal type. Also when an account holds the role only through a group in a tenant with PIM, because that membership can be temporary, or when such a group cannot be read and may hold an account.
+- **Failed:** no user has a permanent active Global Administrator assignment, or at least one configured account has none. The table shows which account has none. A role held through a group counts in a tenant without PIM. Without Entra ID P2 or Governance the steps point to **Roles & admins**, not to PIM.
 
 **Needs:** Graph (directory role definitions and role assignment schedule instances; `groups/{id}/transitiveMembers` for a group that holds the role; `users/{id}` for configured accounts). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`. In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
 

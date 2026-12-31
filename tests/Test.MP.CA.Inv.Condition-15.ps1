@@ -285,7 +285,7 @@ function Test-MpCAInvCondition15 {
             $measured = @($unread | ForEach-Object { $_.Coverage } | Where-Object { $_ })
             $skipFix = if ($measured.Count -gt 0) { Get-CAInvCoverageSkipFix -Coverage $measured[0] -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory' }
                 else { Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory' }
-            return Complete-CAInvTest -Skipped -Summary 'The session limits on unmanaged devices could not be fully measured.' -PolicyTable $policyRows -Table @(Get-CoverageRow $unread) -MaxRows 100 -Fact $facts -Evidence $raw -Fix $skipFix
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'The session limits on unmanaged devices could not be fully measured.' -PolicyTable $policyRows -Table @(Get-CoverageRow $unread) -MaxRows 100 -Fact $facts -Evidence $raw -Fix $skipFix
         }
         $rows = @(foreach ($control in @($controls | Where-Object Verdict -eq 'Investigate')) {
             foreach ($policy in @($control.Judge) + @($always | Where-Object { $control.Name -eq $browser.Name -and $_ -notin $control.Judge })) {

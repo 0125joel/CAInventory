@@ -175,7 +175,7 @@ function Test-MpCAInvFoundation12 {
         })
         $facts = [ordered]@{}
         if ($accepted.Note) { $facts['Accepted findings'] = $accepted.Note.Trim() }
-        if ($exclusions.Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No policy excludes an application, so there is no exclusion to judge.' -Fact $facts -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy leaves an application out.' }
+        if ($exclusions.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No policy excludes an application, so there is no exclusion to judge.' -Fact $facts -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy leaves an application out.' }
         $rows = @($exclusions | Sort-Object @{ Expression = { -not $_.Gap } }, Application, Policy | ForEach-Object {
             [pscustomobject]@{
                 Application = if ($_.Application) { $_.Application } else { "Name not found ($($_.AppId))" }
@@ -220,7 +220,7 @@ function Test-MpCAInvFoundation12 {
                 'A policy that the table names is under **Policies that will apply**: the app is covered. Otherwise add a policy for the app that asks at least as much.'
                 if ($facts['What If']) { 'The pack asks What If too. The line **What If** says why it got no answer; solve that and run the check again.' }
             )
-            return Complete-CAInvTest -Skipped -Summary "Not measured: whether another policy covers $(Format-CAInvCount $inGroup.Count 'app exclusion') depends on which apps are part of a group or match an application filter." -Table $rows -Fact $facts -Evidence ([pscustomobject]@{ exclusions = $exclusions; policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: whether another policy covers $(Format-CAInvCount $inGroup.Count 'app exclusion') depends on which apps are part of a group or match an application filter." -Table $rows -Fact $facts -Evidence ([pscustomobject]@{ exclusions = $exclusions; policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix $fix
         }
         if (@($exclusions | Where-Object Unread).Count -gt 0) { throw 'Whom a policy applies to could not be read (its user conditions, a role definition or the accounts of agents), so it is not known whether each excluded app is covered.' }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $exclusions.Count 'app exclusion') $(if ($exclusions.Count -eq 1) { 'exists' } else { 'exist' }), and none of them is a gap." -Table $rows -Fact $facts -Evidence ([pscustomobject]@{ exclusions = $exclusions; policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix 'Nothing to fix.'

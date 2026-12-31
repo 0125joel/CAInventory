@@ -5,15 +5,14 @@ Counts administrators who have no phishing-resistant method that they can use, a
 **Review question:** Which of these users do we help before a policy requires the method?
 
 **How to read the result**
-- **Passed:** Every administrator has a registration row and a phishing-resistant method that they can use. Users whose registered methods are not allowed are listed in the table.
+- **Passed:** Every administrator has a registration row and a phishing-resistant method that they can use. Users whose registered methods are not allowed are listed in the table. Also when no report rows remain after synchronization-account filtering, or no enabled user with an administrator role is in the report, because there is then no user to judge.
 - **Failed:** One or more administrators have no phishing-resistant method that they can use. See "What counts".
-- **Skipped:** No report rows remain after synchronization-account filtering. Also when there is no enabled user with an administrator role to judge. A skip with nothing in the tenant to judge is marked Nothing to judge (V7, 26 December 2026), so a rollout wave does not wait for it.
-  - An enabled administrator of this tenant has no row in the registration report. The table names that administrator.
-  - An administrator's phishing-resistant methods cannot be read (the strength, the methods policy, group members or the FIDO2 keys), and no administrator has a proven gap.
-  - The users cannot be read, because an administrator from another organization can then not be told apart.
-  - An invited account with a method has a user principal name of this tenant. It may have been converted to an internal user, and Graph does not say so.
-- **Investigate:** An administrator has a method value this pack does not know, or only a certificate whose tenant rules decide per certificate. The table names the account and the values.
-  - Also when the user account of an agent (`agentUser`) holds a directory role, no other administrator has a proven gap and all of them could be checked. Such an account cannot have a password or passkey, and Microsoft says it cannot get a privileged administrator role. A person checks whether it needs the role.
+- **Investigate:** An administrator has a method value this pack does not know, or only a certificate whose tenant rules decide per certificate. The table names the account and the values. Also when:
+  - an enabled administrator of this tenant has no row in the registration report. The table names that administrator, and the check does not judge them until the report has the row;
+  - an administrator's phishing-resistant methods cannot be read (the strength, the methods policy, group members or the FIDO2 keys), and no administrator has a proven gap;
+  - the users cannot be read, because an administrator from another organization can then not be told apart;
+  - an invited account with a method has a user principal name of this tenant. It may have been converted to an internal user, and Graph does not say so.
+  - the user account of an agent (`agentUser`) holds a directory role, no other administrator has a proven gap and all of them could be checked. Such an account cannot have a password or passkey, and Microsoft says it cannot get a privileged administrator role. A person checks whether it needs the role.
 
 **What counts**
 - A disabled account with a role does not count when it has no row: the report leaves out disabled accounts (Microsoft Learn). The finding gives their number.

@@ -13,7 +13,7 @@ function Test-MpCAInvIdentity08 {
             Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @()
         }) | Where-Object { $_ } | Select-Object -Unique)
         $enabledPolicies = @($policies | Where-Object { $_.state -eq 'enabled' })
-        if ($ids.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on includes or excludes a group.' -Evidence @(Get-CAInvPolicyEvidence $enabledPolicies) -Fix 'Nothing to fix: no policy that is on uses a group.' }
+        if ($ids.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No policy that is on includes or excludes a group.' -Evidence @(Get-CAInvPolicyEvidence $enabledPolicies) -Fix 'Nothing to fix: no policy that is on uses a group.' }
         # Learn: groupTypes makes a group dynamic. A group that was changed to assigned members can keep its old rule.
         function Test-Dynamic($Group) { @(Get-CAInvProperty $Group 'groupTypes' @()) -contains 'DynamicMembership' }
         $missing = [System.Collections.Generic.List[string]]::new()
@@ -72,10 +72,10 @@ function Test-MpCAInvIdentity08 {
         if ($unread.Count -gt 0) { $facts['Not read'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'group').Trim() }
         $evidence = @([pscustomobject]@{ groups = $groups; policies = @(Get-CAInvPolicyEvidence $enabledPolicies) })
         if ($groups.Count -eq 0 -and $unread.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "CA group protection data unavailable: $($unread[0])" -Evidence $evidence -Fix (Get-CAInvReadFix -Permission $permission)
+            return Complete-CAInvTest -Investigate -Undecided -Summary "CA group protection data unavailable: $($unread[0])" -Evidence $evidence -Fix (Get-CAInvReadFix -Permission $permission)
         }
         if ($groups.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') in policies that are on no longer exist, so there is no group to judge." -Table $deletedRows -Evidence $evidence -Fix 'Nothing to fix here: there is no group to judge. `MP.CA.Inv.Foundation-05` reports the deleted groups.'
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $missing.Count 'group') in policies that are on no longer exist, so there is no group to judge." -Table $deletedRows -Evidence $evidence -Fix 'Nothing to fix here: there is no group to judge. `MP.CA.Inv.Foundation-05` reports the deleted groups.'
         }
         # In a restricted management administrative unit an owner cannot manage the group, but users can still join a public one.
         $open = @($groups | Where-Object { $_.isAssignableToRole -ne $true -and -not ((Get-CAInvProperty $_ 'isManagementRestricted') -eq $true -and (Get-CAInvProperty $_ 'visibility' '') -ne 'Public') })
@@ -126,7 +126,7 @@ function Test-MpCAInvIdentity08 {
             [pscustomobject]@{ Group = (Get-GroupLabel $_); Protection = $(if ($_.isAssignableToRole -eq $true) { 'Role-assignable' } else { 'Restricted management unit' }); 'Dynamic rule' = (Test-Dynamic $_); 'Synced from on-premises' = ((Get-CAInvProperty $_ 'onPremisesSyncEnabled') -eq $true) }
         }) + $deletedRows)
         if ($unread.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "CA group protection data unavailable: $($unread[0])" -Table $rows -Fact $facts -Evidence $evidence -Fix (Get-CAInvReadFix -Permission $permission)
+            return Complete-CAInvTest -Investigate -Undecided -Summary "CA group protection data unavailable: $($unread[0])" -Table $rows -Fact $facts -Evidence $evidence -Fix (Get-CAInvReadFix -Permission $permission)
         }
         Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $groups.Count 'group') in policies that are on$(if ($nestedAny) { ', or nested in one,' }) $(if ($groups.Count -eq 1) { 'is' } else { 'are' }) role-assignable or in a restricted management administrative unit." -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
     }

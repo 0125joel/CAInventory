@@ -5,8 +5,7 @@ Flags CA policies that use the 'approved client app' grant control. Since June 3
 **How to read the result**
 - **Passed:** no policy that is on or in report-only uses this control, or every one that does also accepts an app protection policy (OR), which is the migration step Microsoft asks for.
 - **Failed:** a policy that is on or in report-only uses it without that alternative. It still works, but can no longer be edited.
-- **Skipped:** The policies could not be read.
-- **Investigate:** a policy with this control has a state that this pack does not know, and no other policy is a gap.
+- **Investigate:** a policy with this control has a state that this pack does not know, and no other policy is a gap. Also when the policies could not be read.
 
 **Needs:** Graph `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
 

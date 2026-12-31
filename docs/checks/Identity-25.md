@@ -9,7 +9,7 @@ The home organization of a guest decides how that account is protected. When the
 **How to read the result**
 - **Passed:** No user of type Guest holds a privileged role.
 - **Failed:** At least one user of type Guest holds a privileged role. The table shows the role, whether the assignment is permanent, time-bound or eligible, and whether it comes through a group.
-- **Skipped:** The roles, assignments or users cannot be read. Also when no guest was found, but part of the assignments, the license or the members of a group with a privileged role could not be read, or a role holder could not be found among the users.
+- **Investigate:** The roles, assignments or users cannot be read. Also when no guest was found, but part of the assignments, the license or the members of a group with a privileged role could not be read, or a role holder could not be found among the users.
 
 **What counts**
 - Active and eligible assignments, directly or through a group. A disabled guest counts too: the role works again as soon as the account is enabled.

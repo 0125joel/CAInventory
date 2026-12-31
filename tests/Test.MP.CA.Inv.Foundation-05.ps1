@@ -19,7 +19,7 @@ function Test-MpCAInvFoundation05 {
             }
         })
         if ($references.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No policy uses a group' -Summary 'No policy includes or excludes a group, so there is no group to look for.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy uses a group.'
+            return Complete-CAInvTest -Passed $true -Summary 'No policy includes or excludes a group, so there is no group to look for.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy uses a group.'
         }
         $used = @($policies | Where-Object { @($references | ForEach-Object PolicyId) -contains $_.id })
         $missing = @($references | Where-Object { -not $activeIds.Contains([string]$_.GroupId) })

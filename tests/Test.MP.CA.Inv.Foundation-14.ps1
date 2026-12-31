@@ -82,17 +82,17 @@ function Test-MpCAInvFoundation14 {
                 }
                 if ($agents.Count -gt 0) { 'Go to **Entra ID** > **Agent ID** and look at the agents of your tenant.' }
                 'Check that each of them has an owner who can decide whether the exclusion is still needed.'
-            ) -WatchOut 'This check stays Skipped after that, because the policies do not say which apps they leave out.' -Link $(if ($filters.Count -gt 0) { [ordered]@{ 'Filter for applications' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications' } } else { [ordered]@{ 'Conditional Access for agents' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/agent-id' } })
+            ) -WatchOut 'This check stays Review required after that, because the policies do not say which apps they leave out.' -Link $(if ($filters.Count -gt 0) { [ordered]@{ 'Filter for applications' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications' } } else { [ordered]@{ 'Conditional Access for agents' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/agent-id' } })
             $shown = @($evidence | Sort-Object Name | ForEach-Object { ConvertTo-AppRow $policies $_ })
-            return Complete-CAInvTest -Skipped -SkipReason 'Which apps are left out is not known' -Summary "Not measured: $(Format-CAInvCount @(@($filters) + @($agents) | Select-Object -Unique).Count 'policy leaves' 'policies leave') apps out $(if ($agents.Count -eq 0) { 'with an application filter' } else { 'without naming them' }), and which apps those are is not known here." -Table $shown -Fact ($facts + [ordered]@{ 'Not checked' = $openNote }) -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: $(Format-CAInvCount @(@($filters) + @($agents) | Select-Object -Unique).Count 'policy leaves' 'policies leave') apps out $(if ($agents.Count -eq 0) { 'with an application filter' } else { 'without naming them' }), and which apps those are is not known here." -Table $shown -Fact ($facts + [ordered]@{ 'Not checked' = $openNote }) -Evidence $raw -Fix $fix
         }
         if ($evidence.Count -eq 0) {
-            # V9 (26 December 2026) and E17: without an excluded app that has owners here, nothing was measured: Skipped, not Passed.
-            return Complete-CAInvTest -Skipped -NothingToJudge -Summary "$(if ($absent.Count -gt 0) { 'No application that exists in this tenant' } elseif ($own.Count -gt 0) { 'No single application' } else { 'No application' }) is excluded from Conditional Access, so there are no owners to check." -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
+            # V9 (26 December 2026) and E17: without an excluded app there is nothing to check for owners: Passed, because everything was read.
+            return Complete-CAInvTest -Passed $true -Summary "$(if ($absent.Count -gt 0) { 'No application that exists in this tenant' } elseif ($own.Count -gt 0) { 'No single application' } else { 'No application' }) is excluded from Conditional Access, so there are no owners to check." -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
         }
         $rows = @($evidence | Sort-Object Name | ForEach-Object { ConvertTo-AppRow $policies $_ })
         if ($local.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -NothingToJudge -Summary "All $(Format-CAInvCount $evidence.Count 'excluded application') $(if ($evidence.Count -eq 1) { 'is' } else { 'are' }) managed by another tenant, so there are no local owners to check." -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix: the owners are in the other tenant.'
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'excluded application') $(if ($evidence.Count -eq 1) { 'is' } else { 'are' }) managed by another tenant, so there are no local owners to check." -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix: the owners are in the other tenant.'
         }
         $foreignCount = $evidence.Count - $local.Count
         if ($foreignCount -gt 0) { $facts['Not checked'] = "$(Format-CAInvCount $foreignCount 'excluded application') $(if ($foreignCount -eq 1) { 'is' } else { 'are' }) managed by another tenant." }

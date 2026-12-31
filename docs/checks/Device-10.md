@@ -5,9 +5,10 @@ Checks that every assigned compliance policy that requires a device threat level
 **Review question:** Do you want to use the Defender connection as a CA signal?
 
 **How to read the result**
-- **Passed:** every assigned compliance policy that requires a device threat level or machine risk score gets threat data from a connector that is Enabled with that policy's platform turned on (`androidEnabled`, `iosEnabled`, `windowsEnabled`, `macEnabled`).
+- **Passed:** every assigned compliance policy that requires a device threat level or machine risk score gets threat data from a connector that is Enabled with that policy's platform turned on (`androidEnabled`, `iosEnabled`, `windowsEnabled`, `macEnabled`). Also when no assigned compliance policy requires a device threat level or machine risk score: a connector can also feed app protection, which this check does not read. Existing connectors are listed.
 - **Failed:** an assigned compliance policy requires a device threat level, but no Enabled connector has its platform turned on. The same for a machine risk score without the Defender connector: another partner does not count for it. Without partner data Intune either does not enforce the threat level or, when the connector requires partner data, does not mark the devices compliant.
-- **Skipped:** the Intune Plan 1 capability was not detected, or no assigned compliance policy requires a device threat level or machine risk score, also when a connector is enabled (a connector can also feed app protection, which this check does not read). Existing connectors are listed. Also when data cannot be read.
+- **Investigate:** data cannot be read.
+- **Skipped:** the Intune Plan 1 capability was not detected.
 
 **Needs:** Graph `subscribedSkus`, and Graph beta `deviceManagement/deviceCompliancePolicies` with assignments with `deviceThreatProtectionEnabled` and `advancedThreatProtectionRequiredSecurityLevel` (in v1.0 a Windows compliance policy does not return the first) and `deviceManagement/mobileThreatDefenseConnectors` (v1.0 has no `macEnabled`). A compliance policy that is not assigned, or that only excludes groups, is listed but not counted, because it applies to no device; `CAInventory.TenantId` (optional).
 

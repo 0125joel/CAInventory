@@ -5,12 +5,12 @@ function Test-MpCAInvEmergency07 {
     param()
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured.' -Fix (Get-CAInvEmergencyNoneFix) }
+        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'No emergency accounts are configured.' -Evidence $accounts -Fix (Get-CAInvEmergencyNoneFix) }
         # Microsoft's built-in Phishing-resistant MFA strength, the method map and the methods policy decide what counts.
         try { $rule = Read-CAInvPhishingResistantRule }
         catch {
             if (-not (Test-CAInvReadError $_)) { throw }
-            return Complete-CAInvTest -Skipped -SkipReason 'Phishing-resistant strength not read' -Summary "The built-in Phishing-resistant MFA strength could not be read, so no method is established: $($_.Exception.Message)" -Evidence $accounts -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All')
+            return Complete-CAInvTest -Investigate -Undecided -Summary "The built-in Phishing-resistant MFA strength could not be read, so no method is established: $($_.Exception.Message)" -Evidence $accounts -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All')
         }
         function Format-Emergency07Method($list) {
             if (@($list).Count -eq 0) { return 'none' }
@@ -86,7 +86,7 @@ function Test-MpCAInvEmergency07 {
                     else { 'Run the test again when the report has the account: Microsoft updates it for most users within 36 hours.' }
                 )
                 $fix = Format-CAInvFix -Goal "let the registration report list $(Format-CAInvFixName @($notListed | ForEach-Object userPrincipalName))." -Steps $steps -Link ([ordered]@{ 'Authentication methods activity' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-methods-activity#user-registration-details' })
-                return Complete-CAInvTest -Skipped -SkipReason 'Registration report does not list an emergency account' -Summary "$(Format-CAInvCount $notListed.Count 'emergency account') $(if ($notListed.Count -eq 1) { 'is' } else { 'are' }) not in the registration report, so the methods could not be read." -Table @($evidence | ForEach-Object { [pscustomobject]@{ User = $_.User; 'Registered methods' = (Format-Emergency07Method $_.Methods); 'Phishing-resistant' = (Format-Emergency07Method $_.Result.Strong) } }) -Expected $expected -AffectedObjects (Get-Emergency07Affected $notListed) -AffectedObjectType Users -Evidence $raw -Fix $fix
+                return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $notListed.Count 'emergency account') $(if ($notListed.Count -eq 1) { 'is' } else { 'are' }) not in the registration report, so the methods could not be read." -Table @($evidence | ForEach-Object { [pscustomobject]@{ User = $_.User; 'Registered methods' = (Format-Emergency07Method $_.Methods); 'Phishing-resistant' = (Format-Emergency07Method $_.Result.Strong) } }) -Expected $expected -AffectedObjects (Get-Emergency07Affected $notListed) -AffectedObjectType Users -Evidence $raw -Fix $fix
             }
             throw $unread[0]
         }
@@ -96,7 +96,7 @@ function Test-MpCAInvEmergency07 {
                 'Is it a refused read? Give the account or app that runs Maester `AuditLog.Read.All`, `Policy.Read.All`, `Group.Read.All` and `UserAuthMethod-Passkey.Read.All`.'
                 'Run the test again. If the permissions were already there, try again later.'
             )
-            return Complete-CAInvTest -Skipped -SkipReason 'Phishing-resistant methods not read' -Summary "For $(Format-CAInvCount $notRead.Count 'emergency account') the phishing-resistant methods could not be read." -Table $rows -Expected $expected -AffectedObjects (Get-Emergency07Affected $notRead) -AffectedObjectType Users -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "For $(Format-CAInvCount $notRead.Count 'emergency account') the phishing-resistant methods could not be read." -Table $rows -Expected $expected -AffectedObjects (Get-Emergency07Affected $notRead) -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
         $unknownValueAccounts = @($evidence | Where-Object { @($_.Result.UnknownValues).Count -gt 0 })
         if ($unknownValueAccounts.Count -gt 0) {

@@ -7,7 +7,6 @@ function Test-MpCAInvIdentity16 {
     $link = [ordered]@{ 'Configure external collaboration settings' = 'https://learn.microsoft.com/en-us/entra/external-id/external-collaboration-settings-configure' }
     try {
         $guests = @(Read-CAInvDirectoryUser | Where-Object userType -eq Guest)
-        if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Your tenant has no guests, so the guest access level does not apply.' -Evidence ([pscustomobject]@{ guestCount = 0 }) -Fix 'Nothing to fix: there is no guest to judge.' }
         $policies = @(Read-CAInvGraph -Uri 'policies/authorizationPolicy' -ApiVersion v1.0)
         if ($policies.Count -ne 1 -or -not $policies[0].guestUserRoleId) { throw 'Guest role restriction identifier unavailable.' }
         $roleId = [string]$policies[0].guestUserRoleId
@@ -37,7 +36,7 @@ function Test-MpCAInvIdentity16 {
                 return Complete-CAInvTest -Passed $true -Summary 'Guests have the most restricted access to your directory.' -Table $rows -Fact $facts -Evidence $policies -Fix 'Nothing to fix.'
             }
         }
-        Complete-CAInvTest -Skipped -SkipReason 'Guest access level not recognized' -Summary 'The guest access level is a value that this check does not know, so it cannot be judged.' -Table $rows -Fact $facts -Evidence $policies -Fix 'Nothing to fix from this result. Look at **Guest user access** under **Entra ID** > **External Identities** > **External collaboration settings**.'
+        Complete-CAInvTest -Investigate -Undecided -Summary 'The guest access level is a value that this check does not know, so it cannot be judged.' -Table $rows -Fact $facts -Evidence $policies -Fix 'Nothing to fix from this result. Look at **Guest user access** under **Entra ID** > **External Identities** > **External collaboration settings**.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Guest restriction data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

@@ -6,7 +6,7 @@ function Test-MpCAInvIdentity17 {
     $permission = 'Application.Read.All', 'Organization.Read.All'
     try {
         $principals = @(Read-CAInvGraph 'servicePrincipals?$select=id,appId,displayName,servicePrincipalType,accountEnabled,appOwnerOrganizationId')
-        if ($principals.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No service principals returned' -Summary 'No service principals were returned, so the number of workload identities is not known.' -Fix (Get-CAInvReadFix -Permission $permission) }
+        if ($principals.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'No service principals were returned, so the number of workload identities is not known.' -Fix (Get-CAInvReadFix -Permission $permission) }
         $managed = @($principals | Where-Object { $_.servicePrincipalType -eq 'ManagedIdentity' })
         $applications = @($principals | Where-Object { $_.servicePrincipalType -eq 'Application' })
         # Conditional Access for workload identities covers only service principals of apps registered in this tenant

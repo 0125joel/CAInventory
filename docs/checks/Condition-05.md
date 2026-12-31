@@ -5,7 +5,7 @@ Resilience defaults are on by default on every Conditional Access policy and kee
 **How to read the result**
 - **Passed:** no policy that is on and can apply disables resilience defaults. Policies that do but are report-only, off or without effect are listed, with the reason.
 - **Failed:** at least one policy that is on and can apply disables resilience defaults. The table shows for every policy with the setting whether it counts.
-- **Skipped:** The policies could not be read. Also when a policy names single users, those users could not be read, and no other policy already decides. The same when such a policy leaves out all accounts of agents, and which accounts belong to agents could not be read.
+- **Investigate:** The policies could not be read. Also when a policy names single users, those users could not be read, and no other policy already decides. The same when such a policy leaves out all accounts of agents, and which accounts belong to agents could not be read.
 
 **A policy without effect** does not count:
 - one with None as target resource, or one that names no user, for example None or only a user that it also excludes, by name or by guest type;

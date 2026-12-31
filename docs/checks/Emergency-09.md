@@ -8,7 +8,7 @@ This is separate from being cloud-only (Emergency-02): a cloud-only account can 
 
 **How to read the result**
 - **Passed:** every configured emergency account has a user principal name ending in `.onmicrosoft.com` or `.onmicrosoft.us` (US Government). The domain of Microsoft Azure operated by 21Vianet (China) is not recognized.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a Graph read fails.
+- **Investigate:** a Graph read fails, or no emergency account is configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn).
 - **Failed:** at least one configured account uses another UPN domain.
 
 **Needs:** Graph (`users/{id}`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.

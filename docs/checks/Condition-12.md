@@ -1,13 +1,14 @@
 # Condition-12: Global Secure Access and compliant network
 
-Checks whether the compliant network condition (Global Secure Access) is enabled and used by CA. Precheck via the automatically created named location "All Compliant Network Locations": if it's missing, the condition was never enabled and the check is skipped. If it exists, the Global Secure Access settings are read from the beta endpoint, which is preview and varies by target cloud; an unreadable endpoint gives Skipped.
+Checks whether the compliant network condition (Global Secure Access) is enabled and used by CA. Precheck via the automatically created named location "All Compliant Network Locations": if it's missing, the condition was never enabled and the check is skipped. If it exists, the Global Secure Access settings are read from the beta endpoint, which is preview and varies by target cloud; an unreadable endpoint gives Investigate.
 
 **Review question:** Do you want to use Global Secure Access as a compliant network?
 
 **How to read the result**
 - **Passed:** a compliant network location exists and Global Secure Access signaling for Conditional Access (`signalingStatus`) is `enabled`. The table adds, as context, the policies that are on and include or exclude the compliant network location. That list does not change the verdict.
 - **Failed:** a compliant network location exists, but `signalingStatus` is `disabled`. The table also lists the policies that are on and use the location.
-- **Skipped:** no compliant-network named location exists. Also when data cannot be read. Also when the Global Secure Access settings return no `signalingStatus`, or a value other than `enabled` or `disabled`.
+- **Investigate:** Data cannot be read. Also when the Global Secure Access settings return no `signalingStatus`, or a value other than `enabled` or `disabled`.
+- **Skipped:** no compliant-network named location exists.
 
 **Needs:** Graph `identity/conditionalAccess/namedLocations` (beta: the compliant network location is a beta-only type), `networkAccess/settings/conditionalAccess` (beta, `signalingStatus`) and `identity/conditionalAccess/policies` (beta, for the context list); `CAInventory.TenantId` (optional, checked against the connected tenant).
 

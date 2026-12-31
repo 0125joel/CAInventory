@@ -16,7 +16,7 @@ function Test-MpCAInvIdentity19 {
             $_.roleTemplate -eq '62e90394-69f5-4237-9190-012177145e10' -or $_.roleName -eq 'Global Administrator'
         })
         # Learn: a Global Administrator cannot remove their own assignment, so a tenant always has one.
-        if ($ga.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No Global Administrator assignments read' -Summary 'No Global Administrator assignment was read, active or eligible. A tenant always has one (Learn: a Global Administrator cannot remove their own assignment), so the read is incomplete.' -Fix (Get-CAInvReadFix -Permission $permission) }
+        if ($ga.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'No Global Administrator assignment was read, active or eligible. A tenant always has one (Learn: a Global Administrator cannot remove their own assignment), so the read is incomplete.' -Fix (Get-CAInvReadFix -Permission $permission) }
         $noType = @($ga | Where-Object { -not $_.principalType })
         $permanent = @($ga | Where-Object {
             $_.principalType -like '*user*' -and $_.assignmentType -eq 'Assigned' -and -not $_.endDateTime
@@ -57,7 +57,7 @@ function Test-MpCAInvIdentity19 {
         if ($permanent.Count -gt 0 -or $viaGroup.Count -gt 0) {
             $emergency = @(Read-CAInvEmergencyAccount)
             if ($emergency.Count -eq 0) {
-                return Complete-CAInvTest -Skipped -Summary 'No emergency accounts are confirmed, so day-to-day administrators cannot be told apart from them.' -Table $allRows -Evidence $ga -Fix (Get-Identity19SettingFix)
+                return Complete-CAInvTest -Investigate -Undecided -Summary 'No emergency accounts are confirmed, so day-to-day administrators cannot be told apart from them.' -Table $allRows -Evidence $ga -Fix (Get-Identity19SettingFix)
             }
             $ids = @($emergency | ForEach-Object { $_.id })
             $daily = @($permanent | Where-Object { $_.principalId -notin $ids })
@@ -89,18 +89,18 @@ function Test-MpCAInvIdentity19 {
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $daily.Count 'day-to-day administrator') $(if ($daily.Count -eq 1) { 'has' } else { 'have' }) a permanent Global Administrator assignment." -Table $rows -UserTable $groupRows -Fact $facts -MaxRows 40 -Expected 'Only emergency accounts have a permanent Global Administrator assignment. Every other administrator is eligible in PIM.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $daily -Fix $fix
         }
         if ($noType.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Principal type not returned' -Summary 'Some Global Administrator assignments have no principal type, so the list of administrators is incomplete.' -Table $allRows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission)
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Some Global Administrator assignments have no principal type, so the list of administrators is incomplete.' -Table $allRows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission)
         }
         if ($unread.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "Permanent administrator inventory could not be completed: $($unread[0])" -Table $allRows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission)
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Permanent administrator inventory could not be completed: $($unread[0])" -Table $allRows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission)
         }
         if ($groupRows.Count -gt 0) {
             $fix = Format-CAInvFix -Goal "make sure nobody holds the role permanently through $(Format-CAInvFixName @($groupRows.Group))." -Steps @(
                 'Go to **ID Governance** > **Privileged Identity Management** > **Groups** and open the group.'
                 'Is a membership permanent? Then make it eligible, or give the person their own eligible assignment.'
-                'This check cannot read PIM for Groups, so it stays Skipped while users hold the role through a group.'
+                'This check cannot read PIM for Groups, so it stays Investigate while users hold the role through a group.'
             ) -WatchOut 'Keep your emergency accounts permanent: they must work when PIM does not.' -Link $link
-            return Complete-CAInvTest -Skipped -SkipReason 'Assigned through a group' -Summary "$(Format-CAInvCount $groupUserCount 'user') $(if ($groupUserCount -eq 1) { 'holds' } else { 'hold' }) Global Administrator through a group with a permanent assignment. This check cannot tell whether the membership is temporary." -Table $groupRows -Evidence $viaGroup -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $groupUserCount 'user') $(if ($groupUserCount -eq 1) { 'holds' } else { 'hold' }) Global Administrator through a group with a permanent assignment. This check cannot tell whether the membership is temporary." -Table $groupRows -Evidence $viaGroup -Fix $fix
         }
         Complete-CAInvTest -Passed $true -Summary "$(if ($applications.Count -gt 0) { 'Of the users, only' } else { 'Only' }) your emergency accounts have a permanent Global Administrator assignment." -Table $allRows -Fact $appFact -Evidence $ga -Fix 'Nothing to fix.'
     }

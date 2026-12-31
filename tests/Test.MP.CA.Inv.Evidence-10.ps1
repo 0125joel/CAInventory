@@ -6,8 +6,8 @@ function Test-MpCAInvEvidence10 {
     try {
         $window = Read-CAInvLogWindow
         if ($window.Source -ne 'Log Analytics') {
-            $fix = Format-CAInvFix -Goal 'send the sign-in logs to a Log Analytics workspace.' -Steps 'In **Entra ID** > **Monitoring & health** > **Diagnostic settings**, send **SignInLogs** and **NonInteractiveUserSignInLogs** to a workspace.', 'Run the test again.'
-            return Complete-CAInvTest -Skipped -SkipReason 'No Log Analytics workspace' -Summary 'No workspace receives the Entra sign-in logs, so there is no log to check for gaps.' -Fact ([ordered]@{ 'Deleted workspace' = ([string](Format-CAInvGoneWorkspaceNote -Window $window)).Trim() }) -Evidence $window -Fix $fix
+            # The diagnostic settings were read (a failed read throws above): no workspace keeps the sign-in logs, so none can hide a gap.
+            return Complete-CAInvTest -Passed $true -Summary 'No workspace receives the Entra sign-in logs, so there is no log to check for gaps.' -Fact ([ordered]@{ 'Deleted workspace' = ([string](Format-CAInvGoneWorkspaceNote -Window $window)).Trim(); 'Kept too short' = '`MP.CA.Inv.Evidence-06` judges that no workspace keeps the sign-ins.' }) -Evidence $window -Fix 'Nothing to fix.'
         }
         $days = [int]$window.Effective
         # Whole seconds, and the window starts on a whole five minutes of the clock, so the five-minute bins are the
@@ -143,14 +143,14 @@ function Test-MpCAInvEvidence10 {
             $why = [ordered]@{ 'Why' = $unread -join ' ' }
             foreach ($label in $facts.Keys) { $why[$label] = $facts[$label] }
             $fix = Format-CAInvFix -Goal 'give the check a complete log to judge.' -Steps @(@($todo | Select-Object -Unique) + @(if (@($todo | Where-Object { $_ -like 'Run the test again*' }).Count -eq 0) { 'Run the test again.' }))
-            return Complete-CAInvTest -Skipped -SkipReason 'Gaps could not be ruled out' -Summary 'Gaps in the sign-in logs could not be ruled out.' -Fact $why -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Gaps in the sign-in logs could not be ruled out.' -Fact $why -Evidence $evidence -Fix $fix
         }
         if ($open.Count -gt 0) {
             $fix = Format-CAInvFix -Goal 'confirm or rule out the silent periods in the table.' -Steps @(
                 'Check the Entra audit log and the diagnostic settings for changes in those periods.'
                 'If Graph could not be read, grant `AuditLog.Read.All` and run the test again.'
             )
-            return Complete-CAInvTest -Skipped -SkipReason 'A silent period could not be checked' -Summary "Workspace $name reported no stop, but Graph could not confirm or rule out $(Format-CAInvCount $open.Count 'silent period')." -Table $rows -Fact $facts -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Workspace $name reported no stop, but Graph could not confirm or rule out $(Format-CAInvCount $open.Count 'silent period')." -Table $rows -Fact $facts -Evidence $evidence -Fix $fix
         }
         # The claim starts where the log is complete: before that nothing was judged.
         $since = if ($silence.AssessedFrom -gt $silence.JudgedFrom) { "since $(Format-Time $silence.AssessedFrom) UTC" } elseif ($silence.JudgedFrom -gt $start.UtcDateTime.AddHours(1)) { "since $(Format-Time $silence.JudgedFrom) UTC, the first moment its log is complete" } else { "in the last $days days" }

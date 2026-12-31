@@ -227,7 +227,7 @@ function Test-MpCAInvIdentity11 {
         $unreadableRows = @($unreadable | ForEach-Object { [pscustomobject]@{ Role = $_; 'MFA on activation' = 'Could not be read'; 'Authentication context' = 'Could not be read'; Justification = 'Could not be read'; Approval = 'Could not be read' } })
         $rawData = @($evidence) + @(if ($unreadable.Count -gt 0) { [pscustomobject]@{ UnreadableRoles = @($unreadable); FirstError = $firstError } })
         if ($evidence.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No PIM role policy readable' -Summary 'No role activation policy could be read, so no role could be judged.' -Table $unreadableRows -Fact ([ordered]@{ 'First error' = $firstError }) -Evidence $rawData -Fix (Get-CAInvReadFix -Permission $permission)
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'No role activation policy could be read, so no role could be judged.' -Table $unreadableRows -Fact ([ordered]@{ 'First error' = $firstError }) -Evidence $rawData -Fix (Get-CAInvReadFix -Permission $permission)
         }
         # The Conditional Access policies behind the authentication contexts that PIM sets.
         $claims = @($evidence | Where-Object AuthenticationContext | ForEach-Object ContextId | Where-Object { $_ } | Sort-Object -Unique)
@@ -379,17 +379,17 @@ function Test-MpCAInvIdentity11 {
                         'Run the test again.'
                     ) -Link $link
                 }
-            return Complete-CAInvTest -Skipped -Summary "For $(Format-CAInvCount $unknown.Count 'role') it is not known whether the Conditional Access policies apply to every eligible user. Everything else that was read is fine." -Table $rows -Expected 'The eligible users of every role can be read and a Conditional Access policy that enforces the authentication context applies to each of them.' -Fix $fix @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary "For $(Format-CAInvCount $unknown.Count 'role') it is not known whether the Conditional Access policies apply to every eligible user. Everything else that was read is fine." -Table $rows -Expected 'The eligible users of every role can be read and a Conditional Access policy that enforces the authentication context applies to each of them.' -Fix $fix @common
         }
         if ($unreadable.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "$($unreadable.Count) of $($targets.Count) role policies could not be read. The others require verification and a justification." -Table $rows -Expected 'Every recommended privileged role policy can be read and requires MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification on activation.' -Fix (Get-CAInvReadFix -Permission $permission) @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$($unreadable.Count) of $($targets.Count) role policies could not be read. The others require verification and a justification." -Table $rows -Expected 'Every recommended privileged role policy can be read and requires MFA, or an authentication context enforced by an enabled Conditional Access policy, and a justification on activation.' -Fix (Get-CAInvReadFix -Permission $permission) @common
         }
         if ($approvalUnknown.Count -gt 0) {
             $fix = Format-CAInvFix -Goal 'confirm that Global Administrator needs approval.' -Steps @(
                 'Go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Roles**, open **Global Administrator** and select **Settings**.'
                 'Select **Require approval to activate**, choose at least two approvers, save and run the test again.'
             ) -Link $link
-            return Complete-CAInvTest -Skipped -SkipReason 'Approval setting not returned' -Summary 'Every assessed role requires verification and a justification, but the approval setting of Global Administrator was not returned.' -Table $rows -Expected 'The approval rule of the Global Administrator role policy can be read and requires approval, with at least one approver selected.' -Fix $fix @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Every assessed role requires verification and a justification, but the approval setting of Global Administrator was not returned.' -Table $rows -Expected 'The approval rule of the Global Administrator role policy can be read and requires approval, with at least one approver selected.' -Fix $fix @common
         }
         Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'recommended privileged role') require verification and a justification when activated.$(if ($gaJudged) { ' Global Administrator also requires approval.' })" -Table $rows -Fix 'Nothing to fix.' @common
     }

@@ -11,7 +11,7 @@ Checks whether an enabled Conditional Access policy blocks sign-ins by location 
   - When a policy that counts excludes single applications, the fact 'Excluded applications' says so and points to MP.CA.Inv.Foundation-12, which judges those exclusions.
   - A policy that excludes `Office365` does not count, because that also excludes Exchange Online, SharePoint Online and Teams.
 - **Failed:** no such policy is on, only one of browsers and mobile apps and desktop clients has one, the policies that are on do not include every user, or everyone they include is also excluded, so the block reaches nobody (our own rule; emergency and Directory Synchronization Accounts do not count as someone who is left). The finding names the users that no block reaches, and lists the policies that would count but are report-only or off. When there are none, it lists the country-based named locations and the policies that use them.
-- **Skipped:** Data cannot be read, or a group or role that decides whether anyone is left cannot be read.
+- **Investigate:** Data cannot be read, or a group or role that decides whether anyone is left cannot be read.
 
 **Needs:** Graph `identity/conditionalAccess/namedLocations` and `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant). For the users, groups and roles that the policies name, the same permissions as the other coverage checks: `Policy.Read.All`, `User.Read.All`, `Group.Read.All` and `RoleManagement.Read.Directory`.
 

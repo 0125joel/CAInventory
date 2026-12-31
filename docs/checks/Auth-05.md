@@ -7,10 +7,9 @@ Windows Hello for Business has no row in the methods policy, because Intune or G
 A password fits a strength only together with a second method. A certificate counts by the mode that the tenant gives it: single-factor is the default, and rules can differ from it. External MFA has a row with its own name. It fits no strength, and the registration report leaves out its users (Microsoft Learn).
 
 **How to read the result**
-- **Skipped (Inventory, not a control):** The matrix was built: one row per method with On or Off, registered users, strength fit and sign-ins in the window. An observed method without a policy row gets its own row. Lines below the table count the methods without a policy row and the users without a preferred method.
-- **Skipped (no source):** no Azure context matches `CAInventory.TenantId` (or the Graph tenant when unset), Log Analytics is not reachable through Azure or `CA.Inv.LogAnalytics`, or no diagnostic workspace with the interactive and non-interactive sign-in categories is available. A workspace that no longer exists counts as absent, and the reason names it.
-- **Skipped (unknown value):** The pack does not know a sign-in value or a method. The finding names it. Report it to the maintainers of the pack.
-- **Skipped (not read):** An input could not be read, such as no usage rows or incomplete method or strength data.
+- **Skipped (Inventory, not a control):** The matrix was built: one row per method with On or Off, registered users, strength fit and sign-ins in the window. An observed method without a policy row gets its own row. Lines below the table count the methods without a policy row and the users without a preferred method. A method or sign-in value that the pack does not know is a fact: it is named under **Unknown to this pack** below the table, and the table is shown as usual.
+- **Investigate, no source:** no Azure context matches `CAInventory.TenantId` (or the Graph tenant when unset), Log Analytics is not reachable through Azure or `CA.Inv.LogAnalytics`, or no diagnostic workspace with the interactive and non-interactive sign-in categories is available. A workspace that no longer exists counts as absent, and the reason names it.
+- **Investigate:** An input could not be read, such as no usage rows, or the method or strength list could not be built.
 
 When Log Analytics misses sign-ins, the finding names the periods and says whether they were read from Graph. Graph fills only the interactive sign-ins, so non-interactive ones (mostly passwords) can be missing from those periods.
 

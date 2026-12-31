@@ -36,7 +36,7 @@ function Get-CAInvReadPermission {
 function ConvertTo-CAInvReadError {
     <#
     .SYNOPSIS
-    Marks an error as a failed read, so Complete-CAInvTest reports the check as Skipped. A refused Graph read also gets the route and permission.
+    Marks an error as a failed read, so Complete-CAInvTest reports the check as Review required (Investigate). A refused Graph read also gets the route and permission.
     #>
     [CmdletBinding()]
     [OutputType([System.Management.Automation.ErrorRecord])]
@@ -65,7 +65,8 @@ function Test-CAInvReadError {
     .SYNOPSIS
     True when an error means that data could not be read or was incomplete, false for an error in the check itself.
     .DESCRIPTION
-    Three sources: a read helper marked it (ConvertTo-CAInvReadError), it carries an HTTP response, or pack code
+    Four sources: a read helper marked it (ConvertTo-CAInvReadError), a connection or log source is missing, it
+    carries an HTTP response, or pack code
     threw it as a text (throw '...'), which the pack does only for data or settings it cannot work with.
     #>
     [CmdletBinding()]
@@ -73,6 +74,8 @@ function Test-CAInvReadError {
     param([Parameter(Mandatory)] [System.Management.Automation.ErrorRecord] $ErrorRecord)
     $exception = $ErrorRecord.Exception
     if ($exception.Data -and $exception.Data.Contains('CAInvRead')) { return $true }
+    # No connection to Azure or Log Analytics, or no workspace with sign-ins: nothing was read.
+    if ([string]$ErrorRecord.FullyQualifiedErrorId -match '^CAInv(NotConnected|NoUsageSource)') { return $true }
     if ($null -ne (Get-CAInvProperty -InputObject $exception -Path 'Response' -Default $null)) { return $true }
     $thrown = $ErrorRecord.TargetObject
     $thrown -is [string] -and $exception.GetType() -eq [System.Management.Automation.RuntimeException] -and $ErrorRecord.FullyQualifiedErrorId -eq $thrown

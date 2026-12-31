@@ -283,7 +283,7 @@ function Resolve-CAInvTargetSetOutcome {
     The set is judged on its design: a report-only policy counts as On, and MP.CA.Inv.Foundation-06 fails while a
     policy in the set is not On. A pass that the policies that are On do not carry yet says so in its first line,
     with the policies to switch on. Nothing in the set, or only policies that are Off: there is no design to judge,
-    so Skipped (Foundation-06: Failed), never a pass. Checks that do not depend on the policy state keep their
+    so Investigate (Foundation-06: Failed), never a pass. Checks that do not depend on the policy state keep their
     verdict. Every result says it was measured against the set.
     -NoRealState skips the second evaluation (used by the waves, which count report-only policies as On).
     #>
@@ -307,7 +307,8 @@ function Resolve-CAInvTargetSetOutcome {
     $restsOnPolicies = $Use.CheckId -notin @('Condition-12', 'Condition-18', 'Condition-19', 'Condition-20', 'Identity-07')
     # An Investigate stays: it can be an error in the check itself, which an empty set must not hide.
     if ($inScope.Count -eq 0 -and $restsOnPolicies -and $Kind -ne 'Investigate') {
-        $outcome.Kind = if ($Use.CheckId -eq 'Foundation-06') { 'Verdict' } else { 'Skipped' }
+        # A check that already gave no verdict (an inventory, or a missing license) stays Skipped.
+        $outcome.Kind = if ($Use.CheckId -eq 'Foundation-06') { 'Verdict' } elseif ($Kind -eq 'Skipped') { 'Skipped' } else { 'Investigate' }
         $outcome.Passed = $false
         $outcome.Summary = 'No policy matched your target set, so there is nothing to judge. Check CAInventory.TargetPolicyInclude and CAInventory.TargetPolicyExclude.'
         return $outcome
@@ -336,7 +337,7 @@ function Resolve-CAInvTargetSetOutcome {
     $settingCanPass = $Use.CheckId -eq 'Identity-11'
     if ($reportOnly.Count -eq 0) {
         if ($anyOn -or $settingCanPass) { return $outcome }
-        $outcome.Kind = 'Skipped'
+        $outcome.Kind = 'Investigate'
         $outcome.Passed = $false
         $outcome.Summary = "$(if ($stateNotKnown) { 'No policy in your target set is known to be On or in report-only' } else { 'Every policy in your target set is Off' }), so there is no design to judge. Set the policies to report-only or On first."
         return $outcome

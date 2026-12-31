@@ -11,12 +11,12 @@ function Test-MpCAInvEvidence01 {
                 'Check that the tenant has Entra ID P1 and that `CAInventory.LookbackDays` is right.'
                 'Run the test again.'
             )
-            return Complete-CAInvTest -Skipped -SkipReason 'No sign-ins returned' -Summary 'No interactive sign-ins were returned, so there is nothing to summarize.' -Fact (Add-CAInvNotReadFact -History $history) -Fix $fix
+            return Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary 'No interactive sign-ins were returned, so there is nothing to summarize.' -Fact (Add-CAInvNotReadFact -History $history) -Evidence ([pscustomobject]@{ SignIns = $signins }) -Fix $fix
         }
         $missing = @($signins | Where-Object { $null -eq (Get-CAInvProperty $_ 'status.errorCode') })
         if ($missing.Count -gt 0) {
             $sample = @(ConvertTo-CAInvSignInEvidence -Rows @($missing | Select-Object -First 5))
-            return Complete-CAInvTest -Skipped -SkipReason 'Status codes missing' -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $missing) 'sign-in') $(if ((Measure-CAInvSignIn $missing) -eq 1) { 'has' } else { 'have' }) no status code, so failed sign-ins cannot be counted reliably." -Fact (Add-CAInvNotReadFact -History $history) -Evidence $sample -Fix (Format-CAInvFix -Goal 'get a status code for every sign-in.' -Steps 'Look up such a sign-in under **Entra ID** > **Monitoring & health** > **Sign-in logs** and check whether it shows a status.', 'Run the test again.')
+            return Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount (Measure-CAInvSignIn $missing) 'sign-in') $(if ((Measure-CAInvSignIn $missing) -eq 1) { 'has' } else { 'have' }) no status code, so failed sign-ins cannot be counted reliably." -Fact (Add-CAInvNotReadFact -History $history) -Evidence $sample -Fix (Format-CAInvFix -Goal 'get a status code for every sign-in.' -Steps 'Look up such a sign-in under **Entra ID** > **Monitoring & health** > **Sign-in logs** and check whether it shows a status.', 'Run the test again.')
         }
         $failed = @($signins | Where-Object { (Get-CAInvProperty $_ 'status.errorCode') -ne 0 })
         $applied = @($signins | Where-Object {

@@ -7,9 +7,10 @@ Microsoft names SMS and phone calls as weak MFA methods for external accounts (S
 This is stricter than Microsoft's own guidance. For guests, Microsoft recommends the built-in **Multifactor authentication** strength. A tenant that follows that advice fails here by design. `MP.CA.Inv.Identity-21` checks the MFA grant control for the other types.
 
 **How to read the result**
-- **Passed:** Every enabled member and local guest is covered. Counted policies reach service provider users, and reach B2B direct connect users unless it is closed.
+- **Passed:** Every enabled member and local guest is covered. Counted policies reach service provider users, and reach B2B direct connect users unless it is closed. The same holds when there is no enabled member or local guest.
 - **Failed:** At least one user or type is not covered. The first table shows the policies and why each counts or not. The second table has a row per guest type and per user that is not covered.
-- **Skipped:** The policies or authentication strengths cannot be read. Also when B2B direct connect is not known to be closed, no policy covers it, and nothing else fails. Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant is not on the user object. Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment: set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Investigate:** The policies or authentication strengths cannot be read.
+- **Investigate, not decided:** B2B direct connect is not known to be closed, no policy covers it, and nothing else fails. Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant is not on the user object. Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment: set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
 
 **What counts**
 - The policy is on and blocks, or requires a strength in which no combination has `sms` or `voice`, on all resources without exclusions by name or with an application filter.
@@ -20,7 +21,7 @@ This is stricter than Microsoft's own guidance. For guests, Microsoft recommends
 - B2B direct connect is closed when the cross-tenant settings block it for all users (`usersAndGroups`) or for all applications, in the default and in every partner. A partner without its own setting follows the default. A closed type is no gap and needs no policy.
 - A user without a policy is allowed only as a configured emergency account or as a holder of Directory Synchronization Accounts, which Microsoft's templates exclude. The table lists them as Allowed.
 - A group that no longer exists includes and excludes nobody (`MP.CA.Inv.Foundation-05`).
-- Custom roles: Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role, or a role that no longer exists, includes and excludes nobody. The role definitions are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides cannot be read, the check is Skipped.
+- Custom roles: Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role, or a role that no longer exists, includes and excludes nobody. The role definitions are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides cannot be read, the result is Investigate.
 
 **MFA trust**
 - B2B direct connect users always do MFA in their home tenant, so they need inbound MFA trust.

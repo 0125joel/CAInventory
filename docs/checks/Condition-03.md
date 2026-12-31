@@ -27,13 +27,14 @@ The check judges the outcome per administrator, not the policy design.
   - Also when any administrator is not covered; the summary says how many of how many users are covered, and the table lists each uncovered user with why ('Not included by any policy that meets this check', or 'Excluded by' the policy and the user, group, role or guest type it excludes through).
   - A fact also names the roles with uncovered holders.
 - **Investigate:** every administrator is covered, but for some only by a policy with an interval that this check does not know, for example a new option of Microsoft. A person has to read the setting in the portal and compare it with the limit.
-- **Skipped:**
-  - The policies, the licenses or the role list could not be read or is empty, or the active holders of a listed role could not be read; a fact names those roles.
-  - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
-  - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
+  - A read that decides whether a user is covered fails (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
+  - It is also Investigate when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when the only administrators found are emergency accounts or Directory Synchronization Accounts that no counted policy covers: nobody is left to judge.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
+  - Also when the policies, the licenses or the role list could not be read, or the licenses are empty.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Investigate:**
+  - The role list is empty, or the active holders of a listed role could not be read; a fact names those roles.
 - **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition.
 
 **Needs:**
@@ -42,7 +43,7 @@ The check judges the outcome per administrator, not the policy design.
 - When a user is not covered, `users/{id}` for the emergency accounts in `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` (optional), and `directoryObjects/{id}` and `roleManagement/directory/roleDefinitions` for the names in the table.
 - Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Investigate.
 
 **Not proven:**
 

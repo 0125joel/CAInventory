@@ -10,8 +10,9 @@ This is our own rule. Microsoft Learn describes these events and their effect; n
 
 **How to read the result**
 - **Passed:** The workspace reported no stop or drop of data, and there is no silent period in which Graph does hold sign-ins. Silent periods are judged only on the days Graph still keeps; older days are named under **Not assessed**. A daily cap that was not reached is shown and does not fail the check.
+- **Passed** also when no workspace receives the sign-in logs: the diagnostic settings were read, and `MP.CA.Inv.Evidence-06` judges how long the sign-in logs are kept.
 - **Failed:** One of three things happened: the daily cap stopped collection, the ingestion rate limit dropped data, or the log is silent in a period in which Graph does hold sign-ins. The table lists each gap in UTC, newest first.
-- **Skipped:** A gap could not be ruled out. The reason is one of these: no workspace receives the sign-in logs, `SignInLogs` or `NonInteractiveUserSignInLogs` is not sent to it, its messages or logs cannot be read, the `Operation` table is kept shorter than the window, or Graph could not be read for a silent period.
+- **Investigate:** A gap could not be ruled out. The reason is one of these: `SignInLogs` or `NonInteractiveUserSignInLogs` is not sent to the workspace, its messages or logs cannot be read, the `Operation` table is kept shorter than the window, or Graph could not be read for a silent period.
 
 **Good to know**
 - After a stop the log can stay incomplete for a few hours more, so the real loss can be larger than the hours listed.

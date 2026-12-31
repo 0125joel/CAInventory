@@ -39,7 +39,7 @@ Every setting with an example or its default. Copy only the ones you need.
 
 | Check | Object | Example |
 |---|---|---|
-| `Identity-02` (also `Auth-09`, `Identity-04`) | user id or user principal name | `"MP.CA.Inv.Identity-02\|svc-backup@contoso.onmicrosoft.com=2026-12-06"` |
+| `Identity-04` | user id or user principal name | `"MP.CA.Inv.Identity-04\|svc-backup@contoso.onmicrosoft.com=2026-12-06"` |
 | `Auth-18` | federated domain | `"MP.CA.Inv.Auth-18\|fabrikam.com=2026-12-06"` |
 | `Condition-13` | `All users`, or one user (id or user principal name) or excluded group (id or display name) | `"MP.CA.Inv.Condition-13\|All users=2026-12-06"` |
 | `Device-08` | platform: `Windows`, `iOS`, `macOS`, `Android Enterprise` or `Android` | `"MP.CA.Inv.Device-08\|iOS=2026-12-06"` |
@@ -78,7 +78,7 @@ Values set in both the connector and `GlobalSettings` must match. The connector 
 
 ## Sign-ins older than 30 days
 
-Graph keeps sign-ins for 30 days. `Condition-09`, `Condition-10`, `Condition-11`, `Evidence-01` and `Evidence-02` judge the interactive sign-ins of the last `CAInventory.LookbackDays` days, 90 by default. Each day comes from one source:
+Graph keeps sign-ins for 30 days. `Condition-09`, `Condition-11`, `Evidence-01` and `Evidence-02` judge the interactive sign-ins of the last `CAInventory.LookbackDays` days, 90 by default. Each day comes from one source:
 
 1. The last 30 days: Graph.
 2. Older days: the `SigninLogs` table of the workspace, for the days it holds.
@@ -103,12 +103,12 @@ A day that neither holds is named under **Not assessed** in the result, with the
 - Optional, for a faster Policy impact page and for [sign-ins older than 30 days](#sign-ins-older-than-30-days): `ThreatHunting.Read.All`, with Microsoft Entra ID P2 and a role that may hunt, such as Security Reader. `Connect-Maester` requests this permission too. Hunting goes through Microsoft Graph, so there is no separate Defender connection. Without the permission, the license or the role, the page reads the same sign-ins from Graph, and older sign-ins come only from the workspace. It uses the beta address `security/getRunHuntingQuery`, which only reads.
 - Sign-in logs: Microsoft Entra ID P1 and `AuditLog.Read.All`. Without `Policy.Read.All`, Graph leaves the Conditional Access results out of the sign-ins.
 - Risk-based policies (`Evidence-09`): Microsoft Entra ID P2. Without it the check ends as `Skipped`.
-- Risky users and service principals: Microsoft Entra ID P2. Without it those checks end as `Skipped` (Forbidden).
+- Risky users and service principals: Microsoft Entra ID P2. Without it `Evidence-07` ends as `Skipped`. `Identity-18` needs Microsoft Entra Workload ID Premium and is also `Skipped` without it.
 - Azure: `Az.Accounts` 2.2.0 or later.
 
 ### Connect with every permission
 
-After `Connect-Maester`, these checks can miss a permission. They then end as `Skipped` or name what they could not read:
+After `Connect-Maester`, these checks can miss a permission. They then end as `Investigate`, or name what they could not read:
 
 | Permission | Checks |
 |---|---|

@@ -12,7 +12,8 @@ function Test-MpCAInvAuth12 {
         $disabled = @($disabled | Where-Object { $_ })
         $missing = @($missing | Where-Object { $_ })
         $agents = @($agents | Where-Object { $_ })
-        if ($users.Count -eq 0 -and $agents.Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No registration report rows remain after leaving out guests that hold no admin role and synchronization accounts.' -Fix 'Nothing to fix: there is no user to judge.' }
+        # Without a missing row there is no administrator to judge. With one, the check goes on and says so (Investigate below).
+        if ($users.Count -eq 0 -and $agents.Count -eq 0 -and $missing.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No registration report rows remain after leaving out guests that hold no admin role and synchronization accounts.' -Evidence ([pscustomobject]@{ registrationRows = 0; administratorsWithoutRow = 0 }) -Fix 'Nothing to fix: there is no user to judge.' }
 
         # A proven gap is an administrator with no method that counts (false). Null means not established (read error or unknown value).
         $adminGaps = @($users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant })
@@ -116,7 +117,7 @@ function Test-MpCAInvAuth12 {
             $first = @($missing | Select-Object -First 3 | ForEach-Object { [string]$missingNames[[string]$_] } | Where-Object { $_ }) -join ', '
             $named = if ($first) { " Not checked: $first$(if ($missing.Count -gt 3) { " and $($missing.Count - 3) more" })." } else { '' }
             $fix = Format-CAInvFix -Goal 'let the registration report catch up with the administrators in the table.' -Steps @('The report runs behind. Run the test again later.')
-            return Complete-CAInvTest -Skipped -SkipReason 'Registration row missing for administrator' -Summary "$(Format-CAInvCount $missing.Count 'administrator') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no row in the registration report, so a phishing-resistant method could not be checked.$named" -Table $rows -Fact $facts -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $missing.Count 'administrator') $(if ($missing.Count -eq 1) { 'has' } else { 'have' }) no row in the registration report, so a phishing-resistant method could not be checked.$named" -Table $rows -Fact $facts -Evidence $evidence -Fix $fix
         }
 
         # Not established: the reason comes first; an unknown value or a certificate rule is judged by a person.
@@ -131,7 +132,7 @@ function Test-MpCAInvAuth12 {
                 )
             }
             else { Get-CAInvReadFix -Permission $permission }
-            return Complete-CAInvTest -Skipped -SkipReason 'Phishing-resistant methods not read' -Summary "For $(Format-CAInvCount $adminNotRead.Count 'administrator') the phishing-resistant methods are not established." -Table $rows -Fact $facts -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "For $(Format-CAInvCount $adminNotRead.Count 'administrator') the phishing-resistant methods are not established." -Table $rows -Fact $facts -Evidence $evidence -Fix $fix
         }
         if ($adminInvestigate.Count -gt 0) {
             $detail = @{}
@@ -162,7 +163,7 @@ function Test-MpCAInvAuth12 {
         }
 
         # Only a disabled account, a synchronization account or an app holds a role: there is no administrator to judge.
-        if (@($users | Where-Object IsAdmin).Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No enabled user with an administrator role is in the registration report, so there is no administrator to judge.' -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: there is no administrator to judge.' }
+        if (@($users | Where-Object IsAdmin).Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No enabled user with an administrator role is in the registration report, so there is no administrator to judge.' -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: there is no administrator to judge.' }
         $otherNote = if ($otherReview.Count -gt 0) { " $(Format-CAInvCount $otherReview.Count 'user has' 'users have') registered for MFA with only methods that are not allowed." } else { '' }
         Complete-CAInvTest -Passed $true -Summary "Every administrator has a phishing-resistant method.$otherNote" -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
     }

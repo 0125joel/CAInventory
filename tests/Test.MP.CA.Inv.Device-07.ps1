@@ -11,11 +11,11 @@ function Test-MpCAInvDevice07 {
         $allowed = [string](Get-CAInvProperty $settings[0] 'azureADJoin.allowedToJoin.@odata.type' ''), [string](Get-CAInvProperty $settings[0] 'azureADRegistration.allowedToRegister.@odata.type' '')
         if (@($allowed | Where-Object { $_ -notlike '*noDeviceRegistrationMembership' }).Count -eq 0) {
             $rows = @([pscustomobject]@{ Setting = 'Users may join devices to Microsoft Entra'; Value = 'None' }, [pscustomobject]@{ Setting = 'Users may register their devices with Microsoft Entra'; Value = 'None' })
-            return Complete-CAInvTest -Skipped -SkipReason 'Nobody may register or join devices' -Summary 'Nobody may register or join a device in your tenant, so there is nothing to require MFA for.' -Table $rows -Evidence $settings -Fix 'Nothing to fix. Set up the policy before you allow this again.'
+            return Complete-CAInvTest -Passed $true -Summary 'Nobody may register or join a device in your tenant, so there is nothing to require MFA for.' -Table $rows -Evidence $settings -Fix 'Nothing to fix. Set up the policy before you allow this again.'
         }
         $mfa = [string](Get-CAInvProperty $settings[0] 'multiFactorAuthConfiguration' '')
         if ($mfa -notin @('required', 'notRequired')) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Unknown setting value' -Summary "The device registration MFA setting is missing or has an unexpected value: '$mfa'." -Evidence $settings -Fix 'Nothing to fix yet: Graph did not return a known value. Run the test again.'
+            return Complete-CAInvTest -Investigate -Undecided -Summary "The device registration MFA setting is missing or has an unexpected value: '$mfa'." -Evidence $settings -Fix 'Run the test again: Graph did not return a known value.'
         }
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $registration = @($policies | Where-Object {

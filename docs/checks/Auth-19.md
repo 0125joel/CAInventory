@@ -3,9 +3,9 @@
 Judges every user who actively holds one of the 14 directory roles that Microsoft recommends for phishing-resistant MFA (`config/admin-roles.json`). A blocked account counts too: it keeps its role and can be switched on again. Members of a group that holds a role count too.
 
 **How to read the result**
-- **Passed:** Every administrator is covered by a policy that counts.
 - **Failed:** No policy counts, or at least one administrator is not covered.
-- **Skipped:** The policies, strengths, role list, users, group members or role holders could not be read, and nothing proves a gap. Also when a policy counts and nobody holds one of the roles, when the only holders are emergency accounts or Directory Synchronization Accounts that no counted policy covers, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
+- **Passed:** Every administrator is covered by a policy that counts. Also when nobody actively holds one of these administrator roles: besides the accounts that are left out on purpose, there is nobody to judge.
+- **Investigate:** The Conditional Access policies, the authentication strengths, the role list, the users, the group members or the role holders could not be read, and nothing proves a gap. Also when some administrators are not covered and the table does not show it for all of them, for example when only permanent Global Administrators are uncovered and no emergency accounts are configured.
 - **Failed, one client app only:** A browser or apps policy that covers every administrator alone is named as done, and the fix adds a policy for the other client apps. Otherwise the fix is a new policy for all client apps. A report-only policy for one client app is not named as ready to switch on, and the text 'only for' is not used when an excluded app is the only reason the other client apps are not covered.
 
 **What counts**

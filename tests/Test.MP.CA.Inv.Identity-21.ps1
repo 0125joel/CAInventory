@@ -67,6 +67,10 @@ function Test-MpCAInvIdentity21 {
         $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $view.Policies); guests = @(Get-CAInvGuestEvidenceUser $guests); coverage = @($userCoverage.Evidence) })
         $common = @{ PolicyTable = $view.Rows; Table = $rows; MaxRows = 60; Fact = $facts; Evidence = $evidence }
         $gone = if ($userCoverage.Gone.Count -gt 0) { " $(Format-CAInvCount $userCoverage.Gone.Count 'group') in a policy no longer $(if ($userCoverage.Gone.Count -eq 1) { 'exists' } else { 'exist' })." } else { '' }
+        # Nobody is a B2B collaboration guest: there is nobody to cover, and the other external users are covered (E21).
+        if ($guests.Count -eq 0 -and $missing.Count -eq 0) {
+            return Complete-CAInvTest -Passed $true -Summary 'There is no B2B collaboration guest, and other external users must do MFA on all resources.' -AffectedObjects $used -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common
+        }
         if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Passed') {
             return Complete-CAInvTest -Passed $true -Summary "Guests and other external users must do MFA on all resources, through $(Format-CAInvCount $used.Count 'policy' 'policies').$gone" -AffectedObjects $used -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common
         }
@@ -76,7 +80,7 @@ function Test-MpCAInvIdentity21 {
             $summary = if ($userCoverage.Total -eq 0) { 'Not measured: there is no B2B collaboration guest to judge.' }
                 elseif ($userCoverage.Unknown.Count -gt 0) { "Not measured: for $(Format-CAInvCount $userCoverage.Unknown.Count 'guest') something that decides the result could not be read." }
                 else { "Not measured: $(Format-CAInvCount $userCoverage.Uncovered.Count 'guest') without a policy may be an emergency account." }
-            return Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $userCoverage -Permission $permission) @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $userCoverage -Permission $permission) @common
         }
         # Learn: an authentication strength applies only to external users who sign in with Microsoft Entra ID, so those guests do have to do MFA.
         $strengths = @($policies | Where-Object { (Test-CAInvPolicyEnabled -Policy $_) -and $_ -notin $requiring -and -not (Test-CAInvPolicyBlocks -Policy $_) -and (Test-CAInvPolicyRequiresMfa -Policy $_) -and
@@ -132,6 +136,14 @@ function Test-MpCAInvIdentity21 {
             }
             if ($userCoverage.Verdict -ne 'Failed') { $steps += 'Check with **What If** for one guest that the policy applies.' }
             $fix = Format-CAInvFix -Goal 'bring the guests and external users in the table under a policy that requires MFA.' -Steps $steps -WatchOut @($watch | Where-Object { $userCoverage.Verdict -ne 'Failed' -or $_ -notlike '*may be*emergency account*' }) -Link $link
+        }
+        # Only a strength: every open guest and every missing type is asked for MFA only through an authentication strength, which
+        # does not reach every kind of guest. Nobody is proven unprotected, so this is not Failed (decision 31 December 2026).
+        $strengthGap = 'authentication strength does not count'
+        $missingByStrength = @($missing | Where-Object { $type = $_; @($entries | Where-Object { $_.Type -eq $type -and @($_.Gaps).Count -eq 1 -and @($_.Gaps)[0] -eq $strengthGap }).Count -gt 0 })
+        $strengthOnly = $missingByStrength.Count -eq $missing.Count -and ($userCoverage.Uncovered.Count -eq 0 -or $underStrength -eq $userCoverage.Uncovered.Count) -and ($underStrength -gt 0 -or $missing.Count -gt 0)
+        if ($strengthOnly) {
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$clientText$guestText $typeText$gone".Trim() -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         Complete-CAInvTest -Passed $false -Summary "$clientText$guestText $typeText$gone".Trim() -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
     }

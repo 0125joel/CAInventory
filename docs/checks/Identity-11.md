@@ -21,11 +21,11 @@ Microsoft Learn says to include all users or the eligible users, not the directo
 
 **How to read the result**
 - **Passed:** The table shows, per role, whether MFA, an authentication context, a justification and approval are required. Every assessed recommended privileged role requires MFA, or an authentication context enforced by an enabled CA policy, and a justification on PIM activation. When Global Administrator is among the assessed roles, it also requires approval with at least one approver. The Approval column is 'Not judged' for every other role.
-- **Skipped:**
-  - No Entra ID P2 or Governance, or no role policy could be read at all.
+- **Skipped:** No Entra ID P2 or Governance.
+- **Investigate:**
+  - The licenses, role definitions or CA policies cannot be read, or no role policy could be read at all.
   - When every readable role policy is fine but some role policies could not be read, or it is not known whether the enforcing CA policies apply to every eligible user of a role: something could not be read, or several policies with a condition apply to a user and whether they cover every activation together cannot be worked out.
   - When the approval rule of Global Administrator, or its setting that says whether approval is required, was not returned and nothing else fails.
-  - When the licenses, role definitions or CA policies cannot be read.
 - **Failed:** A role requires neither MFA nor an enforced authentication context, or requires no justification. Also when Global Administrator can be activated without approval, or requires approval but has no approver selected. The authentication context column tells the cases apart:
   - no Conditional Access policy targets the context: no policy enforces what PIM is set to require; Entra falls back to plain MFA only as a safety net for that configuration mistake;
   - every policy that targets the context is off or report-only, or none requires MFA or an authentication strength: no safety net, so activation needs no MFA unless the PIM MFA rule is on. With the operator OR, another control (such as a compliant device) is an alternative to MFA, so such a policy does not enforce the context;
@@ -48,6 +48,6 @@ The finding also lists the policies that target the context, with their state an
 - The admin-roles and sku-license-map config lists.
 - Settings `CAInventory.EmergencyAccountUpn` or `CAInventory.EmergencyAccountId` (optional; they change only the advice, not the result) and `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When something that decides the result cannot be read or was not returned (a role definition, the user conditions of the policy, or which accounts belong to agents), the check is Skipped.
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When something that decides the result cannot be read or was not returned (a role definition, the user conditions of the policy, or which accounts belong to agents), the result is Investigate.
 
-**Not proven:** The result is a point-in-time view of eligibility, groups and active roles. How overlapping named locations, two different device filters or client app choices, or a device filter and a platform relate to each other is not read; when that decides whether several policies cover every activation, the check is Skipped. Users who become eligible through membership of a group in PIM for Groups are not resolved.
+**Not proven:** The result is a point-in-time view of eligibility, groups and active roles. How overlapping named locations, two different device filters or client app choices, or a device filter and a platform relate to each other is not read; when that decides whether several policies cover every activation, the result is Investigate. Users who become eligible through membership of a group in PIM for Groups are not resolved.

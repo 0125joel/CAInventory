@@ -169,8 +169,10 @@ function Test-MpCAInvIdentity23 {
         $common = @{ PolicyTable = $view.Rows; Table = $rows; MaxRows = 60; Fact = $facts; Evidence = $evidence }
         $gone = if ($userCoverage.Gone.Count -gt 0) { " $(Format-CAInvCount $userCoverage.Gone.Count 'group') in a policy no longer $(if ($userCoverage.Gone.Count -eq 1) { 'exists' } else { 'exist' })." } else { '' }
         $noteText = if ($notes.Count -gt 0) { ' Some may be blocked instead: see below.' } else { '' }
-        if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Passed' -and -not $directUnknown) {
-            $passedLead = if ($directState -eq 'Closed') { 'B2B direct connect is closed, and the other three external user types need MFA without SMS or voice' } else { 'All four external user types need MFA without SMS or voice' }
+        # Nobody is a B2B collaboration member or local guest: nobody is left uncovered, and the other types are covered (E23).
+        if ($missing.Count -eq 0 -and ($userCoverage.Verdict -eq 'Passed' -or ($userCoverage.Verdict -eq 'Skipped' -and $userCoverage.Total -eq 0)) -and -not $directUnknown) {
+            $passedLead = if ($userCoverage.Total -eq 0) { 'There is no B2B collaboration member or local guest, and the other external user types need MFA without SMS or voice' }
+                elseif ($directState -eq 'Closed') { 'B2B direct connect is closed, and the other three external user types need MFA without SMS or voice' } else { 'All four external user types need MFA without SMS or voice' }
             return Complete-CAInvTest -Passed $true -Summary "$passedLead, through $(Format-CAInvCount $used.Count 'policy' 'policies').$noteText$gone" -AffectedObjects $used -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common
         }
         $affected = @(@($used) + @($qualifying) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
@@ -187,7 +189,7 @@ function Test-MpCAInvIdentity23 {
             $summary = "$userSkip $directText".Trim()
             $skipFix = if ($directUnknown) { if ($crossError) { Get-CAInvReadFix -Permission $permission } else { Format-CAInvFix -Goal 'show whether B2B direct connect is open or closed.' -Steps @('Go to **Entra ID** > **External Identities** > **Cross-tenant access settings** and check **B2B direct connect** under **Default settings** and for each partner organization.') -Link $link } }
                 else { Get-CAInvCoverageSkipFix -Coverage $userCoverage -Permission $permission }
-            return Complete-CAInvTest -Skipped -Summary $summary -Fix $skipFix @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary $summary -Fix $skipFix @common
         }
         $guestText = if ($userCoverage.Verdict -eq 'Failed') { "$($userCoverage.Uncovered.Count) of $(Format-CAInvCount $userCoverage.Total 'member or local guest' 'members and local guests') can use SMS, voice or no MFA." }
             elseif ($userCoverage.Verdict -eq 'Skipped' -and $userCoverage.Total -gt 0) { 'Coverage of members and local guests is not fully measured.' } else { '' }

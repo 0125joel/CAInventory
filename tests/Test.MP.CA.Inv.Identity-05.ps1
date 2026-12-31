@@ -7,11 +7,11 @@ function Test-MpCAInvIdentity05 {
         $roles = @(Read-CAInvIdentityRole -IncludeEligible)
         $syncTemplate = 'd29b2b05-8046-44ba-8758-1e26182fcf32'
         $holders = @($roles | Where-Object { $_.roleTemplate -eq $syncTemplate -or $_.roleName -eq 'Directory Synchronization Accounts' })
-        if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No account holds the Directory Synchronization Accounts role. That is normal without Entra Connect or Cloud Sync.' -Evidence ([pscustomobject]@{ roleAssignmentsRead = $roles.Count; syncRoleHolders = @() }) -Fix 'Nothing to fix: there is no synchronization account to judge.' }
+        if ($holders.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No account holds the Directory Synchronization Accounts role. That is normal without Entra Connect or Cloud Sync.' -Evidence ([pscustomobject]@{ roleAssignmentsRead = $roles.Count; syncRoleHolders = @() }) -Fix 'Nothing to fix: there is no synchronization account to judge.' }
         $allHolders = $holders
         # Learn: Conditional Access policies scoped to users do not apply to service principals or to agents.
         $holders = @($holders | Where-Object { $_.principalType -notin '#microsoft.graph.servicePrincipal', '#microsoft.graph.agentIdentity', '#microsoft.graph.agentIdentityBlueprintPrincipal', '#microsoft.graph.agentUser' })
-        if ($holders.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'Only applications hold the Directory Synchronization Accounts role. Policies for users do not apply to them, so there is no account to exclude.' -Evidence $allHolders -Fix 'Nothing to fix: there is no synchronization account to judge.' }
+        if ($holders.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'Only applications hold the Directory Synchronization Accounts role. Policies for users do not apply to them, so there is no account to exclude.' -Evidence $allHolders -Fix 'Nothing to fix: there is no synchronization account to judge.' }
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $excludedBy = @{}
         foreach ($policy in @($policies | Where-Object { $_.state -eq 'enabled' })) { $excludedBy[[string]$policy.id] = Get-CAInvPolicyExcludedId -Policy $policy }

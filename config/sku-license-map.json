@@ -35,6 +35,12 @@
       "description": "Device risk signals for CA. Only WINDEFATP is confirmed as a servicePlanName in the official export; 'MDATP', which was previously listed here, does not appear in it and was removed rather than kept as a guess.",
       "servicePlanIds": ["871d91ec-ec1a-452b-a83f-bd76c7d770ef"],
       "servicePlanNames": ["WINDEFATP"]
+    },
+    "WorkloadId": {
+      "displayName": "Microsoft Entra Workload ID",
+      "description": "Identity Protection for workload identities (risky service principals). Microsoft Learn, licensing service plan reference: AAD_WRKLDID_P1 and AAD_WRKLDID_P2.",
+      "servicePlanIds": ["84c289f0-efcb-486f-8581-07f44fc9efad", "7dc0e92d-bf15-401d-907e-0884efe7c760"],
+      "servicePlanNames": ["AAD_WRKLDID_P1", "AAD_WRKLDID_P2"]
     }
   }
 }

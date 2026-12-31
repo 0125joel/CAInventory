@@ -7,7 +7,7 @@ By default administrators can use SSPR. Microsoft then asks for two reset method
 **How to read the result**
 - **Passed:** `allowedToUseSSPR` is `false`. Administrators cannot reset their own password with SSPR.
 - **Failed:** `allowedToUseSSPR` is `true`. Administrators can reset their own password with SSPR.
-- **Skipped:** The authorization policy cannot be read, or the setting is missing from it. The finding says what was not returned.
+- **Investigate:** The authorization policy cannot be read, is not returned, or does not return the setting. The finding says what was not returned.
 
 **Needs:** Graph `policies/authorizationPolicy` (v1.0, permission `Policy.Read.All`). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

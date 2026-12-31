@@ -1,16 +1,15 @@
-# Auth-06: No unused method is still on
+# Auth-06: Methods that are on but not used
 
-Finds methods that are on and registered but show no sign-in in the window. They are candidates to phase out, at low severity. Always review them: occasional use can fall outside the window.
+Finds methods that are on and registered but show no sign-in in the window. They are candidates to phase out. The check only lists them (Inventory, not a control), and always needs a review: occasional use can fall outside the window.
 
 **Not judged:** email, which members use only to reset a password (Microsoft Learn), and Temporary Access Pass, which is a way to register and which `MP.CA.Inv.Auth-03` asks for. Methods that are on and that nobody registered are named.
 
 **How to read the result**
-- **Passed:** Every method that is on and registered was used at least once in the window. A sign-in value that the pack does not know changes nothing then. The table lists the methods.
-- **Investigate:** One or more such methods had no use. A person decides for each whether it can be turned off. No norm asks for this, so it is not a Failed result.
-- **Investigate (unknown value):** The pack does not know a sign-in value, and a method that is on and registered has no known use. The finding names the value. Missing sign-ins still give Skipped first.
-- **Skipped (no source):** no Azure context matches `CAInventory.TenantId` (or the Graph tenant when unset), Log Analytics is not reachable through Azure or `CA.Inv.LogAnalytics`, or no diagnostic workspace with the interactive and non-interactive sign-in categories is available. A workspace that no longer exists counts as absent, and the reason names it. Also when the inputs could not be read.
-- **Skipped (no registered method):** Nobody registered a method that is on, apart from the two that are not judged.
-- **Skipped (`Log Analytics misses sign-ins` or `Log Analytics gaps not checked`):** A candidate has no sign-ins, but sign-ins can be missing. The finding names the periods.
+- **Skipped (Inventory, not a control):** The table lists the methods that are on and registered and had no sign-in in the window (candidates), with their registered users. The summary says how many there are. When a sign-in value is unknown or two methods share one value, it says only that no sign-in was recognized. When every such method was used, the table lists the used methods instead, and the summary says so.
+- **Skipped (Inventory, not a control), no registered method:** Nobody registered a method that is on, apart from the two that are not judged.
+- **Investigate, no source:** no Azure context matches `CAInventory.TenantId` (or the Graph tenant when unset), Log Analytics is not reachable through Azure or `CA.Inv.LogAnalytics`, or no diagnostic workspace with the interactive and non-interactive sign-in categories is available. A workspace that no longer exists counts as absent, and the reason names it.
+- **Facts below the table:** Missing sign-ins, a sign-in value that the pack does not know, and hardware and software OATH tokens (one sign-in value for both). When sign-ins can be missing, the summary adds "Sign-ins can be missing." A candidate with unknown use shows "Not known" in its cell.
+- **Investigate:** The methods policy, the registration report or the sign-in logs could not be read.
 
 **Needs:**
 - Graph: the authentication methods policy, authentication strengths, `reports/authenticationMethods/userRegistrationDetails`, directory roles and `transitiveMembers` of role-assigned groups. Permissions `Policy.Read.All`, `AuditLog.Read.All`, `RoleManagement.Read.Directory`, `User.Read.All` and `Group.Read.All`.

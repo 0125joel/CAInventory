@@ -3,9 +3,10 @@
 Checks per platform (Windows, iOS, Android, macOS) whether there is an assigned device compliance policy, for each platform that Intune manages a device on. A device without a compliance policy is blocked by a CA control 'require compliant device', or gets in unchecked. The Intune setting for devices without a policy decides which one, and `MP.CA.Inv.Device-05` judges it. A platform without managed devices is not judged: a policy for it would protect no device. Devices with another operating system, such as Linux, are listed and not judged. An assignment that only excludes groups targets nobody and does not count as assigned.
 
 **How to read the result**
-- **Passed:** every platform with managed devices has at least one compliance policy with an assignment (exclusion assignments do not count). The table shows per platform the managed devices and the result; a platform with 0 is not judged.
+- **Passed:** every platform with managed devices has at least one compliance policy with an assignment (exclusion assignments do not count). The table shows per platform the managed devices and the result; a platform with 0 is not judged. Also when Intune manages no device on Windows, iOS, Android or macOS: no platform is judged, and the table says so.
 - **Failed:** at least one platform with managed devices has no assigned compliance policy. The table marks them as Missing.
-- **Skipped:** the Intune Plan 1 capability was not detected, or Intune manages no device on Windows, iOS, Android or macOS. Also when the license, policy or device data could not be read, or a policy has an unrecognized platform or assignment target. A skip with nothing in the tenant to judge is marked Nothing to judge (V7, 26 December 2026), so a rollout wave does not wait for it.
+- **Investigate:** the license, policy or device data could not be read, or a policy has an unrecognized platform or assignment target.
+- **Skipped:** the Intune Plan 1 capability was not detected.
 
 **Needs:** Graph `subscribedSkus`, Graph beta `deviceManagement/deviceCompliancePolicies` with assignments (v1.0 returns a policy type it does not know without its type, so its platform is unknown) and Graph `deviceManagement/managedDevices` with `operatingSystem`; `CAInventory.TenantId` (optional).
 

@@ -7,7 +7,7 @@ Only at Migration Complete is the authentication methods policy authoritative an
 **How to read the result**
 - **Passed:** The policy migration state is `migrationComplete`.
 - **Failed:** The state is `migrationInProgress` or `preMigration`.
-- **Skipped:** The state is missing or not recognized, or the policy could not be read.
+- **Investigate:** The policy could not be read, or the state is missing or not recognized.
 
 **Needs:** Graph `policies/authenticationMethodsPolicy`, permission `Policy.Read.All` (beta: v1.0 leaves out hardware OATH tokens, password and federated identity credentials). Optional setting `CAInventory.TenantId`.
 

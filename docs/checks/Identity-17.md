@@ -4,7 +4,7 @@ Counts the non-human identities and shows which ones Conditional Access can reac
 
 **How to read the result**
 - **Skipped (Inventory, not a control):** At least one service principal is returned. The table splits them into apps registered in this tenant, other apps, managed identities and other types.
-- **Skipped:** The service principals cannot be read. Also when no service principals are returned.
+- **Investigate:** The service principals cannot be read, or none is returned.
 
 The raw data holds the counts and up to 200 apps that are registered in this tenant.
 

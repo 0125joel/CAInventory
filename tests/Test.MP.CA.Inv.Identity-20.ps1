@@ -8,7 +8,7 @@ function Test-MpCAInvIdentity20 {
     try {
         # Learn: external users authenticate in their home tenant, so each one is counted through every route that reaches it.
         $external = @(Get-CAInvCoverageUser -GuestType 'b2bCollaborationGuest', 'b2bCollaborationMember')
-        if ($external.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No external users' -Summary 'Your tenant has no enabled external users (B2B collaboration guests or members), so this check does not apply.' -Evidence @([pscustomobject]@{ externalUsers = @() }) -Fix 'Nothing to fix: there is no external user to judge.' }
+        if ($external.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'Your tenant has no enabled external users (B2B collaboration guests or members), so this check does not apply.' -Evidence @([pscustomobject]@{ externalUsers = @() }) -Fix 'Nothing to fix: there is no external user to judge.' }
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $deviceClaims = @('compliantDevice', 'domainJoinedDevice')
         # A device policy is an enabled policy whose grant needs a managed device. Under OR, another control that satisfies the grant makes it not one.
@@ -125,7 +125,7 @@ function Test-MpCAInvIdentity20 {
             return Complete-CAInvTest -Investigate -Summary "$(Get-ReachedCount $defaultOnly) of $($external.Count) external users must use a managed device$(switch (($timing = Get-CAInvPolicyTiming $defaultRules).When) { 'Later' { " $($timing.Once)" } 'Mixed' { ', or will once every policy is on' } }). Only your default settings trust that claim, for every organization without its own setting." -UserTable @(Get-CAInvGuestReachUserRow -Reach $defaultOnly) -Expected $expected -AffectedObjects $defaultRules -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($unknownCount -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Guest scope not read' -Summary "Not measured: for $unknownCount of $($external.Count) external users it is not known whether a managed-device policy applies." -Fix (Get-CAInvGuestUnknownFix -Reason $unknownReasons) @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: for $unknownCount of $($external.Count) external users it is not known whether a managed-device policy applies." -Fix (Get-CAInvGuestUnknownFix -Reason $unknownReasons) @common
         }
         $facts['Policies'] = if ($devicePolicies.Count -eq 0) { "No policy that is on requires a compliant or hybrid joined device$(if ($stepUp.Count -gt 0) { ' at sign-in' })." }
             else { "$(Format-CAInvCount $devicePolicies.Count 'policy' 'policies') that $(if ($devicePolicies.Count -eq 1) { 'is' } else { 'are' }) on $(if ($devicePolicies.Count -eq 1) { 'requires' } else { 'require' }) a managed device; none applies to an external user." }

@@ -33,7 +33,7 @@ function Test-MpCAInvAuth02 {
                     'Go to **Entra ID** > **Authentication methods** > **Policies** > **Manage migration** and look at the state.'
                     'Run the test again. Does it stay the same? Report the value in the table at https://github.com/0125joel/CAInventory/issues.'
                 )
-                Complete-CAInvTest -Skipped -Summary 'The policy migration state is missing or not recognized.' -Table $rows -Evidence $policy -Fix $fix
+                Complete-CAInvTest -Investigate -Undecided -Summary 'The policy migration state is missing or not recognized.' -Table $rows -Evidence $policy -Fix $fix
             }
         }
     }

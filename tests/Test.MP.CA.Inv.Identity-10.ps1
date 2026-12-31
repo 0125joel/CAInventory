@@ -10,7 +10,7 @@ function Test-MpCAInvIdentity10 {
         $ids = @(@(foreach ($policy in $policies) {
             if ($policy.state -eq 'enabled') { Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @() }
         }) | Where-Object { $_ } | Select-Object -Unique)
-        if ($ids.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on excludes a group.' -Evidence @(Get-CAInvPolicyEvidence @($policies | Where-Object { $_.state -eq 'enabled' })) -Fix 'Nothing to fix: no policy that is on excludes a group.' }
+        if ($ids.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No policy that is on excludes a group.' -Evidence @(Get-CAInvPolicyEvidence @($policies | Where-Object { $_.state -eq 'enabled' })) -Fix 'Nothing to fix: no policy that is on excludes a group.' }
         $privileged = @(Read-CAInvIdentityRole -IncludeEligible)
         $unread = [System.Collections.Generic.List[string]]::new()
         $groupCache = @{}
@@ -65,7 +65,7 @@ function Test-MpCAInvIdentity10 {
         if ($missing.Count -gt 0) { $facts['Deleted groups'] = "$(Format-CAInvCount $missing.Count 'excluded group') no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }) (see MP.CA.Inv.Foundation-05)." }
         $excluding = @($policies | Where-Object { $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeGroups' -Default @()).Count -gt 0 })
         if ($missing.Count -eq $ids.Count) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') excluded from policies that are on no longer exist, so there are no members to judge." -Table $deletedRows -Evidence ([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $excluding) }) -Fix 'Nothing to fix here: there is no member to judge. `MP.CA.Inv.Foundation-05` reports the deleted groups.'
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $missing.Count 'group') excluded from policies that are on no longer exist, so there are no members to judge." -Table $deletedRows -Evidence ([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $excluding) }) -Fix 'Nothing to fix here: there is no member to judge. `MP.CA.Inv.Foundation-05` reports the deleted groups.'
         }
         $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $found = @(foreach ($id in @($memberSets.Keys)) {
@@ -216,13 +216,13 @@ function Test-MpCAInvIdentity10 {
             if ($unread.Count -gt 0) {
                 # The conclusion gives the reason already, so the fact only keeps the count.
                 $facts['Not read'] = if ($unread.Count -gt 1) { "$($unread.Count) groups could not be read." }
-                return Complete-CAInvTest -Skipped -Summary "Privileged exclusion cross-check incomplete: $($unread[0])" -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $exposed -Fix (Get-CAInvReadFix -Permission $permission)
+                return Complete-CAInvTest -Investigate -Undecided -Summary "Privileged exclusion cross-check incomplete: $($unread[0])" -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $exposed -Fix (Get-CAInvReadFix -Permission $permission)
             }
             # Without configured emergency accounts, a possible emergency account cannot be told apart from a wrong exclusion.
             if ($emergency.Count -eq 0 -and ($maybeFail.Count -gt 0 -or @($exposed | Where-Object { [string]$_.Principal -notin $candidates }).Count -eq 0)) {
                 $summaryAll = "$(Format-CAInvCount $accountCount 'account') with an admin role (active or eligible) $(if ($accountCount -eq 1) { 'is' } else { 'are' }) in $(Format-CAInvCount $exposedGroups.Count 'group') excluded from policies that are on."
                 $fix = Get-CAInvSettingFix -Name 'CAInventory.EmergencyAccountUpn' -Example '["breakglass1@contoso.onmicrosoft.com"]' -Goal 'tell the check which accounts are your emergency accounts.'
-                return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "$summaryAll No emergency accounts are configured, so it cannot be told whether $(if ($accountCount -eq 1) { 'it belongs' } else { 'they belong' }) there." -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $exposed -Fix $fix
+                return Complete-CAInvTest -Investigate -Undecided -Summary "$summaryAll No emergency accounts are configured, so it cannot be told whether $(if ($accountCount -eq 1) { 'it belongs' } else { 'they belong' }) there." -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $exposed -Fix $fix
             }
             $judgedAccounts = @($judged | ForEach-Object { [string]$_.Principal } | Select-Object -Unique)
             $judgedGroups = @($judged | ForEach-Object { [string]$_.ExclusionGroup } | Select-Object -Unique)
@@ -266,7 +266,7 @@ function Test-MpCAInvIdentity10 {
         $evidence = [pscustomobject]@{ excludedGroupIds = $checked; adminRoleMembers = $found; policies = @(Get-CAInvPolicyEvidence $excluding) }
         if ($unread.Count -gt 0) {
             $facts['Not read'] = if ($unread.Count -gt 1) { "$($unread.Count) groups could not be read." }
-            return Complete-CAInvTest -Skipped -Summary "Privileged exclusion cross-check incomplete: $($unread[0])" -PolicyTable @(Get-PolicyRows $checked) -Table $rows -Fact $facts -Evidence $evidence -Fix (Get-CAInvReadFix -Permission $permission)
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Privileged exclusion cross-check incomplete: $($unread[0])" -PolicyTable @(Get-PolicyRows $checked) -Table $rows -Fact $facts -Evidence $evidence -Fix (Get-CAInvReadFix -Permission $permission)
         }
         Complete-CAInvTest -Passed $true -Summary "No account with an admin role is in the $(Format-CAInvCount $checked.Count 'group') excluded from policies that are on$(if ($allowed -gt 0) { ', other than accounts that belong there' })." -PolicyTable @(Get-PolicyRows $checked) -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
     }

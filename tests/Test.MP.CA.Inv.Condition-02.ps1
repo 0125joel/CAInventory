@@ -115,7 +115,7 @@ function Test-MpCAInvCondition02 {
             $blockLink = [ordered]@{ 'Block access by location' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-by-location' }
             $shared = @{ Table = @($on | ForEach-Object { $_.Row }); AffectedObjects = @($on | ForEach-Object { $_.Policy }); AffectedObjectType = 'ConditionalAccess'; Evidence = (Get-Evidence @($on | ForEach-Object { $_.Policy })) }
             if ($reached -eq 0 -and $unknownCount -gt 0) {
-                return Complete-CAInvTest -Skipped -SkipReason 'Users, groups or roles not read' -Summary 'A group or role that decides whether the policies that block by location still reach anyone could not be read.' -Fix (Get-CAInvCoverageSkipFix -Coverage $reach -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') @shared
+                return Complete-CAInvTest -Investigate -Undecided -Summary 'A group or role that decides whether the policies that block by location still reach anyone could not be read.' -Fix (Get-CAInvCoverageSkipFix -Coverage $reach -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') @shared
             }
             if ($reached -eq 0 -and $remaining -gt 0) {
                 $excluded = @($on | ForEach-Object { $side = Get-CAInvPolicyUserSideText -Policy $_.Policy -Side exclude; if ($side) { "'$($_.Policy.displayName)' leaves out $side" } }) -join '; '

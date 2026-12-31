@@ -4,7 +4,7 @@ A tenant can hold at most 240 Conditional Access policies. Report-only and disab
 
 **How to read the result**
 - **Passed:** Fewer than 240 CA policies; all states count. Rules of policy plans have limits of their own, are not counted and are named. From 192 policies (80 percent of the limit of 240) the result adds that room is running out, so less than 20 percent of the room is left.
-- **Skipped:** The policies cannot be read.
+- **Investigate:** The policies cannot be read.
 - **Failed:** 240 or more policies: the documented limit is reached.
 
 **Needs:** Graph `identity/conditionalAccess/policies` and `identity/conditionalAccess/plans` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

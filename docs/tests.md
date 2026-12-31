@@ -12,10 +12,12 @@ How the checks are reviewed for technical correctness: [technical review](techni
 
 ## Results
 
-- **Passed**: the condition is met and the data was complete.
+- **Passed**: the condition is met and the data was complete. Also when everything was read and the thing that the check looks for does not exist.
 - **Failed**: a concrete gap was found.
-- **Investigate**: a person has to look, because the data alone does not decide it. Also when a check itself hits an unexpected error; the result then says so.
-- **Skipped**: not measured. A license, setting, permission or connection is missing, data could not be read or was incomplete, or there was nothing to assess. The result gives the reason. A permission that is missing is named when it is known. The pack does not pass on incomplete data, and a gap that is proven stays **Failed** when something else could not be read.
+- **Investigate**: a person has to look, because the data alone does not decide it. Also when Microsoft Graph, Azure or Log Analytics gives an error and the data that decides could not be read; a permission that is missing is named when it is known. Also without a connection to Azure or Log Analytics that the check needs. Also when a check itself hits an unexpected error; the result then says so.
+- **Skipped**: a license is missing, so the check does not apply, or the check only lists ("Inventory, not a control."). The result gives the reason. `Condition-12` is also Skipped when Global Secure Access is not in use.
+
+The pack does not pass on incomplete data, and a gap that is proven stays **Failed** when something else could not be read.
 
 ## Filtering
 
@@ -36,11 +38,11 @@ Invoke-Maester -Pack CA.Inv -SkipBuiltIn -Feature conditional-access
 
 Tests reference CIS Microsoft 365 Foundations v7.0.0, CISA SCuBA, NIST SP 800-53 Rev. 5 and Microsoft Cloud Security Benchmark v2 (preview, defined in `tests/frameworks/mcsb-v2.json`).
 
-A reference means the test gives evidence for part of the control, not that the control is met. Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric). Examples: `Condition-10` checks a block for both legacy client types and the sign-ins after it, not that no legacy protocol can be used; `Condition-07` checks the device code flow block for the users at run time, not that it stays in place. An ATT&CK technique is one the check addresses, not evidence of an attack.
+A reference means the test gives evidence for part of the control, not that the control is met. Mappings follow [Maester's attribute rubric](https://maester.dev/docs/writing-tests/attribute-rubric). Examples: `Condition-10` checks a block for both legacy client types for every user, not that no legacy protocol can be used; `Condition-07` checks the device code flow block for the users at run time, not that it stays in place. An ATT&CK technique is one the check addresses, not evidence of an attack.
 
 ## Notes per area
 
-- **Method matrix (`Auth-05..07`)**: Graph method names are mapped in `config/policy-method-mode-map.json`, sign-in values in `config/kql-auth-method-map.json`. Unknown values are named; `Auth-07` is then `Investigate`, and `Auth-06` is `Investigate` when a method has no known use and `Passed` when every method was used. Without observed use, `Auth-07` is `Skipped`. Periods in which Log Analytics misses sign-ins are read from Graph where Graph still keeps them; `Auth-06` and `Auth-07` are `Skipped` when the missing periods leave a verdict unproven.
+- **Method matrix (`Auth-05..07`)**: Graph method names are mapped in `config/policy-method-mode-map.json`, sign-in values in `config/kql-auth-method-map.json`. The three checks only list, so they give no verdict. Unknown values are named, and nothing is then called unused. Periods in which Log Analytics misses sign-ins are read from Graph where Graph still keeps them; the result names the periods that are missing.
 - **App protection (`Device-11`)**: report-only policies count, disabled ones do not, deleted groups count as empty. Disabled user accounts are not counted as target. Assignment filters are not evaluated.
 - **Log window (`Evidence-04..06`)**: uses the retention of the `SigninLogs` table. Retention and diagnostic settings do not prove that every log arrived; `Evidence-10` looks for gaps.
 - **Emergency accounts (`Emergency-01..09`)**: need `EmergencyAccountUpn` or `EmergencyAccountId`. An account without sign-in activity counts as never signed in.

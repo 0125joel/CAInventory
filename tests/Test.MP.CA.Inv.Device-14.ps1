@@ -43,14 +43,14 @@ function Test-MpCAInvDevice14 {
         $common = @{ Fact = $facts; Evidence = $evidence; MaxRows = 60 }
 
         if ($coverage.Total -eq 0) {
-            return Complete-CAInvTest -Skipped -Summary 'There is no enabled internal user to judge.' -PolicyTable $policyRows -Fix 'Nothing to fix: there is no user to judge.' @common
+            return Complete-CAInvTest -Passed $true -Summary 'There is no enabled internal user to judge.' -PolicyTable $policyRows -Fix 'Nothing to fix: there is no user to judge.' @common
         }
         if ($result.Verdict -eq 'Failed') {
             $openText = if ($result.MissingSlices.Count -gt 0) { " Open to any device: $($result.MissingSlices -join '; ')." } else { '' }
             return Complete-CAInvTest -Passed $false -Summary "$($coverage.Covered) of $(Format-CAInvCount $coverage.Total 'internal user') $(if ($coverage.Covered -eq 1) { 'needs' } else { 'need' }) a managed device.$openText" -PolicyTable $policyRows -Table $coverage.ShortRows -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix (Get-CAInvManagedDeviceFix -Result $result -WatchOut $impact) @common
         }
         if ($result.Verdict -eq 'Skipped') {
-            return Complete-CAInvTest -Skipped -Summary "Not measured: for $(Format-CAInvCount ($coverage.Unknown.Count + $coverage.Uncovered.Count) 'user') the table says what is missing. $($coverage.Count)" -PolicyTable $policyRows -Table $coverage.ShortRows -Fix (Get-CAInvCoverageSkipFix -Coverage $coverage -Permission $permission) @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: for $(Format-CAInvCount ($coverage.Unknown.Count + $coverage.Uncovered.Count) 'user') the table says what is missing. $($coverage.Count)" -PolicyTable $policyRows -Table $coverage.ShortRows -Fix (Get-CAInvCoverageSkipFix -Coverage $coverage -Permission $permission) @common
         }
         if ($result.Verdict -eq 'Investigate') {
             $names = @($result.Judge | ForEach-Object { [string]$_.displayName })

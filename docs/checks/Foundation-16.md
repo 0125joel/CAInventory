@@ -14,9 +14,9 @@ A policy on All resources without an exclusion for the app also counts. Microsof
   - The summary says how many of how many users are covered.
   - The app is a group: it also holds the Azure portal, the Log Analytics API and the Application Insights API. Every one of them must be covered, by one policy or by several.
 - **Investigate:** Every user is covered, but for some that depends on an application filter that leaves apps out or adds apps, and What If of Conditional Access does not say whether Azure management is in the policy. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). When What If gives an answer for the app and for every known app of its group, the result is Passed or Failed. One app that the filter keeps out of every policy is enough for Failed.
-- **Skipped:** The CA policies cannot be read. Also when the only enabled users are emergency accounts that no counted policy covers.
-  - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
-  - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
+- **Investigate:** The CA policies cannot be read. Also when nothing is left to judge: the only enabled users are emergency accounts that no counted policy covers.
+  - A read that decides whether a user is covered fails (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
+  - It is also Investigate when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
 - **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition. When the users cannot be read the result stays Failed, because no policy covers the other client app.
@@ -40,7 +40,7 @@ A policy on All resources without an exclusion for the app also counts. Microsof
 
 Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Investigate.
 
 **Not proven:** The result is a point-in-time view of the users, group members and role assignments at run time. Dynamic groups update with a processing delay, so a new user can be outside a group for a while. Eligible role assignments count only once activated, as Conditional Access sees them; administrative-unit scoped and custom roles are not supported by Conditional Access itself. Disabled accounts are not counted.
 

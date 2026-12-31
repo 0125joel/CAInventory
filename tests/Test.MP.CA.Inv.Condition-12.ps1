@@ -18,7 +18,7 @@ function Test-MpCAInvCondition12 {
         $evidence = @([pscustomobject]@{ signalingSettings = $settings; compliantNetworkLocations = $compliant })
         $settingStep = 'Go to **Global Secure Access** > **Settings** > **Session management** > **Adaptive access**.'
         if ($settings.Count -eq 0 -or -not $signaling) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Setting not returned' -Summary 'A compliant network location exists, but Global Secure Access did not return its Conditional Access signaling setting.' -Table @([pscustomobject]@{ Setting = 'Compliant network location'; Value = $locationName; Wanted = 'Exists' }, [pscustomobject]@{ Setting = 'Conditional Access signaling'; Value = 'Not returned'; Wanted = 'Enabled' }) -Evidence $evidence -Fix (Format-CAInvFix -Goal 'find out whether signaling is on.' -Steps $settingStep, 'Check that **Enable Conditional Access Signaling for Microsoft Entra ID** is on.', 'Run the test again later.' -Link $link)
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'A compliant network location exists, but Global Secure Access did not return its Conditional Access signaling setting.' -Table @([pscustomobject]@{ Setting = 'Compliant network location'; Value = $locationName; Wanted = 'Exists' }, [pscustomobject]@{ Setting = 'Conditional Access signaling'; Value = 'Not returned'; Wanted = 'Enabled' }) -Evidence $evidence -Fix (Format-CAInvFix -Goal 'find out whether signaling is on.' -Steps $settingStep, 'Check that **Enable Conditional Access Signaling for Microsoft Entra ID** is on.', 'Run the test again later.' -Link $link)
         }
         $table = @([pscustomobject]@{ Setting = 'Compliant network location'; Value = $locationName; Wanted = 'Exists' }, [pscustomobject]@{ Setting = 'Conditional Access signaling'; Value = $signaling; Wanted = 'Enabled' })
         if ($signaling -in 'enabled', 'disabled') {
@@ -53,7 +53,7 @@ function Test-MpCAInvCondition12 {
             $context = if ($readError) { '' } else { " $used" }
             return Complete-CAInvTest -Passed $true -Summary "Global Secure Access signaling for Conditional Access is enabled.$context" -Table @($table + $usage) -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
         }
-        Complete-CAInvTest -Skipped -SkipReason 'Unknown setting value' -Summary "Global Secure Access signaling for Conditional Access is $signaling, which this check does not recognise." -Table $table -Evidence $evidence -Fix (Format-CAInvFix -Goal 'check the setting by hand.' -Steps $settingStep, 'Check that **Enable Conditional Access Signaling for Microsoft Entra ID** is on.' -Link $link)
+        Complete-CAInvTest -Investigate -Undecided -Summary "Global Secure Access signaling for Conditional Access is $signaling, which this check does not recognise." -Table $table -Evidence $evidence -Fix (Format-CAInvFix -Goal 'check the setting by hand.' -Steps $settingStep, 'Check that **Enable Conditional Access Signaling for Microsoft Entra ID** is on.' -Link $link)
     }
     catch { Complete-CAInvTest -Investigate -Summary "Global Secure Access could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'NetworkAccess.Read.All') }
 }

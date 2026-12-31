@@ -388,7 +388,7 @@ function ConvertTo-CAInvRolloutTableHtml {
         adminsWithoutPhishingResistant = 'admins without a phishing-resistant method'
         notMfaRegistered               = 'users not MFA registered'
     }
-    $rank = @{ 'Gap' = 0; 'Review required' = 1; 'Not assessed' = 2; 'Nothing to judge' = 3; 'Ready' = 3 }
+    $rank = @{ 'Gap' = 0; 'Review required' = 1; 'Not assessed' = 2; 'Ready' = 3 }
     $sb = [System.Text.StringBuilder]::new()
     [void]$sb.AppendLine('<div class="tablewrap"><table class="rollout"><thead><tr><th class="c-cond">Condition</th><th class="c-status">Status</th><th class="c-checks">Checks in this run</th><th>Observation</th></tr></thead><tbody>')
     $index = 0
@@ -464,7 +464,7 @@ function ConvertTo-CAInvRolloutTableHtml {
             }
         }
 
-        $token = if ($manual) { 'manual' } else { switch ($status) { 'Ready' { 'ready' } 'Gap' { 'gap' } 'Review required' { 'review' } 'Nothing to judge' { 'nothing' } default { 'na' } } }
+        $token = if ($manual) { 'manual' } else { switch ($status) { 'Ready' { 'ready' } 'Gap' { 'gap' } 'Review required' { 'review' } default { 'na' } } }
         [void]$sb.AppendLine('<tr data-status="' + $token + '"><td><div class="cond">' + (ConvertTo-CAInvHtmlText (Get-CAInvReportValue $cond 'Label' '')) + '</div><div class="why">' + (ConvertTo-CAInvHtmlText (Get-CAInvReportValue $cond 'Why' '')) + '</div></td><td class="c-status">' + $pill + '</td><td>' + $ckHtml.ToString() + '</td><td class="obs">' + $obs.ToString() + '</td></tr>')
     }
     [void]$sb.AppendLine('</tbody></table></div>')
@@ -488,7 +488,7 @@ function New-CAInvRolloutHtml {
     $waves = @(Get-CAInvReportValue $Plan 'Waves' @() | Sort-Object { [int](Get-CAInvReportValue $_ 'Order' 0) })
 
     $header = Get-CAInvReportHeader -Title 'Rollout waves' -Meta $Meta `
-        -Lead 'A wave may open once every condition is Ready or Nothing to judge, and none is a Gap. Not assessed never counts as Ready.'
+        -Lead 'A wave may open once every condition is Ready. Not assessed never counts as Ready.'
     # Target policy set line (TargetPolicies.ps1), kept apart from the page layout.
     if ($TargetSet) {
         $header += '<p class="callout">' + (ConvertTo-CAInvHtmlText (Get-CAInvReportValue $TargetSet 'Text' '')) + '</p>'
@@ -522,16 +522,16 @@ function New-CAInvRolloutHtml {
     $allConds = @(foreach ($wave in $waves) { Get-CAInvReportValue $wave 'Conditions' @() })
     $ns = Get-CAInvReportValue $Plan 'NonSequential'
     if ($ns) { $allConds += @(Get-CAInvReportValue $ns 'Conditions' @()) }
-    $counts = @{ ready = 0; gap = 0; review = 0; na = 0; manual = 0; nothing = 0 }
+    $counts = @{ ready = 0; gap = 0; review = 0; na = 0; manual = 0 }
     foreach ($cond in $allConds) {
         if ($null -eq $cond) { continue }
         $st = [string](Get-CAInvReportValue $cond 'Status' 'Not assessed')
-        $tk = if ([bool](Get-CAInvReportValue $cond 'Manual' $false)) { 'manual' } else { switch ($st) { 'Ready' { 'ready' } 'Gap' { 'gap' } 'Review required' { 'review' } 'Nothing to judge' { 'nothing' } default { 'na' } } }
+        $tk = if ([bool](Get-CAInvReportValue $cond 'Manual' $false)) { 'manual' } else { switch ($st) { 'Ready' { 'ready' } 'Gap' { 'gap' } 'Review required' { 'review' } default { 'na' } } }
         $counts[$tk]++
     }
     $legend = [System.Text.StringBuilder]::new()
     [void]$legend.Append('<div class="legend" role="group" aria-label="Filter conditions by status"><span class="flabel">Show</span>')
-    foreach ($f in @(@('gap', 's-fail', 'Gap'), @('review', 's-inv', 'Review required'), @('na', 's-skip', 'Not assessed'), @('manual', 's-skip out', 'Manual confirmation needed'), @('nothing', 's-skip', 'Nothing to judge'), @('ready', 's-pass', 'Ready'))) {
+    foreach ($f in @(@('gap', 's-fail', 'Gap'), @('review', 's-inv', 'Review required'), @('na', 's-skip', 'Not assessed'), @('manual', 's-skip out', 'Manual confirmation needed'), @('ready', 's-pass', 'Ready'))) {
         [void]$legend.Append('<button type="button" class="pill fbtn ' + $f[1] + '" data-filter="' + $f[0] + '" aria-pressed="false">' + $f[2] + '<span class="fc">' + $counts[$f[0]] + '</span></button>')
     }
     [void]$legend.Append('<button type="button" class="btn freset" hidden>Show all</button></div>')

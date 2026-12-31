@@ -120,7 +120,7 @@ function Test-MpCAInvCondition03 {
             $roleIds = Get-CAInvProperty -InputObject $roleConfig -Path 'phishingResistantRoleTemplateIds.ids' -Default $null
             $roleMap = [ordered]@{}
             foreach ($property in @($roleIds.PSObject.Properties)) { $roleMap[[string]$property.Value] = [string]$property.Name }
-            if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'Role list not read' -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Table $rows -Evidence $slim -Fix 'Nothing to fix in your tenant: a file of the pack is missing or damaged. Install the pack again.' }
+            if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Table $rows -Evidence $slim -Fix 'Install the pack again: a file of the pack is missing or damaged, so the administrator roles could not be read.' }
             $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap
             if ($holders.Unread.Count -gt 0) { $facts['Not read'] = "The holders of $($holders.Unread -join ', '), so it is not known whether they are covered." }
             # A slice without a policy is open for everyone in it, so the slices count only when there is none.
@@ -133,7 +133,7 @@ function Test-MpCAInvCondition03 {
                 $maybe = Get-CAInvUserCoverage -Policies $maybePlain -Slices $maybeSlices -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
                 $maybeRaw = @([pscustomobject]@{ policies = $slim; administrators = @($maybe.Evidence) })
                 if ($maybe.Verdict -eq 'Passed' -and $holders.Unread.Count -gt 0) {
-                    return Complete-CAInvTest -Skipped -Summary "Not measured: the holders of $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read, and a policy has an interval that this check does not know." -PolicyTable $rows -Table $maybe.ShortRows -MaxRows 60 -Fact $facts -Expected $expectedAdmins -AffectedObjects $unknown -AffectedObjectType ConditionalAccess -Evidence $maybeRaw -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
+                    return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: the holders of $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read, and a policy has an interval that this check does not know." -PolicyTable $rows -Table $maybe.ShortRows -MaxRows 60 -Fact $facts -Expected $expectedAdmins -AffectedObjects $unknown -AffectedObjectType ConditionalAccess -Evidence $maybeRaw -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
                 }
                 if ($maybe.Verdict -eq 'Passed') {
                     $judge = @(Get-CAInvDecidingPolicy -Policies $maybePlain -Slices $maybeSlices -Judge $unknown -Users $holders.Users)
@@ -203,7 +203,7 @@ function Test-MpCAInvCondition03 {
         }
         $evidence = @([pscustomobject]@{ policies = $slim; administrators = @($coverage.Evidence) })
         if ($holders.Unread.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary "Every administrator that could be read has to sign in again within $limit hours. $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read." -PolicyTable $rows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -Expected 'The active role assignments can be read.' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Every administrator that could be read has to sign in again within $limit hours. $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read." -PolicyTable $rows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -Expected 'The active role assignments can be read.' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
         }
         if ($coverage.Note) { $facts['Coverage'] = $coverage.Note.Trim() }
         if ($cisText) { $facts['Browser session'] = $cisText }

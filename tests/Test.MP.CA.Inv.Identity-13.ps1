@@ -228,7 +228,7 @@ function Test-MpCAInvIdentity13 {
                 Get-CAInvCoverageSkipFix -Coverage @($skipCoverage | Sort-Object { $_.Uncovered.Count -eq 0 }, { $_.Total -eq 0 } -Stable)[0] -Permission $permission
             }
             else { Get-CAInvReadFix -Permission $permission }
-            return Complete-CAInvTest -Skipped -Summary "Not measured. $($reasons[0])" -Fix $fix @common
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured. $($reasons[0])" -Fix $fix @common
         }
         if ($judge.Count -gt 0) {
             $filters = @($allPolicies | Where-Object { Get-CAInvProperty -InputObject $_ -Path 'conditions.devices.deviceFilter.rule' -Default '' })

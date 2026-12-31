@@ -68,7 +68,7 @@ function Test-MpCAInvDevice10 {
 
         $raw = @([pscustomobject]@{ connectors = @($evidence); compliancePolicies = @($requiring) })
 
-        if ($usesThreatProtection.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No policy requires a threat level' -Summary 'No assigned compliance policy requires a device threat level or machine risk score, so no mobile threat defense connector is tested here.' -Table $connectorRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no assigned compliance policy requires a device threat level or machine risk score.' }
+        if ($usesThreatProtection.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No assigned compliance policy requires a device threat level or machine risk score, so no mobile threat defense connector is tested here.' -Table $connectorRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no assigned compliance policy requires a device threat level or machine risk score.' }
 
         $rows = @(foreach ($policy in $usesThreatProtection) {
             $platform = Get-Device10Platform $policy

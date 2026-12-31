@@ -6,7 +6,7 @@ function Test-MpCAInvAuth20 {
     $permission = 'Policy.Read.All'
     try {
         $policies = @(Read-CAInvGraph -Uri 'policies/authorizationPolicy' -ApiVersion v1.0)
-        if ($policies.Count -ne 1) { return Complete-CAInvTest -Skipped -SkipReason 'Authorization policy not returned' -Summary 'Graph did not return the tenant authorization policy, so the administrator setting cannot be judged.' -Fix (Get-CAInvReadFix -Permission $permission) }
+        if ($policies.Count -ne 1) { return Complete-CAInvTest -Investigate -Undecided -Summary 'Graph did not return the tenant authorization policy, so the administrator setting cannot be judged.' -Fix (Get-CAInvReadFix -Permission $permission) }
         $value = $policies[0].allowedToUseSSPR
         $rows = @([pscustomobject]@{ Setting = 'Administrators can use self-service password reset (allowedToUseSSPR)'; Value = [string]$value; Needed = 'False' })
         if ($value -eq $false) {
@@ -20,7 +20,7 @@ function Test-MpCAInvAuth20 {
             ) -Settings ([ordered]@{ 'allowedToUseSSPR' = 'false' }) -WatchOut 'The change can take up to 60 minutes.' -Link ([ordered]@{ 'Administrator reset policy differences' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sspr-policy#administrator-reset-policy-differences' })
             return Complete-CAInvTest -Passed $false -Summary 'Administrators can use self-service password reset. Whoever controls their reset methods can set a new password for the account.' -Table $rows -Expected 'allowedToUseSSPR is false on the tenant authorization policy.' -Evidence $policies -Fix $fix
         }
-        Complete-CAInvTest -Skipped -SkipReason 'allowedToUseSSPR not returned' -Summary 'The allowedToUseSSPR setting is missing from the authorization policy, so the administrator setting cannot be judged.' -Table $rows -Evidence $policies -Fix (Get-CAInvReadFix -Permission $permission)
+        Complete-CAInvTest -Investigate -Undecided -Summary 'The allowedToUseSSPR setting is missing from the authorization policy, so the administrator setting cannot be judged.' -Table $rows -Evidence $policies -Fix (Get-CAInvReadFix -Permission $permission)
     }
     catch { Complete-CAInvTest -Investigate -Summary "Whether administrators can use self-service password reset could not be checked: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

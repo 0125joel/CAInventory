@@ -8,7 +8,7 @@ function Test-MpCAInvIdentity06 {
         $groupIds = @(@(foreach ($policy in $policies) {
             if ($policy.state -eq 'enabled') { Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @() }
         }) | Where-Object { $_ } | Select-Object -Unique)
-        if ($groupIds.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No group is excluded from a policy that is on.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no group is excluded from a policy that is on.' }
+        if ($groupIds.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No group is excluded from a policy that is on.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no group is excluded from a policy that is on.' }
         $missing = [System.Collections.Generic.List[string]]::new()
         # An item that could not be read never hides a gap in the others.
         $unread = [System.Collections.Generic.List[string]]::new()
@@ -91,10 +91,10 @@ function Test-MpCAInvIdentity06 {
             'Or use a cloud security group with at least two owners for the exclusion instead.'
         ) -Link ([ordered]@{ 'Manage groups and group membership' = 'https://learn.microsoft.com/en-us/entra/fundamentals/how-to-manage-groups' })
         if ($evidence.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Only deleted groups referenced' -Summary "All $(Format-CAInvCount $missing.Count 'group') excluded from policies that are on no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }), so there are no owners to check." -Table $deletedRows -Fact ([ordered]@{ 'Reported by' = 'MP.CA.Inv.Foundation-05 reports deleted groups.' }) -Evidence $raw -Fix 'Nothing to fix here: there is no group left to check. `MP.CA.Inv.Foundation-05` shows how to clean up the references.'
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $missing.Count 'group') excluded from policies that are on no longer $(if ($missing.Count -eq 1) { 'exists' } else { 'exist' }), so there are no owners to check." -Table $deletedRows -Fact ([ordered]@{ 'Reported by' = 'MP.CA.Inv.Foundation-05 reports deleted groups.' }) -Evidence $raw -Fix 'Nothing to fix here: there is no group left to check. `MP.CA.Inv.Foundation-05` shows how to clean up the references.'
         }
         if ($readable.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Owners not available in Graph' -Summary "Graph does not return the owners of any excluded group, so ownership cannot be checked." -Table @($notReturnedRows + $deletedRows) -Fact $facts -Evidence $raw -Fix $hiddenFix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Graph does not return the owners of any excluded group, so ownership cannot be checked." -Table @($notReturnedRows + $deletedRows) -Fact $facts -Evidence $raw -Fix $hiddenFix
         }
         # The policies that exclude a group, so the reader knows what its members skip. A nested group counts through its excluded groups.
         function Get-ExcludingName($Policies, $Id) {
@@ -121,7 +121,7 @@ function Test-MpCAInvIdentity06 {
         if ($unread.Count -gt 0) { throw $unread[0] }
         $rows = @(@($readable | Sort-Object Name | ForEach-Object { [pscustomobject]@{ Group = (Get-Label $_); Owners = $_.OwnerCount } }) + $notReturnedRows + $deletedRows)
         # Learn: Graph does not return the owners of these groups, so they are not proven to have fewer than two.
-        if ($notReturned.Count -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'Owners not available in Graph' -Summary "$(Format-CAInvCount $notReturned.Count 'excluded group') could not be checked; the other $(Format-CAInvCount $readable.Count 'group') $(if ($readable.Count -eq 1) { 'has' } else { 'have' }) at least two owners." -Table $rows -Fact ([ordered]@{ 'Owners not returned' = $notReturnedNote; 'Deleted groups' = $deletedNote }) -Evidence $raw -Fix $hiddenFix }
+        if ($notReturned.Count -gt 0) { return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $notReturned.Count 'excluded group') could not be checked; the other $(Format-CAInvCount $readable.Count 'group') $(if ($readable.Count -eq 1) { 'has' } else { 'have' }) at least two owners." -Table $rows -Fact ([ordered]@{ 'Owners not returned' = $notReturnedNote; 'Deleted groups' = $deletedNote }) -Evidence $raw -Fix $hiddenFix }
         Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $readable.Count 'group') excluded from policies that are on$(if ($nestedAny) { ', or nested in one,' }) $(if ($readable.Count -eq 1) { 'has' } else { 'have' }) at least two owners." -Table $rows -Fact $facts -AffectedObjects @($readable | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Groups -Evidence $raw -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "CA exclusion-group ownership incomplete: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'Group.Read.All') }

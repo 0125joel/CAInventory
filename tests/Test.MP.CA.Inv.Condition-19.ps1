@@ -9,7 +9,7 @@ function Test-MpCAInvCondition19 {
         $trusted = if ($setting.Count -eq 1) { Get-CAInvProperty $setting[0] 'trustedIps' } else { $null }
         # An empty list and a missing property look alike through Get-CAInvProperty, so look for the property itself.
         if ($null -eq $trusted -or -not $trusted.PSObject.Properties['ips'] -or $null -eq $trusted.PSObject.Properties['skipMfaForFederatedUsers'].Value) {
-            return Complete-CAInvTest -Skipped -Summary 'Microsoft Graph did not return the MFA trusted IPs, so they could not be checked.' -Fix (Get-CAInvReadFix -Permission $permission)
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Microsoft Graph did not return the MFA trusted IPs, so they could not be checked.' -Fix (Get-CAInvReadFix -Permission $permission)
         }
         $federated = $trusted.skipMfaForFederatedUsers
         if ($federated -isnot [bool]) {

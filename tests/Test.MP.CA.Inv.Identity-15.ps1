@@ -51,6 +51,6 @@ function Test-MpCAInvIdentity15 {
             GuestCount=$guests.Count; IdentityProviders=$providers; Federations=@($federations | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName; issuerUri = $_.issuerUri; preferredAuthenticationProtocol = $_.preferredAuthenticationProtocol; domains = @($_.domains | ForEach-Object { $_.id }) } }); DefaultInboundTrust=$default[0].inboundTrust
         }) -Fix $(if ($fixes.Count -gt 0) { (@('Nothing to fix: this check only lists.') + $fixes) -join ' ' } else { 'Nothing to fix: this check only lists. `MP.CA.Inv.Identity-14` judges the trust in partner tenants.' })
     }
-    # Investigate lets Complete-CAInvTest pass the inventory skip through and turn a read error into Skipped.
+    # A read error is Review required; the inventory skip above passes through.
     catch { Complete-CAInvTest -Investigate -Summary "External identity inventory incomplete: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

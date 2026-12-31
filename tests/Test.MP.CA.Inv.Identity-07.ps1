@@ -7,7 +7,7 @@ function Test-MpCAInvIdentity07 {
         $groups = @(Read-CAInvGraph -Uri 'groups?$select=id,displayName,groupTypes,membershipRule,membershipRuleProcessingState' -ApiVersion v1.0)
         # Learn: groupTypes makes a group dynamic. A group that was changed to assigned members can keep its old rule.
         $dynamic = @($groups | Where-Object { @($_.groupTypes) -contains 'DynamicMembership' })
-        if ($dynamic.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No groups with a dynamic membership rule were returned.' -Evidence ([pscustomobject]@{ groupsRead = $groups.Count; first500Groups = @($groups | Select-Object -First 500) }) -Fix 'Nothing to fix: there is no dynamic group to judge.' }
+        if ($dynamic.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No groups with a dynamic membership rule were returned.' -Evidence ([pscustomobject]@{ groupsRead = $groups.Count; first500Groups = @($groups | Select-Object -First 500) }) -Fix 'Nothing to fix: there is no dynamic group to judge.' }
         $unknown = @($dynamic | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.membershipRuleProcessingState) })
         $gaps = @($dynamic | Where-Object { $_.membershipRuleProcessingState -and $_.membershipRuleProcessingState -ne 'On' })
         $expected = 'Every dynamic group has processing set to On, and no dynamic group that a policy uses has a failed last processing.'
@@ -76,7 +76,7 @@ function Test-MpCAInvIdentity07 {
             return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'dynamic group') $(if ($gaps.Count -eq 1) { 'is' } else { 'are' }) not processing $(if ($gaps.Count -eq 1) { 'its' } else { 'their' }) membership rule, so membership may be out of date." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $gaps -AffectedObjectType Groups -Evidence ([pscustomobject]@{ groups = $gaps; lastStatus = $status }) -Fix $fix
         }
         if ($unread.Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Membership or processing status not read' -Summary 'Some groups or policies could not be read, so it is not known whether every dynamic group that is used is processing its rule.' -Fix (Get-CAInvReadFix -Permission 'Group.Read.All', 'Policy.Read.All')
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Some groups or policies could not be read, so it is not known whether every dynamic group that is used is processing its rule.' -Fix (Get-CAInvReadFix -Permission 'Group.Read.All', 'Policy.Read.All')
         }
         if ($unknown.Count -gt 0) {
             $rows = @($unknown | Sort-Object displayName | ForEach-Object { [pscustomobject]@{ Group = $_.displayName; 'Processing state' = 'Not reported'; 'Last result' = 'Not read' } })
@@ -85,7 +85,7 @@ function Test-MpCAInvIdentity07 {
                 'Check on the **Overview** page that processing is not paused.'
                 'Run the test again later.'
             ) -Link $link
-            return Complete-CAInvTest -Skipped -SkipReason 'Processing state not returned' -Summary "$(Format-CAInvCount $unknown.Count 'dynamic group') did not report a processing state, so it is not known whether membership is up to date." -Table $rows -AffectedObjects $unknown -AffectedObjectType Groups -Evidence $unknown -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $unknown.Count 'dynamic group') did not report a processing state, so it is not known whether membership is up to date." -Table $rows -AffectedObjects $unknown -AffectedObjectType Groups -Evidence $unknown -Fix $fix
         }
         # Rule 3: a used group without a finished last processing is not a result.
         $usedOn = @($dynamic | Where-Object { $_.membershipRuleProcessingState -eq 'On' -and [string]$_.id -in $usedIds })
@@ -96,7 +96,7 @@ function Test-MpCAInvIdentity07 {
                 'Wait and run the test again.'
                 'Still not finished? Open the group under **Entra ID** > **Groups** > **All groups**, add a space at the end of the rule and save it. That starts the processing again.'
             ) -Link $link
-            return Complete-CAInvTest -Skipped -SkipReason 'Last processing status not final' -Summary "$(Format-CAInvCount $notFinal.Count 'dynamic group') that a policy uses $(if ($notFinal.Count -eq 1) { 'has' } else { 'have' }) no finished last processing, so membership may be out of date." -Table $rows -Evidence ([pscustomobject]@{ groups = $notFinal; lastStatus = $status }) -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $notFinal.Count 'dynamic group') that a policy uses $(if ($notFinal.Count -eq 1) { 'has' } else { 'have' }) no finished last processing, so membership may be out of date." -Table $rows -Evidence ([pscustomobject]@{ groups = $notFinal; lastStatus = $status }) -Fix $fix
         }
         $rows = @($dynamic | Sort-Object displayName | ForEach-Object { [pscustomobject]@{ Group = $_.displayName; 'Processing state' = $_.membershipRuleProcessingState; 'Last result' = (Get-LastResult $_) } })
         Complete-CAInvTest -Passed $true -Summary "Processing is on for $(if ($dynamic.Count -eq 1) { 'the 1 dynamic group' } else { "all $($dynamic.Count) dynamic groups" })$(if ($usedOn.Count -eq 1) { ', and the last processing of the one that a policy uses succeeded' } elseif ($usedOn.Count -gt 1) { ", and the last processing of the $($usedOn.Count) that policies use succeeded" })." -Table $rows -Evidence ([pscustomobject]@{ groups = @($dynamic | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName; membershipRuleProcessingState = $_.membershipRuleProcessingState } }); lastStatus = $status }) -Fix 'Nothing to fix.'

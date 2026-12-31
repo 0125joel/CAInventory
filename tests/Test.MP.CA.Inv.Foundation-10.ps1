@@ -11,7 +11,7 @@ function Test-MpCAInvFoundation10 {
             if ($origin) { [pscustomobject]@{ Policy=$policy; Origin=$origin } }
         })
         if ($managed.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No policy has a name that starts with Microsoft-managed:, so there is no Microsoft-managed policy to judge.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: there is no Microsoft-managed policy.'
+            return Complete-CAInvTest -Passed $true -Summary 'No policy has a name that starts with Microsoft-managed:, so there is no Microsoft-managed policy to judge.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: there is no Microsoft-managed policy.'
         }
         $restricting = @(foreach ($entry in $managed) {
             $policy = $entry.Policy
@@ -98,12 +98,12 @@ function Test-MpCAInvFoundation10 {
         $affected = @($managed | ForEach-Object { $_.Policy })
         if ($noAccounts) {
             $fix = Get-CAInvSettingFix -Name 'CAInventory.EmergencyAccountUpn' -Example '["breakglass@contoso.onmicrosoft.com"]' -Goal 'tell the check which accounts are your emergency accounts.'
-            return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "$(Format-CAInvCount $restricting.Count 'Microsoft-managed policy' 'Microsoft-managed policies') can restrict sign-in, but no emergency account is configured, so the exclusions could not be checked." -Table $rows -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $restricting.Count 'Microsoft-managed policy' 'Microsoft-managed policies') can restrict sign-in, but no emergency account is configured, so the exclusions could not be checked." -Table $rows -Evidence $evidence -Fix $fix
         }
         $waiting = @($reportOnly | Where-Object { $_.Policy.displayName -like 'Microsoft-managed:*' }).Count
         $reportNote = if ($waiting -gt 0) { "$waiting $(if ($waiting -eq 1) { 'is' } else { 'are' }) still in report-only and can be switched on by Microsoft; set $(if ($waiting -eq 1) { 'it' } else { 'them' }) to Off if you do not want that." } else { '' }
         if ($notApplicable) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No managed policy includes the emergency accounts' -Summary "None of the $(Format-CAInvCount $restricting.Count 'Microsoft-managed policy' 'Microsoft-managed policies') that can restrict sign-in includes an emergency account, so there is no exclusion to check." -Table $rows -Evidence $evidence -Fix 'Nothing to fix: no managed policy includes your emergency accounts.'
+            return Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount $restricting.Count 'Microsoft-managed policy' 'Microsoft-managed policies') that can restrict sign-in includes an emergency account, so there is no exclusion to check." -Table $rows -Evidence $evidence -Fix 'Nothing to fix: no managed policy includes your emergency accounts.'
         }
         $facts = [ordered]@{ 'Not excluded yet' = $waitingNote; 'Report-only' = $reportNote }
         $fix = 'Nothing to fix.'

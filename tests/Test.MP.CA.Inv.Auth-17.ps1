@@ -26,7 +26,7 @@ function Test-MpCAInvAuth17 {
                 'Set **Lockout threshold** and **Lockout duration in seconds** and save.'
                 'Run the test again.'
             ) -Link $link
-            return Complete-CAInvTest -Skipped -Summary 'The lockout settings do not hold exactly one threshold and one duration.' -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'The lockout settings do not hold exactly one threshold and one duration.' -Evidence $evidence -Fix $fix
         }
         $threshold = [int]::Parse([string]$thresholds[0].value)
         $duration = [int]::Parse([string]$durations[0].value)

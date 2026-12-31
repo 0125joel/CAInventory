@@ -5,7 +5,7 @@ function Test-MpCAInvEmergency05 {
     param()
     try {
         $accounts = @(Read-CAInvEmergencyAccount)
-        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary 'No emergency accounts are configured.' -Fix (Get-CAInvEmergencyNoneFix) }
+        if ($accounts.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'No emergency accounts are configured.' -Evidence $accounts -Fix (Get-CAInvEmergencyNoneFix) }
         # Microsoft Learn: validate the accounts at least every 90 days. Graph keeps the two dates longer than the sign-in logs.
         $days = 90
         $cutoff = [datetimeoffset]::UtcNow.AddDays(-$days)

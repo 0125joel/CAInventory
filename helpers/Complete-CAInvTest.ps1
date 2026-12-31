@@ -14,13 +14,6 @@ function Complete-CAInvTest {
         # Short reason for a skip; the summary then becomes the result text. Without it both are the summary.
         [Parameter(ParameterSetName = 'Skipped')]
         [string] $SkipReason,
-        [Parameter(ParameterSetName = 'Skipped')]
-        [ValidateSet('Custom', 'NotConnectedAzure')]
-        [string] $SkippedBecause = 'Custom',
-        # V7 (decision 26 December 2026): nothing in the tenant is there to judge, a normal situation such as no policy that is on.
-        # A rollout wave does not wait for it (Nothing to judge). The test row stays Skipped.
-        [Parameter(ParameterSetName = 'Skipped')]
-        [switch] $NothingToJudge,
         # One or two sentences in plain language: the outcome with its numbers. Caveats belong in the test's .md.
         [Parameter(Mandatory)]
         [string] $Summary,
@@ -66,29 +59,34 @@ function Complete-CAInvTest {
                 ($engineSkipId -and $skipId -like "$engineSkipId*")) {
                 throw $caught
             }
-            # A missing connection or data source means the check did not run: Skipped, not Investigate.
-            if ($skipId -like 'CAInvNotConnectedAzure*') {
-                return Complete-CAInvTest -Skipped -SkippedBecause NotConnectedAzure -Summary $Summary -Fix $Fix
-            }
-            if ($skipId -like 'CAInvNotConnectedLogAnalytics*') {
-                return Complete-CAInvTest -Skipped -SkipReason 'Log Analytics not reachable: connect Azure (or CA.Inv.LogAnalytics).' -Summary $Summary -Fix $Fix
-            }
-            if ($skipId -like 'CAInvNoUsageSource*') {
-                return Complete-CAInvTest -Skipped -SkipReason 'No Log Analytics usage source is available.' -Summary $Summary -Fix $Fix
-            }
-            # So does data that could not be read or is incomplete. Any other error is a fault in the check: that
-            # must stay visible, so it stays Investigate.
+            # Data that could not be read or was incomplete, also without a connection to Azure or Log Analytics, is
+            # Investigate and Undecided (decision 31 December 2026): the
+            # check could not decide, and no gap is proven. Any other error is a fault in the check: that must stay
+            # visible, so it stays Investigate with the error text in the summary.
             if (-not $KeepOnError) {
-                if (Test-CAInvReadError -ErrorRecord $caught) { return Complete-CAInvTest -Skipped -Summary $Summary -Fix $Fix }
-                Write-CAInvTrace "check error $($caught.Exception.Message) at $([System.IO.Path]::GetFileName([string]$caught.InvocationInfo.ScriptName)):$($caught.InvocationInfo.ScriptLineNumber)"
-                $Summary += ' This is an error in the check itself, not a finding about your tenant.'
-                if ($Fix) { $Fix = 'Nothing to fix in your tenant: the check itself failed. Report the error in the finding at https://github.com/0125joel/CAInventory/issues.' }
+                if (Test-CAInvReadError -ErrorRecord $caught) { $Undecided = $true }
+                else {
+                    Write-CAInvTrace "check error $($caught.Exception.Message) at $([System.IO.Path]::GetFileName([string]$caught.InvocationInfo.ScriptName)):$($caught.InvocationInfo.ScriptLineNumber)"
+                    $Summary += ' This is an error in the check itself, not a finding about your tenant.'
+                    if ($Fix) { $Fix = 'Nothing to fix in your tenant: the check itself failed. Report the error in the finding at https://github.com/0125joel/CAInventory/issues.' }
+                }
             }
         }
     }
 
     # A check that read the policy list under a target set: say so, and say when a pass is not enforced yet.
     $kind = $PSCmdlet.ParameterSetName
+    # The license rule (checkids.json, field license): a license that the tenant does not have makes the check not applicable.
+    # It replaces the result before the target set and the unknown settings, which would only rewrite a result that does not apply.
+    $licenseSkip = if ($kind -ne 'Skipped') { Get-CAInvMissingLicense }
+    if ($licenseSkip) {
+        $kind = 'Skipped'
+        $SkipReason = $licenseSkip.SkipReason
+        $Summary = $licenseSkip.Summary
+        $Fix = $licenseSkip.Fix
+        $Expected = $null; $Table = $null; $PolicyTable = $null; $UserTable = $null; $Fact = $null
+        $AffectedObjects = $null; $Undecided = $false
+    }
     $note = ''
     # Taken now: an evaluation that starts below reads the policies again and keeps its own.
     $unknownUse = $script:CAInvUnknownUse
@@ -97,7 +95,7 @@ function Complete-CAInvTest {
         $use = $script:CAInvPolicyUse
         $script:CAInvPolicyUse = $null
         # Report-01 reports that its pages are attached; that skip is not a verdict about the policies.
-        if ($use -and $use.CheckId -eq [string](Get-CAInvCurrentCheckId) -and [object]::ReferenceEquals($use.Token, (Get-CAInvRunToken)) -and
+        if ($use -and -not $licenseSkip -and $use.CheckId -eq [string](Get-CAInvCurrentCheckId) -and [object]::ReferenceEquals($use.Token, (Get-CAInvRunToken)) -and
             -not ($use.CheckId -eq 'Report-01' -and $kind -eq 'Skipped')) {
             $outcome = Resolve-CAInvTargetSetOutcome -Use $use -Kind $kind -Passed $Passed -Summary $Summary -AffectedObjects $AffectedObjects -NoRealState:([bool]$script:CAInvCapture)
             $script:CAInvPolicyUse = $null
@@ -114,7 +112,7 @@ function Complete-CAInvTest {
         }
     }
     # A setting that this pack does not know may decide the result. Then a person has to say what it does.
-    if ($unknownUse -and -not $script:CAInvWithoutUnknown) {
+    if ($unknownUse -and -not $script:CAInvWithoutUnknown -and -not $licenseSkip) {
         $unknown = Resolve-CAInvUnknownSetting -Use $unknownUse -Kind $kind -Passed $Passed -Summary $Summary
         if ($unknown) {
             $shown = [ordered]@{}
@@ -140,7 +138,6 @@ function Complete-CAInvTest {
         # An inventory records facts and gives no verdict, so a rollout wave does not wait for it. Any other skip still counts,
         # also one that the target set put in its place (the summary then differs).
         Inventory = $kind -eq 'Skipped' -and $SkipReason -eq 'Inventory, not a control.' -and $Summary -ceq $PSBoundParameters['Summary']
-        NothingToJudge = $kind -eq 'Skipped' -and [bool]$NothingToJudge
     }
 
     # Capture mode (Invoke-CAInvCheckVerdict): record the first verdict instead of writing a Maester result.
@@ -231,16 +228,49 @@ function Complete-CAInvTest {
         }
         'Skipped' {
             $reason = if ($SkipReason) { $SkipReason } else { $Summary }
-            if ($SkippedBecause -eq 'NotConnectedAzure') {
-                Add-MtTestResultDetail -Result $detail -SkippedBecause NotConnectedAzure @graph
-            }
-            else { Add-MtTestResultDetail -Result $detail -SkippedBecause Custom -SkippedCustomReason $reason @graph }
+            Add-MtTestResultDetail -Result $detail -SkippedBecause Custom -SkippedCustomReason $reason @graph
             return $null
         }
         'Verdict' {
             Add-MtTestResultDetail -Result $detail @graph
             return $Passed
         }
+    }
+}
+
+function Get-CAInvMissingLicense {
+    <#
+    .SYNOPSIS
+    The license rule. Returns the result that a check gets when the tenant lacks a license it needs, or $null.
+    .DESCRIPTION
+    config/checkids.json lists per check the licenses it needs in the field license. Every entry is needed; an entry with
+    '|' is met by one of its licenses. A license that was read and is absent makes the result Skipped. When the licenses
+    cannot be read, nothing changes. Only the absent entries are named.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param()
+    Write-CAInvTrace 'helper Get-CAInvMissingLicense'
+    $checkId = if ($script:CAInvCapture) { [string]$script:CAInvCapture.CheckId } else { [string](Get-CAInvCurrentCheckId) }
+    if (-not $checkId) { return $null }
+    $entry = @(Read-CAInvConfig -Name 'checkids' | ForEach-Object { $_.checks } | Where-Object { $_.checkId -eq $checkId }) | Select-Object -First 1
+    $needed = @(Get-CAInvProperty -InputObject $entry -Path 'license' -Default @() | Where-Object { $_ })
+    if ($needed.Count -eq 0) { return $null }
+    try { $licenses = Get-CAInvLicense } catch { return $null }
+    $capabilities = (Read-CAInvConfig -Name 'sku-license-map').capabilities
+    $absent = [System.Collections.Generic.List[string]]::new()
+    foreach ($need in $needed) {
+        $options = @([string]$need -split '\|')
+        if (@($options | Where-Object { $licenses.$_ }).Count -gt 0) { continue }
+        $names = @($options | ForEach-Object { [string]$capabilities.$_.displayName })
+        $absent.Add($names -join ' or ')
+    }
+    if ($absent.Count -eq 0) { return $null }
+    $names = $absent -join ' and '
+    [pscustomobject]@{
+        SkipReason = "No $names license"
+        Summary    = "$names $(if ($absent.Count -eq 1) { 'is' } else { 'are' }) not licensed in this tenant, so this check does not apply."
+        Fix        = 'Nothing to fix: the check needs a license that the tenant does not have.'
     }
 }
 
@@ -295,7 +325,7 @@ function Invoke-CAInvCheckVerdict {
     $status = switch ($verdict.Kind) {
         'Verdict' { if ($verdict.Passed) { 'Ready' } else { 'Gap' } }
         'Investigate' { 'Review required' }
-        'Skipped' { if ($verdict.NothingToJudge) { 'Nothing to judge' } else { 'Not assessed' } }
+        'Skipped' { 'Not assessed' }
     }
     [pscustomobject]@{ CheckId = $CheckId; Status = $status; Summary = $verdict.Summary; Inventory = [bool]$verdict.Inventory; Undecided = [bool]$verdict.Undecided }
 }
@@ -357,6 +387,7 @@ function Invoke-CAInvRolloutCheck {
         'Emergency-05' { Test-MpCAInvEmergency05 }
         'Emergency-06' { Test-MpCAInvEmergency06 }
         'Emergency-07' { Test-MpCAInvEmergency07 }
+        'Emergency-08' { Test-MpCAInvEmergency08 }
         'Evidence-02' { Test-MpCAInvEvidence02 }
         'Evidence-07' { Test-MpCAInvEvidence07 }
         'Evidence-09' { Test-MpCAInvEvidence09 }

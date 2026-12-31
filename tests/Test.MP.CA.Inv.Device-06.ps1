@@ -12,7 +12,7 @@ function Test-MpCAInvDevice06 {
         $settings = @(Read-CAInvGraph 'deviceManagement/settings' -ApiVersion beta)
         if ($settings.Count -ne 1) { throw 'Device management did not return exactly one settings object.' }
         $value = Get-CAInvProperty $settings[0] 'deviceComplianceCheckinThresholdDays'
-        if ($null -eq $value) { return Complete-CAInvTest -Skipped -Summary 'The compliance check-in threshold was not returned.' -Evidence $settings -Fix 'Nothing to fix yet: Graph did not return the value. Run the test again.' }
+        if ($null -eq $value) { return Complete-CAInvTest -Investigate -Undecided -Summary 'The compliance check-in threshold was not returned.' -Evidence $settings -Fix 'Run the test again: Graph did not return the value.' }
         $days = [int]::Parse([string]$value)
         $rows = @([pscustomobject]@{ Setting = 'Compliance status validity period (days)'; Value = $days; 'Highest allowed' = 30 })
         if ($days -gt 30) {

@@ -23,7 +23,7 @@ function Test-MpCAInvCondition16 {
         $timeout = [timespan]::Zero
         if ($entry -and (-not [timespan]::TryParse([string](Get-CAInvProperty $entry 'WebSessionIdleTimeout' ''), [cultureinfo]::InvariantCulture, [ref]$timeout) -or $timeout -le [timespan]::Zero)) { $readable = $false }
         if (-not $readable) {
-            return Complete-CAInvTest -Skipped -SkipReason 'Timeout not readable' -Summary 'The idle session timeout of the organization default policy could not be read, or it is not above zero.' -Evidence $timeouts -Fix (Format-CAInvFix -Goal 'give the check a timeout it can read.' -Steps 'Go to **Settings** > **Org settings** > **Security & privacy** > **Idle session timeout** in the Microsoft 365 admin center.', 'Select a timeout of 3 hours or less and save.', 'Run the test again.')
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'The idle session timeout of the organization default policy could not be read, or it is not above zero.' -Evidence $timeouts -Fix (Format-CAInvFix -Goal 'give the check a timeout it can read.' -Steps 'Go to **Settings** > **Org settings** > **Security & privacy** > **Idle session timeout** in the Microsoft 365 admin center.', 'Select a timeout of 3 hours or less and save.', 'Run the test again.')
         }
         $rows = @($applications | ForEach-Object {
             $appId = [string](Get-CAInvProperty $_ 'ApplicationId' '')
@@ -114,9 +114,11 @@ function Test-MpCAInvCondition16 {
             return Complete-CAInvTest -Passed $false -Summary "$finding Not every user needs a managed device. $($coverage.Count)" -PolicyTable $policyRows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -Expected $expected -AffectedObjects $counted -AffectedObjectType ConditionalAccess -Evidence $raw -Fix $fix
         }
         if ($coverage.Verdict -ne 'Passed') {
-            $summary = if ($coverage.Total -eq 0) { "$finding There is no user to judge." }
-                else { "Not measured: for $(Format-CAInvCount ($coverage.Unknown.Count + $coverage.Uncovered.Count) 'user') the table says what is missing. $($coverage.Count)" }
-            return Complete-CAInvTest -Skipped -Summary $summary -PolicyTable $policyRows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -Evidence $raw -Fix $(if ($coverage.Total -eq 0) { $fix } else { Get-CAInvCoverageSkipFix -Coverage $coverage -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory' })
+            if ($coverage.Total -eq 0) {
+                return Complete-CAInvTest -Passed $true -Summary 'There is no user to judge, so the timeout exposes no user.' -PolicyTable $policyRows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
+            }
+            $summary = "Not measured: for $(Format-CAInvCount ($coverage.Unknown.Count + $coverage.Uncovered.Count) 'user') the table says what is missing. $($coverage.Count)"
+            return Complete-CAInvTest -Investigate -Undecided -Summary $summary -PolicyTable $policyRows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -Evidence $raw -Fix (Get-CAInvCoverageSkipFix -Coverage $coverage -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory')
         }
         $excluded = Get-CAInvExcludedApplicationNote -Policies $counted
         if ($excluded) { $facts['Excluded applications'] = $excluded.Trim() }

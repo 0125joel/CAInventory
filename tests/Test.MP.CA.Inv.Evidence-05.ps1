@@ -20,30 +20,7 @@ function Test-MpCAInvEvidence05 {
             [pscustomobject]@{ Setting = 'Log source'; Value = if ($notSent) { 'Entra (the workspace does not receive SignInLogs)' } elseif ($window.Source -eq 'Graph') { 'Entra (no diagnostic workspace)' } else { 'Log Analytics workspace' }; Wanted = '' }
             [pscustomobject]@{ Setting = 'Retention'; Value = "$($window.Retention) days"; Wanted = "At least $($window.Desired) days (your lookback)" }
         )
-        if ($window.Effective -lt $window.Desired) {
-            $lower = "Do you need less? Set ``CAInventory.LookbackDays`` to $($window.Retention) instead."
-            $settingsTable = $null
-            if ($window.Source -eq 'Graph') {
-                $steps = @(
-                    if ($notSent) { "Go to **Entra ID** > **Monitoring & health** > **Diagnostic settings**, edit the setting that sends logs to $(Format-CAInvFixName $notSent) and select **SignInLogs** and **NonInteractiveUserSignInLogs**." }
-                    else { 'Go to **Entra ID** > **Monitoring & health** > **Diagnostic settings** and send the sign-in and audit logs to a Log Analytics workspace (`MP.CA.Inv.Evidence-04`).' }
-                    "Set the retention of its sign-in and audit tables to at least $($window.Desired) days."
-                    $lower
-                )
-            }
-            else {
-                $workspace = ([string]$window.Workspace -split '/')[-1]
-                $steps = @(
-                    "In the Azure portal, go to **Log Analytics workspaces** > $(Format-CAInvFixName $workspace) > **Tables**."
-                    'For `SigninLogs`, `AADNonInteractiveUserSignInLogs` and `AuditLogs`: select **Manage table** and set the retention below.'
-                    $lower
-                )
-                $settingsTable = [ordered]@{ 'Analytics retention' = "At least $($window.Desired) days" }
-            }
-            $fix = Format-CAInvFix -Goal "keep sign-in logs for at least $($window.Desired) days." -Steps $steps -Settings $settingsTable -WatchOut 'Older logs do not come back: the window grows from now on. Longer retention costs money.' -Link ([ordered]@{ 'Manage data retention' = 'https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure' })
-            return Complete-CAInvTest -Passed $false -Summary "$retentionText, shorter than the $($window.Desired) days you asked for." -Table $rows -Fact $facts -Expected "Sign-in logs are kept for at least $($window.Desired) days, your lookback." -Evidence $window -Fix $fix
-        }
-        Complete-CAInvTest -Passed $true -Summary "$retentionText, which covers the $($window.Desired) days you asked for." -Table $rows -Fact $facts -Evidence $window -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$retentionText. You asked for $($window.Desired) days (your lookback)." -Table $rows -Fact $facts -Evidence $window -Fix 'Nothing to fix: this check only lists. `MP.CA.Inv.Evidence-06` judges how long the sign-in logs are kept.'
     }
     catch {
         $fix = Get-CAInvLogWindowFix -Message $_.Exception.Message -Fallback (Format-CAInvFix -Goal 'let the check read the log window.' -Steps @(

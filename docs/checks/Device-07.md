@@ -9,7 +9,7 @@ A policy requires MFA when MFA or an authentication strength is its only grant c
 Joining a device without MFA undermines 'require compliant/hybrid device' controls. MFA at Intune enrollment is checked by MP.CA.Inv.Condition-14.
 
 **How to read the result**
-- **Passed:** every enabled user, member or guest, is covered by an enabled CA policy on the register-device user action that requires MFA and has no narrowing condition, the legacy setting is `notRequired`, and the quota is 10 or less (or none is returned).
+- **Passed:** every enabled user, member or guest, is covered by an enabled CA policy on the register-device user action that requires MFA and has no narrowing condition, the legacy setting is `notRequired`, and the quota is 10 or less (or none is returned). Also when nobody may register or join a device: both settings are **None**.
   - A user is covered when at least one such policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways.
   - A user that no policy covers is allowed only as a configured emergency account (`CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`) or as a holder of Directory Synchronization Accounts.
   - One table lists each policy on this user action and why it does or does not count.
@@ -21,10 +21,7 @@ Joining a device without MFA undermines 'require compliant/hybrid device' contro
   - Failed when policies require MFA on the user action but every one of them applies to only part of the sign-ins (a device platform, location, client app, risk or device filter condition); the table lists what narrows each one.
   - Failed when any enabled user is not covered by a policy that requires MFA: the conclusion says how many of how many users are covered, and the table names the others and why.
   - Failed when the device limit per user is above 10.
-- **Skipped:** Nobody may register or join a device: both settings are **None**. Also when the MFA value is missing or unrecognized, or data cannot be read.
-  - The same goes for a read that decides whether a user is covered (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
-  - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account.
-  - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Investigate:** A read that decides whether a user is covered fails (the users, the members of a group or the holders of a role), unless another user is proven not to be covered. Also when data cannot be read. Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account. Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. Also when the MFA value is missing or unrecognized.
   - Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant of a user cannot be read.
 
 **Device limit:** Microsoft's Zero Trust Assessment (test 21837) asks for a limit of 10 devices per user or fewer. The Microsoft default is 50. A limit above 10 is Failed. The result names the source.
@@ -38,7 +35,7 @@ Joining a device without MFA undermines 'require compliant/hybrid device' contro
 - When a user is not covered, `users/{id}` for the emergency accounts in `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` (optional), and `directoryObjects/{id}` and `roleManagement/directory/roleDefinitions` for the names in the table.
 - Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 
-**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Investigate.
 
 **Not proven:**
 

@@ -8,7 +8,7 @@ function Test-MpCAInvIdentity26 {
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         # External members have user type Member, so they are not guests here.
         $guests = @(Get-CAInvCoverageUser -GuestType 'b2bCollaborationGuest', 'internalGuest')
-        if ($guests.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No guests' -Summary 'No enabled guest was read (B2B collaboration guests and local guests), so there is no guest session to judge.' -Evidence @([pscustomobject]@{ guests = @() }) -Fix 'Nothing to fix: there is no enabled guest to judge.' }
+        if ($guests.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No enabled guest was read (B2B collaboration guests and local guests), so there is no guest session to judge.' -Evidence @([pscustomobject]@{ guests = @() }) -Fix 'Nothing to fix: there is no enabled guest to judge.' }
 
         function Get-LimitText($Policy) {
             if (Test-CAInvPolicyBlocks -Policy $Policy) { return 'Block' }
