@@ -2,9 +2,9 @@
 
 All notable changes to the CAInventory native Maester pack (`0125joel.cainventory`, code `CA.Inv`).
 
-## 0.4.0 (unreleased)
+## 0.4.0
 
-Twelve new checks: on sessions, devices and authentication flows, on the MFA service settings, on managed devices, on guest sessions and one on gaps in the logs. **Expect different results after this update**: the pack now has 120 checks, `Identity-13` and `Evidence-09` ask for more than before, and `Condition-07` no longer speaks about authentication transfer. No new required permissions; one optional permission makes the Policy impact page faster and reads older sign-ins.
+Seventeen new checks: on sessions, devices and authentication flows, on the MFA service settings, on SMS and voice, on managed devices, on app protection, on guest sessions, on who may hold a privileged role, on insider risk and one on gaps in the logs. Every result now follows one rule: Passed and Failed only when it is proven, and Review required for everything that could not be read or decided. **Expect different results after this update**, also when nothing changed in your tenant. The pack now has 124 checks. No new required permissions; one optional permission makes the Policy impact page faster and reads older sign-ins.
 
 ### Added
 
@@ -19,8 +19,13 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 - `Evidence-10` No gaps in the sign-in logs: fails when the workspace reported that its daily cap or ingestion rate limit cost it data, or when it is silent in a period in which Graph does hold sign-ins (our own rule; Microsoft Learn describes the events). Passed when no workspace receives the logs, because `Evidence-06` judges that.
 - `Device-13` Managed device required for administrators: fails when someone who holds an administrator role or a privileged role can get in without a compliant or hybrid joined device, on any resource (Microsoft Learn template for administrators, CIS 5.2.2.9). Investigate when that depends on a device filter a person must judge.
 - `Device-14` Managed device required for all users: fails when an enabled internal user can get in without a compliant or hybrid joined device, on any resource; app protection alone does not count (Microsoft Learn template, Zero Trust Assessment test 21892, CIS 5.2.2.9). Investigate when that depends on a device filter a person must judge.
+- `Device-15` App protection required on iOS and Android: fails when an enabled internal user can get in on iOS or Android without a protected app, on any resource (Microsoft Learn, Zero Trust Assessment test 24827). App protection or an approved client app counts; a compliant device or an approved client app alone does not. Skipped without Entra ID P1 or Intune.
 - `Identity-26` Guest sessions limited to 24 hours: fails when a guest does not have to sign in again within 24 hours on every resource (Zero Trust Assessment test 21824). Passed without guests.
-- `CAInventory.AcceptedFindings` also takes an excluded app (app id) for `Device-13`, `Device-14` and `Identity-26`.
+- `Auth-21` SMS and voice calls are off as authentication methods: fails when one of the two is on, for everybody or for a group (Zero Trust Assessment test 21804, Microsoft Learn). Investigate when both are off but the migration from the old MFA and password reset policies is not complete, because a method that is on there still works.
+- `Condition-21` Users with an elevated insider risk are blocked: fails when no policy that is on acts on insider risk Elevated for a user (Microsoft Learn template). Investigate when such a policy does less than the template, for example only for Office 365. Skipped without Entra ID P2 or Insider Risk Management.
+- `Identity-29` No app, managed identity or agent holds a privileged role: fails when one does, active, eligible or through a group (Zero Trust Assessment test 21836).
+- `Identity-30` Privileged roles are held by cloud-only accounts: fails when a synchronized account holds a role that Microsoft labels as privileged, active, eligible or through a group (Microsoft Learn, Zero Trust Assessment test 21814).
+- `CAInventory.AcceptedFindings` also takes an excluded app (app id) for `Device-13`, `Device-14`, `Device-15` and `Identity-26`, a method (`Sms` or `Voice`) for `Auth-21`, and the object id of an app, managed identity or agent for `Identity-29`.
 
 `Condition-15`, `Condition-16` and `Condition-17` count policies per device platform together when they leave no platform out, for example a managed device on Windows and iOS and a block on every other platform.
 
@@ -35,6 +40,7 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 - **A read error is Review required, not Skipped:** when Microsoft Graph, Azure or Log Analytics gives an error on data that a check needs, every check gives Investigate, with the reason and the missing permission when it is known. **Expect different results** when a permission is missing or a read fails. That also goes for a check that needs Azure or Log Analytics when there is no connection, and for a value that Graph leaves out of its answer, such as in `Auth-02`, `Auth-20`, `Device-06`, `Emergency-04`, `Evidence-04`, `Identity-17` and `Identity-25`.
 - **A user who cannot be judged is Review required, not Skipped:** when a read that decides whether a user is covered fails, or something else stands between a user and a verdict, these 16 checks give Investigate instead of Skipped: `Condition-02`, `Condition-03`, `Condition-07`, `Condition-10`, `Condition-13`, `Condition-14`, `Condition-17`, `Device-07`, `Device-12`, `Foundation-03`, `Foundation-04`, `Foundation-09`, `Foundation-16`, `Foundation-17`, `Identity-22` and `Identity-26`. A missing license stays Skipped. **Expect different results.** `Foundation-04` is Passed when no enabled account is left to check, and `Foundation-03` is Review required when `isEnabled` is missing.
 - **Target set without a policy to judge:** a check that reads policies is Review required when your target set matches no policy, or when every policy in it is Off. It was Skipped. `Foundation-06` stays Failed.
+- **Entries you can remove from your settings:** `CAInventory.ManualConfirmations` no longer counts for `Auth-09`, `Identity-02` and `Identity-04`, and `CAInventory.AcceptedFindings` no longer for `Auth-09` and `Identity-02`. `Auth-09` and `Identity-02` only list now; in `Identity-04` you accept each account in `CAInventory.AcceptedFindings`. Old entries are ignored.
 
 #### How policies are read
 
@@ -123,9 +129,10 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 - `Identity-15` lists the federations with SAML or WS-Fed, with name, protocol and domains. It needs `Domain.Read.All` for that.
 - `Identity-23` treats B2B direct connect as no gap when the cross-tenant settings close it in the default and for every partner. It is Review required when that is not known and nothing else fails.
 
-
 #### Authentication
 
+- `Auth-12`: an account with the role Directory Synchronization Accounts and another role is an administrator and is judged. It was left out without a word. **Expect different results** when you have such an account. `Auth-11` and the Registration & methods page count it too.
+- `Auth-12`: the user account of an agent with a role no longer makes the result Investigate. It is named, and the new `Identity-29` judges the privileged roles of agents.
 - `Auth-19`: a blocked administrator with an active role is judged too.
 - `Auth-08` reads the targeted method from the include targets, `Condition-02` counts only who the policies include, and `Device-03`, `Device-14` and `Identity-23` say what was and was not measured.
 - `Auth-08` and the End users wave: a campaign that Microsoft manages no longer keeps the wave open, and the condition that the registration path is open is confirmed by a person.
@@ -196,6 +203,7 @@ Twelve new checks: on sessions, devices and authentication flows, on the MFA ser
 
 #### Evidence and governance
 
+- `Govern-04`: the end of SMS and voice on 1 February 2027 now has a related check that judges, `Auth-21`. Until now it only named checks that list.
 - `Evidence-07` gives a factual result. **Expect different results**: it is Failed when a user has high risk that is still open or is confirmed compromised (Zero Trust Assessment test 21861, Microsoft Learn), where it was Investigate. Users with only medium or low risk, and deleted accounts, are listed and no longer decide the result. A user whom an administrator confirmed safe no longer counts. When Graph returns no usable risk state or level, the check is Review required, unless another user already proves the gap. The title is now "No user with open high risk".
 - `Evidence-09` measures coverage for high user risk and for medium and high sign-in risk, on all resources. **Expect different results**: it is Failed when medium sign-in risk, a resource, a platform or a location is left open, or when a user who has to remediate is also blocked at high user risk (Microsoft Learn, CIS 5.2.2.6 and 5.2.2.7).
 - `Govern-01` also lists applications that a policy leaves out with a filter, and Office 365. They do not change the result.

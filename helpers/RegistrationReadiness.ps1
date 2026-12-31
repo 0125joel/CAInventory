@@ -62,6 +62,11 @@ function Read-CAInvRegistrationReadiness {
         $_.roleTemplate -eq 'd29b2b05-8046-44ba-8758-1e26182fcf32' -or
             $_.roleName -eq 'Directory Synchronization Accounts'
     } | ForEach-Object { $_.principalId })
+    # Learn: that role is for the synchronization service only. An account that also holds another role is an administrator, so it stays in.
+    $otherRole = @($roles | Where-Object {
+        $_.roleTemplate -ne 'd29b2b05-8046-44ba-8758-1e26182fcf32' -and $_.roleName -ne 'Directory Synchronization Accounts'
+    } | ForEach-Object { $_.principalId })
+    $sync = @($sync | Where-Object { $_ -notin $otherRole })
     $admins = @($roles | ForEach-Object { $_.principalId } | Where-Object { $_ } | Sort-Object -Unique)
     # What counts as phishing-resistant is read once. A read error only leaves the users unknown (NotRead), it does not fail the list.
     $phishRule = $null

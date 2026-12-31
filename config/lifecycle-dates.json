@@ -103,7 +103,8 @@
       "relatedCheckIds": [
         "Auth-01",
         "Auth-05",
-        "Auth-11"
+        "Auth-11",
+        "Auth-21"
       ],
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement"
     },

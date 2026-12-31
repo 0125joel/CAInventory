@@ -41,9 +41,11 @@ Every setting with an example or its default. Copy only the ones you need.
 |---|---|---|
 | `Identity-04` | user id or user principal name | `"MP.CA.Inv.Identity-04\|svc-backup@contoso.onmicrosoft.com=2026-12-06"` |
 | `Auth-18` | federated domain | `"MP.CA.Inv.Auth-18\|fabrikam.com=2026-12-06"` |
+| `Auth-21` | `Sms` or `Voice`, for example with a telephony provider that you need by regulation | `"MP.CA.Inv.Auth-21\|Sms=2026-12-06"` |
+| `Identity-29` | object id of the app, managed identity or agent (enterprise application) | `"MP.CA.Inv.Identity-29\|33333333-4444-5555-6666-777777777777=2026-12-06"` |
 | `Condition-13` | `All users`, or one user (id or user principal name) or excluded group (id or display name) | `"MP.CA.Inv.Condition-13\|All users=2026-12-06"` |
 | `Device-08` | platform: `Windows`, `iOS`, `macOS`, `Android Enterprise` or `Android` | `"MP.CA.Inv.Device-08\|iOS=2026-12-06"` |
-| `Device-13` (also `Device-14`, `Identity-26`) | app id of an excluded app, as the policy has it | `"MP.CA.Inv.Device-13\|11111111-2222-3333-4444-555555555555=2026-12-06"` |
+| `Device-13` (also `Device-14`, `Device-15`, `Identity-26`) | app id of an excluded app, as the policy has it | `"MP.CA.Inv.Device-13\|11111111-2222-3333-4444-555555555555=2026-12-06"` |
 | `Foundation-12` | app id or display name | `"MP.CA.Inv.Foundation-12\|11111111-2222-3333-4444-555555555555=2026-12-06"` |
 | `Govern-01` | user, group or role, id or display name | `"MP.CA.Inv.Govern-01\|Pilot users=2026-12-06"` |
 | `Identity-14` | partner tenant id | `"MP.CA.Inv.Identity-14\|22222222-3333-4444-5555-666666666666=2026-12-06"` |

@@ -60,6 +60,7 @@ function Test-MpCAInvAuth12 {
         $evidence = @([pscustomobject]@{ users = $judged; administratorsWithoutRegistrationRow = $missing; agentAccounts = $agents; homeTenantMfaTrust = $trust })
         $facts = [ordered]@{}
         if ($disabled.Count -gt 0) { $facts['Not judged'] = "$(Format-CAInvCount $disabled.Count 'disabled account holds' 'disabled accounts hold') an administrator role. The registration report leaves out disabled accounts." }
+        if ($agents.Count -gt 0) { $facts['Agents'] = "$(Format-CAInvCount $agents.Count 'user account of an agent holds a role' 'user accounts of agents hold a role') and cannot register a method. ``MP.CA.Inv.Identity-29`` judges the privileged roles of agents." }
         $link = [ordered]@{ 'Enable passkeys (FIDO2)' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-authentication-passkeys-fido2' }
         $expected = 'Every administrator has a phishing-resistant method registered before a policy requires it.'
 
@@ -92,7 +93,7 @@ function Test-MpCAInvAuth12 {
                 if ($profiled.Count -gt 0) { "Go to $policies > **Passkey (FIDO2)** > **Configure** and allow this passkey type in the profile of $(Format-CAInvFixName @($profiled | ForEach-Object User)), or let them register a type that is allowed." }
                 if ($keys.Count -gt 0) { "Give $(Format-CAInvFixName @($keys | ForEach-Object User)) a key that is allowed, or change the key restrictions: add the model to an Allow list, or take it off a Block list." }
             )
-            $otherSteps = @($plain.Count, $otherReview.Count, $certificate.Count, $externalGaps.Count, $agents.Count | Where-Object { $_ -gt 0 }).Count
+            $otherSteps = @($plain.Count, $otherReview.Count, $certificate.Count, $externalGaps.Count | Where-Object { $_ -gt 0 }).Count
             # At most six steps: with many causes the methods policy gets one step and the table names the reasons.
             if ($policySteps.Count + $otherSteps -gt 6) { $policySteps = @("Go to $policies and solve the reason that the table names for $(Format-CAInvFixName @(@($turnedOff + $excluded + $untargeted + $profiled + $keys) | ForEach-Object User)).") }
             $steps = @(
@@ -101,7 +102,6 @@ function Test-MpCAInvAuth12 {
                 if ($otherReview.Count -gt 0) { "Let the users marked **the method is not allowed** register another method at [aka.ms/mysecurityinfo](https://aka.ms/mysecurityinfo), or allow theirs under $policies." }
                 if ($certificate.Count -gt 0) { "Give $(Format-CAInvFixName @($certificate | ForEach-Object User)) a passkey. Or, only when a PIN or biometric protects the key, make the certificate multifactor under **Certificate-based authentication** > **Configure**." }
                 if ($externalGaps.Count -gt 0) { "Remove the role of $(Format-CAInvFixName @($externalGaps | ForEach-Object UserPrincipalName)) under **Entra ID** > **Roles & admins**, or give the person an administrator account in this tenant." }
-                if ($agents.Count -gt 0) { "Remove the role of the agent account $(Format-CAInvFixName @($agents | ForEach-Object Name)), unless the agent really needs it. It cannot register a method." }
             )
             $watch = @(
                 'Do this before you turn on a policy that requires a phishing-resistant method. It locks out an administrator without one.'
@@ -153,16 +153,7 @@ function Test-MpCAInvAuth12 {
             return Complete-CAInvTest -Investigate -Summary "Phishing-resistant method not established for $(Format-CAInvCount $adminInvestigate.Count 'administrator'). Check in the Entra admin center whether the method counts." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }
 
-        if ($agents.Count -gt 0) {
-            $fix = Format-CAInvFix -Goal 'decide whether each agent account in the table needs its directory role.' -Steps @(
-                'Go to **Entra ID** > **Roles & admins** and open the role in the table.'
-                "Check why $(Format-CAInvFixName @($agents | ForEach-Object Name)) holds it. It is fine only when the agent really needs it."
-                'If not, remove the assignment.'
-            )
-            return Complete-CAInvTest -Investigate -Summary "No other administrator has a proven gap. $(Format-CAInvCount $agents.Count 'user account of an agent holds' 'user accounts of agents hold') a directory role." -Table $rows -Fact $facts -Expected 'No user account of an agent holds a directory role it does not need.' -AffectedObjects @($agents | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.Name } }) -AffectedObjectType Users -Evidence $evidence -Fix $fix
-        }
-
-        # Only a disabled account, a synchronization account or an app holds a role: there is no administrator to judge.
+        # Only a disabled account, a synchronization account, an app or the account of an agent holds a role: there is no administrator to judge.
         if (@($users | Where-Object IsAdmin).Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No enabled user with an administrator role is in the registration report, so there is no administrator to judge.' -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: there is no administrator to judge.' }
         $otherNote = if ($otherReview.Count -gt 0) { " $(Format-CAInvCount $otherReview.Count 'user has' 'users have') registered for MFA with only methods that are not allowed." } else { '' }
         Complete-CAInvTest -Passed $true -Summary "Every administrator has a phishing-resistant method.$otherNote" -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'

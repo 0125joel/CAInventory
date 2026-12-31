@@ -359,6 +359,14 @@
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sspr-policy#administrator-reset-policy-differences"
     },
     {
+      "checkId": "Auth-21",
+      "layer": 2,
+      "category": "Authentication methods",
+      "title": "SMS and voice calls are off as authentication methods",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement"
+    },
+    {
       "checkId": "Auth-05",
       "license": ["EntraIdP1"],
       "layer": 2,
@@ -574,6 +582,15 @@
       "title": "Users cannot create app passwords",
       "defaultSeverity": "Low",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/howto-mfa-app-passwords"
+    },
+    {
+      "checkId": "Condition-21",
+      "license": ["EntraIdP2", "InsiderRisk"],
+      "layer": 5,
+      "category": "Conditional Access",
+      "title": "Users with an elevated insider risk are blocked",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-risk-based-insider-block"
     },
     {
       "checkId": "Evidence-06",
@@ -980,6 +997,22 @@
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime"
     },
     {
+      "checkId": "Identity-29",
+      "layer": 1,
+      "category": "Roles and administrators",
+      "title": "No app, managed identity or agent holds a privileged role",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/privileged-roles-permissions"
+    },
+    {
+      "checkId": "Identity-30",
+      "layer": 1,
+      "category": "Roles and administrators",
+      "title": "Privileged roles are held by cloud-only accounts",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/best-practices"
+    },
+    {
       "checkId": "Device-12",
       "license": ["EntraIdP1"],
       "layer": 4,
@@ -1005,6 +1038,15 @@
       "title": "Managed device required for all users",
       "defaultSeverity": "High",
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-device-compliance"
+    },
+    {
+      "checkId": "Device-15",
+      "license": ["EntraIdP1", "IntunePlan1"],
+      "layer": 4,
+      "category": "Conditional Access",
+      "title": "App protection required on iOS and Android",
+      "defaultSeverity": "High",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-approved-app-or-app-protection"
     }
   ]
 }

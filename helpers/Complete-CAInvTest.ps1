@@ -355,6 +355,7 @@ function Invoke-CAInvRolloutCheck {
         'Auth-12' { Test-MpCAInvAuth12 }
         'Auth-13' { Test-MpCAInvAuth13 }
         'Auth-19' { Test-MpCAInvAuth19 }
+        'Auth-21' { Test-MpCAInvAuth21 }
         'Condition-01' { Test-MpCAInvCondition01 }
         'Condition-02' { Test-MpCAInvCondition02 }
         'Condition-03' { Test-MpCAInvCondition03 }
@@ -372,6 +373,7 @@ function Invoke-CAInvRolloutCheck {
         'Condition-17' { Test-MpCAInvCondition17 }
         'Condition-18' { Test-MpCAInvCondition18 }
         'Condition-20' { Test-MpCAInvCondition20 }
+        'Condition-21' { Test-MpCAInvCondition21 }
         'Device-02' { Test-MpCAInvDevice02 }
         'Device-03' { Test-MpCAInvDevice03 }
         'Device-04' { Test-MpCAInvDevice04 }
@@ -381,6 +383,7 @@ function Invoke-CAInvRolloutCheck {
         'Device-12' { Test-MpCAInvDevice12 }
         'Device-13' { Test-MpCAInvDevice13 }
         'Device-14' { Test-MpCAInvDevice14 }
+        'Device-15' { Test-MpCAInvDevice15 }
         'Emergency-01' { Test-MpCAInvEmergency01 }
         'Emergency-02' { Test-MpCAInvEmergency02 }
         'Emergency-03' { Test-MpCAInvEmergency03 }
