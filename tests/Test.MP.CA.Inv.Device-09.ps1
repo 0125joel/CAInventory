@@ -107,6 +107,8 @@ function Test-MpCAInvDevice09 {
             $fix = Format-CAInvFix -Goal 'assign an app protection policy with apps to the users who need it.' -Steps $steps -WatchOut $watch -Link $link
             return Complete-CAInvTest -Passed $false -Summary $summary -PolicyTable $policyRows -Table $rows -Fact $facts -Expected 'Each platform, iOS or Android, where a policy requires app protection has an app protection policy that is assigned and has apps.' -AffectedObjects $mamAffected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix $fix
         }
+        # No policy that is on and applies to anybody requires app protection: nothing to judge, even with an app protection policy.
+        if ($mam.Count -eq 0 -and $unread.Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No policy that is on or in report-only and applies to anybody requires app protection for iOS or Android, so there is nothing to judge.' -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no policy requires app protection at sign-in.' }
         function Get-Device09ReadFix { param($what) Format-CAInvFix -Goal "let the check read $what of every app protection policy." -Steps @(
             'In the Microsoft Intune admin center, go to **Apps** > **Protection** and check the **Assignments** and **Apps** of the policies marked **Not known**.'
             'Run the test again.'
@@ -124,7 +126,7 @@ function Test-MpCAInvDevice09 {
             if ($unassigned.Count -gt 0) { $problem.Add("$(Format-CAInvCount $unassigned.Count 'app protection policy is' 'app protection policies are') not assigned") }
             if ($empty.Count -gt 0) { $problem.Add("$(Format-CAInvCount $empty.Count 'assigned policy has' 'assigned policies have') no deployed apps") }
             if ($mam.Count -eq 0 -and $unread.Count -gt 0 -and $filled.Count -eq 0) { throw $unread[0] }
-            $facts['Protects nobody'] = "A policy that is not assigned, or has no apps, protects nobody$(if ($mam.Count -eq 0 -and $unread.Count -eq 0) { ', but no Conditional Access policy that is on or in report-only and applies to anybody requires app protection for iOS or Android at sign-in' })."
+            $facts['Protects nobody'] = 'A policy that is not assigned, or has no apps, protects nobody.'
             return Complete-CAInvTest -Passed $true -Summary "$($problem -join '; ')." -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
         }
         Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $assigned.Count 'app protection policy' 'app protection policies') $(if ($assigned.Count -eq 1) { 'is' } else { 'are' }) assigned and $(if ($assigned.Count -eq 1) { 'has' } else { 'have' }) apps deployed." -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'

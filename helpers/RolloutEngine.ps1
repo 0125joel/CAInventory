@@ -49,22 +49,32 @@ function Get-CAInvRolloutDrilldown {
     }
     $title = $rule.DrilldownTitle[$Key]
     if ($null -eq $Users) {
-        return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = $UsersError }
+        return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = $UsersError; Unknown = 0; UnknownNote = '' }
     }
     if ($Key -eq 'adminsWithoutPhishingResistant') {
         $proven = @($Users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant })
         $notEstablished = @($Users | Where-Object { $_.IsAdmin -and $null -eq $_.PhishingResistant })
         # Without a proven gap, an administrator whose method is not established leaves the verdict to Auth-12 (as an unread user list does).
         if ($proven.Count -eq 0 -and $notEstablished.Count -gt 0) {
-            return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = "The phishing-resistant method of $(Format-CAInvCount $notEstablished.Count 'administrator') could not be established." }
+            return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = "The phishing-resistant method of $(Format-CAInvCount $notEstablished.Count 'administrator') could not be established."; Unknown = 0; UnknownNote = '' }
         }
     }
     $matched = switch ($Key) {
         'adminsWithoutPhishingResistant' { @($Users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant }) }
-        'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered -and -not $_.IsGuest -and -not $_.NoRegistrationRow }) }
+        # A user whose external MFA could not be read is unknown: not a gap, and not registered either (E31).
+        'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered -and -not $_.IsGuest -and -not $_.NoRegistrationRow -and -not $_.ExternalMfaUnknown }) }
+    }
+    $unknown = @()
+    $note = ''
+    if ($Key -eq 'notMfaRegistered') {
+        $unknown = @($Users | Where-Object { -not $_.MfaRegistered -and -not $_.IsGuest -and -not $_.NoRegistrationRow -and $_.ExternalMfaUnknown })
+        if ($unknown.Count -gt 0) {
+            $reason = [string]($unknown | Select-Object -First 1).ExternalMfaUnknown
+            $note = "$(Format-CAInvCount $unknown.Count 'user') could not be checked for external MFA: $reason"
+        }
     }
     $upns = [string[]]@($matched | ForEach-Object { if ($_.UserPrincipalName) { $_.UserPrincipalName } else { $_.Id } } | Where-Object { $_ } | Sort-Object -Unique)
-    return [pscustomobject]@{ Key = $Key; Title = $title; Users = $upns; Error = $null }
+    return [pscustomobject]@{ Key = $Key; Title = $title; Users = $upns; Error = $null; Unknown = $unknown.Count; UnknownNote = $note }
 }
 
 function Get-CAInvConditionStatus {
@@ -112,6 +122,10 @@ function Get-CAInvConditionStatus {
                 Summary = "$count $($drilldown.Title)"
             }
         }
+    }
+    # Unknown users (E31) are never Ready. They rank with Not assessed, so a proven gap or a Review required still wins.
+    if ($drilldown -and $drilldown.Unknown -gt 0) {
+        $contributors += [pscustomobject]@{ Status = 'Not assessed'; Summary = $drilldown.UnknownNote }
     }
 
     $manual = $false

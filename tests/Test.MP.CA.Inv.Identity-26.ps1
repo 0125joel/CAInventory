@@ -1,5 +1,5 @@
 function Test-MpCAInvIdentity26 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-26',Title='Guest sessions limited to 24 hours',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Low',Mitre='T1539',Control='cis-m365:5.2.2.13',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-26',Title='Guest sessions limited to 24 hours',Product='entra',Feature='conditional-access',Area='authentication',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Medium',ImplementationCost='Low',Mitre='T1539',Service='Graph',Tag='Identity',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
@@ -18,13 +18,19 @@ function Test-MpCAInvIdentity26 {
         }
         $countable = [System.Collections.Generic.List[object]]::new()
         $other = [System.Collections.Generic.List[object]]::new()
+        # A browser policy or an apps policy is one part of the client apps. Together the parts cover every modern client (E09).
+        function Test-OnePart($Policy) {
+            $types = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
+            'all' -notin $types -and ('browser' -in $types) -ne ('mobileAppsAndDesktopClients' -in $types)
+        }
         foreach ($policy in @($policies | Where-Object { $_ })) {
             $blocks = Test-CAInvPolicyBlocks -Policy $policy
             $hours = Get-CAInvSignInFrequencyHour -Policy $policy
             if (-not $blocks -and -not (Test-CAInvSignInFrequencyKnown -Policy $policy)) { $other.Add([pscustomobject]@{ Policy = $policy; Reason = 'No, the interval is not known' }); continue }
             if (-not $blocks -and $null -eq $hours) { continue }
-            $narrow = @(Get-CAInvPolicyNarrowing -Policy $policy)
-            $platformOnly = $narrow.Count -gt 0 -and @(Get-CAInvPolicyNarrowing -Policy $policy -Allow Platforms).Count -eq 0
+            $byClient = Test-OnePart $policy
+            $narrow = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow @(if ($byClient) { 'ClientApps' }))
+            $platformOnly = $narrow.Count -gt 0 -and @(Get-CAInvPolicyNarrowing -Policy $policy -Allow @('Platforms'; if ($byClient) { 'ClientApps' })).Count -eq 0
             # A block for part of the sign-ins (a country, a risk, a legacy client) says nothing about session lifetime.
             if ($blocks -and $narrow.Count -gt 0 -and -not $platformOnly) { continue }
             $all = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All'
@@ -40,8 +46,8 @@ function Test-MpCAInvIdentity26 {
             }
             $excluded = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.applications.excludeApplications' -Default @() | Where-Object { $_ })
             $countable.Add([pscustomobject]@{
-                    Policy = $policy; Blocks = $blocks; All = $all; ByPlatform = $platformOnly
-                    Plain = $all -and -not $platformOnly -and $excluded.Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $policy)
+                    Policy = $policy; Blocks = $blocks; All = $all; ByPlatform = $platformOnly; ByClient = $byClient
+                    Plain = $all -and -not $platformOnly -and -not $byClient -and $excluded.Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $policy)
                 })
         }
         # An application that a policy excludes must be covered by another policy, and platforms count together.
@@ -51,12 +57,17 @@ function Test-MpCAInvIdentity26 {
         $acceptedText = Get-CAInvAcceptedAppText -Policies @($countable | ForEach-Object Policy) -Accepted $accepted -Recommended $recommended
         $missing = @()
         $limited = @($countable | Where-Object ByPlatform).Count -gt 0
-        $slices = @(Get-CAInvPolicySlice -Policies @($countable | ForEach-Object Policy) -Platform:$limited -Application -IgnoreApplication @($recommended + @($accepted.Names)) -Missing ([ref]$missing))
+        $clientLimited = @($countable | Where-Object ByClient).Count -gt 0
+        $slices = @(Get-CAInvPolicySlice -Policies @($countable | ForEach-Object Policy) -Platform:$limited -ClientApp:$clientLimited -Application -IgnoreApplication @($recommended + @($accepted.Names)) -Missing ([ref]$missing))
         $plain = @($countable | Where-Object Plain | ForEach-Object Policy)
         $proof = @(@($plain) + @($slices | ForEach-Object { $_.Policies }) | Sort-Object id -Unique)
         foreach ($item in @($countable | Where-Object { $_.Policy -notin $proof })) {
             if ($item.Blocks -and -not $item.All) { continue }
-            $reason = if ($item.ByPlatform -and $item.All) { 'No, narrowed by device platforms' } else { 'No, not all resources' }
+            # A browser or apps policy for all resources says which client app it covers, and a platform limit too (brief B6).
+            $clientOnly = if ('browser' -in @(Get-CAInvProperty $item.Policy 'conditions.clientAppTypes' @())) { 'only for browsers' } else { 'only for mobile apps and desktop clients' }
+            $reason = if ($item.ByClient -and $item.All) { if ($item.ByPlatform) { "No, $clientOnly, and narrowed by device platforms" } else { "No, $clientOnly" } }
+                elseif ($item.ByPlatform -and $item.All) { 'No, narrowed by device platforms' }
+                else { 'No, not all resources' }
             $other.Add([pscustomobject]@{ Policy = $item.Policy; Reason = $reason })
         }
 
@@ -87,19 +98,19 @@ function Test-MpCAInvIdentity26 {
         $facts = [ordered]@{}
         if ($acceptedText) { $facts['Accepted'] = $acceptedText.Trim() }
         $policyRows = @(
-            foreach ($policy in $proof) { Get-LimitRow $policy $(if ($policy -in $plain) { 'Yes' } else { 'Yes, together with the other policies' }) }
+            foreach ($policy in $proof) { Get-LimitRow $policy $(if ($policy -in $plain) { 'Yes' } elseif (Test-OnePart $policy) { "Yes, for $(if ('browser' -in @(Get-CAInvProperty $policy 'conditions.clientAppTypes' @())) { 'browsers' } else { 'mobile apps and desktop clients' })" } else { 'Yes, together with the other policies' }) }
             foreach ($item in $other) { Get-LimitRow $item.Policy $item.Reason }
         )
         $judged = @($proof) + @($other | ForEach-Object Policy)
         # Policies that would count if their interval is within 24 hours. They decide only when no other policy covers every guest.
         # They can also count together with other policies, per platform and per resource, the same as above.
         $unsure = @($other | Where-Object Reason -eq 'No, the interval is not known' | ForEach-Object Policy | Where-Object {
-                (Test-CAInvPolicyEnabled -Policy $_) -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow Platforms).Count -eq 0
+                (Test-CAInvPolicyEnabled -Policy $_) -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow @('Platforms'; if (Test-OnePart $_) { 'ClientApps' })).Count -eq 0
             })
         if ($unsure.Count -gt 0 -and (-not $coverage -or $coverage.Verdict -ne 'Passed')) {
             $either = @(@($countable | ForEach-Object Policy) + $unsure)
-            $perPlatform = @($either | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -gt 0 }).Count -gt 0
-            $maybeSlices = @(Get-CAInvPolicySlice -Policies $either -Platform:$perPlatform -Application -IgnoreApplication @($recommended + @($accepted.Names)))
+            $perPlatform = @($either | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow ClientApps).Count -gt 0 }).Count -gt 0
+            $maybeSlices = @(Get-CAInvPolicySlice -Policies $either -Platform:$perPlatform -ClientApp:(@($either | Where-Object { Test-OnePart $_ }).Count -gt 0) -Application -IgnoreApplication @($recommended + @($accepted.Names)))
             $maybePlain = @(@($plain) + @($unsure | Where-Object {
                         @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 -and -not (Test-CAInvPolicyFiltersAppsOut $_) -and
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeApplications' -Default @()) -contains 'All' -and
@@ -144,6 +155,7 @@ function Test-MpCAInvIdentity26 {
             if ($reaching.Count -eq 0) { $facts['Policies'] = 'No policy that reaches a guest sets a sign-in frequency or blocks all resources.' }
             # An app id gets its name for display only.
             function Get-OpenName([string] $Label) {
+                if ($Label -eq 'apps') { return 'mobile apps and desktop clients' }
                 foreach ($id in @([regex]::Matches($Label, '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}') | ForEach-Object Value)) {
                     try {
                         $name = [string](Get-CAInvProperty -InputObject @(Read-CAInvGraph -Uri 'servicePrincipals' -QueryParameters @{ '$filter' = "appId eq '$id'"; '$select' = 'displayName' })[0] -Path 'displayName' -Default '')
@@ -156,7 +168,7 @@ function Test-MpCAInvIdentity26 {
             if ($countable.Count -gt 0) { $facts['Open'] = "No counted policy covers: $(@($missing | ForEach-Object { Get-OpenName $_ }) -join '; ')." }
             if ($acceptedText) { $facts['Accepted'] = $acceptedText.Trim() }
             $lead = if ($countable.Count -eq 0) { 'No policy that is on makes guests sign in again within 24 hours on all resources.' }
-                else { "Not every guest has to sign in again within 24 hours: $(Format-CAInvCount $missing.Count 'resource or platform' 'resources or platforms') $(if ($missing.Count -eq 1) { 'stays' } else { 'stay' }) open." }
+                else { "Not every guest has to sign in again within 24 hours: $(Format-CAInvCount $missing.Count 'resource, platform or client app' 'resources, platforms or client apps') $(if ($missing.Count -eq 1) { 'stays' } else { 'stay' }) open." }
             $link2 = 'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
             $longer = @($reaching | Where-Object Reason -eq 'No, longer than 24 hours' | ForEach-Object { [string]$_.Policy.displayName })
             $narrow = @($reaching | Where-Object { $_.Reason -like 'No, narrowed by *' -and @(Get-CAInvPolicyNarrowing -Policy $_.Policy | Where-Object { $_.Condition -like '*Risk' }).Count -eq 0 } | ForEach-Object { [string]$_.Policy.displayName })
@@ -168,17 +180,24 @@ function Test-MpCAInvIdentity26 {
             $longer = @($longer | Where-Object { $_ -notin $wide })
             $fix = if ($countable.Count -gt 0) {
                 $platforms = @((ConvertTo-CAInvPlatformMap -Policies @($countable | ForEach-Object Policy)).Keys)
-                $openApps = @($missing | Where-Object { $_ -notin $platforms -and $_ -notmatch 'all other resources' })
+                $openClients = @($missing | Where-Object { $_ -in 'browser', 'apps' })
+                # The client app step only when the halves reach every guest. A half for others does not cover them, so the step is
+                # a policy for all resources instead. A policy for one app or one platform is no half of all resources.
+                $halves = @($countable | Where-Object { $_.All -and -not $_.ByPlatform -and (Test-OnePart $_.Policy) } | ForEach-Object Policy)
+                $halfCoverage = if ($halves.Count -gt 0) { Get-CAInvUserCoverage -Policies $halves -Users $guests }
+                $halvesReach = $halfCoverage -and ($halfCoverage.Verdict -eq 'Passed' -or $halfCoverage.Total -eq 0)
+                $openApps =@($missing | Where-Object { $_ -notin $platforms -and $_ -notmatch 'all other resources' -and $_ -notin $openClients })
                 $openPlatforms = @($missing | Where-Object { $_ -match ' on ' -or ($_ -split ', ')[0] -in $platforms })
                 $blockedApps = @($countable | Where-Object { $_.Blocks -and @(Get-CAInvProperty -InputObject $_.Policy -Path 'conditions.applications.excludeApplications' -Default @()).Count -gt 0 })
                 $steps = @(
                     if ($openApps.Count -gt 0) { "For each app under Open: $(if ($blockedApps.Count -eq 0 -and @($countable | Where-Object { -not (Test-CAInvPolicyOnlyGuests $_.Policy) }).Count -eq 0) { 'remove its exclusion, or ' })create a policy for guests with a sign-in frequency of 1 day for that app." }
-                    if (@($missing | Where-Object { $_ -match 'all other resources' }).Count -gt 0) { 'Create a policy for guests on **All resources** with a sign-in frequency of 1 day.' }
+                    if ($openClients.Count -gt 0 -and $halvesReach) { "Create a policy for guests on **All resources** with a sign-in frequency of 1 day for **Client apps**: $(@($openClients | ForEach-Object { if ($_ -eq 'apps') { 'Mobile apps and desktop clients' } else { 'Browser' } }) -join ', '). Leave the policy that is on as it is." }
+                    if ((@($missing | Where-Object { $_ -match 'all other resources' }).Count -gt 0) -or ($openClients.Count -gt 0 -and -not $halvesReach)) { 'Create a policy for guests on **All resources** with a sign-in frequency of 1 day.' }
                     if ($openPlatforms.Count -gt 0) { 'For each platform under Open: create a policy for guests with a sign-in frequency of 1 day for that platform. Leave the policies that are on as they are.' }
                     # The apps of a filter have no id to accept.
                     if (@($openApps | Where-Object { $_ -notlike '*apps matched by an application filter*' }).Count -gt 0) { 'To accept an app on purpose, add `MP.CA.Inv.Identity-26|<app id>=yyyy-MM-dd` to `CAInventory.AcceptedFindings`.' }
                 )
-                Format-CAInvFix -Goal "close what stays open next to $(Format-CAInvFixName @($countable | ForEach-Object { [string]$_.Policy.displayName }))." -Steps (@($link2) + $steps) -Link $link
+                Format-CAInvFix -Goal "close what stays open next to $(Format-CAInvFixName @($countable | ForEach-Object { [string]$_.Policy.displayName }))." -Steps (@($(if ($openApps.Count -gt 0) { $link2 } else { 'Go to **Entra ID** > **Conditional Access** > **Policies** > **New policy**.' })) + $steps) -Link $link
             }
             elseif ($longer.Count -gt 0) {
                 Format-CAInvFix -Goal "shorten the sign-in frequency of $(Format-CAInvFixName $longer)." -Steps @(

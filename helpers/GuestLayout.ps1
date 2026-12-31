@@ -111,7 +111,9 @@ function Get-CAInvGuestMfaPolicyRow {
         [AllowNull()] [AllowEmptyCollection()] [object[]] $Used,
         [Parameter(Mandatory)] [string[]] $GuestType,
         [switch] $PhoneFree,
-        [AllowNull()] [AllowEmptyCollection()] [string[]] $StrengthIds
+        [AllowNull()] [AllowEmptyCollection()] [string[]] $StrengthIds,
+        # Policies for only browsers or only apps that count together with one for the other.
+        [AllowNull()] [AllowEmptyCollection()] [object[]] $ClientPart
     )
     Write-CAInvTrace 'helper Get-CAInvGuestMfaPolicyRow'
     $rows = [System.Collections.Generic.List[object]]::new()
@@ -133,7 +135,8 @@ function Get-CAInvGuestMfaPolicyRow {
         if (-not $isUsed -and $apps.Count -eq 0) { continue }
         $row = Get-CAInvPolicyRow -Policy $policy
         $on = Test-CAInvPolicyEnabled -Policy $policy
-        $limits = @(Get-CAInvPolicyNarrowing -Policy $policy)
+        $part = $policy -in @($ClientPart | Where-Object { $_ })
+        $limits = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow @(if ($part) { 'ClientApps' }))
         $identity = Get-CAInvPolicyIdentity -Policy $policy
         $excluded = @($identity.Exclude.Guests)
         # Named by guest type only: a group can hold any guest.
@@ -155,7 +158,7 @@ function Get-CAInvGuestMfaPolicyRow {
         )
         if ($guestPath -and $reasons.Count -eq 1 -and -not $on) { $ready.Add([string]$policy.displayName) }
         if ($guestPath -and $on -and $reasons.Count -eq 1 -and $limits.Count -gt 0 -and @($limits | Where-Object { $_.Condition -like '*Risk' }).Count -eq 0) { $narrowed.Add([string]$policy.displayName) }
-        $rows.Add([pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = $(if ($reasons.Count -eq 0) { 'Yes' } else { "No, $($reasons -join '; ')" }) })
+        $rows.Add([pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = $(if ($reasons.Count -eq 0) { if ($part) { "Yes, for $(if ('browser' -in @(Get-CAInvProperty $policy 'conditions.clientAppTypes' @())) { 'browsers' } else { 'mobile apps and desktop clients' })" } else { 'Yes' } } else { "No, $($reasons -join '; ')" }) })
         $shown.Add($policy)
     }
     [pscustomobject]@{ Rows = $rows.ToArray(); Policies = $shown.ToArray(); Ready = $ready.ToArray(); Narrowed = $narrowed.ToArray() }

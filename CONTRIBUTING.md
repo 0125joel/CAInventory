@@ -29,7 +29,9 @@ Thanks for looking at CAInventory. Bug reports, questions and pull requests are 
 
 ## Technical review
 
-A new or changed check is judged against the patterns in [`docs/technical-review.md`](docs/technical-review.md): purpose, sources, logic, verdict, output and the connections with other checks.
+A new or changed check starts with its row in [`docs/test-sources.md`](docs/test-sources.md): purpose, source, and when it is Passed or Failed. Build exactly that. When it is finished, judge it once against the ten points of [`docs/technical-review.md`](docs/technical-review.md).
+
+A check gives Passed or Failed only when that is proven. A missing license is Not applicable (`Skipped`). Everything else is Review required (`Investigate`), with the reason. Do not add code for a situation that the design does not describe.
 
 ## Code style
 
@@ -59,7 +61,7 @@ The report must tell a reader what is wrong and what to do, at a glance.
 - **Summary:** the conclusion in one or two short sentences. No lists of names, no setting names and no rules.
 - **Tables:** which policies count and why not, then who or what the result is about. Short cells, each fact once.
 - **Raw data:** `-Evidence` on every verdict that read something, as the API returned it.
-- **How to fix:** `-Fix` on every result, only for the cause that was found, with names from the tenant and at most six steps. Settings go in a table. A `Skipped` result says what is missing and how to arrange it.
+- **How to fix:** `-Fix` on every result, only for the cause that was found, with names from the tenant and at most six steps. Settings go in a table. A result that is not Passed or Failed says why, and how to arrange what is missing.
 - **`tests/Test.MP.CA.Inv.<ID>.md`:** the risk, "Not proven" in one sentence, a link to the page of the check, and a short general fix.
 - **`docs/checks/<ID>.md`:** the rules: how to read the result, what counts, "Needs" and "Not proven" in full.
 

@@ -15,6 +15,7 @@ function Test-MpCAInvFoundation04 {
         $legacy = [System.Collections.Generic.List[object]]::new()
         $unmeasured = [System.Collections.Generic.List[object]]::new()
         $judged = [System.Collections.Generic.List[object]]::new()
+        $removed = 0
         foreach ($user in $targets) {
             try {
                 if (-not $user.id) { throw 'User ID is missing.' }
@@ -29,15 +30,22 @@ function Test-MpCAInvFoundation04 {
                 }
             }
             catch {
+                # Deleted after the users were read: the others are still judged, and the removal is stated.
+                if (Test-CAInvGraphNotFound -ErrorRecord $_) { $removed++; continue }
                 if (-not (Test-CAInvReadError $_)) { throw }
                 $unmeasured.Add([pscustomobject]@{ Id = $user.id; UserPrincipalName = $user.userPrincipalName; Reason = $_.Exception.Message })
             }
+        }
+        $present = $targets.Count - $removed
+        $removedFact = if ($removed -gt 0) { [ordered]@{ 'Removed during the run' = "$(Format-CAInvCount $removed 'enabled account') $(if ($removed -eq 1) { 'was' } else { 'were' }) deleted while the check ran and left out." } } else { [ordered]@{} }
+        if ($present -eq 0) {
+            return Complete-CAInvTest -Skipped -SkipReason 'No enabled account left to check' -Summary "All $(Format-CAInvCount $targets.Count 'enabled account') $(if ($targets.Count -eq 1) { 'was' } else { 'were' }) deleted while the check ran, so nobody could be checked for legacy per-user MFA." -Fact $removedFact -Fix 'Nothing to fix: there is no account to judge.'
         }
         $link = [ordered]@{ 'Per-user Microsoft Entra multifactor authentication' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/howto-mfa-userstates' }
         $uncheckedRows = @($unmeasured | Sort-Object UserPrincipalName | ForEach-Object { [pscustomobject]@{ User = $_.UserPrincipalName; 'Why it could not be checked' = $_.Reason } })
         $evidence = [pscustomobject]@{ enabledAccounts = $targets.Count; users = $judged.ToArray(); legacy = $legacy.ToArray(); notChecked = $unmeasured.ToArray() }
         if ($legacy.Count -gt 0) {
-            $uses = "$($legacy.Count) of $(Format-CAInvCount $targets.Count 'enabled account') $(if ($legacy.Count -eq 1) { 'uses' } else { 'use' }) legacy per-user MFA"
+            $uses = "$($legacy.Count) of $(Format-CAInvCount $present 'enabled account') $(if ($legacy.Count -eq 1) { 'uses' } else { 'use' }) legacy per-user MFA"
             $rows = @($legacy | Sort-Object UserPrincipalName | ForEach-Object {
                 [pscustomobject]@{ User = $_.UserPrincipalName; 'Per-user MFA' = if ($_.State -eq 'enforced') { 'Enforced' } else { 'Enabled' } }
             })
@@ -58,7 +66,7 @@ function Test-MpCAInvFoundation04 {
                 'Go to **Entra ID** > **Users** and select **Per-user MFA**.'
                 'Select the users in the table and choose **Disable MFA**.'
             ) -WatchOut 'Without a policy that asks for MFA, these users sign in without it. Their registered methods stay.' -Link $link
-            return Complete-CAInvTest -Passed $false -Summary "$uses.$skippedText" -Table $rows -UserTable $uncheckedRows -Expected 'No account uses legacy per-user MFA. Turn it off per user and let Conditional Access enforce MFA.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Passed $false -Summary "$uses.$skippedText" -Table $rows -UserTable $uncheckedRows -Fact $removedFact -Expected 'No account uses legacy per-user MFA. Turn it off per user and let Conditional Access enforce MFA.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }
         if ($unmeasured.Count -gt 0) {
             $affected = @($unmeasured | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })
@@ -67,9 +75,9 @@ function Test-MpCAInvFoundation04 {
                 'Give the account that runs Maester `Policy.Read.All` and `User.Read.All`, and the role **Global Reader** or **Authentication Policy Administrator**.'
                 'Connect again and run the test again.'
             )
-            return Complete-CAInvTest -Skipped -Summary "$($unmeasured.Count) of $(Format-CAInvCount $targets.Count 'enabled account') could not be checked, so legacy per-user MFA cannot be ruled out." -Table $uncheckedRows -Expected 'Every enabled account can be checked. Fix the cause shown and run the test again.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
+            return Complete-CAInvTest -Skipped -Summary "$($unmeasured.Count) of $(Format-CAInvCount $present 'enabled account') could not be checked, so legacy per-user MFA cannot be ruled out." -Fact $removedFact -Table $uncheckedRows -Expected 'Every enabled account can be checked. Fix the cause shown and run the test again.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }
-        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount $targets.Count 'enabled account') uses legacy per-user MFA." -Evidence $evidence -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount $present 'enabled account') uses legacy per-user MFA." -Fact $removedFact -Evidence $evidence -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Per-user MFA could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'User.Read.All', 'Policy.Read.All') }
 }

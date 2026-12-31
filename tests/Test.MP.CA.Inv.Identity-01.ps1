@@ -4,7 +4,8 @@ function Test-MpCAInvIdentity01 {
     [OutputType([bool])]
     param()
     try {
-        $users = @(Read-CAInvIdentityUser)
+        # E28: signInActivity needs Microsoft Entra ID P1 and AuditLog.Read.All, and a tenant without it refuses the whole read. This check does not use it.
+        $users = @(Read-CAInvDirectoryUser)
         $groups = @(Read-CAInvGraph -Uri 'groups?$select=id,displayName' -ApiVersion v1.0)
         $synced = @($users | Where-Object { $_.onPremisesSyncEnabled -eq $true }).Count
         $population = [pscustomobject]@{

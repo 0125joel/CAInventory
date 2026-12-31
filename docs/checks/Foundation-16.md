@@ -19,10 +19,12 @@ A policy on All resources without an exclusion for the app also counts. Microsof
   - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition. When the users cannot be read the result stays Failed, because no policy covers the other client app.
 - **Failed:** No enabled policy meets the Passed condition for any user.
   - Report-only and disabled policies do not count.
   - Also Failed when no policy that counts holds one of the apps of the group, for example because the policy for all resources excludes the Azure portal or Microsoft Admin Portals. The summary names the app.
-  - Also Failed when the only policies that would count also set a device platform, location, client app (other than all modern clients), user, sign-in, service principal, insider or agent risk, device filter or authentication flow condition: such a policy applies to only part of the sign-ins and does not count.
+  - Also Failed when the only policies that would count also set a device platform, location, user, sign-in, service principal, insider or agent risk, device filter or authentication flow condition: such a policy applies to only part of the sign-ins and does not count.
+  - Also Failed when only one of browsers and mobile apps and desktop clients has a policy: the summary names the client apps that are covered, and the fix is a new policy for the other client apps, with the emergency accounts left out. A browser policy and an apps policy count together.
   - The summary then says that no policy that is on requires MFA at every sign-in, and the table lists what narrows each one.
   - Also Failed when any other enabled user is not covered.
   - The summary says how many of how many users are covered; the table lists each uncovered user (the first 50, the raw data up to 500) with why: 'Not included', 'In' a policy 'but not for' an app of the group that it leaves open, or 'Excluded by' the policy and the user, group, role or guest type it excludes through.

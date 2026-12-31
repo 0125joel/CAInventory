@@ -4,7 +4,10 @@ function Test-MpCAInvIdentity02 {
     [OutputType([bool])]
     param()
     try {
-        $users = @(Read-CAInvIdentityUser)
+        # E28: signInActivity needs Microsoft Entra ID P1 and AuditLog.Read.All. Refused, the list is read without it; only the activity column is lost.
+        $signInRead = $true
+        try { $users = @(Read-CAInvIdentityUser) }
+        catch { if (-not (Test-CAInvReadError $_)) { throw }; $signInRead = $false; $users = @(Read-CAInvDirectoryUser) }
         # Learn: a policy for users does not apply to the user account of an agent.
         $agentUsers = Get-CAInvAgentUserId
         $candidates = @($users | Where-Object {
@@ -44,13 +47,14 @@ function Test-MpCAInvIdentity02 {
             $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
             $line = [ordered]@{
                 Account = $row.User.userPrincipalName
-                'Last sign-in' = $(if ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
-                Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
+                'Last sign-in' = $(if (-not $signInRead) { 'Not read' } elseif ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
+                Activity = $(if (-not $signInRead) { 'Not read' } else { switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } } })
             }
             if ($acceptedCount -gt 0) { $line['Accepted'] = if (Test-Accepted $row.User) { 'Yes' } else { 'No' } }
             [pscustomobject]$line
         })
         $facts = [ordered]@{}
+        if (-not $signInRead) { $facts['Sign-in activity'] = 'Not read. `signInActivity` needs Microsoft Entra ID P1 or P2 and the permission AuditLog.Read.All. The result does not depend on it.' }
         if ($accepted.Note) { $facts['Accepted findings'] = $accepted.Note.Trim() }
         if ($open.Count -eq 0) { $facts['Accepted'] = 'You accepted each of them in CAInventory.AcceptedFindings.' }
         if ($open.Count -eq 0) {

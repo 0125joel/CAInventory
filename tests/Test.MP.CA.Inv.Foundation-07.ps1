@@ -6,6 +6,8 @@ function Test-MpCAInvFoundation07 {
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
         $doubt = [System.Collections.Generic.List[string]]::new()
+        # Enabled policies for all users that reach the exclusion test: the only ones this check judges.
+        $judged = [System.Collections.Generic.List[string]]::new()
         # Directory Synchronization Accounts and On Premises Directory Sync Account.
         $syncRoles = 'd29b2b05-8046-44ba-8758-1e26182fcf32', 'a92aed5d-d78a-4d16-b381-09adb37eb3b0'
         # Why a policy that is on does not count, shown when nothing is exposed.
@@ -26,6 +28,7 @@ function Test-MpCAInvFoundation07 {
             $exclusions = @(@(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeUsers' -Default @()) +
                 @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeGroups' -Default @()) | Where-Object { $_ -and $_ -ne 'GuestsOrExternalUsers' })
             if ($include -notcontains 'All') { $why[[string]$policy.id] = 'Does not include all users'; continue }
+            $judged.Add([string]$policy.id)
             if ($exclusions.Count -gt 0) { $why[[string]$policy.id] = 'Excludes users or groups'; continue }
             # An excluded custom role excludes nobody (Microsoft Learn). The roles for directory synchronization are for its own accounts, not for a person.
             $kinds = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.users.excludeRoles' -Default @() | Where-Object { $_ -and $_ -notin $syncRoles } | ForEach-Object { Get-CAInvPolicyRoleKind -RoleId ([string]$_) })
@@ -56,7 +59,9 @@ function Test-MpCAInvFoundation07 {
             return Complete-CAInvTest -Passed $false -Fact $facts -Summary "$(Format-CAInvCount $exposed.Count 'policy that is on' 'policies that are on') $(if ($exposed.Count -eq 1) { 'includes' } else { 'include' }) all users and $nobody. One mistake there can lock out every administrator." -Table $rows -Expected 'Every policy that is on for all users excludes at least your emergency accounts, directly or through a group.' -AffectedObjects $exposed -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $exposed) -Fix $fix
         }
         if ($doubt.Count -gt 0) { throw "The role definitions could not be read, so it is not known whether these policies exclude a role that counts: $($doubt -join ', ')." }
-        Complete-CAInvTest -Passed $true -Summary 'No policy that is on and restricts normal sign-in includes all users without an exclusion.' -Table @($on | Sort-Object displayName | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Why it does not count' = $why[[string]$_.id] } }) -Evidence @(Get-CAInvPolicyEvidence $on) -Fix 'Nothing to fix.'
+        function Get-UncountedRow { @($on | Sort-Object displayName | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Why it does not count' = $why[[string]$_.id] } }) }
+        if ($judged.Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No policy that is on and restricts normal sign-in includes all users, so there is no exclusion to judge.' -Table (Get-UncountedRow) -Evidence @(Get-CAInvPolicyEvidence $on) -Fix 'Nothing to fix.' }
+        Complete-CAInvTest -Passed $true -Summary 'No policy that is on and restricts normal sign-in includes all users without an exclusion.' -Table (Get-UncountedRow) -Evidence @(Get-CAInvPolicyEvidence $on) -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "The policies could not be checked: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'RoleManagement.Read.Directory') }
 }

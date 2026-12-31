@@ -49,8 +49,8 @@ function Test-MpCAInvFoundation15 {
             return Complete-CAInvTest -Skipped -Summary "Not measured: $(if ($unread.Count -eq 1) { 'a list that a policy refers to' } else { 'the lists that policies refer to' }) could not be read. $($unread[0])" -Fact $facts -Evidence $evidence -Fix (Format-CAInvFix -Goal 'let the check read what the policies refer to.' -Steps $steps)
         }
         if ($missing.Count -eq 0) {
-            $summary = if ($usesTerms -or $usesContexts) { 'Every Terms of Use agreement and authentication context that a policy refers to exists.' } else { 'No policy refers to a Terms of Use agreement or an authentication context, so none is missing.' }
-            return Complete-CAInvTest -Passed $true -Summary $summary -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
+            if (-not $usesTerms -and -not $usesContexts) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No policy refers to a Terms of Use agreement or an authentication context, so there is nothing to check.' -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: no policy refers to them.' }
+            return Complete-CAInvTest -Passed $true -Summary 'Every Terms of Use agreement and authentication context that a policy refers to exists.' -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
         }
         $rows = @($missing | Sort-Object Policy | ForEach-Object {
             [pscustomobject]@{

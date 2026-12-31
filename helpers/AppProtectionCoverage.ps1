@@ -13,11 +13,11 @@ function Get-CAInvAppProtectionTargets {
         # Beta: only beta returns the device filter of an assignment (Learn, create-policy: a filter limits the policy to managed or unmanaged devices).
         $assignments = @(Read-CAInvGraph "$CollectionUri/$([uri]::EscapeDataString($id))/assignments" -ApiVersion beta)
         $allLicensed = $false
+        $filteredAllLicensed = $false
         $includes = [System.Collections.Generic.List[string]]::new()
+        $filteredIncludes = [System.Collections.Generic.List[string]]::new()
         $excludes = [System.Collections.Generic.List[string]]::new()
-        # Filtered: every assignment that includes users has a device filter. A filter only narrows the devices, so one unfiltered assignment reaches the user anyway.
-        $includeCount = 0
-        $unfilteredInclude = $false
+        # Per assignment: a device filter narrows only its own assignment, so a user that only filtered assignments reach is not proven to get app protection.
         foreach ($assignment in $assignments) {
             $target = Get-CAInvProperty $assignment 'target'
             if (-not $target) { throw "An assignment for app protection policy '$id' has no target." }
@@ -25,12 +25,11 @@ function Get-CAInvAppProtectionTargets {
             $groupId = [string](Get-CAInvProperty $target 'groupId' '')
             $filterType = [string](Get-CAInvProperty $target 'deviceAndAppManagementAssignmentFilterType' 'none')
             $hasFilter = ($filterType -in 'include', 'exclude') -and [string](Get-CAInvProperty $target 'deviceAndAppManagementAssignmentFilterId' '')
-            if ($type -ne 'exclusionGroupAssignmentTarget') { $includeCount++; if (-not $hasFilter) { $unfilteredInclude = $true } }
             switch ($type) {
-                'allLicensedUsersAssignmentTarget' { $allLicensed = $true }
+                'allLicensedUsersAssignmentTarget' { if ($hasFilter) { $filteredAllLicensed = $true } else { $allLicensed = $true } }
                 'groupAssignmentTarget' {
                     if (-not $groupId) { throw "An included app protection group on '$id' has no group ID." }
-                    $includes.Add($groupId)
+                    if ($hasFilter) { $filteredIncludes.Add($groupId) } else { $includes.Add($groupId) }
                 }
                 'exclusionGroupAssignmentTarget' {
                     if (-not $groupId) { throw "An excluded app protection group on '$id' has no group ID." }
@@ -39,11 +38,23 @@ function Get-CAInvAppProtectionTargets {
                 default { throw "Unknown app protection assignment target '$type'." }
             }
         }
-        $result.Add([pscustomobject]@{
-            PolicyId=$id; PolicyName=[string](Get-CAInvProperty $policy 'displayName' '')
-            AllLicensedUsers=$allLicensed; IncludeGroups=$includes.ToArray(); ExcludeGroups=$excludes.ToArray()
-            Filtered=($includeCount -gt 0 -and -not $unfilteredInclude)
-        })
+        $name = [string](Get-CAInvProperty $policy 'displayName' '')
+        $hasFiltered = $filteredAllLicensed -or $filteredIncludes.Count -gt 0
+        # One row for the assignments without a filter and one for those with a filter. A policy with only filtered ones has no row without.
+        if (-not $hasFiltered -or $allLicensed -or $includes.Count -gt 0) {
+            $result.Add([pscustomobject]@{
+                PolicyId=$id; PolicyName=$name
+                AllLicensedUsers=$allLicensed; IncludeGroups=$includes.ToArray(); ExcludeGroups=$excludes.ToArray()
+                Filtered=$false
+            })
+        }
+        if ($hasFiltered) {
+            $result.Add([pscustomobject]@{
+                PolicyId=$id; PolicyName=$name
+                AllLicensedUsers=$filteredAllLicensed; IncludeGroups=$filteredIncludes.ToArray(); ExcludeGroups=$excludes.ToArray()
+                Filtered=$true
+            })
+        }
     }
     return $result.ToArray()
 }

@@ -11,18 +11,19 @@ The check judges the outcome per administrator, not the policy design.
   - Every enabled user who actively holds one of the 14 roles in `config/admin-roles.json` (groups that hold a role expanded to their members) is covered by an enabled policy with a sign-in frequency within the limit.
   - The limit is 4 hours, or 24 hours when the tenant has no Entra ID P2.
   - A sign-in frequency is within the limit when it is `everyTime`, or in hours up to the limit, or in days times 24 up to the limit; a value or type that is missing does not count.
-  - A counting policy is enabled, applies to all modern sign-ins, includes All resources, sets no narrowing condition (platform, location, client app other than all modern clients, risk, device filter, authentication flow) and does not block.
+  - A counting policy is enabled, applies to browser sign-ins, to mobile apps and desktop clients, or to both, includes All resources, sets no narrowing condition (platform, location, risk, device filter, authentication flow) and does not block. A browser policy and an apps policy count together: each client app needs its own policy with a sign-in frequency within the limit. A policy for legacy clients only never counts.
   - Excluded applications do not disqualify a policy, but a fact says how many counting policies exclude applications, by name or with an application filter. The limit does not hold for those applications.
   - A user is covered when at least one counting policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways; Microsoft Learn: the exclude action overrides the include action in a policy.
   - The policies may target any users: one all-users policy, a policy per persona or any other design passes when every administrator ends up covered.
   - A user that no counting policy covers is allowed only as a configured emergency account (`CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`) or as a holder of Directory Synchronization Accounts; the table lists them as Allowed.
-  - The finding lists every policy that sets a session control, with the column Counted: Yes, or why not ('No, the policy is not on', 'No, longer than N hours', 'No, only part of the sign-ins', 'No, not all resources', 'No, no sign-in frequency', 'No, the interval is not known').
+  - The finding lists every policy that sets a session control, with the column Counted: Yes (for a part: 'Yes, for browsers'), or why not ('No, the policy is not on', 'No, longer than N hours', 'No, only part of the sign-ins', 'No, not all resources', 'No, no sign-in frequency', 'No, the interval is not known').
   - Policies that are off or report-only are listed but never counted.
   - When no counting policy sets a persistent browser session to never, a fact adds that CIS also asks for that.
 - **Failed:**
   - No enabled policy has one of the session controls.
   - Also when no enabled policy that covers all resources has a sign-in frequency within the limit.
   - Also when the only policies that would count are narrowed to part of the sign-ins; the table then lists what narrows each one.
+  - Also when only browsers, or only mobile apps and desktop clients, have a policy within the limit; the fix is a new policy for the other client apps.
   - Also when any administrator is not covered; the summary says how many of how many users are covered, and the table lists each uncovered user with why ('Not included by any policy that meets this check', or 'Excluded by' the policy and the user, group, role or guest type it excludes through).
   - A fact also names the roles with uncovered holders.
 - **Investigate:** every administrator is covered, but for some only by a policy with an interval that this check does not know, for example a new option of Microsoft. A person has to read the setting in the portal and compare it with the limit.
@@ -33,6 +34,7 @@ The check judges the outcome per administrator, not the policy design.
   - Also when the only administrators found are emergency accounts or Directory Synchronization Accounts that no counted policy covers: nobody is left to judge.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition.
 
 **Needs:**
 

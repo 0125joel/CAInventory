@@ -6,10 +6,12 @@ Judges every user who actively holds one of the 14 directory roles that Microsof
 - **Passed:** Every administrator is covered by a policy that counts.
 - **Failed:** No policy counts, or at least one administrator is not covered.
 - **Skipped:** The policies, strengths, role list, users, group members or role holders could not be read, and nothing proves a gap. Also when a policy counts and nobody holds one of the roles, when the only holders are emergency accounts or Directory Synchronization Accounts that no counted policy covers, or when no emergency accounts are configured and only permanent Global Administrators are uncovered.
+- **Failed, one client app only:** A browser or apps policy that covers every administrator alone is named as done, and the fix adds a policy for the other client apps. Otherwise the fix is a new policy for all client apps. A report-only policy for one client app is not named as ready to switch on, and the text 'only for' is not used when an excluded app is the only reason the other client apps are not covered.
 
 **What counts**
 - The policy is on, targets all resources without an exclusion (by name or with an application filter), and requires an authentication strength with only phishing-resistant methods: FIDO2, Windows Hello for Business or certificate-based multifactor. The built-in strength and a custom one both count. A policy that accepts another control instead does not count.
-- A policy with a platform, location, client app, risk, device filter or authentication flow condition applies to only part of the sign-ins and does not count.
+- A policy with a platform, location, risk, device filter or authentication flow condition applies to only part of the sign-ins and does not count.
+- A policy for browsers, or for mobile apps and desktop clients, counts together with one for the other kind: each administrator needs one of each. Each part can have its own users and exclusions. A policy for legacy clients only never counts.
 - It does not matter which users a policy targets, as long as every administrator ends up covered. An exclusion wins from an inclusion within one policy.
 - Only configured emergency accounts and holders of Directory Synchronization Accounts may be left out; the table lists them as Allowed.
 - A policy that includes or excludes external users only for specific tenants never proves that a user is covered, because Graph does not give the home tenant of a user.
@@ -17,4 +19,4 @@ Judges every user who actively holds one of the 14 directory roles that Microsof
 
 **Needs:** Graph `identity/conditionalAccess/policies` and `identity/conditionalAccess/authenticationStrength/policies` (`Policy.Read.All`), `roleManagement/directory/roleAssignmentScheduleInstances`, or `roleAssignments` without Entra ID P2, and `roleDefinitions` (`RoleManagement.Read.Directory`), `users` (`User.Read.All`) and `groups/{id}/transitiveMembers` (`Group.Read.All`). Optional settings: `CAInventory.EmergencyAccountId`, `CAInventory.EmergencyAccountUpn` and `CAInventory.TenantId`.
 
-**Not proven:** The result is a view at the moment of the run. Eligible assignments count only once activated. Administrators with only a role outside the 14, workload identities and user accounts of agents are not judged. `MP.CA.Inv.Auth-12` checks whether the administrators have registered a phishing-resistant method.
+**Not proven:** The result is a view at the moment of the run. Eligible assignments count only once activated. Administrators with only a role outside the 14, workload identities and user accounts of agents are not judged. `MP.CA.Inv.Auth-12` checks whether the administrators have registered a phishing-resistant method. Someone who is only eligible for membership of a group with a role (PIM for Groups) is not seen.

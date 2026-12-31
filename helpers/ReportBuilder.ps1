@@ -640,7 +640,7 @@ function Get-CAInvRegistrationScript {
       if (q && u.upn.toLowerCase().indexOf(q) < 0 && String(u.name).toLowerCase().indexOf(q) < 0) { return false; }
       if (fa && !u.admin) { return false; }
       if (fb && u.meets !== false) { return false; }
-      if (fn && u.mfa) { return false; }
+      if (fn && u.mfa !== false) { return false; }
       if (fm && u.methods.indexOf(fm) < 0) { return false; }
       return true;
     }).sort(function (a, b) {
@@ -671,7 +671,7 @@ function Get-CAInvRegistrationScript {
       tr.appendChild(cell(u.upn, 'upn'));
       tr.appendChild(cell(u.name, u.name === 'Unknown' ? 'unk' : null));
       tr.appendChild(cell(u.admin ? 'Yes' : 'No'));
-      tr.appendChild(cell(yn(u.mfa), u.mfa ? null : 'bad'));
+      tr.appendChild(cell(yn(u.mfa), u.mfa ? null : u.mfa === null ? 'unk' : 'bad'));
       tr.appendChild(cell(yn(u.pr), (u.pr === false && u.admin) ? 'bad' : u.pr === null ? 'unk' : null));
       tr.appendChild(cell(yn(u.meets), u.meets === false ? 'bad' : u.meets === null ? 'unk' : null));
       tr.appendChild(cell(u.strongest, u.strongest === 'None' ? 'unk' : null));
@@ -730,7 +730,8 @@ function Get-CAInvRegistrationUsersData {
             upn       = [string](Get-CAInvReportValue $user 'UserPrincipalName' '')
             name      = $name
             admin     = [bool](Get-CAInvReportValue $user 'IsAdmin' $false)
-            mfa       = [bool](Get-CAInvReportValue $user 'MfaRegistered' $false)
+            # Unknown (null) when the external MFA of a user that is not registered could not be read (E31): not No.
+            mfa       = if ([bool](Get-CAInvReportValue $user 'MfaRegistered' $false)) { $true } elseif ([string](Get-CAInvReportValue $user 'ExternalMfaUnknown' '')) { $null } else { $false }
             pr        = $pr
             meets     = if ($null -eq $meets) { $null } else { [bool]$meets }
             strongest = if ($strongest) { $strongest } else { 'None' }
@@ -774,6 +775,11 @@ function New-CAInvRegistrationHtml {
     $matrixError = [string](Get-CAInvReportValue $matrix 'Error' '')
     if ($matrixError) {
         [void]$banners.AppendLine('<div class="callout fail" role="alert">Method matrix could not be read: ' + (ConvertTo-CAInvHtmlText $matrixError) + '</div>')
+    }
+    $externalMfa = Get-CAInvReportValue $Report 'ExternalMfa'
+    $externalUnknown = [int](Get-CAInvReportValue $externalMfa 'Unknown' 0)
+    if ($externalUnknown -gt 0) {
+        [void]$banners.AppendLine('<div class="callout fail" role="alert">External MFA of ' + (Format-CAInvCount $externalUnknown 'user') + ' could not be read: ' + (ConvertTo-CAInvHtmlText ([string](Get-CAInvReportValue $externalMfa 'Reason' '')).TrimEnd('.')) + '. They are shown as unknown, not as not registered.</div>')
     }
 
     $users = @()

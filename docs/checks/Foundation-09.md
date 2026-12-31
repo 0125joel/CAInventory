@@ -2,7 +2,9 @@
 
 Checks whether every enabled user has to do MFA through an enabled CA policy that matches the Microsoft template "Require MFA for all users" in everything but its users: it targets All resources, sets no other condition, and requires MFA (or an authentication strength) without an OR alternative that bypasses it.
 
-A policy narrowed by an application filter in include mode, device platforms, locations, client apps other than all modern clients (browser and mobile apps and desktop clients, the same rule as the other coverage checks), user, sign-in, service principal, insider or agent risk (selecting every user, sign-in, service principal or agent risk level does not narrow), a device filter or authentication flows applies to only part of the sign-ins and does not count.
+A policy narrowed by an application filter in include mode, device platforms, locations, user, sign-in, service principal, insider or agent risk (selecting every user, sign-in, service principal or agent risk level does not narrow), a device filter or authentication flows applies to only part of the sign-ins and does not count.
+
+Client apps: a policy for browsers, or for mobile apps and desktop clients, counts together with one for the other kind: each user needs one of each. Each part can have its own users and exclusions. A policy for legacy clients only never counts.
 
 The check judges the outcome per user, not the policy design. Foundation-07 separately inventories user exclusions.
 
@@ -19,6 +21,7 @@ The check judges the outcome per user, not the policy design. Foundation-07 sepa
   - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition.
 - **Failed:** No enabled policy targets All resources without a narrowing condition and requires MFA.
   - The table lists the MFA policies that were found and why each one does not count.
   - Also Failed when any other enabled user is not covered.

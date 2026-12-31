@@ -16,6 +16,7 @@ Adds three pages to the Maester report: **Rollout waves** (per wave and per poli
 - An inventory check (Auth-01, Auth-11) lists facts and gives no verdict, so it does not block a wave either. When it could not be read, it does. A condition with only an inventory check needs your confirmation.
 - For phishing-resistant admins, Auth-12 decides the status, guest administrators and administrators without a registration row included.
 - For MFA registration the user list decides, so one unregistered end user does not hold back the admin wave.
+- External MFA counts as registered, on the Registration & methods page and in the End users wave, from one read. If the external MFA of a user that is not registered cannot be read, that user shows as Unknown with a warning that gives the count and the reason. Unknown is not a gap, and the wave shows Not assessed, not Ready, unless another user is a proven gap. A user that Graph no longer knows is left out.
 
 **Needs:**
 - The Graph scopes of the 22 rollout checks.
@@ -24,6 +25,7 @@ Adds three pages to the Maester report: **Rollout waves** (per wave and per poli
 - For Policy impact: `auditLogs/signIns` (beta, interactive and non-interactive; `AuditLog.Read.All`, Microsoft Entra ID P1) and `Policy.Read.All` for the Conditional Access results in the log.
 - Optional: the non-interactive sign-ins come from the `AADNonInteractiveUserSignInLogs` table in Log Analytics instead of Graph where the workspace holds them (much faster). The last two to three hours and the periods the workspace misses come from Graph, and the page says which periods and why Graph was used.
 - Optional: `ThreatHunting.Read.All` (Microsoft Entra ID P2, and a role such as Security Reader) reads large missing periods from Microsoft Defender instead of the Graph sign-in log, which is faster. Without it the page uses the sign-in log.
+- For external MFA: `policies/authenticationMethodsPolicy` and `users/{id}/authentication/externalAuthenticationMethods` (`UserAuthenticationMethod.Read.All`). Without them the users that depend on it show as Unknown.
 - Optional settings `CAInventory.AttachReport` (default true), `CAInventory.TargetPolicyInclude`, `CAInventory.TargetPolicyExclude`, `CAInventory.ImpactLookbackDays` (default 14), `CAInventory.ImpactBlockThresholdPercent` (default 10) and `CAInventory.ImpactGraphOnly` (default false; true reads all non-interactive sign-ins from Graph and does not use Log Analytics).
 
 **Not proven:** A Ready condition says the checks passed in this run; it is not proof that a policy is enforced. The registration report has latency.

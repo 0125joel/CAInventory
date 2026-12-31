@@ -13,7 +13,11 @@ function Test-MpCAInvIdentity03 {
         if ($policies.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on targets all users at sign-in, so there is nothing to cross-check.' -Evidence @(Get-CAInvPolicyEvidence $allPolicies) -Fix 'Nothing to fix: no policy that is on targets all users.' }
         # Learn: a policy for all users does not apply to the user account of an agent.
         $agentUsers = Get-CAInvAgentUserId
-        $members = @(Read-CAInvIdentityUser | Where-Object { $_.userType -eq 'Member' -and $_.accountEnabled -and -not $agentUsers.Contains([string]$_.id) -and
+        # E28: signInActivity needs Microsoft Entra ID P1 and AuditLog.Read.All. Refused, the list is read without it; the MFA verdict does not use it.
+        $signInRead = $true
+        try { $allUsers = @(Read-CAInvIdentityUser) }
+        catch { if (-not (Test-CAInvReadError $_)) { throw }; $signInRead = $false; $allUsers = @(Read-CAInvDirectoryUser) }
+        $members = @($allUsers | Where-Object { $_.userType -eq 'Member' -and $_.accountEnabled -and -not $agentUsers.Contains([string]$_.id) -and
             [string](Get-CAInvProperty -InputObject $_ -Path '@odata.type' -Default '') -ne '#microsoft.graph.agentUser' })
         # Learn: an external member can do MFA in the home tenant, when you trust that, so its registration here proves nothing.
         $external = @($members | Where-Object { (Get-CAInvUserGuestType -User $_) -eq 'b2bCollaborationMember' })
@@ -59,10 +63,15 @@ function Test-MpCAInvIdentity03 {
             if ($proven) { $user }
             elseif ($userUnread -and -not $missingRegistration.Contains($userId) -and -not ($detail -and $detail.isMfaCapable)) { $unread.Add($userUnread) }
         })
+        # V10 (Learn): a registered external MFA method counts as MFA, when its configuration is on and targets the member (helper).
+        # Read only for the members that would be proven unable to do MFA. E04: a member whose external methods cannot be read is unknown.
+        $externalUnread = @{}
+        $externalGone = @()
+        $externalMfa = Get-CAInvExternalMfaUser -UserId @($candidates | ForEach-Object { [string]$_.id }) -Unread ([ref]$externalUnread) -Gone ([ref]$externalGone)
+        $candidates = @($candidates | Where-Object { $memberId = [string]$_.id; -not $externalMfa[$memberId] -and $memberId -notin $externalGone -and -not $externalUnread.ContainsKey($memberId) })
+        foreach ($reason in $externalUnread.Values) { $unread.Add([string]$reason) }
+        # E03: an unread exclusion decides only after the external MFA filter, so a member with external MFA does not hide it.
         if ($candidates.Count -eq 0 -and $unread.Count -gt 0) { throw $unread[0] }
-        # V10 (Learn): a registered external MFA method counts as MFA. Read only for the members that would be proven unable to do MFA.
-        $externalMfa = Get-CAInvExternalMfaUser -UserId @($candidates | ForEach-Object { [string]$_.id })
-        $candidates = @($candidates | Where-Object { -not $externalMfa[[string]$_.id] })
         $activity = Get-CAInvIdentityActivity -Users $candidates
         $evidence = @(foreach ($row in $activity.Rows) {
             [pscustomobject]@{
@@ -72,6 +81,7 @@ function Test-MpCAInvIdentity03 {
         })
         $policyRows = @($policies | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ })
         $facts = [ordered]@{}
+        if (-not $signInRead) { $facts['Sign-in activity'] = 'Not read. `signInActivity` needs Microsoft Entra ID P1 or P2 and the permission AuditLog.Read.All. The result does not depend on it.' }
         if ($external.Count -gt 0) { $facts['Not judged'] = "$(Format-CAInvCount $external.Count 'external member'). They can do MFA in their own organization, when you trust that. ``MP.CA.Inv.Identity-23`` judges the policies for them." }
         if ($judged -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No enabled member of your own organization falls in scope of a policy for all users, so there is nobody to judge.' -PolicyTable $policyRows -Fact $facts -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: there is no member to judge.' }
         if ($evidence.Count -gt 0 -or $missingRegistration.Count -gt 0) {
@@ -88,8 +98,8 @@ function Test-MpCAInvIdentity03 {
                 $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
                 [pscustomobject]@{
                     Member = $row.User.userPrincipalName
-                    'Last sign-in' = $(if ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
-                    Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
+                    'Last sign-in' = $(if (-not $signInRead) { 'Not read' } elseif ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
+                    Activity = $(if (-not $signInRead) { 'Not read' } else { switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } } })
                 }
             })
             if ($evidence.Count -eq 0) {
@@ -116,9 +126,9 @@ function Test-MpCAInvIdentity03 {
                 'Run the test again. The registration report runs behind, so a new registration can take a while to show.'
             )
             $fix = Format-CAInvFix -Goal 'every member in scope of the policies for all users can do MFA.' -Steps $steps -WatchOut 'A member who cannot do MFA is locked out as soon as a policy requires it.' -Link ([ordered]@{ 'Combined security information registration' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/concept-registration-mfa-sspr-combined' })
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $evidence.Count 'member') cannot do MFA yet.$activeText" -PolicyTable $policyRows -Table $rows -Fact $facts -Expected 'Every enabled member in scope of an all-users policy can do MFA.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $evidence.Count 'member') $(if ($evidence.Count -eq 1) { 'is' } else { 'are' }) not MFA capable yet.$activeText" -PolicyTable $policyRows -Table $rows -Fact $facts -Expected 'Every enabled member in scope of an all-users policy can do MFA.' -AffectedObjects $candidates -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
         Complete-CAInvTest -Passed $true -Summary "Every enabled member$(if ($external.Count -gt 0) { ' of your own organization' }) who falls in scope of an all-users policy can do MFA." -PolicyTable $policyRows -Fact $facts -Evidence ([pscustomobject]@{ Members=$users.Count; PolicyCount=$policies.Count; policies=@(Get-CAInvPolicyEvidence $policies); first500Members=@($users | Select-Object -First 500) }) -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "MFA capability cross-check incomplete: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'AuditLog.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') }
+    catch { Complete-CAInvTest -Investigate -Summary "MFA capability cross-check incomplete: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'User.Read.All', 'AuditLog.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory', 'UserAuthenticationMethod.Read.All') }
 }

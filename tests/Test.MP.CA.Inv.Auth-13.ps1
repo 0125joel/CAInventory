@@ -19,15 +19,40 @@ function Test-MpCAInvAuth13 {
             if ($null -eq $measure.MeetsMinimum) { $unknown.Add($user); $open[[string]$user.Id] = [string]$measure.Open }
             elseif ($measure.MeetsMinimum -eq $false) { $below.Add($user) }
         }
-        # V10 (Learn): a registered external MFA method counts as MFA. It is read only for the users who would be judged unable to do MFA.
+        # V10 (Learn): a registered external MFA method counts as MFA, when its configuration is on and targets the user (helper).
+        # E19: the users with an uncertain method are read too, so a Duo registration can settle them.
         # With a weight minimum an external method has no weight in the strength map, so it is Investigate, not Failed.
-        $external = Get-CAInvExternalMfaUser -UserId @($below | ForEach-Object { [string]$_.Id })
+        $uncertainIds = @($unknown | ForEach-Object { [string]$_.Id })
+        $uncertainExternal = @{}
+        $uncertainGone = @()
+        $ignoredUnread = @{}
+        try { $uncertainExternal = Get-CAInvExternalMfaUser -UserId $uncertainIds -Unread ([ref]$ignoredUnread) -Gone ([ref]$uncertainGone) }
+        catch { if (-not (Test-CAInvReadError $_)) { throw } }
+        # E04: a user whose external methods cannot be read is unknown for that user only. A user Graph no longer knows (404) is left out.
+        $externalUnread = @{}
+        $externalGone = @()
+        $external = Get-CAInvExternalMfaUser -UserId @($below | ForEach-Object { [string]$_.Id }) -Unread ([ref]$externalUnread) -Gone ([ref]$externalGone)
+        $goneIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($id in @($externalGone) + @($uncertainGone)) { [void]$goneIds.Add([string]$id) }
+        $externalReason = @{}
         $belowNow = @($below.ToArray())
         $below.Clear()
         foreach ($user in $belowNow) {
-            if (-not $external[[string]$user.Id]) { $below.Add($user); continue }
+            $id = [string]$user.Id
+            if ($goneIds.Contains($id)) { continue }
+            if ($externalUnread.ContainsKey($id)) { $open[$id] = 'ExternalRead'; $externalReason[$id] = [string]$externalUnread[$id]; $unknown.Add($user); continue }
+            if (-not $external[$id]) { $below.Add($user); continue }
             if ($null -eq $map.defaultMinimumWeight) { continue }
-            $open[[string]$user.Id] = 'External'
+            $open[$id] = 'External'
+            $unknown.Add($user)
+        }
+        $unknownNow = @($unknown.ToArray())
+        $unknown.Clear()
+        foreach ($user in $unknownNow) {
+            $id = [string]$user.Id
+            if ($goneIds.Contains($id)) { $open.Remove($id); continue }
+            # An uncertain user with a registered external method that counts is able to do MFA, unless a weight minimum needs a weight.
+            if ($uncertainExternal[$id] -and $null -eq $map.defaultMinimumWeight) { $open.Remove($id); continue }
             $unknown.Add($user)
         }
         $rows = @(foreach ($group in @(@{ Users = $below; Issue = $(if ($null -ne $map.defaultMinimumWeight) { 'Strongest method is below the minimum' } else { 'No registered method counts as MFA' }) }, @{ Users = $unknown; Issue = 'Has methods the strength map does not recognize' })) {
@@ -43,6 +68,7 @@ function Test-MpCAInvAuth13 {
                         'Legacy' { 'Not allowed in the methods policy, but a legacy setting can still allow it' }
                         'NotRead' { 'The methods policy could not be read' }
                         'External' { 'Registered external MFA: a weight minimum cannot judge it' }
+                        'ExternalRead' { [string]$externalReason[[string]$user.Id] }
                         default { $group.Issue }
                     } })
                     Methods = $(if ($labels.Count -gt 0) { $labels } else { 'none' })
@@ -59,6 +85,8 @@ function Test-MpCAInvAuth13 {
             if ('Legacy' -in $causes) { 'Complete the migration to the methods policy (`MP.CA.Inv.Auth-02`). Until then a legacy MFA setting can still allow the method.' }
             if ('NotRead' -in $causes) { 'Give the account or app that runs Maester `Policy.Read.All`, so that the check can read the methods policy.' }
             if ('External' -in $causes) { 'The strength map gives an external method no weight, so `defaultMinimumWeight` cannot judge it. Check whether that minimum should apply to external MFA.' }
+            if (@($externalReason.Values | Where-Object { $_ -like '*could not be decided*' }).Count -gt 0) { 'For external MFA that could not be decided, open the user in the Entra admin center, look under **Authentication methods** and compare the external method with **Entra ID** > **Authentication methods** > **Policies**.' }
+            if (@($externalReason.Values | Where-Object { $_ -notlike '*could not be decided*' }).Count -gt 0) { 'Give the account or app that runs Maester `UserAuthenticationMethod.Read.All`, so that the external MFA methods of these users can be read.' }
             if ('Method' -in $causes) { 'For a method the pack does not know, look at the user in the Entra admin center and add the method to `config/method-strength-map.json`, or update the pack.' }
         )
         $onlyMethod = @($causes | Where-Object { $_ -ne 'Method' }).Count -eq 0
@@ -80,7 +108,13 @@ function Test-MpCAInvAuth13 {
         }
         if ($unknown.Count -gt 0) {
             $fix = Format-CAInvFix -Goal $(if ($onlyMethod) { 'let the check know the methods in the table.' } else { 'find out whether the users in the table can do MFA.' }) -Steps @($unknownStep + 'Run the test again.')
-            if (($causes -join '') -eq 'NotRead') { return Complete-CAInvTest -Skipped -Expected $expected -Summary "Not measured for $(Format-CAInvCount $unknown.Count 'user'): the methods policy could not be read, so it is not known whether their method is allowed." -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix }
+            # Only data that could not be read is open: no user is proven below the minimum, so it is Skipped with the reason.
+            if ($causes.Count -gt 0 -and @($causes | Where-Object { $_ -notin 'NotRead', 'ExternalRead' }).Count -eq 0) {
+                $readReasons = @()
+                if ('NotRead' -in $causes) { $readReasons += 'the methods policy could not be read, so it is not known whether their method is allowed.' }
+                if ('ExternalRead' -in $causes) { $readReasons += [string](@($externalReason.Values | Sort-Object)[0]) }
+                return Complete-CAInvTest -Skipped -Expected $expected -Summary "Not measured for $(Format-CAInvCount $unknown.Count 'user'): $($readReasons -join ' ')" -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
+            }
             return Complete-CAInvTest -Investigate -Expected $expected -Summary "$(if ($onlyMethod) { "$(Format-CAInvCount $unknown.Count 'user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) methods that are not recognized, so it is unclear whether they meet the minimum." } else { "It is not known whether $(Format-CAInvCount $unknown.Count 'user') can do MFA. The table says why." })" -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }
         $sample = @($users | Select-Object -First 50 | ForEach-Object { [pscustomobject]@{ UserPrincipalName = $_.UserPrincipalName; Methods = $_.Methods } })

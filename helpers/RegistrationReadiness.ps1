@@ -218,23 +218,65 @@ function Read-CAInvRegistrationReadiness {
 function Get-CAInvExternalMfaUser {
     # Learn: the registration report leaves out external MFA, so a user with only that method looks unable to do MFA. Read only when
     # the methods policy has an enabled external method, and only for the ids passed in (the users who would otherwise be judged
-    # unable to do MFA). Returns a hashtable: id -> $true when an external method is registered, otherwise $false.
+    # unable to do MFA). Returns a hashtable: id -> $true when a registered external method counts for the user, otherwise $false.
+    # A registered externalAuthenticationMethod has a configurationId (Learn), read as the id of an externalAuthenticationMethodConfiguration.
+    # It counts only when that configuration is enabled and its includeTargets hold the user (excludeTargets win). The targets are read
+    # with the same rule as the other methods (Get-CAInvMethodTargetDecision, groups transitively).
+    # -Unread receives id -> reason for a user whose answer is not known (a read error, or a target that could not be read). -Gone
+    # receives the ids that Graph no longer knows (404): they are left out. A read error of one user touches that user only.
     [CmdletBinding()]
     param(
-        [AllowEmptyCollection()] [string[]] $UserId = @()
+        [AllowEmptyCollection()] [string[]] $UserId = @(),
+        [ref] $Unread,
+        [ref] $Gone
     )
     Write-CAInvTrace 'helper Get-CAInvExternalMfaUser'
     $found = @{}
-    if ($UserId.Count -eq 0) { return $found }
-    # A read error throws (Investigate of the caller). A policy that is not returned at all means no external method is known to be on.
-    $policy = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
-    if ($policy.Count -gt 1) { throw 'Authentication methods policy returned more than one object.' }
-    $configs = @(if ($policy.Count -eq 1) { Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @() })
-    $on = @($configs | Where-Object {
-        [string](Get-CAInvProperty $_ '@odata.type' '') -eq '#microsoft.graph.externalAuthenticationMethodConfiguration' -and [string](Get-CAInvProperty $_ 'state' '') -eq 'enabled'
-    })
-    foreach ($id in $UserId) {
-        $found[$id] = $on.Count -gt 0 -and @(Read-CAInvGraph "users/$id/authentication/externalAuthenticationMethods").Count -gt 0
+    $unknown = @{}
+    $removed = [System.Collections.Generic.List[string]]::new()
+    try {
+        if ($UserId.Count -eq 0) { return $found }
+        # A read error throws (Investigate of the caller). A policy that is not returned at all means no external method is known to be on.
+        $policy = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
+        if ($policy.Count -gt 1) { throw 'Authentication methods policy returned more than one object.' }
+        $configs = @(if ($policy.Count -eq 1) { Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @() })
+        $known = @($configs | Where-Object { [string](Get-CAInvProperty $_ '@odata.type' '') -eq '#microsoft.graph.externalAuthenticationMethodConfiguration' })
+        $on = @($known | Where-Object { [string](Get-CAInvProperty $_ 'state' '') -eq 'enabled' })
+        foreach ($id in $UserId) {
+            # No external method is on for this user, so none can count: the methods of the user are not needed.
+            if (@($on | Where-Object { (Get-CAInvMethodTargetDecision -Config $_ -UserId $id).Verdict -ne 'Off' }).Count -eq 0) { $found[$id] = $false; continue }
+            try { $methods = @(Read-CAInvGraph "users/$id/authentication/externalAuthenticationMethods") }
+            catch {
+                if (Test-CAInvGraphNotFound $_) { $removed.Add($id); continue }
+                if (-not (Test-CAInvReadError $_)) { throw }
+                $status = [string](Get-CAInvProperty -InputObject $_.Exception -Path 'Response.StatusCode' -Default '')
+                $unknown[$id] = if ($status -in @('403', 'Forbidden') -or $_.Exception.Message -match 'Forbidden|Authorization_RequestDenied') {
+                    'Microsoft Graph refused the external MFA methods of a user (Forbidden). It needs the permission UserAuthenticationMethod.Read.All.'
+                } else { "The external MFA methods of a user could not be read: $($_.Exception.Message)" }
+                continue
+            }
+            $found[$id] = $false
+            $reasons = [System.Collections.Generic.List[string]]::new()
+            foreach ($method in $methods) {
+                $configurationId = [string](Get-CAInvProperty $method 'configurationId' '')
+                $config = $on | Where-Object { [string](Get-CAInvProperty $_ 'id' '') -eq $configurationId } | Select-Object -First 1
+                if (-not $config) {
+                    # Off: does not count. In no configuration at all: not known, because Learn does not say in words that the two ids are the same.
+                    if (-not $configurationId -or $configurationId -notin @($known | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') })) { $reasons.Add('it belongs to no configuration in the methods policy.') }
+                    continue
+                }
+                $decision = Get-CAInvMethodTargetDecision -Config $config -UserId $id
+                if ($decision.Verdict -eq 'Covered') { $found[$id] = $true; break }
+                if ($decision.Verdict -eq 'NotRead') { $reasons.Add([string]$decision.Reason) }
+            }
+            if (-not $found[$id] -and $reasons.Count -gt 0) { $unknown[$id] = "Whether the external MFA method of a user counts could not be decided: $($reasons[0])" }
+        }
     }
+    finally {
+        if ($null -ne $Unread) { $Unread.Value = $unknown }
+        if ($null -ne $Gone) { $Gone.Value = $removed.ToArray() }
+    }
+    foreach ($id in $removed) { $found.Remove($id) }
+    foreach ($id in @($unknown.Keys)) { if ($found[$id]) { $unknown.Remove($id) } }
     $found
 }

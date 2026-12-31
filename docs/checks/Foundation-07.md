@@ -6,7 +6,7 @@ Finds enabled policies that include all users and exclude nobody. Your emergency
 
 **How to read the result**
 - **Passed:** No enabled sign-in-restricting policy includes All users without an excluded user, group or built-in role that an emergency account can be, be in or hold. Legacy-only policies are not counted.
-- **Skipped:** Data cannot be read.
+- **Skipped:** Data cannot be read. Also when no policy that is on and restricts normal sign-in includes all users: there is nothing to judge.
 - **Failed:** Such a policy exists. An exclusion of only guests, or of only the roles for directory synchronization, does not count: an emergency account is neither, so it is still in scope.
 
 **Needs:** Graph `identity/conditionalAccess/policies`. Maester settings `CAInventory.TenantId` (optional; when set, the Graph connection must match it).

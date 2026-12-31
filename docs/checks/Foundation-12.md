@@ -5,7 +5,7 @@ Lists the applications excluded from a CA policy, by name and not just their app
 That is not visible from the policy configuration itself and is a known source of surprises with app-targeted policies. The ownership check per excluded app runs via Foundation-14.
 
 **How to read the result**
-- **Passed:** No CA policy excludes an application, or no exclusion is a gap.
+- **Passed:** No exclusion is a gap.
   - A group of apps is judged as a whole: Office 365, Microsoft Admin Portals, the Windows Azure Service Management API and All agent resources. An application filter in exclude mode is judged like an app (shown as 'Apps that match the filter').
   - An exclusion is not a gap when the policy blocks every app except the ones it allows, when the policy blocks device code flow and excludes the Device Registration Service (Microsoft Learn asks for that exclusion), when Microsoft Learn asks to leave the app out of a policy like this one (see below), when another policy that is on asks the same for that app and the same users (an MFA baseline for all users also counts when another policy is a complete baseline, see Failed), when the policy only sets session controls, when it is not on, or when you accepted the app.
 - **Failed:** A policy that is on excludes an application and no other policy asks the same for it, so sign-ins to that app skip the requirement.
@@ -14,7 +14,7 @@ That is not visible from the policy configuration itself and is a known source o
   - Microsoft's Zero Trust Assessment (test 35001) asks to exclude Azure Rights Management Services; Microsoft Learn gives that only as a last resort for external users, so it still counts as an exclusion here.
   - To accept an exclusion in another policy, add `MP.CA.Inv.Foundation-12|<app id or name>=yyyy-MM-dd` to `CAInventory.AcceptedFindings`; it is valid for 365 days.
 - The table names each excluded application and the policy that excludes it; an application that is not present in your tenant is shown by its appId. The column Judgement says why an exclusion is or is not a gap.
-- **Skipped:** Data cannot be read. Also when it depends on whether an app is part of a group of apps, and What If of Conditional Access gave no answer: another policy leaves that group out or is only for that group, or it is for the group but leaves the app out. A gap that is already proven stays Failed.
+- **Skipped:** No CA policy excludes an application: nothing to judge. Also when data cannot be read, or when it depends on whether an app is part of a group of apps, and What If of Conditional Access gave no answer: another policy leaves that group out or is only for that group, or it is for the group but leaves the app out. A gap that is already proven stays Failed.
 
 **Needs:** Graph `identity/conditionalAccess/policies` and `servicePrincipals` filtered by appId (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
 

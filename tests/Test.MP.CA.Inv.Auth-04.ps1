@@ -4,13 +4,14 @@ function Test-MpCAInvAuth04 {
     [OutputType([bool])]
     param()
     try {
-        $strengths = @(Read-CAInvGraph 'identity/conditionalAccess/authenticationStrength/policies')
+        # Learn: qrCodePin comes back only with this header; without it Graph answers unknownFutureValue (E20).
+        $strengths = @(Read-CAInvGraph 'identity/conditionalAccess/authenticationStrength/policies' -Headers @{ Prefer = 'include-unknown-enum-members' })
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         if ($strengths.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No authentication strengths were returned.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
         $references = @($policies | ForEach-Object { Get-CAInvProperty $_ 'grantControls.authenticationStrength.id' '' })
         $words = @{
             password = 'Password'; fido2 = 'Passkey (FIDO2)'; windowshelloforbusiness = 'Windows Hello for Business'
-            microsoftauthenticatorpush = 'Authenticator push'; devicebasedpush = 'Authenticator phone sign-in'
+            qrcodepin = 'QR code PIN'; microsoftauthenticatorpush = 'Authenticator push'; devicebasedpush = 'Authenticator phone sign-in'
             temporaryaccesspassonetime = 'Temporary Access Pass (one-time)'; temporaryaccesspassmultiuse = 'Temporary Access Pass (multi-use)'
             sms = 'SMS'; voice = 'Voice call'; hardwareoath = 'Hardware OATH token'; softwareoath = 'Software OATH token'
             x509certificatesinglefactor = 'Certificate (single-factor)'; x509certificatemultifactor = 'Certificate (multifactor)'

@@ -6,7 +6,7 @@ An emergency account on your own domain depends on federation and DNS, which may
 
 ## How to fix
 
-Move each emergency account to your .onmicrosoft.com domain and test it. See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
+Move each emergency account to your onmicrosoft domain (.onmicrosoft.com, or .onmicrosoft.us for US Government) and test it. See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
 <!--- Results --->
 %TestResult%

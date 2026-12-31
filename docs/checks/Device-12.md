@@ -14,8 +14,10 @@ Checks whether access from unknown or unsupported device platforms is blocked fo
   - When a policy that counts excludes single applications, the finding says so and points to MP.CA.Inv.Foundation-12, which judges those exclusions.
   - A policy that excludes `Office365` does not count, because that also excludes Exchange Online, SharePoint Online and Teams.
 - **Failed:** No such policy exists, or it is only report-only or disabled.
-  - Also Failed when the only policies that would count also set a location, client app (other than all modern clients), user, sign-in, service principal, insider or agent risk, device filter or authentication flow condition: such a policy applies to only part of the sign-ins and does not count.
+  - Also Failed when the only policies that would count also set a location, user, sign-in, service principal, insider or agent risk, device filter or authentication flow condition: such a policy applies to only part of the sign-ins and does not count. A pair of a browser policy and an apps policy with such a condition in one part does not count either.
+  - A browser policy alone, or an apps policy alone, does not cover every client app. The conclusion then says for which client apps the block is, and the fix adds a policy for the others.
   - Device platforms are the point of this check and are allowed.
+  - A browser policy and an apps policy count together: each user needs one of each, per client app, and each part can have its own users and exclusions. A policy for legacy clients only never counts.
   - The conclusion then says that the policies apply only to part of the sign-ins, and the table lists what narrows each one.
   - Also Failed when any other enabled user is not covered.
   - The conclusion says how many of how many users are covered; the table names each uncovered user (the first 50, the raw data up to 500) with why: 'Not included by any policy that meets this check', or 'Excluded by' the policy and the user, group, role or guest type it excludes through.
@@ -26,6 +28,7 @@ Checks whether access from unknown or unsupported device platforms is blocked fo
   - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition.
 
 **Needs:**
 

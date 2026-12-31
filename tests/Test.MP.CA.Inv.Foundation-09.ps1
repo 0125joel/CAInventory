@@ -10,13 +10,19 @@ function Test-MpCAInvFoundation09 {
         $mfaPolicies = @($policies | Where-Object { (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyRequiresMfa -Policy $_) })
         # The Microsoft template "Require MFA for all users" targets All resources with no other condition, so a
         # policy that narrows the resources or the sign-ins it applies to is not the baseline.
+        # A browser policy and an apps policy count together, per client app, through the slices (E09). Legacy clients only never count.
+        $legacyIds = @($policies | Where-Object {
+                $types = @(Get-CAInvProperty $_ 'conditions.clientAppTypes' @() | Where-Object { $_ })
+                $types.Count -gt 0 -and 'all' -notin $types -and 'browser' -notin $types -and 'mobileAppsAndDesktopClients' -notin $types
+            } | ForEach-Object { [string]$_.id })
         $allScoped = @(foreach ($policy in $mfaPolicies) {
             # An application filter in include mode narrows the resources; in exclude mode it acts as excluded apps.
             $filterMode = [string](Get-CAInvProperty $policy 'conditions.applications.applicationFilter.mode' '')
             $reasons = @(
                 if (@(Get-CAInvProperty $policy 'conditions.applications.includeApplications' @()) -notcontains 'All') { 'does not target All resources' }
                 if ($filterMode -eq 'include') { 'application filter' }
-                Get-CAInvPolicyNarrowing -Policy $policy | ForEach-Object Label
+                if ([string]$policy.id -in $legacyIds) { 'legacy clients only' }
+                Get-CAInvPolicyNarrowing -Policy $policy -Allow ClientApps | ForEach-Object Label
             )
             [pscustomobject]@{
                 Policy = $policy
@@ -101,19 +107,56 @@ function Test-MpCAInvFoundation09 {
         $narrowed = @($allScoped | Where-Object { $_.Policy -notin $complete -and $_.Reasons -notcontains 'does not target All resources' } | ForEach-Object Policy)
         # Whoever a policy blocks on every resource at every sign-in needs no MFA: a block wins from every other policy (Microsoft Learn).
         $blocking = @($policies | Where-Object {
-                (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyBlocks $_) -and @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 -and
+                (Test-CAInvPolicyEnabled $_) -and (Test-CAInvPolicyBlocks $_) -and [string]$_.id -notin $legacyIds -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow ClientApps).Count -eq 0 -and
                 @(Get-CAInvProperty $_ 'conditions.applications.includeApplications' @()) -contains 'All' -and
                 @(Get-CAInvProperty $_ 'conditions.applications.excludeApplications' @() | Where-Object { $_ }).Count -eq 0 -and
                 -not (Get-CAInvProperty $_ 'conditions.applications.applicationFilter' $null)
             })
-        $coverage = Get-CAInvUserCoverage -Policies @(@($complete) + @($blocking)) -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed
+        # A policy for one client app type is counted through the slices, with the policy for the other type; a block wins as before.
+        $counting = @(@($complete) + @($blocking))
+        $missing = @()
+        $slices = @(Get-CAInvPolicySlice -Policies $counting -ClientApp -Missing ([ref]$missing))
+        # A slice without a policy is open for everyone in it, so the slices count only when there is none.
+        $coverage = Get-CAInvUserCoverage -Policies @($counting | Where-Object { Test-CAInvPolicyModernClients $_ }) -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Slices $(if ($missing.Count -eq 0) { $slices } else { @() })
         if ($coverage.Verdict -ne 'Passed') {
             $policyRows = @($allScoped | Sort-Object { $_.Policy.displayName } | ForEach-Object {
                 $row = Get-CAInvPolicyRow -Policy $_.Policy
-                $counted = if ($_.Policy -in $complete) { 'Yes' } elseif ($_.Reasons.Count) { "No, $(@($_.Reasons) -join ', ')" } else { 'No, excludes applications' }
+                $counted = if ($_.Policy -in $complete) { if (Test-CAInvPolicyModernClients $_.Policy) { 'Yes' } else { if ('browser' -in @(Get-CAInvProperty $_.Policy 'conditions.clientAppTypes' @())) { 'Yes, for browsers' } else { 'Yes, for mobile apps and desktop clients' } } } elseif ($_.Reasons.Count) { "No, $(@($_.Reasons) -join ', ')" } else { 'No, excludes applications' }
                 [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = $counted }
             }) + @($blocking | Sort-Object displayName | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = 'Yes, it blocks' } })
-            return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'The MFA baseline does not reach every user.' -Expected $expected -AffectedObjects $complete -PolicyTable $policyRows -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory' -Link $link
+            # The client apps without any policy, as the portal names them.
+            $openApps = if ($missing -contains 'apps') { 'Mobile apps and desktop clients' } else { 'Browser' }
+            $doneApps = if ($missing -contains 'apps') { 'browsers' } else { 'mobile apps and desktop clients' }
+            $lead = 'The MFA baseline does not reach every user.'
+            $more = @{}
+            if ($missing.Count -gt 0) {
+                # The policies that are there must cover every user alone (A1). Otherwise the normal conclusion and a new policy for all client apps.
+                $half = Get-CAInvUserCoverage -Policies $counting -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed
+                # A policy that is on and requires MFA, but that only an excluded app keeps away from the open client apps (A5).
+                $missingType = if ($missing -contains 'apps') { 'mobileAppsAndDesktopClients' } else { 'browser' }
+                $excludedOnly = @($allScoped | Where-Object {
+                        $types = @(Get-CAInvProperty $_.Policy 'conditions.clientAppTypes' @() | Where-Object { $_ })
+                        $_.SkipsApps -and -not $_.Reasons.Count -and ($missingType -in $types -or 'all' -in $types)
+                    })
+                if ($half.Verdict -eq 'Passed' -and $excludedOnly.Count -eq 0) { $lead = "The MFA baseline is only for $doneApps." }
+                if ($half.Verdict -eq 'Passed') {
+                    $more = @{ Fix = (Get-CAInvPolicyFix -Goal 'also require MFA for the other client apps.' -Settings ([ordered]@{
+                                    'Users' = 'Include **All users**; exclude your emergency accounts and the role **Directory Synchronization Accounts**'
+                                    'Target resources' = '**All resources**, without exclusions'
+                                    'Client apps' = "**$openApps**"
+                                    'Grant' = '**Require multifactor authentication** or an authentication strength'
+                                }) -WatchOut 'Exclude your emergency accounts before you switch the policy on.' -Link $link) }
+                }
+                else {
+                    $more = @{ Fix = (Get-CAInvPolicyFix -Goal 'create a policy that requires MFA for all users on All resources.' -Settings ([ordered]@{
+                                    'Users' = 'Include **All users**; exclude your emergency accounts and the role **Directory Synchronization Accounts**'
+                                    'Target resources' = '**All resources**, without exclusions'
+                                    'Conditions' = 'None'
+                                    'Grant' = '**Require multifactor authentication** or an authentication strength'
+                                }) -WatchOut 'Exclude your emergency accounts before you switch the policy on.' -Link $link) }
+                }
+            }
+            return Complete-CAInvUserCoverage -Coverage $coverage -Lead $lead -Expected $expected -AffectedObjects $counting -PolicyTable $policyRows -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory' -Link $link @more
         }
         $rows = if ($coverage.Rows.Count -gt 0) { $coverage.Rows } else { @($allScoped | Where-Object { $_.Policy -in $complete } | Sort-Object { $_.Policy.displayName } | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_.Policy

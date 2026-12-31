@@ -6,12 +6,18 @@ function Test-MpCAInvIdentity22 {
     $permission = 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory'
     try {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        # A browser policy and an apps policy together cover every modern client (E09). Each one is a part; the slices decide.
+        function Test-OnePart($Policy) {
+            $types = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
+            'all' -notin $types -and ('browser' -in $types) -ne ('mobileAppsAndDesktopClients' -in $types)
+        }
         $registration = @($policies | Where-Object {
-            (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
+            (Test-CAInvPolicyEnabled -Policy $_) -and ((Test-CAInvPolicyModernClients -Policy $_) -or (Test-OnePart $_)) -and
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeUserActions' -Default @()) -contains 'urn:user:registersecurityinfo'
         })
         $qualifying = [System.Collections.Generic.List[object]]::new()
         $narrowed = [System.Collections.Generic.List[object]]::new()
+        $parts = [System.Collections.Generic.List[object]]::new()
         $action = 'urn:user:registersecurityinfo'
         $targeting = @($policies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.applications.includeUserActions' -Default @()) -contains $action } | Sort-Object { [string]$_.displayName })
         # MFA, a strength and a managed device each protect the registration, so with OR every chosen control has to be one of them.
@@ -39,7 +45,7 @@ function Test-MpCAInvIdentity22 {
             }
         }
         function Get-Limit($Policy) {
-            Get-CAInvPolicyNarrowing -Policy $Policy -Allow Locations | ForEach-Object Label
+            Get-CAInvPolicyNarrowing -Policy $Policy -Allow Locations, ClientApps | ForEach-Object Label
             $only = @(Get-Place $Policy 'include')
             if ($only.Count -gt 0 -and $only -notcontains 'All') { 'only some locations' }
             foreach ($id in @(Get-Place $Policy 'exclude' | Where-Object { -not $trusted.ContainsKey($_) })) {
@@ -112,10 +118,19 @@ function Test-MpCAInvIdentity22 {
         foreach ($policy in $candidates) {
             # A policy for only part of the sign-ins does not count on its own.
             $limits[[string]$policy.id] = @(Get-Limit $policy | Select-Object -Unique)
-            if ($limits[[string]$policy.id].Count -gt 0) { $narrowed.Add($policy) } else { $qualifying.Add($policy) }
+            if ($limits[[string]$policy.id].Count -gt 0) { $narrowed.Add($policy) } elseif (Test-OnePart $policy) { $parts.Add($policy) } else { $qualifying.Add($policy) }
         }
-        $byPlace = @($narrowed | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow Locations).Count -eq 0 })
+        $byPlace = @($narrowed | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow Locations, ClientApps).Count -eq 0 })
         $slices = @(if ($byPlace.Count -gt 0) { Get-LocationSlice $byPlace })
+        # With a policy for one client app, the browser and the apps each need their own policies, at every location.
+        $openClient = @()
+        if ($parts.Count -gt 0 -or @($byPlace | Where-Object { Test-OnePart $_ }).Count -gt 0) {
+            $perClient = ConvertTo-CAInvClientAppMap -Policies @(@($parts) + $byPlace)
+            $openClient = @($perClient.Keys | Where-Object { $perClient[$_].Count -eq 0 })
+            $found = @(foreach ($client in $perClient.Keys) { , @(Get-LocationSlice $perClient[$client]) })
+            # A client app without a policy that starts from every location is open, so nothing counts together.
+            $slices = @(if (@($found | Where-Object { @($_).Count -eq 0 }).Count -eq 0) { $found | ForEach-Object { $_ } })
+        }
         # A combination of locations without any policy, and no doubt about it: together these policies protect nobody.
         if (@($slices | Where-Object { $_.Policies.Count -eq 0 -and -not $_.Doubt }).Count -gt 0) { $slices = @() }
         $users = @(if ($qualifying.Count + $slices.Count -gt 0) { Get-CAInvCoverageUser })
@@ -132,8 +147,11 @@ function Test-MpCAInvIdentity22 {
         $policyRows = @(foreach ($policy in $targeting) {
                 $row = Get-CAInvPolicyRow -Policy $policy
                 $counted = if ($policy -in $qualifying) { 'Yes' }
+                    elseif ($policy -in $together -and $policy -in $parts) { "Yes, for $(if ('browser' -in @(Get-CAInvProperty $policy 'conditions.clientAppTypes' @())) { 'browsers' } else { 'mobile apps and desktop clients' })" }
                     elseif ($policy -in $together) { 'Yes, together with the policies for the other locations' }
-                    elseif ($policy -in $narrowed) { "No, narrowed by $($limits[[string]$policy.id] -join ', ')" }
+                    elseif ($policy -in $parts) { "No, only for $(if ('browser' -in @(Get-CAInvProperty $policy 'conditions.clientAppTypes' @())) { 'browsers' } else { 'mobile apps and desktop clients' })" }
+                    # A half that is narrowed also says which client app it covers, while the other client app has no policy (brief B4).
+                    elseif ($policy -in $narrowed) { "No, narrowed by $($limits[[string]$policy.id] -join ', ')$(if ($openClient.Count -gt 0 -and (Test-OnePart $policy)) { ", only for $(if ('browser' -in @(Get-CAInvProperty $policy 'conditions.clientAppTypes' @())) { 'browsers' } else { 'mobile apps and desktop clients' })" })" }
                     elseif (-not (Test-CAInvPolicyEnabled -Policy $policy)) { "No, $($row.State.ToLowerInvariant())" }
                     elseif (-not (Test-CAInvPolicyModernClients -Policy $policy)) { 'No, not for modern clients' }
                     else { 'No, MFA, a managed device or a block is not required' }
@@ -151,8 +169,21 @@ function Test-MpCAInvIdentity22 {
             'Conditions'                = 'None, or Locations that exclude trusted locations'
             'Grant'                     = 'Require multifactor authentication'
         }
+        if (-not $coverage -and $parts.Count -gt 0 -and $openClient.Count -gt 0) {
+            $openApps = if ('apps' -in $openClient) { 'Mobile apps and desktop clients' } else { 'Browser' }
+            $doneApps = if ('apps' -in $openClient) { 'browsers' } else { 'mobile apps and desktop clients' }
+            # The other client app is named as the step only when the halves protect every user (brief B2). Otherwise the
+            # check's own conclusion, and a policy for all client apps.
+            if ((Get-CAInvUserCoverage -Policies @($parts) -Users (Get-CAInvCoverageUser)).Verdict -ne 'Passed') {
+                $fix = Get-CAInvPolicyFix -Goal 'create a policy that protects registering security information for all users.' -Settings $settings -WatchOut $watch -Link $link
+                return Complete-CAInvTest -Passed $false -Summary 'Registering security information is not protected for every user.' -Table $policyRows -Expected $expected -AffectedObjects @($parts) -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $targeting) -Fix $fix
+            }
+            $settings['Conditions'] = "Client apps: $openApps. Locations: none, or exclude trusted locations"
+            $fix = Get-CAInvPolicyFix -Goal 'also protect registering security information for the other client apps.' -Settings $settings -WatchOut $watch -Link $link
+            return Complete-CAInvTest -Passed $false -Summary "Registering security information is protected only for $doneApps." -Table $policyRows -Expected $expected -AffectedObjects @($parts) -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $targeting) -Fix $fix
+        }
         # Without a policy that counts for anybody, a proven gap is about the policies, not about the users: see below.
-        if ($coverage -and ($counting.Count -gt 0 -or $coverage.Verdict -ne 'Failed' -or @($coverage.Unknown).Count -gt 0)) {
+        if ($coverage -and ($counting.Count -gt 0 -or $parts.Count -gt 0 -or $coverage.Verdict -ne 'Failed' -or @($coverage.Unknown).Count -gt 0)) {
             if ($coverage.Verdict -ne 'Passed') {
                 $vias = @(if ($coverage.Verdict -eq 'Skipped') { $coverage.Unknown | ForEach-Object { $_.Unknown.Via } })
                 if ($vias -contains 'location') { throw $places.Error }
@@ -160,7 +191,7 @@ function Test-MpCAInvIdentity22 {
                     $fix = Get-CAInvPolicyFix -Goal 'use one policy that protects registering security information from every location.' -Settings $settings -WatchOut $watch -Link $link
                     return Complete-CAInvTest -Skipped -Summary 'Not measured: the policies name locations in more combinations than this check can compare.' -Table $policyRows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $targeting) -Fix $fix
                 }
-                return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Registering security information is not protected for every user.' -Expected $expected -AffectedObjects @(if ($counting.Count -gt 0) { $counting } else { $narrowed }) -PolicyTable $policyRows -EvidencePolicy $targeting -Goal 'bring the users in the table under a policy that already protects registration.' -WatchOut $(if (@($coverage.Uncovered | Where-Object { (Get-CAInvUserGuestType -User $_.User) -in 'b2bCollaborationGuest', 'b2bCollaborationMember' }).Count -gt 0) { $watch } else { $watch[0] }) -Link $link -Permission $permission
+                return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Registering security information is not protected for every user.' -Expected $expected -AffectedObjects @(if ($counting.Count -gt 0) { $counting } elseif ($parts.Count -gt 0) { $parts } else { $narrowed }) -PolicyTable $policyRows -EvidencePolicy $targeting -Goal 'bring the users in the table under a policy that already protects registration.' -WatchOut $(if (@($coverage.Uncovered | Where-Object { (Get-CAInvUserGuestType -User $_.User) -in 'b2bCollaborationGuest', 'b2bCollaborationMember' }).Count -gt 0) { $watch } else { $watch[0] }) -Link $link -Permission $permission
             }
             # Microsoft's template uses MFA or a trusted location; say so when the protection rests on the device alone.
             $deviceOnly = @($counting | Where-Object { -not (Test-CAInvPolicyRequiresMfa -Policy $_) -and (Test-CAInvPolicyRequiresControl -Policy $_ -Control 'compliantDevice', 'domainJoinedDevice') })
@@ -168,17 +199,20 @@ function Test-MpCAInvIdentity22 {
             $rest = $coverage.Note.Replace(" $($coverage.Count)", '').Trim()
             $facts['Counted'] = $coverage.Count
             if ($rest) { $facts['Users'] = $rest }
-            if ($together.Count -gt 0) { $facts['Locations'] = 'The policies for different locations count together: a user they protect meets one of them from every location that is not trusted.' }
+            if (@($together | Where-Object { $_ -in $byPlace }).Count -gt 0) { $facts['Locations'] = 'The policies for different locations count together: a user they protect meets one of them from every location that is not trusted.' }
             if ($deviceOnly.Count -eq $counting.Count) { $facts['Device only'] = 'The protection rests on a compliant or hybrid joined device, not on MFA. New users without a managed device cannot register. MFA as a second choice in the policy lets them in with a Temporary Access Pass.' }
             $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $targeting); users = @($coverage.Evidence) })
             $left = if ($coverage.Allowed.Count -gt 0) { "; $($coverage.Allowed.Count) $(if ($coverage.Allowed.Count -eq 1) { 'is' } else { 'are' }) left out as allowed" } else { '' }
             return Complete-CAInvTest -Passed $true -Summary "Every user is protected when registering security information, through $(Format-CAInvCount $counting.Count 'policy' 'policies') that $(if ($counting.Count -eq 1) { 'is' } else { 'are' }) on$left." -PolicyTable $policyRows -Table $coverage.ShortRows -Fact $facts -AffectedObjects $counting -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix 'Nothing to fix.'
         }
-        if ($narrowed.Count -gt 0) {
+        if ($narrowed.Count -gt 0 -or $parts.Count -gt 0) {
             # Only the location stands in the way: change that policy itself. Only for MFA: a block or a managed device at every
             # location locks people out.
-            $direct = @($byPlace | Where-Object { Test-CAInvPolicyRequiresMfa -Policy $_ })
-            $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Singular 'protects registering security information' -Plural 'protect registering security information'
+            # A half for one client app is not changed by itself while the other client app has no policy: the step is a new policy
+            # for all client apps instead (brief B4).
+            $direct = @($byPlace | Where-Object { (Test-CAInvPolicyRequiresMfa -Policy $_) -and -not ($openClient.Count -gt 0 -and (Test-OnePart $_)) })
+            $limited = @(@($narrowed) + @($parts))
+            $finding = Get-CAInvNarrowedFinding -Policies $limited -Singular 'protects registering security information' -Plural 'protect registering security information'
             $fix = if ($direct.Count -gt 0) {
                 Format-CAInvFix -Goal "make $(Format-CAInvFixName @($direct | ForEach-Object displayName)) apply to every location that is not trusted." -Steps @(
                     'Go to **Entra ID** > **Conditional Access** > **Policies** and open the policy.'
@@ -187,8 +221,8 @@ function Test-MpCAInvIdentity22 {
                     'Check that **Users** includes all users, and use **What If** for one of them.'
                 ) -WatchOut $watch -Link $link
             }
-            else { Get-CAInvPolicyFix -Goal 'create a policy that protects registering security information for all users.' -Settings $settings -Narrowed @($narrowed | ForEach-Object displayName) -WatchOut $watch -Link $link }
-            return Complete-CAInvTest -Passed $false -Summary $finding.Summary -Table $policyRows -Expected $expected -AffectedObjects $narrowed -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $targeting) -Fix $fix
+            else { Get-CAInvPolicyFix -Goal 'create a policy that protects registering security information for all users.' -Settings $settings -Narrowed @($limited | ForEach-Object displayName) -WatchOut $watch -Link $link }
+            return Complete-CAInvTest -Passed $false -Summary $finding.Summary -Table $policyRows -Expected $expected -AffectedObjects $limited -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $targeting) -Fix $fix
         }
         if ($registration.Count -gt 0) {
             $rows = @($registration | ForEach-Object {

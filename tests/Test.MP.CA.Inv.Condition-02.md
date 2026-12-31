@@ -1,4 +1,4 @@
-Without a location block, people and attackers can sign in from every country. A stolen password is then usable from anywhere in the world. A policy that excludes `Office365` does not count. Policies that are on count together per user: a user that no block reaches is named.
+Without a location block, people and attackers can sign in from every country. A stolen password is then usable from anywhere in the world. A policy that excludes `Office365` does not count. Policies that are on count together per user: a user that no block reaches is named. A block whose exclusions leave out everyone it includes applies to nobody, and is Failed.
 
 **Not proven:** that the chosen countries are right. An attacker can use a VPN in an allowed country.
 

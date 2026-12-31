@@ -21,10 +21,12 @@ function Test-MpCAInvEmergency07 {
         }
         # An account that cannot be read never hides a proven gap in another.
         $unread = [System.Collections.Generic.List[string]]::new()
+        # Accounts that the registration report does not list: disabled, or new and not yet in the report.
+        $notListed = [System.Collections.Generic.List[object]]::new()
         $evidence = @(foreach ($account in $accounts) {
             try {
                 $details = @(Read-CAInvGraph -Uri "reports/authenticationMethods/userRegistrationDetails/$($account.id)" -ApiVersion v1.0)
-                if ($details.Count -ne 1) { throw "Registration report unavailable for $($account.id)." }
+                if ($details.Count -ne 1) { $notListed.Add($account); throw "Registration report unavailable for $($account.id)." }
                 # An empty list is an account without methods; a field that Graph does not return is not measured.
                 $row = $details[0]
                 $listed = if ($row -is [System.Collections.IDictionary]) { $null -ne $row['methodsRegistered'] } else { $row.PSObject.Properties['methodsRegistered'] -and $null -ne $row.PSObject.Properties['methodsRegistered'].Value }
@@ -35,6 +37,7 @@ function Test-MpCAInvEmergency07 {
             }
             catch {
                 if (-not (Test-CAInvReadError $_)) { throw }
+                if (Test-CAInvGraphNotFound -ErrorRecord $_) { $notListed.Add($account) }
                 $unread.Add($_.Exception.Message)
             }
         })
@@ -72,7 +75,21 @@ function Test-MpCAInvEmergency07 {
             $fix = Format-CAInvFix -Goal "give $(Format-CAInvFixName @($missing.User)) a phishing-resistant method it can use." -Steps $steps -WatchOut 'Give each account its own key. Do not use the phone or laptop of an employee.' -Link $link
             return Complete-CAInvTest -Passed $false -Summary "$($missing.Count) of $(Format-CAInvCount $evidence.Count 'emergency account') $(if ($one) { 'has' } else { 'have' }) no phishing-resistant method that $(if ($one) { 'it' } else { 'they' }) can use." -Table $rows -Fact $facts -Expected $expected -AffectedObjects (Get-Emergency07Affected $missing) -AffectedObjectType Users -Evidence $raw -Fix $fix
         }
-        if ($unread.Count -gt 0) { throw $unread[0] }
+        if ($unread.Count -gt 0) {
+            # Only accounts that the report does not list: the cause is the account or the report, not a right.
+            if ($notListed.Count -eq $unread.Count) {
+                $disabledNotListed = @($notListed | Where-Object { (Get-CAInvProperty $_ 'accountEnabled' $true) -eq $false })
+                $newNotListed = @($notListed | Where-Object { (Get-CAInvProperty $_ 'accountEnabled' $true) -ne $false })
+                $steps = @(
+                    if ($disabledNotListed.Count -gt 0) { "Turn on **Account enabled** for $(Format-CAInvFixName @($disabledNotListed | ForEach-Object userPrincipalName)) under **Entra ID** > **Users**. A disabled account is not listed in the registration report." }
+                    if ($newNotListed.Count -gt 0) { 'The registration report can run behind for a new account: Microsoft updates it for most users within 36 hours. Run the test again later.' }
+                    else { 'Run the test again when the report has the account: Microsoft updates it for most users within 36 hours.' }
+                )
+                $fix = Format-CAInvFix -Goal "let the registration report list $(Format-CAInvFixName @($notListed | ForEach-Object userPrincipalName))." -Steps $steps -Link ([ordered]@{ 'Authentication methods activity' = 'https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-methods-activity#user-registration-details' })
+                return Complete-CAInvTest -Skipped -SkipReason 'Registration report does not list an emergency account' -Summary "$(Format-CAInvCount $notListed.Count 'emergency account') $(if ($notListed.Count -eq 1) { 'is' } else { 'are' }) not in the registration report, so the methods could not be read." -Table @($evidence | ForEach-Object { [pscustomobject]@{ User = $_.User; 'Registered methods' = (Format-Emergency07Method $_.Methods); 'Phishing-resistant' = (Format-Emergency07Method $_.Result.Strong) } }) -Expected $expected -AffectedObjects (Get-Emergency07Affected $notListed) -AffectedObjectType Users -Evidence $raw -Fix $fix
+            }
+            throw $unread[0]
+        }
         $notRead = @($evidence | Where-Object { $_.Result.State -eq 'NotRead' })
         if ($notRead.Count -gt 0) {
             $fix = Format-CAInvFix -Goal 'let the check read what the table names under Issue.' -Steps @(

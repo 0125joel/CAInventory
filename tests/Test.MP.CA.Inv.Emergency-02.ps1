@@ -35,7 +35,7 @@ function Test-MpCAInvEmergency02 {
             # Without PIM there is no PIM page: the role is assigned under Roles & admins.
             $pim = Test-CAInvPimAvailable
             $steps = @(
-                if ($synced.Count -gt 0) { "Replace $(Format-CAInvFixName @($synced.User)): create a cloud-only account on .onmicrosoft.com with permanent Global Administrator and a security key, excluded from Conditional Access." }
+                if ($synced.Count -gt 0) { "Replace $(Format-CAInvFixName @($synced.User)): create a cloud-only account on your onmicrosoft domain (.onmicrosoft.com, or .onmicrosoft.us for US Government) with permanent Global Administrator and a security key, excluded from Conditional Access." }
                 if ($synced.Count -gt 0) { 'Put the new account in `CAInventory.EmergencyAccountUpn` instead of the old one, and take the old one out of Global Administrator.' }
                 if ($disabled.Count -gt 0) { "Go to **Entra ID** > **Users**, open $(Format-CAInvFixName @($disabled.User)) and enable the account. Sign in once to test it." }
                 if ($noGa.Count -gt 0 -and -not $pim) { "Go to **Entra ID** > **Roles & admins**, open **Global Administrator**, select **Add assignments** and add $(Format-CAInvFixName @($noGa.User))." }

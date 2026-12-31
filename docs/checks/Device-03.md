@@ -40,3 +40,5 @@ Whether a group in the policy is empty is not judged here.
 - When a Cloud PC, or a Windows device without a model, is not compliant, the check is Skipped, because whether an agent works on it is not read.
 
 **Not proven:** whether a sign-in meets the other conditions of the policy, such as a location (the result names those); devices that are not managed by Intune are not counted.
+
+In the table, a device on a platform that a policy covers, but not for its user, says so: 'Policies for this platform do not cover its user'. A device without a user says 'Policies for this platform do not cover a device without a user'. A device on a platform that no policy covers says 'No policy for this platform'.

@@ -5,6 +5,8 @@ Checks whether device code flow is blocked on all resources for every enabled us
 **How to read the result**
 - **Passed:**
   - Every enabled user, member or guest, is covered by an enabled policy that has device code flow in its authentication flows condition, targets all resources and blocks access.
+  - A browser policy and an apps policy that block device code flow together count together, per client app. A policy for legacy clients only never counts.
+  - When a counted policy excludes applications, the summary says the block holds on all resources except the excluded applications, and the facts name them. Only when no policy without such an exclusion covers every user alone; a policy that excludes only the Device Registration Service counts as all resources.
   - A user is covered when at least one such policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways; Microsoft Learn: the exclude action overrides the include action in a policy.
   - The policies may target any users: one all-users policy, a policy per persona (members, guests, admins), numbered schemes or any other design passes when every user ends up covered.
   - A user that no such policy covers is allowed only as a configured emergency account (`CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`) or as a holder of Directory Synchronization Accounts (Microsoft's Conditional Access templates exclude that role, as Identity-05 notes); the table lists them as Allowed.
@@ -15,7 +17,8 @@ Checks whether device code flow is blocked on all resources for every enabled us
 - **Failed:**
   - No enabled policy blocks device code flow on all resources.
   - The summary says whether device code flow is unrestricted, only covered by report-only or disabled policies, or only blocked for a narrow scope.
-  - Also Failed when the only policies that would count also set a device platform, location, client app (other than all modern clients), user, sign-in, service principal, insider or agent risk or device filter condition: such a policy applies to only part of the sign-ins and does not count.
+  - Also Failed when the only policies that would count also set a device platform, location, user, sign-in, service principal, insider or agent risk or device filter condition: such a policy applies to only part of the sign-ins and does not count.
+  - Also Failed when only one client app has a policy: the summary names the other client app, and the fix is a new policy for it, with the emergency accounts left out.
   - The authentication flows condition is the point of this check and is allowed.
   - The summary then says that the policies apply only to part of the sign-ins, and the table lists what narrows each one.
   - Also Failed when any other enabled user is not covered.
@@ -28,6 +31,7 @@ Checks whether device code flow is blocked on all resources for every enabled us
   - It is also Skipped when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
+- **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition.
 
 **Needs:**
 

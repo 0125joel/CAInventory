@@ -13,7 +13,7 @@ The other four types (B2B collaboration member, B2B direct connect, local guest 
 
 **What counts**
 - The policy is on, requires Require multifactor authentication or blocks, on all resources without exclusions by name or with an application filter.
-- No risk, platform, location, device, client app or authentication flow condition narrows it. Selecting every sign-in risk level does not narrow it.
+- No risk, platform, location, device or authentication flow condition narrows it. A policy for browsers and one for mobile apps and desktop clients count together: each guest needs one of each. With only one of the two, the result names the client apps that it is for, when that policy reaches every guest; otherwise it asks for a policy for all client apps. A policy for legacy clients only never counts. Selecting every sign-in risk level does not narrow it.
 - Other external users are covered when such a policy reaches the type and does not exclude it.
 - A user is covered when at least one counted policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the guest type) and does not exclude the user in one of those ways. The exclude action overrides the include action (Microsoft Learn).
 - The design does not matter: one all-users policy, a policy per persona or numbered schemes all pass when every user ends up covered.

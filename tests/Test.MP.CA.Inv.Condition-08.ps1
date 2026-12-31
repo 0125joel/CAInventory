@@ -25,7 +25,7 @@ function Test-MpCAInvCondition08 {
         if ($migrated.Count -gt 0) {
             return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $migrated.Count 'policy' 'policies') still $(if ($migrated.Count -eq 1) { 'accepts' } else { 'accept' }) an approved client app, but also an app protection policy, which is Microsoft's migration step." -Table @($migrated | Sort-Object displayName | ForEach-Object { Get-CAInvPolicyRow -Policy $_ }) -Evidence @(Get-CAInvPolicyEvidence $migrated) -Fix 'Nothing to fix.'
         }
-        Complete-CAInvTest -Passed $true -Summary 'No policy that is on or in report-only uses the approved client app control, which Microsoft is retiring.' -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary 'No policy that is on or in report-only uses the approved client app control, which Microsoft retired on June 30, 2026.' -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies) }) -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Deprecated grants could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
 }

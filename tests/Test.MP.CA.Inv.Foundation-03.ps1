@@ -23,7 +23,9 @@ function Test-MpCAInvFoundation03 {
                 'Go to **Entra ID** > **Overview** > **Properties** and select **Manage security defaults**.'
                 'Set **Security defaults** to **Enabled** and save.'
             ) -WatchOut 'Policies from an expired license keep working and stop security defaults from being turned on. Delete them just before you turn security defaults on.' -Link ([ordered]@{ 'Security defaults in Microsoft Entra ID' = 'https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults' })
-            return Complete-CAInvTest -Skipped -SkipReason 'No Entra ID P1 license' -Summary 'Security defaults are off, and the tenant has no Entra ID P1 license for Conditional Access. Microsoft provides security defaults for such a tenant.' -Evidence $policies -Fix $fix
+            # Learn: if you can't use Conditional Access, enable security defaults. Per-user MFA can still apply; Foundation-04 reads that setting.
+            $rows = @([pscustomobject]@{ Setting = 'Security defaults'; Value = 'Off'; Wanted = 'On' })
+            return Complete-CAInvTest -Passed $false -Summary 'Security defaults are off, and the tenant has no Entra ID P1 license for Conditional Access. Per-user MFA can still apply: MP.CA.Inv.Foundation-04 reads that setting.' -Table $rows -Expected 'Security defaults are on while the tenant has no Entra ID P1 license for Conditional Access.' -Evidence $policies -Fix $fix
         }
         if ($enabled) {
             if (-not $licenses.EntraIdP1) {

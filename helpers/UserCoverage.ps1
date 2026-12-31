@@ -503,7 +503,12 @@ function Get-CAInvUserCoverage {
                     }
                     $doubt = $unread[0]
                 }
-                if ($complete -and -not $doubt) { $hit = $sliceScopes[[string]@($Slices)[0].Policies[0].id] }
+                if ($complete -and -not $doubt) {
+                    # The first policy of the first slice that covers this user (states above), so the one named does cover the user.
+                    $covering = @(@($Slices)[0].Policies | Where-Object { $states[[string]$_.id].State -eq 'Covered' } | Select-Object -First 1)
+                    if ($covering.Count -eq 0) { $covering = @(@($Slices) | ForEach-Object { $_.Policies } | Where-Object { $states[[string]$_.id].State -eq 'Covered' } | Select-Object -First 1) }
+                    $hit = if ($covering.Count -gt 0) { $sliceScopes[[string]$covering[0].id] } else { $sliceScopes[[string]@($Slices)[0].Policies[0].id] }
+                }
                 elseif ($complete -and -not $unknown) { $unknown = $doubt }
                 if (-not $hit) {
                     foreach ($key in $sliceScopes.Keys) {

@@ -107,13 +107,21 @@ function Test-MpCAInvIdentity10 {
             $accountCount = @($exposed | ForEach-Object { [string]$_.Principal } | Select-Object -Unique).Count
             $exposedGroups = @($exposed | ForEach-Object { [string]$_.ExclusionGroup } | Select-Object -Unique)
             $maybe = @($exposed | Where-Object { [string]$_.Principal -in $candidates } | ForEach-Object { [string]$_.Principal } | Select-Object -Unique).Count
+            # E10: the narrow scope of a policy that a normal sign-in never meets: only an authentication context, a user action, target None, or only legacy clients ('' is a normal sign-in).
+            function Get-NarrowKind($Policy) {
+                $targetKind = (Get-CAInvPolicyTarget -Policy $Policy).Kind
+                if ($targetKind -in 'Action', 'Context', 'None') { return $targetKind }
+                $clientTypes = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
+                if ($clientTypes.Count -gt 0 -and @($clientTypes | Where-Object { $_ -notin 'exchangeActiveSync', 'other' }).Count -eq 0) { return 'Legacy' }
+                return ''
+            }
             # Own policy: enabled, with a grant, and reaching people by user, group or role rather than All users or guest types.
             $candidatePolicies = @(foreach ($policy in $policies) {
                 if ($policy.state -ne 'enabled') { continue }
                 if (@(Get-CAInvProperty -InputObject $policy -Path 'grantControls.builtInControls' -Default @()).Count -eq 0 -and $null -eq (Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength' -Default $null)) { continue }
                 $scope = ConvertTo-CAInvUserScope -Policy $policy -Groups $groupCache -Roles $roleCache
                 if ($scope.IncludeAll -or $scope.IncludeAllGuests -or $scope.IncludeTypes.Count -gt 0) { continue }
-                [pscustomobject]@{ Id = [string]$policy.id; Name = $scope.Name; Scope = $scope }
+                [pscustomobject]@{ Id = [string]$policy.id; Name = $scope.Name; Scope = $scope; Narrow = Get-NarrowKind $policy }
             })
             $judgement = @{}
             $unknownReasons = [System.Collections.Generic.List[string]]::new()
@@ -121,6 +129,7 @@ function Test-MpCAInvIdentity10 {
                 $accountGroups = @($exposed | Where-Object { [string]$_.Principal -eq $account } | ForEach-Object { [string]$_.ExclusionGroup } | Select-Object -Unique)
                 $leaving = @($excluding | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.excludeGroups' -Default @() | Where-Object { [string]$_ -in $accountGroups }).Count -gt 0 })
                 $leavingIds = @($leaving | ForEach-Object { [string]$_.id })
+                $leavingNarrow = @($leaving | ForEach-Object { Get-NarrowKind $_ })
                 $blocks = $leaving.Count -gt 0 -and @($leaving | Where-Object { 'block' -notin @(Get-CAInvProperty -InputObject $_ -Path 'grantControls.builtInControls' -Default @()) }).Count -eq 0
                 # The account counts as holding a role it is eligible for on the whole tenant, as its role table is copied, never the cached Set.
                 $view = @{}
@@ -143,6 +152,8 @@ function Test-MpCAInvIdentity10 {
                 $unknown = [System.Collections.Generic.List[string]]::new()
                 foreach ($candidate in $candidatePolicies) {
                     if ($candidate.Id -in $leavingIds) { continue }
+                    # E10: a policy that a normal sign-in never meets is no own policy, unless every policy that leaves the account out has that same narrow scope.
+                    if ($candidate.Narrow -and @($leavingNarrow | Where-Object { $_ -ne $candidate.Narrow }).Count -gt 0) { continue }
                     $result = Test-CAInvUserInScope -Scope $candidate.Scope -UserId $account -Groups $groupCache -Roles $view
                     if ($result.State -eq 'Covered') { $own = $candidate.Name; break }
                     if ($result.State -eq 'Unknown') {
@@ -181,7 +192,10 @@ function Test-MpCAInvIdentity10 {
                 # Whoever does not need to get in leaves the exclusion of the block. Taking an account out of a group with its own policy would end that policy too.
                 $blockGroups = @($failGroups | Where-Object { $_ -notin $askingGroups })
                 $blockOwn = @($blockGroups | Where-Object { $id = $_; @($policies | Where-Object { $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeGroups' -Default @()) -contains $id }).Count -gt 0 }).Count -gt 0
-                $leave = if ($blockGroups.Count -eq 0) { '' } elseif ($blockOwn) { " If not, open $(Format-CAInvFixName @($blocking | ForEach-Object displayName)) and remove the group under **Users** > **Exclude**." } else { " If not, open the group $(Format-CAInvFixName @($blockGroups | ForEach-Object { Get-GroupLabel $_ })) and remove the accounts in the table." }
+                # E01: a group that also holds others, such as an emergency account, keeps them out of the block.
+                $failIds = @($failing | ForEach-Object { [string]$_.Principal })
+                $blockOthers = @($blockGroups | Where-Object { @($memberSets[[string]$_] | Where-Object { [string]$_ -notin $failIds }).Count -gt 0 }).Count -gt 0
+                $leave = if ($blockGroups.Count -eq 0) { '' } elseif ($blockOwn -and $blockOthers) { " If not, the group also holds other accounts: first exclude its other members from $(Format-CAInvFixName @($blocking | ForEach-Object displayName)) with a group of their own, and then remove the group there under **Users** > **Exclude**." } elseif ($blockOwn) { " If not, open $(Format-CAInvFixName @($blocking | ForEach-Object displayName)) and remove the group under **Users** > **Exclude**." } else { " If not, open the group $(Format-CAInvFixName @($blockGroups | ForEach-Object { Get-GroupLabel $_ })) and remove the accounts in the table." }
                 $these = if ($blocking.Count -gt 0) { Format-CAInvFixName @($asking | ForEach-Object displayName) } else { 'the policies in the table' }
                 $steps = @(
                     if ($blocking.Count -gt 0) { "$(Format-CAInvFixName @($blocking | ForEach-Object displayName)) $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }): without the exclusion these administrators are shut out there. Do they need to get in? Exclude them $(if ($asking.Count -gt 0) { 'there ' })with a group that no other policy excludes.$leave" }
@@ -228,13 +242,19 @@ function Test-MpCAInvIdentity10 {
             $summary = "$(Format-CAInvCount $judgedAccounts.Count 'account') with an admin role $(if ($judgedAccounts.Count -eq 1) { 'is' } else { 'are' }) left out of $leftText. A person must decide whether that exclusion is right."
             # F102: a group with its own policy keeps its members. Removing the group would also drop the accounts that are not in the table.
             $ownGroupsWithOthers = @($ownGroupIds | Where-Object { $gid = [string]$_; @($memberSets[$gid] | Where-Object { [string]$_ -notin $judgedAccounts }).Count -gt 0 })
+            # E01: the same rule for a group under a block. Emergency accounts in the group are members that are not judged, so the group keeps its exclusion.
+            $blockGroupsWithOthers = @($blockGroupIds | Where-Object { $gid = [string]$_; @($memberSets[$gid] | Where-Object { [string]$_ -notin $judgedAccounts }).Count -gt 0 })
+            # Taking an account out of a group that another policy includes would end that policy for it too.
+            # The same for the group of an administrator with a policy of their own: that policy often includes the group.
+            $ownInOther = @($ownGroupsWithOthers | Where-Object { $gid = [string]$_; @($policies | Where-Object { $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeGroups' -Default @()) -contains $gid }).Count -gt 0 }).Count -gt 0
+            $blockInOther = @($blockGroupsWithOthers | Where-Object { $gid = $_; @($policies | Where-Object { $_.state -eq 'enabled' -and @(Get-CAInvProperty -InputObject $_ -Path 'conditions.users.includeGroups' -Default @()) -contains $gid }).Count -gt 0 }).Count -gt 0
             $steps = @(
-                if ($ownJudged.Count -gt 0) { "Compare $(Format-CAInvFixName $ownNames) with $(Format-CAInvFixName $ownLeft) under Target resources, Conditions and Grant. Whatever $(Format-CAInvFixName $ownNames) lacks, add it there. When the exclusion is not needed, $(if ($ownGroupsWithOthers.Count -gt 0) { "take the accounts in the table out of $(Format-CAInvFixName @($ownGroupsWithOthers | ForEach-Object { Get-GroupLabel $_ })), because the group also holds accounts that are not in the table." } else { "remove $(if ($ownGroupIds.Count -eq 1) { 'the group' } else { 'the groups' }) $(Format-CAInvFixName @($ownGroupIds | ForEach-Object { Get-GroupLabel $_ })) under **Users** > **Exclude** in $(Format-CAInvFixName $ownLeft)." })" }
-                if ($blockJudged.Count -gt 0) { "Decide whether these accounts must get past $(Format-CAInvFixName $blockNames). If not, take the group $(Format-CAInvFixName @($blockGroupIds | ForEach-Object { Get-GroupLabel $_ })) out of the exclusion under **Users** > **Exclude** in $(Format-CAInvFixName $blockNames)." }
+                if ($ownJudged.Count -gt 0) { "Compare $(Format-CAInvFixName $ownNames) with $(Format-CAInvFixName $ownLeft) under Target resources, Conditions and Grant. Whatever $(Format-CAInvFixName $ownNames) lacks, add it there. When the exclusion is not needed, $(if ($ownInOther) { "first exclude the other members of $(Format-CAInvFixName @($ownGroupsWithOthers | ForEach-Object { Get-GroupLabel $_ })) from $(Format-CAInvFixName $ownLeft) with a group of their own, and then remove the group there under **Users** > **Exclude**. The accounts stay in the group, because another policy includes it." } elseif ($ownGroupsWithOthers.Count -gt 0) { "take the accounts in the table out of $(Format-CAInvFixName @($ownGroupsWithOthers | ForEach-Object { Get-GroupLabel $_ })), because the group also holds accounts that are not in the table." } else { "remove $(if ($ownGroupIds.Count -eq 1) { 'the group' } else { 'the groups' }) $(Format-CAInvFixName @($ownGroupIds | ForEach-Object { Get-GroupLabel $_ })) under **Users** > **Exclude** in $(Format-CAInvFixName $ownLeft)." })" }
+                if ($blockJudged.Count -gt 0) { "Decide whether these accounts must get past $(Format-CAInvFixName $blockNames). If not, $(if ($blockInOther) { "first exclude the other members of $(Format-CAInvFixName @($blockGroupIds | ForEach-Object { Get-GroupLabel $_ })) from $(Format-CAInvFixName $blockNames) with a group of their own, and then remove the group there under **Users** > **Exclude**. The accounts stay in the group, because another policy includes it." } elseif ($blockGroupsWithOthers.Count -gt 0) { "take the accounts in the table out of $(Format-CAInvFixName @($blockGroupIds | ForEach-Object { Get-GroupLabel $_ })). Leave the exclusion in $(Format-CAInvFixName $blockNames) in place, because it also covers accounts that are not in the table." } else { "take the group $(Format-CAInvFixName @($blockGroupIds | ForEach-Object { Get-GroupLabel $_ })) out of the exclusion under **Users** > **Exclude** in $(Format-CAInvFixName $blockNames)." })" }
                 'Run the test again.'
             )
             $watch = @(
-                if ($blockJudged.Count -gt 0) { 'Once the exclusion is removed, the block applies to these accounts. Check first that they can meet it, for example with a passkey or a managed device.' }
+                if ($blockJudged.Count -gt 0) { "Without the exclusion $(Format-CAInvFixName $blockNames) $(if ($blockNames.Count -eq 1) { 'blocks' } else { 'block' }) these accounts, and nobody can meet a block. Check first whether someone needs this access. Emergency accounts stay excluded." }
                 if ($maybe -gt 0) { "$maybe of these $(if ($maybe -eq 1) { 'is a permanent Global Administrator and may be an emergency account' } else { 'are permanent Global Administrators and may be emergency accounts' }): set ``CAInventory.EmergencyAccountUpn`` before you change anything." }
             )
             $fix = Format-CAInvFix -Goal 'decide whether the exclusion is right.' -Steps $steps -WatchOut $watch -Link $link

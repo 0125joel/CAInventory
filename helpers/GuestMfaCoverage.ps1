@@ -85,7 +85,8 @@ function Get-CAInvGuestMfaCoverage {
     Adds up per guest type which policies cover it fully and which only partly.
     .DESCRIPTION
     -Entries are the reach objects from Get-CAInvGuestPolicyReach for the policies whose grant control counts,
-    each with the control's own reasons added to Gaps. An entry without gaps covers its type fully.
+    each with the control's own reasons added to Gaps. An entry without gaps covers its type fully. So do two entries with
+    only the client apps as a gap, when one is for browsers and the other for mobile apps and desktop clients.
     .OUTPUTS
     Full (type -> policy names), Partial (type -> 'name (reasons)') and Used (the distinct policies).
     #>
@@ -105,6 +106,10 @@ function Get-CAInvGuestMfaCoverage {
         if ($gaps.Count -eq 0) { $full[$entry.Type].Add($name) } else { $partial[$entry.Type].Add("$name ($($gaps -join '; '))") }
         $key = [string]$entry.Policy.id
         if (-not $seen.ContainsKey($key)) { $seen[$key] = $true; $used.Add($entry.Policy) }
+    }
+    foreach ($type in @($Types | Where-Object { $full[$_].Count -eq 0 })) {
+        $byClient = ConvertTo-CAInvClientAppMap -Policies @($Entries | Where-Object { $_ -and $_.Type -eq $type -and (@($_.Gaps | Where-Object { $_ }) -join ';') -eq 'only some client apps, such as legacy clients' } | ForEach-Object Policy)
+        if ($byClient.browser.Count -gt 0 -and $byClient.apps.Count -gt 0) { $full[$type].Add("$([string]$byClient.browser[0].displayName) and $([string]$byClient.apps[0].displayName)") }
     }
     [pscustomobject]@{ Full = $full; Partial = $partial; Used = $used.ToArray() }
 }

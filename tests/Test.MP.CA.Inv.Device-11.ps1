@@ -47,6 +47,10 @@ function Test-MpCAInvDevice11 {
         }
         $findings = [System.Collections.Generic.List[object]]::new()
         $uncoveredIds = [System.Collections.Generic.List[string]]::new()
+        # Policies by ID, so that two policies with one name are counted as two. Flagged: any finding; blocked or not covered: which kind.
+        $flagged = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $blocked = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $notCovered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $unlicensed = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $unassigned = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $allUncovered = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -54,7 +58,7 @@ function Test-MpCAInvDevice11 {
         # Rows for the finding table: one per policy and platform that blocks users or cannot be decided.
         $reviewRows = [System.Collections.Generic.List[object]]::new()
         $checked = [System.Collections.Generic.List[string]]::new()
-        # Policy and platform where every app protection policy has a device filter: whether it reaches the users is not decided here.
+        # Policy and platform where a user is reached only through assignments with a device filter: whether it reaches the user is not decided here.
         $filterOnly = [System.Collections.Generic.List[string]]::new()
         $filterNames = [System.Collections.Generic.List[string]]::new()
         $notes = [System.Collections.Generic.List[string]]::new()
@@ -92,7 +96,7 @@ function Test-MpCAInvDevice11 {
                 try {
                     if (-not $audience) { $audience = Get-CAInvPolicyAudience -Policy $policy -TenantUsers $tenantUsers }
                     $coverage = Test-CAInvAppProtectionAudience -Policy $policy -Protections $protection -TenantUsers $tenantUsers -Audience $audience
-                    # A filter narrows an assignment to some devices, so a user that only a filtered policy reaches is not proven to be covered.
+                    # A filter narrows an assignment to some devices, so a user that only a filtered assignment reaches is not proven to be covered.
                     $filterOnlyUsers = @()
                     if (@($protection | Where-Object { $_.Filtered }).Count -gt 0) {
                         $plain = @($protection | Where-Object { -not $_.Filtered })
@@ -111,6 +115,8 @@ function Test-MpCAInvDevice11 {
                 }
                 if ($coverage.Uncovered.Count -gt 0) {
                     foreach ($userId in $coverage.Uncovered) { [void]$allUncovered.Add([string]$userId) }
+                    [void]$flagged.Add([string]$policy.id)
+                    if ($item.Mode -eq 'migration') { [void]$notCovered.Add([string]$policy.id) } else { [void]$blocked.Add([string]$policy.id) }
                     foreach ($userId in $coverage.Unlicensed) { [void]$unlicensed.Add([string]$userId) }
                     if ($protection.Count -gt 0) { foreach ($userId in $coverage.Unassigned) { [void]$unassigned.Add([string]$userId) } }
                     $findings.Add([pscustomobject]@{
@@ -134,18 +140,21 @@ function Test-MpCAInvDevice11 {
                     $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Not checked'; 'In scope'=0; 'Not covered'=0; Detail='Applies to no enabled user in this tenant' })
                     $empty++
                 }
-                else {
-                    $filtered = @($protection | Where-Object { $_.Filtered })
-                    if ($filterOnlyUsers.Count -gt 0) {
-                        $filterOnly.Add($label)
-                        foreach ($name in @($filtered | ForEach-Object PolicyName)) { if ($name -notin $filterNames) { $filterNames.Add($name) } }
-                        $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Needs review'; 'In scope'=$coverage.TargetCount; 'Not covered'=''; Detail="$(Format-CAInvCount $filterOnlyUsers.Count 'user') reached only by an app protection policy with a device filter" })
-                    }
-                    else { $checked.Add($label) }
+                elseif ($filterOnlyUsers.Count -eq 0) { $checked.Add($label) }
+                # Also next to users without any app protection: they stay open once those are repaired.
+                $filtered = @($protection | Where-Object { $_.Filtered })
+                if ($filterOnlyUsers.Count -gt 0) {
+                    $filterOnly.Add($label)
+                    foreach ($name in @($filtered | ForEach-Object PolicyName)) { if ($name -notin $filterNames) { $filterNames.Add($name) } }
+                    # The table names the users that only a filtered assignment reaches: the first 10, as the findings show them.
+                    $shownIds = @($filterOnlyUsers | Select-Object -First 10)
+                    $shownNames = Resolve-CAInvName -Id $shownIds
+                    $more = $filterOnlyUsers.Count - $shownIds.Count
+                    $reviewRows.Add([pscustomobject]@{ Policy=$policy.displayName; Platform=$platform; Result='Needs review'; 'In scope'=$coverage.TargetCount; 'Not covered'=''; Detail="Only through an app protection policy with a device filter: $((@($shownIds | ForEach-Object { $shownNames[[string]$_] })) -join ', ')$(if ($more -gt 0) { " and $more more" })" })
                 }
             }
         }
-        $blockingPolicies = @($relevant | ForEach-Object { $_.Policy } | Where-Object { $_.displayName -in @($findings | ForEach-Object { $_.Policy }) })
+        $blockingPolicies = @($relevant | ForEach-Object { $_.Policy } | Where-Object { $flagged.Contains([string]$_.id) })
         $policyRows = @($relevant | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_.Policy
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = $(if ($_.Nobody -eq 'Yes') { 'No, applies to nobody' } elseif ($_.Platforms -eq 'Other') { 'No, not for iOS or Android' } elseif ($_.Platforms -eq 'Unknown') { 'Not known, its platform is not known' } elseif ($_.Mode -eq 'migration') { 'Yes, or an approved client app' } else { 'Yes' }) }
@@ -169,12 +178,12 @@ function Test-MpCAInvDevice11 {
                 }
                 $row
             }) + @($reviewRows)
-            $blockedCount = @($findings | Where-Object Result -eq 'Users blocked' | ForEach-Object { $_.Policy } | Select-Object -Unique).Count
-            $notCoveredCount = @($findings | Where-Object Result -eq 'Not covered' | ForEach-Object { $_.Policy } | Select-Object -Unique).Count
+            $blockedCount = $blocked.Count
+            $notCoveredCount = $notCovered.Count
             $parts = [System.Collections.Generic.List[string]]::new()
             $limitNote = Get-CAInvPolicyLimitNote $blockingPolicies -Allow Platforms
             # A report-only policy stops nobody yet.
-            $timing = Get-CAInvPolicyTiming @($blockingPolicies | Where-Object { $_.displayName -in @($findings | Where-Object Result -eq 'Users blocked' | ForEach-Object { $_.Policy }) })
+            $timing = Get-CAInvPolicyTiming @($blockingPolicies | Where-Object { $blocked.Contains([string]$_.id) })
             # Everyone can have a policy and still miss the license.
             $lack = if ($unlicensed.Count -eq 0) { 'have no app protection policy' } elseif ($unassigned.Count -eq 0 -and @($findings | Where-Object { $_.Detail -like 'No app protection policy assigned*' }).Count -eq 0) { 'have no Intune license, so app protection does not work for them' } else { 'have no app protection policy or no Intune license' }
             if ($blockedCount -gt 0) { $parts.Add("$(Format-CAInvCount $blockedCount 'policy') $(if ($timing.When -eq 'Later') { 'will block' } elseif ($blockedCount -eq 1) { 'blocks' } else { 'block' }) users on iOS or Android who $lack$(if ($limitNote) { ', where the policy applies' })$(switch ($timing.When) { 'Later' { ", $($timing.Once)" } 'Mixed' { ', or will once every policy is on' } }).") }
@@ -185,7 +194,7 @@ function Test-MpCAInvDevice11 {
             $open = @($reviewRows | Where-Object Result -eq 'Needs review').Count
             if ($open -gt 0) { $facts['Needs review'] = "$(Format-CAInvCount $open 'more row') in the table $(if ($open -eq 1) { 'needs' } else { 'need' }) review." }
             $none = @($findings | Where-Object { $_.Detail -like 'No app protection policy assigned*' } | ForEach-Object Platform | Sort-Object -Unique)
-            $blockingNames = @($blockingPolicies | ForEach-Object displayName)
+            $blockingNames = @($blockingPolicies | ForEach-Object displayName | Select-Object -Unique)
             # Learn: the device of an external user is managed by the home tenant, so app protection usually cannot reach them.
             $guests = @($tenantUsers | Where-Object { $allUncovered.Contains([string]$_.id) -and (Get-CAInvUserGuestType -User $_) -in 'b2bCollaborationGuest', 'b2bCollaborationMember' }).Count
             $members = $allUncovered.Count - $guests
@@ -194,7 +203,7 @@ function Test-MpCAInvDevice11 {
             $toAssign = @($tenantUsers | Where-Object { $unassigned.Contains([string]$_.id) -and (Get-CAInvUserGuestType -User $_) -notin 'b2bCollaborationGuest', 'b2bCollaborationMember' }).Count -gt 0
             if ($noLicense.Count -gt 0) { $facts['Without an Intune license'] = "$(Format-CAInvCount $noLicense.Count 'user'): $(@($noLicense | Select-Object -First 5) -join ', ')$(if ($noLicense.Count -gt 5) { " and $($noLicense.Count - 5) more" }). App protection does not work for them." }
             # Learn: since 2026-06-30 a policy with Require approved client app can only be turned off or deleted.
-            $readOnly = @($blockingPolicies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'grantControls.builtInControls' -Default @()) -contains 'approvedApplication' } | ForEach-Object displayName)
+            $readOnly = @($blockingPolicies | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'grantControls.builtInControls' -Default @()) -contains 'approvedApplication' } | ForEach-Object displayName | Select-Object -Unique)
             $editable = @($blockingNames | Where-Object { $_ -notin $readOnly })
             $readOnlyNote = if ($readOnly.Count -gt 0) { "$(Format-CAInvFixName $readOnly) $(if ($readOnly.Count -eq 1) { 'asks' } else { 'ask' }) for **Require approved client app** and can only be turned off or deleted since June 30, 2026. To leave $(if ($members -eq 0) { 'guests' } else { 'someone' }) out, make a new policy with the same settings and controls, but with **Require app protection policy** in place of **Require approved client app** and with that exclusion. Then turn the old one off.$(if ($guests -gt 0) { ' Check first that another policy requires MFA for guests (`MP.CA.Inv.Identity-21`).' })" }
             $steps = @(
@@ -234,7 +243,7 @@ function Test-MpCAInvDevice11 {
                 'Does the filter leave out the device of a user? Then that user needs another app protection policy.'
                 'Does the filter include the device? Then the user is covered and nothing needs to change.'
             ) -Link $link
-            return Complete-CAInvTest -Investigate -Summary "For $(Format-CAInvCount $filterOnly.Count 'policy and platform' 'policies and platforms') some users are reached only by app protection with a device filter, so it is not decided whether they get it:$(Format-CAInvFixName $filterNames.ToArray())." -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Expected $expected -Evidence (Get-Device11Raw) -Fix $fix
+            return Complete-CAInvTest -Investigate -Summary "For $(Format-CAInvCount $filterOnly.Count 'policy and platform' 'policies and platforms') some users are reached only by app protection with a device filter, so it is not decided whether they get it. The table names them." -PolicyTable $policyRows -Table @($reviewRows) -Fact $facts -Expected $expected -Evidence (Get-Device11Raw) -Fix $fix
         }
         if ($checked.Count -eq 0) {
             if ($empty -gt 0 -or @($relevant | Where-Object Nobody -eq 'Yes').Count -gt 0) {

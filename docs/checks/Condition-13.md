@@ -8,10 +8,12 @@ With authentication transfer (in preview, on by default) a user scans a QR code 
 - **Passed:** Every enabled user, member or guest, is covered by a policy that is on, has authentication transfer in its authentication flows condition, targets all resources and blocks access. Only configured emergency accounts and holders of Directory Synchronization Accounts may be left out; the table lists them as Allowed. Also Passed when the users who are not covered are accepted as a business need (see below).
 - **Failed:** At least one enabled user is not covered, or no policy counts. The finding says whether no policy targets authentication transfer, the policies are off or in report-only, or they block only part of the resources or sign-ins.
 - **Skipped:** The policies could not be read, or a read that decides whether a user is covered failed, and no other user is proven to be uncovered. Also when a policy includes or excludes the guest type of a user only for specific external tenants, or when no emergency accounts are configured and every uncovered user is a permanent Global Administrator.
+- **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition.
 
 **What counts**
 - A user is covered when at least one policy that counts includes the user (all users, the user, a group the user is a direct or nested member of, a role the user actively holds, or the guest type) and that same policy does not exclude the user. Which users one policy targets does not matter, as long as everyone ends up covered.
-- A policy that also sets a device platform, location, client app, risk or device filter condition blocks only part of the sign-ins and does not count. The table says what narrows it.
+- A policy that also sets a device platform, location, risk or device filter condition blocks only part of the sign-ins and does not count. The table says what narrows it.
+- A policy for browsers and one for mobile apps and desktop clients count together: each user needs one of each. With only one of the two, the result names the client apps that it is for. A policy for legacy clients only never counts.
 - A policy that excludes `Office365` does not count, because that leaves out Exchange Online, SharePoint Online and Teams. When a counted policy excludes single applications, the finding says so. `MP.CA.Inv.Foundation-12` judges those exclusions.
 - A group that no longer exists includes and excludes nobody.
 

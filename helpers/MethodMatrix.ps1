@@ -172,7 +172,8 @@ function Get-CAInvMethodRegistrationMatrixCore {
     $policy = $policies[0]
     $configs = @(Get-CAInvProperty $policy 'authenticationMethodConfigurations' @())
     if ($configs.Count -eq 0) { throw 'No authentication method configurations were returned.' }
-    $strengths = @(Read-CAInvGraph 'identity/conditionalAccess/authenticationStrength/policies')
+    # Learn: qrCodePin comes back only with this header; without it Graph answers unknownFutureValue (E20).
+    $strengths = @(Read-CAInvGraph 'identity/conditionalAccess/authenticationStrength/policies' -Headers @{ Prefer = 'include-unknown-enum-members' })
     if ($strengths.Count -eq 0) { throw 'Authentication strengths were not returned.' }
     $users = @(Read-CAInvRegistrationReadiness)
     if ($users.Count -eq 0) { throw 'No member registration details were available.' }

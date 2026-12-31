@@ -29,15 +29,24 @@ function Test-MpCAInvAuth19 {
         })
 
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        # A policy for browsers or for apps counts together with one for the other, through the slices (E09). Legacy clients only never count.
+        $legacyIds = @($policies | Where-Object {
+                $types = @(Get-CAInvProperty -InputObject $_ -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
+                $types.Count -gt 0 -and 'all' -notin $types -and 'browser' -notin $types -and 'mobileAppsAndDesktopClients' -notin $types
+            } | ForEach-Object { [string]$_.id })
         $requiring = @($policies | Where-Object {
-                (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyModernClients -Policy $_) -and
+                (Test-CAInvPolicyEnabled -Policy $_) -and [string]$_.id -notin $legacyIds -and
                 (Test-CAInvPolicyRequiresMfa -Policy $_ -PhishingResistant -StrengthIds $strengthIds) -and
                 (Get-CAInvPolicyTarget -Policy $_).All -and -not (Get-CAInvPolicyTarget -Policy $_).LeavesOut
             })
         # A policy that applies to only part of the sign-ins (risk, location, platform and so on) does not count.
         # Which users a policy targets does not matter: every active holder of these roles must end up covered.
-        $qualifying = @($requiring | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
-        $narrowed = @($requiring | Where-Object { $_ -notin $qualifying })
+        $qualifying = @($requiring | Where-Object { (Test-CAInvPolicyModernClients -Policy $_) -and @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
+        $sliced = @($requiring | Where-Object { -not (Test-CAInvPolicyModernClients -Policy $_) -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow ClientApps).Count -eq 0 })
+        $narrowed = @($requiring | Where-Object { $_ -notin $qualifying -and $_ -notin $sliced })
+        $pool = @($qualifying) + @($sliced)
+        $missing = @()
+        $slices = @(Get-CAInvPolicySlice -Policies $pool -ClientApp -Missing ([ref]$missing))
         $expected = 'Every active holder of these roles is covered by a policy that is on, requires a phishing-resistant authentication strength for all resources, and has no condition that narrows it. Only emergency accounts and Directory Synchronization Accounts may be left out.'
 
         # Every policy that asks for a phishing-resistant strength, also as one of several options, with the reason it does not count.
@@ -52,17 +61,18 @@ function Test-MpCAInvAuth19 {
                     if (-not (Test-CAInvPolicyEnabled -Policy $policy)) { $row.State.ToLowerInvariant() }
                     if (-not (Test-CAInvPolicyRequiresMfa -Policy $policy -PhishingResistant -StrengthIds $strengthIds)) { 'another control is enough' }
                     if ((Get-CAInvPolicyTarget -Policy $policy).LeavesOut) { 'excludes resources' }
-                    $labels = @(Get-CAInvPolicyNarrowing -Policy $policy | ForEach-Object Label)
+                    $labels = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow ClientApps | ForEach-Object Label)
                     if ($labels.Count -gt 0) { "narrowed by $($labels -join ', ')" }
-                    elseif (-not (Test-CAInvPolicyModernClients -Policy $policy)) { 'not for modern clients' }
+                    elseif ([string]$policy.id -in $legacyIds) { 'legacy clients only' }
                 )
-                if ($reasons.Count -eq 1 -and -not (Test-CAInvPolicyEnabled -Policy $policy)) { $ready.Add([string]$policy.displayName) }
-                [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = $(if ($reasons.Count -eq 0) { 'Yes' } else { "No, $($reasons -join '; ')" }) }
+                # A report-only policy for one client app alone is not ready to switch on: the other client apps would stay open (A2).
+                if ($reasons.Count -eq 1 -and -not (Test-CAInvPolicyEnabled -Policy $policy) -and (Test-CAInvPolicyModernClients -Policy $policy)) { $ready.Add([string]$policy.displayName) }
+                [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = $(if ($reasons.Count -eq 0) { if (Test-CAInvPolicyModernClients -Policy $policy) { 'Yes' } else { if ('browser' -in @(Get-CAInvProperty -InputObject $policy -Path 'conditions.clientAppTypes' -Default @())) { 'Yes, for browsers' } else { 'Yes, for mobile apps and desktop clients' } } } else { "No, $($reasons -join '; ')" }) }
             })
         $link = [ordered]@{ 'Require phishing-resistant MFA for administrators' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-admin-phish-resistant-mfa' }
         $methodNote = 'An administrator without a passkey, Windows Hello for Business or a certificate is locked out. `MP.CA.Inv.Auth-12` shows who has none.'
 
-        if ($qualifying.Count -eq 0) {
+        if ($pool.Count -eq 0) {
             # The gap is proven without the administrators. They are read only to show whom it is about.
             $facts = [ordered]@{}
             $coverage = $null
@@ -110,14 +120,52 @@ function Test-MpCAInvAuth19 {
         }
 
         $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap -IncludeBlocked
-        $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
+        # A slice without a policy is open for everyone in it, so the slices count only when there is none.
+        $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles -Slices $(if ($missing.Count -eq 0) { $slices } else { @() })
         $facts = [ordered]@{}
         if ($holders.Unread.Count -gt 0) { $facts['Not read'] = "The holders of $($holders.Unread -join ', '), so it is not known whether they are covered." }
         $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $near); administrators = @($coverage.Evidence | Select-Object *, @{ Name = 'Roles'; Expression = { $holders.Roles[$_.Id] } }) })
         $common = @{ PolicyTable = $policyRows; Table = $coverage.ShortRows; MaxRows = 60; Fact = $facts; Evidence = $evidence }
         if ($coverage.Verdict -eq 'Failed') {
-            $fix = Format-CAInvFix -Goal 'bring the administrators in the table under a policy that already requires phishing-resistant MFA.' -Steps @(Get-CAInvCoverageStep -Coverage $coverage -Policies $qualifying -Permission $permission) -WatchOut (@($methodNote) + @(Get-CAInvCoverageWatchOut -Coverage $coverage -WithStep)) -Link $link
-            return Complete-CAInvTest -Passed $false -Summary "Not every administrator needs phishing-resistant MFA. $($coverage.Count)" -Expected $expected -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Fix $fix @common
+            $goal = 'bring the administrators in the table under a policy that already requires phishing-resistant MFA.'
+            $summary = "Not every administrator needs phishing-resistant MFA. $($coverage.Count)"
+            $fix = if ($missing.Count -gt 0) {
+                # The client apps without any policy, as the portal names them.
+                $openApps = if ($missing -contains 'apps') { 'Mobile apps and desktop clients' } else { 'Browser' }
+                $doneApps = if ($missing -contains 'apps') { 'browsers' } else { 'mobile apps and desktop clients' }
+                # The half that is there must cover every administrator alone (A1). Otherwise a new policy for all client apps is the step.
+                $half = Get-CAInvUserCoverage -Policies $pool -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
+                # A policy that is on and asks for the strength, but that only an excluded app keeps away from the open client apps (A5).
+                $missingType = if ($missing -contains 'apps') { 'mobileAppsAndDesktopClients' } else { 'browser' }
+                $excludedOnly = @($near | Where-Object {
+                        $types = @(Get-CAInvProperty -InputObject $_ -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
+                        (Test-CAInvPolicyEnabled -Policy $_) -and (Test-CAInvPolicyRequiresMfa -Policy $_ -PhishingResistant -StrengthIds $strengthIds) -and
+                        ($missingType -in $types -or 'all' -in $types) -and (Get-CAInvPolicyTarget -Policy $_).LeavesOut -and
+                        @(Get-CAInvPolicyNarrowing -Policy $_ -Allow ClientApps).Count -eq 0
+                    })
+                if ($half.Verdict -eq 'Passed' -and $excludedOnly.Count -eq 0) { $summary = "Administrators need phishing-resistant MFA only for $doneApps. $($coverage.Count)" }
+                if ($half.Verdict -eq 'Passed') {
+                    Get-CAInvPolicyFix -Goal 'also require phishing-resistant MFA for the other client apps.' -Settings ([ordered]@{
+                            'Users, include' = "Directory roles: $(@($roleMap.Values | Sort-Object) -join ', ')"
+                            'Users, exclude' = 'Emergency accounts'
+                            'Target resources' = '**All resources**, without exclusions'
+                            'Client apps' = "**$openApps**"
+                            'Grant' = '**Require authentication strength**: Phishing-resistant MFA'
+                        }) -WatchOut $methodNote -Link $link
+                }
+                else {
+                    # The half does not cover everyone: a new policy for all client apps, without a client-app condition.
+                    Get-CAInvPolicyFix -Goal 'create a policy that requires phishing-resistant MFA for administrators.' -Settings ([ordered]@{
+                            'Users, include'   = "Directory roles: $(@($roleMap.Values | Sort-Object) -join ', ')"
+                            'Users, exclude'   = 'Emergency accounts'
+                            'Target resources' = 'All resources, without exclusions'
+                            'Conditions'       = 'None'
+                            'Grant'            = 'Require authentication strength: Phishing-resistant MFA'
+                        }) -Narrowed @($narrowed | ForEach-Object displayName) -WatchOut $methodNote -Link $link
+                }
+            }
+            else { Format-CAInvFix -Goal $goal -Steps @(Get-CAInvCoverageStep -Coverage $coverage -Policies $pool -Permission $permission) -WatchOut (@($methodNote) + @(Get-CAInvCoverageWatchOut -Coverage $coverage -WithStep)) -Link $link }
+            return Complete-CAInvTest -Passed $false -Summary $summary -Expected $expected -AffectedObjects $pool -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($holders.Unread.Count -gt 0) {
             return Complete-CAInvTest -Skipped -Summary "Not measured: the holders of $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read. $($coverage.Count)" -Fix (Get-CAInvReadFix -Permission $permission) @common
@@ -128,7 +176,8 @@ function Test-MpCAInvAuth19 {
                 else { "Not measured: for $(Format-CAInvCount ($coverage.Unknown.Count + $coverage.Uncovered.Count) 'administrator') the table says what is missing or could not be read. $($coverage.Count)" }
             return Complete-CAInvTest -Skipped -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $coverage -Permission $permission) @common
         }
-        Complete-CAInvTest -Passed $true -Summary "Every administrator needs phishing-resistant MFA for all resources. $($coverage.Count)" -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common
+        $facts['Not judged'] = 'Administrators who can only activate a role (eligible) are not counted until they are active, as Conditional Access sees them.'
+        Complete-CAInvTest -Passed $true -Summary "Every administrator needs phishing-resistant MFA for all resources. $($coverage.Count)" -AffectedObjects $pool -AffectedObjectType ConditionalAccess -Fix 'Nothing to fix.' @common
     }
     catch { Complete-CAInvTest -Investigate -Summary "Phishing-resistant MFA for administrators could not be checked: $($_.Exception.Message)" -Expected 'The Conditional Access policies, authentication strengths and role list can be read.' -Fix (Get-CAInvReadFix -Permission $permission) }
 }

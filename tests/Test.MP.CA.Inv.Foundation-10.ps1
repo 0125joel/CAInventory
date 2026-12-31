@@ -11,7 +11,7 @@ function Test-MpCAInvFoundation10 {
             if ($origin) { [pscustomobject]@{ Policy=$policy; Origin=$origin } }
         })
         if ($managed.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'No policy has a name that starts with Microsoft-managed:, so there is no Microsoft-managed policy.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix.'
+            return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No policy has a name that starts with Microsoft-managed:, so there is no Microsoft-managed policy to judge.' -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: there is no Microsoft-managed policy.'
         }
         $restricting = @(foreach ($entry in $managed) {
             $policy = $entry.Policy
@@ -45,7 +45,7 @@ function Test-MpCAInvFoundation10 {
                     $doubt = Get-CAInvExclusionDoubt -Excluded $excludedIds -UserId ([string]$account.id)
                     if ($doubt) { throw $doubt }
                     [pscustomobject]@{
-                        User=$account.userPrincipalName; Policy=$policy.displayName
+                        User=$account.userPrincipalName; Policy=$policy.displayName; PolicyId=[string]$policy.id
                         State=$policy.state
                     }
                 }
@@ -61,15 +61,16 @@ function Test-MpCAInvFoundation10 {
         $definite = @($exposure)
         $enabledGaps = @($definite | Where-Object { $_.State -eq 'enabled' })
         $waitingGaps = @($definite | Where-Object { $_.State -ne 'enabled' })
-        $waitingPolicies = @($waitingGaps | ForEach-Object { $_.Policy } | Select-Object -Unique)
+        # Counted by id: two policies with the same name are two policies, shown by name.
+        $waitingPolicies = @($waitingGaps | Group-Object PolicyId | ForEach-Object { $_.Group[0].Policy })
         $waitingAccounts = @($waitingGaps | ForEach-Object { $_.User } | Select-Object -Unique)
         $waitingNote = if ($waitingGaps.Count -gt 0) { "$(Format-CAInvCount $waitingAccounts.Count 'emergency account') $(if ($waitingAccounts.Count -eq 1) { 'is' } else { 'are' }) not excluded from $(Format-CAInvCount $waitingPolicies.Count 'Microsoft-managed policy' 'Microsoft-managed policies') that $(if ($waitingPolicies.Count -eq 1) { 'is' } else { 'are' }) still in report-only; exclude $(if ($waitingAccounts.Count -eq 1) { 'it' } else { 'them' }) before Microsoft switches $(if ($waitingPolicies.Count -eq 1) { 'it' } else { 'them' }) on." } else { '' }
         $gapRows = @($definite | Sort-Object Policy, User | ForEach-Object { [pscustomobject]@{ 'Emergency account' = $_.User; Policy = $_.Policy; Problem = $(if ($_.State -eq 'enabled') { 'Not excluded' } else { 'Not excluded; report-only now, but Microsoft can switch it on' }) } })
         if ($enabledGaps.Count -gt 0) {
-            $policyNames = @($enabledGaps | ForEach-Object { $_.Policy } | Select-Object -Unique)
-            $affected = @($restricting | Where-Object { $_.displayName -in $policyNames })
+            $policyNames = @($enabledGaps | Group-Object PolicyId | ForEach-Object { $_.Group[0].Policy })
+            $affected = @($restricting | Where-Object { [string]$_.id -in @($enabledGaps.PolicyId) })
             $accountCount = @($enabledGaps | ForEach-Object { $_.User } | Select-Object -Unique).Count
-            $names = @(@($enabledGaps) + @($waitingGaps) | ForEach-Object Policy | Select-Object -Unique)
+            $names = @(@($enabledGaps) + @($waitingGaps) | Group-Object PolicyId | ForEach-Object { $_.Group[0].Policy })
             $who = Format-CAInvFixName @($definite | ForEach-Object User)
             $fix = Format-CAInvFix -Goal "exclude $who from $(Format-CAInvFixName $names)." -Steps @(
                 'Go to **Entra ID** > **Conditional Access** > **Policies** and open each policy in the table.'
@@ -89,7 +90,7 @@ function Test-MpCAInvFoundation10 {
         $rows = @($managed | Sort-Object { $_.Policy.displayName } | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_.Policy
             $review = @(
-                if ($_.Policy.state -eq 'enabledForReportingButNotEnforced' -and $_.Policy.displayName -like 'Microsoft-managed:*') { 'Report-only: a Microsoft-managed policy can switch on by itself after 30 days' }
+                if ($_.Policy.state -eq 'enabledForReportingButNotEnforced' -and $_.Policy.displayName -like 'Microsoft-managed:*') { 'Report-only: Microsoft can switch a Microsoft-managed policy on by itself, usually 30 days or more after it was introduced' }
                 if ($noAccounts -and $_.Policy.state -ne 'disabled') { 'No emergency account configured to check' }
             ) -join '; '
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Recognized = 'Microsoft-managed name'; Review = $review }

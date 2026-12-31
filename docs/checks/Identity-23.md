@@ -14,7 +14,7 @@ This is stricter than Microsoft's own guidance. For guests, Microsoft recommends
 **What counts**
 - The policy is on and blocks, or requires a strength in which no combination has `sms` or `voice`, on all resources without exclusions by name or with an application filter.
 - Plain Require MFA and the built-in Multifactor authentication strength do not count: both still accept SMS and voice.
-- No risk, platform, location, device, client app or authentication flow condition narrows it.
+- No risk, platform, location, device or authentication flow condition narrows it. A policy for browsers and one for mobile apps and desktop clients count together: each external user needs one of each. With only one of the two, the result names the client apps that it is for, when that policy reaches every external user; otherwise it asks for a policy for all client apps. A policy for legacy clients only never counts.
 - A user is covered when at least one counted policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the guest type) and does not exclude the user in one of those ways. The exclude action overrides the include action (Microsoft Learn).
 - The design does not matter: one all-users policy, a policy per persona or numbered schemes all pass when every user ends up covered.
 - B2B direct connect is closed when the cross-tenant settings block it for all users (`usersAndGroups`) or for all applications, in the default and in every partner. A partner without its own setting follows the default. A closed type is no gap and needs no policy.

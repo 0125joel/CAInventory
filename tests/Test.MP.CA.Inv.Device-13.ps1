@@ -9,8 +9,8 @@ function Test-MpCAInvDevice13 {
         $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies')
         $expected = 'Every enabled administrator is covered by policies that are on and require a compliant or hybrid joined device, or block, for all resources. Only emergency accounts and Directory Synchronization Accounts may be left out.'
         $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Device-13'
-        $sorted = Get-CAInvManagedDevicePolicy -Policies $policies
-        $none = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted
+        $sorted = Get-CAInvManagedDevicePolicy -Policies $policies -ClientApp
+        $none = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -ClientApp
         $openSlices = @($none.OpenSlices)
         if (@($sorted.Candidates | Where-Object { -not $_.Reason -and $_.AllResources }).Count -eq 0) {
             $affected = @($none.NotCounted | ForEach-Object Policy)
@@ -26,7 +26,7 @@ function Test-MpCAInvDevice13 {
         $external = @($administrators.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -in $externalTypes })
         $users = @($administrators.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -notin $externalTypes })
         if ($users.Count -eq 0 -and $administrators.Unread.Count -gt 0 -and $openSlices.Count -gt 0) { throw "$($administrators.Unread -join ', ') could not be read." }
-        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users -Roles $administrators.Roles
+        $result = Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $users -Roles $administrators.Roles -ClientApp
         $coverage = $result.Coverage
         Set-CAInvManagedDeviceReason -Result $result
         $facts = Get-CAInvManagedDeviceFact -Result $result
@@ -38,7 +38,7 @@ function Test-MpCAInvDevice13 {
         $otherRows = @()
         $others = @($administrators.Other.Users | Where-Object { (Get-CAInvUserGuestType -User $_) -notin $externalTypes })
         if ($others.Count -gt 0) {
-            $other = (Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $others -Roles $administrators.Other.Roles).Coverage
+            $other = (Get-CAInvManagedDeviceCoverage -Policies $policies -Accepted $accepted -Users $others -Roles $administrators.Other.Roles -ClientApp).Coverage
             $otherRows = @($other.ShortRows | Where-Object Result -eq 'Not covered')
             foreach ($row in $otherRows) { $row.Result = 'Not judged' }
             $count = @($other.Uncovered).Count

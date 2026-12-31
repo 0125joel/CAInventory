@@ -175,7 +175,7 @@ function Test-MpCAInvFoundation12 {
         })
         $facts = [ordered]@{}
         if ($accepted.Note) { $facts['Accepted findings'] = $accepted.Note.Trim() }
-        if ($exclusions.Count -eq 0) { return Complete-CAInvTest -Passed $true -Summary 'No policy excludes an application.' -Fact $facts -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix.' }
+        if ($exclusions.Count -eq 0) { return Complete-CAInvTest -Skipped -NothingToJudge -Summary 'No policy excludes an application, so there is no exclusion to judge.' -Fact $facts -Evidence @(Get-CAInvPolicyEvidence $policies) -Fix 'Nothing to fix: no policy leaves an application out.' }
         $rows = @($exclusions | Sort-Object @{ Expression = { -not $_.Gap } }, Application, Policy | ForEach-Object {
             [pscustomobject]@{
                 Application = if ($_.Application) { $_.Application } else { "Name not found ($($_.AppId))" }

@@ -99,9 +99,17 @@ function Test-MpCAInvIdentity23 {
                 (Get-CAInvPolicyTarget -Policy $_).All -and -not (Get-CAInvPolicyTarget -Policy $_).LeavesOut
             })
         $qualifying = @($requiring | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_).Count -eq 0 })
-        $narrowed = @($requiring | Where-Object { $_ -notin $qualifying })
+        # A policy for browsers or for apps counts together with one for the other, through the slices (E09).
+        function Test-OnePart($Policy) {
+            $types = @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.clientAppTypes' -Default @() | Where-Object { $_ })
+            'all' -notin $types -and ('browser' -in $types) -ne ('mobileAppsAndDesktopClients' -in $types)
+        }
+        $parts = @($requiring | Where-Object { $_ -notin $qualifying -and (Test-OnePart $_) -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow ClientApps).Count -eq 0 })
+        $narrowed = @($requiring | Where-Object { $_ -notin $qualifying -and $_ -notin $parts })
+        $openClient = @()
+        $slices = @(if ($parts.Count -gt 0) { Get-CAInvPolicySlice -Policies @($qualifying + $parts) -ClientApp -Missing ([ref]$openClient) })
         $externals = @(Get-CAInvCoverageUser -GuestType 'b2bCollaborationMember', 'internalGuest')
-        $userCoverage = Get-CAInvUserCoverage -Policies $qualifying -Users $externals -Narrowed $narrowed -GuestTypeColumn
+        $userCoverage = Get-CAInvUserCoverage -Policies $qualifying -Slices $slices -Users $externals -Narrowed $narrowed -GuestTypeColumn
         foreach ($user in @($externals | Where-Object { (Get-CAInvUserGuestType -User $_) -eq 'b2bCollaborationMember' })) {
             $policy = $userCoverage.FirstCover[[string]$user.id]
             if (-not $policy -or (Test-CAInvPolicyBlocks -Policy $policy)) { continue }
@@ -137,10 +145,22 @@ function Test-MpCAInvIdentity23 {
         if ($directRow) { $typeRows = @($typeRows | ForEach-Object { if ($_.'Guest type' -eq $directRow.'Guest type') { $directRow } else { $_ } }) }
         $rows = $typeRows + @(Get-CAInvGuestCoverageRow -Coverage $userCoverage)
         $used = @(@($coverage.Used) + @($userCoverage.FirstCover.Values) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique)
+        # Only the halves that reach a user who is covered count, as Identity-22 does ($together); a half for others does not (brief B5b).
+        $coveredUsers = @($externals | Where-Object { $userCoverage.FirstCover.ContainsKey([string]$_.id) })
+        if ($coveredUsers.Count -gt 0 -and $parts.Count -gt 0) { $used = @(@($used) + @((Get-CAInvUserOverlap -First $parts -Second $parts -Users $coveredUsers).FirstPolicies) | Where-Object { $_ } | Sort-Object { [string]$_.id } -Unique) }
         # A closed or unknown direct connect is no proven gap; only an open one without a policy is.
         $missing = @($policyTypes | Where-Object { $coverage.Full[$_].Count -eq 0 -and -not ($_ -eq 'b2bDirectConnectUser' -and $directState -ne 'Open') })
         $expected = 'Every enabled B2B collaboration member and local guest, and all B2B direct connect and service provider users, need an authentication strength without SMS or voice, or are blocked, on all resources at every sign-in.'
-        $view = Get-CAInvGuestMfaPolicyRow -Policies $policies -Used $used -GuestType $types -PhoneFree -StrengthIds $phoneFreeIds
+        $view = Get-CAInvGuestMfaPolicyRow -Policies $policies -Used $used -GuestType $types -ClientPart $parts -PhoneFree -StrengthIds $phoneFreeIds
+        # A half that reaches none of the users and names none of these guest types is not counted for them, whichever group it names.
+        $reachingParts = @((Get-CAInvUserOverlap -First $parts -Second $parts -Users $externals).FirstPolicies)
+        for ($i = 0; $i -lt $view.Rows.Count; $i++) {
+            if ($view.Policies[$i] -in $parts -and $view.Policies[$i] -notin $reachingParts -and $view.Policies[$i] -notin $coverage.Used -and [string]$view.Rows[$i].Counted -like 'Yes*') {
+                # A group, role or tenant that cannot be read leaves open whom the half reaches.
+                $unreadHalf = (Get-CAInvUserOverlap -First @($view.Policies[$i]) -Second @($view.Policies[$i]) -Users $externals).Unread -gt 0
+                $view.Rows[$i].Counted = if ($unreadHalf) { 'Not known, a group, role or tenant could not be read' } else { 'No, does not include these external users' }
+            }
+        }
         $facts = Get-CAInvGuestCoverageFact -Coverage $userCoverage
         if ($directUnknown) { $facts['Not measured'] = "B2B direct connect: it is not known whether it is open, because $directReason." }
         if ($view.Rows.Count -eq 0) { $facts['Policies'] = 'No policy requires MFA for these external users.' }
@@ -178,20 +198,34 @@ function Test-MpCAInvIdentity23 {
         $trustNote = 'Without MFA trust, **Passwordless MFA** and **Phishing-resistant MFA** block external users. A custom strength (**Authentication methods** > **Authentication strengths**) with password and Authenticator push or software OATH works without trust, except for B2B direct connect.'
         $trustStep = 'Set MFA trust first: under **Entra ID** > **External Identities** > **Cross-tenant access settings**, accept MFA from the tenants you trust.'
         # External users are never added to a policy that blocks, also not to one that only needs to be switched on.
-        $writable = @($qualifying | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) })
+        $counted = @($qualifying) + @(if ($openClient.Count -eq 0) { $parts })
+        $writable = @($counted | Where-Object { -not (Test-CAInvPolicyBlocks -Policy $_) })
         $blocking = @($view.Policies | Where-Object { Test-CAInvPolicyBlocks -Policy $_ } | ForEach-Object displayName)
         $ready = @($view.Ready | Where-Object { $_ -notin $blocking })
         $watch = @($trustNote) + @(Get-CAInvCoverageWatchOut -Coverage $userCoverage)
+        # The client app text and step only when the halves themselves reach every user, and every open type apart from the
+        # client app part. A half for others, or one that reaches only some users, is not described as covering them (brief B1).
+        $clientGap = 'only some client apps, such as legacy clients'
+        $halfTypes = @($entries | Where-Object { $_.Policy -in $parts -and @($_.Gaps | Where-Object { $_ -ne $clientGap }).Count -eq 0 } | ForEach-Object Type)
+        $halfCoverage = Get-CAInvUserCoverage -Policies @($qualifying + $parts) -Users $externals
+        $halvesReach = ($halfCoverage.Verdict -eq 'Passed' -or $halfCoverage.Total -eq 0) -and @($missing | Where-Object { $_ -notin $halfTypes }).Count -eq 0
+        $clientText = ''
+        if ($openClient.Count -gt 0 -and $halvesReach) {
+            $openApps = if ('apps' -in $openClient) { 'Mobile apps and desktop clients' } else { 'Browser' }
+            $doneApps = if ('apps' -in $openClient) { 'browsers' } else { 'mobile apps and desktop clients' }
+            $clientText = "These external users need MFA without SMS or voice only in $doneApps. "
+            $clientSetting = "Client apps: $openApps"
+        }
         if ($writable.Count -eq 0) {
             $fix = Get-CAInvPolicyFix -Goal 'create a policy that requires MFA without SMS or voice for these external users.' -Narrowed $view.Narrowed -Ready $ready -First $trustStep -WatchOut $watch -Link $link -Settings ([ordered]@{
                     'Users, include'   = 'Guest or external users: B2B collaboration member users, B2B direct connect users, Local guest users and Service provider users, all external organizations'
                     'Target resources' = 'All resources, without exclusions'
-                    'Conditions'       = 'None'
+                    'Conditions'       = $(if ($openClient.Count -gt 0 -and $halvesReach) { $clientSetting } else { 'None' })
                     'Grant'            = 'Require authentication strength: a custom strength with password and Authenticator push or software OATH, or Passwordless MFA or Phishing-resistant MFA with MFA trust'
                 })
         }
         else {
-            $steps = @(if ($userCoverage.Verdict -eq 'Failed') { Get-CAInvCoverageStep -Coverage $userCoverage -Policies $qualifying -Guest -Permission $permission -Ready $(if ($missing.Count -eq 0) { $ready }) })
+            $steps = @(if ($userCoverage.Verdict -eq 'Failed') { Get-CAInvCoverageStep -Coverage $userCoverage -Policies $counted -Guest -Permission $permission -Ready $(if ($missing.Count -eq 0) { $ready }) })
             if ($missing.Count -gt 0) {
                 # A narrowed policy stays as it is, a block is never widened, and a policy that also holds employees is not changed for guests.
                 # MP.CA.Inv.Identity-21 needs plain MFA for these types: a strength does not reach a guest without an Entra account.
@@ -199,8 +233,10 @@ function Test-MpCAInvIdentity23 {
                     @(Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeUsers' -Default @()) -contains 'GuestsOrExternalUsers' -or
                     [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.users.includeGuestsOrExternalUsers.guestOrExternalUserTypes' -Default '') -match 'b2bCollaborationGuest|otherExternalUser'
                 }
-                $forGuests = @($writable | Where-Object { Test-CAInvPolicyOnlyGuests $_ })
-                $partial = @($entries | Where-Object { $_.Type -in $missing -and (Test-CAInvPolicyOnlyGuests $_.Policy) -and -not (Test-HoldsOtherGuest $_.Policy) -and @($_.Gaps).Count -gt 0 -and -not (Test-CAInvPolicyBlocks -Policy $_.Policy) -and @(Get-CAInvPolicyNarrowing -Policy $_.Policy).Count -eq 0 } | ForEach-Object { [string]$_.Policy.displayName })
+                # Only a complete policy is named for the other types; a half is not (brief B3).
+                $forGuests = @($writable | Where-Object { $_ -in $qualifying -and (Test-CAInvPolicyOnlyGuests $_) })
+                # A half whose only gap is its client app is not a place to add a type that it already has.
+                $partial = @($entries | Where-Object { $_.Type -in $missing -and (Test-CAInvPolicyOnlyGuests $_.Policy) -and -not (Test-HoldsOtherGuest $_.Policy) -and @($_.Gaps | Where-Object { $_ -ne $clientGap }).Count -gt 0 -and -not (Test-CAInvPolicyBlocks -Policy $_.Policy) -and @(Get-CAInvPolicyNarrowing -Policy $_.Policy).Count -eq 0 } | ForEach-Object { [string]$_.Policy.displayName })
                 $typeStep = if ($partial.Count -gt 0) { "Open $(Format-CAInvFixName $partial) and fix what the column Why names: all resources, all external organizations, a strength without SMS or voice." }
                 elseif ($forGuests.Count -gt 0) { "Open $(Format-CAInvFixName @($forGuests | ForEach-Object displayName | Select-Object -First 1)). Under **Users** > **Include** > **Guest or external users**, add **$(Format-CAInvGuestTypeList $missing)** for all external organizations." }
                 else { "Create a separate policy for **$(Format-CAInvGuestTypeList $missing)**, all external organizations: all resources, a strength without SMS or voice. Start in **Report-only**, then set it to **On**." }
@@ -212,7 +248,7 @@ function Test-MpCAInvIdentity23 {
             if ($userCoverage.Verdict -ne 'Failed') { $steps += 'Check with **What If** for one of these users that the policy applies.' }
             $fix = Format-CAInvFix -Goal 'bring the external users in the table under a policy with a strength without SMS or voice.' -Steps $steps -WatchOut @($watch | Where-Object { $userCoverage.Verdict -ne 'Failed' -or $_ -notlike '*may be*emergency account*' }) -Link $link
         }
-        Complete-CAInvTest -Passed $false -Summary "$guestText $typeText$noteText$gone".Trim() -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
+        Complete-CAInvTest -Passed $false -Summary "$clientText$guestText $typeText$noteText$gone".Trim() -Expected $expected -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
     }
     catch { Complete-CAInvTest -Investigate -Summary "External user authentication strength could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

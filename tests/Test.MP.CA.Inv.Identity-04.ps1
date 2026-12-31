@@ -13,7 +13,11 @@ function Test-MpCAInvIdentity04 {
         if ($policies.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No policy that is on targets all users at sign-in, so there is nothing to cross-check.' -Evidence @(Get-CAInvPolicyEvidence $allPolicies) -Fix 'Nothing to fix: no policy that is on targets all users.' }
         # Learn: a policy for all users does not apply to the user account of an agent.
         $agentUsers = Get-CAInvAgentUserId
-        $users = @(Read-CAInvIdentityUser | Where-Object {
+        # E28: signInActivity needs Microsoft Entra ID P1 and AuditLog.Read.All. Refused, the list is read without it; the scope verdict does not use it.
+        $signInRead = $true
+        try { $allUsers = @(Read-CAInvIdentityUser) }
+        catch { if (-not (Test-CAInvReadError $_)) { throw }; $signInRead = $false; $allUsers = @(Read-CAInvDirectoryUser) }
+        $users = @($allUsers | Where-Object {
             $_.userType -eq 'Member' -and $_.accountEnabled -and -not $agentUsers.Contains([string]$_.id) -and
             [string](Get-CAInvProperty -InputObject $_ -Path '@odata.type' -Default '') -ne '#microsoft.graph.agentUser' -and
             ("$($_.userPrincipalName) $($_.displayName)" -replace '(_[^_\s]*#EXT#)?@\S*') -match '(?i)(?<!\p{L})(svc|sa-|(equip|equipment|service|shared|room|test|automation|noreply|no-reply)(?!\p{L}))'
@@ -87,8 +91,8 @@ function Test-MpCAInvIdentity04 {
             $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
             $line = [ordered]@{
                 Account = $row.User.userPrincipalName
-                'Last sign-in' = $(if ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
-                Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
+                'Last sign-in' = $(if (-not $signInRead) { 'Not read' } elseif ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
+                Activity = $(if (-not $signInRead) { 'Not read' } else { switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } } })
             }
             if ($anyAccepted) { $line['Accepted'] = if ($isAccepted[[string]$row.User.id]) { 'Yes' } else { 'No' } }
             [pscustomobject]$line
@@ -96,6 +100,7 @@ function Test-MpCAInvIdentity04 {
         $open = @($candidates | Where-Object { -not $isAccepted[[string]$_.id] })
         $acceptedCount = $candidates.Count - $open.Count
         $facts = [ordered]@{}
+        if (-not $signInRead) { $facts['Sign-in activity'] = 'Not read. `signInActivity` needs Microsoft Entra ID P1 or P2 and the permission AuditLog.Read.All. The result does not depend on it.' }
         if ($accepted.Note) { $facts['Accepted findings'] = $accepted.Note.Trim() }
         if ($maybe.Count -gt 0) { $facts['Maybe not in scope'] = "$(Format-CAInvFixName @($candidates | Where-Object { $maybe.Contains([string]$_.id) } | ForEach-Object userPrincipalName)): the policy excludes external users of specific organizations. If it excludes this one, accept the account." }
         if ($open.Count -eq 0) { $facts['Accepted'] = 'You accepted each of them in CAInventory.AcceptedFindings.' }

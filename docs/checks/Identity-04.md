@@ -17,4 +17,6 @@ To accept an account, add `MP.CA.Inv.Identity-04|user@domain=yyyy-MM-dd` to `CAI
 
 **Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Skipped.
 
+**Without sign-in data:** when Graph refuses `signInActivity` (a tenant without Microsoft Entra ID P1), the users are still read. The activity column then says Not read; the result does not change.
+
 **Not proven:** This is not a complete service-account inventory. The check recognizes a name that holds svc or sa- at the start of a word, or equip, equipment, service, shared, room, test, automation, noreply or no-reply as a word of its own. The domain of a name does not count, and the user account of an agent is left out. An underscore, a digit, a dot or a hyphen separates words, so svc_backup, svcsql and test1 count, and testuser does not.

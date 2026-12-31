@@ -122,11 +122,19 @@ function Test-MpCAInvDevice03 {
                 if ($orHybrid -and $platform -eq 'windows' -and $join -notin 'azureADJoined', 'azureADRegistered' -and $certain -contains $policy) { [void]$certain.Remove($policy); $perhaps.Add($policy); $joinDoubt = $true }
                 if ($filtered[[string]$policy.id] -eq 'Unknown' -and $certain -contains $policy) { [void]$certain.Remove($policy); $perhaps.Add($policy); $filterDoubt = $true }
             }
+            # A policy for this platform exists, whoever it reaches: it tells a user outside its scope apart from no policy for the platform.
+            # On a platform that is not known only a policy for every platform is certain.
+            $platformPolicy = @($requiring | Where-Object {
+                $inc = @(Get-CAInvProperty $_ 'conditions.platforms.includePlatforms' @())
+                $exc = @(Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @())
+                if ($platform -eq 'unknown') { ($inc.Count -eq 0 -or 'all' -in $inc) -and $exc.Count -eq 0 }
+                else { ($inc.Count -eq 0 -or 'all' -in $inc -or $platform -in $inc) -and $platform -notin $exc }
+            }).Count -gt 0
             [pscustomobject]@{
                 Id = $device.id; Device = $(if ($device.deviceName) { [string]$device.deviceName } else { [string]$device.id })
                 Platform = $(if ($os) { $os } else { 'Unknown' }); PlatformKnown = $platform -ne 'unknown'; State = [string](Get-CAInvProperty $device 'complianceState' 'unknown')
                 LastSync = $(if ($parsed -gt [datetimeoffset]::MinValue) { $parsed.UtcDateTime.ToString('yyyy-MM-dd') } else { 'Not known' })
-                InUse = $inUse; Policies = @($certain | ForEach-Object { $_.displayName }); PossiblePolicies = @($perhaps | ForEach-Object { $_.displayName }); RoleDoubt = $roleDoubt; NoUser = $noUser; AgentDoubt = $agentDoubt; PlatformDoubt = $platformDoubt; FilterDoubt = $filterDoubt; JoinDoubt = $joinDoubt
+                InUse = $inUse; Policies = @($certain | ForEach-Object { $_.displayName }); PossiblePolicies = @($perhaps | ForEach-Object { $_.displayName }); RoleDoubt = $roleDoubt; NoUser = $noUser; PlatformPolicy = $platformPolicy; AgentDoubt = $agentDoubt; PlatformDoubt = $platformDoubt; FilterDoubt = $filterDoubt; JoinDoubt = $joinDoubt
             }
         })
         # Microsoft: noncompliant is blocked, inGracePeriod still has access. The other states do not say which it is.
@@ -142,7 +150,12 @@ function Test-MpCAInvDevice03 {
             if ($blockedIds.Contains([string]$item.Id)) { 'Can be blocked' }
             elseif ($item.State -eq 'inGracePeriod') { 'In grace period' }
             elseif ($item.InUse -eq $false) { "Not used in $recentDays days" }
-            elseif (($item.Policies.Count + $item.PossiblePolicies.Count) -eq 0) { if ($notWindows.Values -contains $true -or $filtered.Values -contains 'Out') { 'No policy blocks it' } else { 'No policy for this platform' } }
+            elseif (($item.Policies.Count + $item.PossiblePolicies.Count) -eq 0) {
+                if ($notWindows.Values -contains $true -or $filtered.Values -contains 'Out') { 'No policy blocks it' }
+                elseif ($item.PlatformPolicy -and $item.NoUser) { 'Policies for this platform do not cover a device without a user' }
+                elseif ($item.PlatformPolicy) { 'Policies for this platform do not cover its user' }
+                else { 'No policy for this platform' }
+            }
             elseif ($null -eq $item.InUse) { 'Unknown: no last sync date' }
             elseif ($item.State -ne 'noncompliant') { 'Unknown: no decided state' }
             elseif ($item.PlatformDoubt -and $item.Policies.Count -eq 0) { 'Unknown: no platform' }
