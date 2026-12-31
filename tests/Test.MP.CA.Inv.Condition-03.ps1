@@ -11,7 +11,7 @@ function Test-MpCAInvCondition03 {
             $policy = $_
             @($controls | Where-Object { Get-CAInvProperty $policy "sessionControls.$_.isEnabled" $false }).Count -gt 0
         })
-        $expected = 'A policy that is on, for all resources, makes every administrator sign in again within 4 hours (24 hours without Entra ID P2).'
+        $expected = 'A policy that is on, for all resources, makes every administrator sign in again within 4 hours (24 hours without Entra ID P2), and never keeps the browser session.'
         $link = [ordered]@{ 'Adaptive session lifetime policies' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime' }
         $settings = [ordered]@{
             'Users, include'             = 'Directory roles: your administrator roles'
@@ -19,7 +19,7 @@ function Test-MpCAInvCondition03 {
             'Target resources'           = 'All resources'
             'Conditions'                 = 'None'
             'Session, sign-in frequency' = '4 hours or less, or Every time (without Entra ID P2 at most 24 hours)'
-            'Session, persistent browser' = 'Never persistent (CIS; it does not change this result)'
+            'Session, persistent browser' = 'Never persistent'
         }
         # The role names for the fix. The file is part of the pack.
         try {
@@ -67,7 +67,8 @@ function Test-MpCAInvCondition03 {
         # Only an enabled policy applies its session controls; off and report-only policies are shown but not counted.
         $on = @($withControls | Where-Object { Test-CAInvPolicyEnabled -Policy $_ })
         $off = $withControls.Count - $on.Count
-        $slim = @(Get-CAInvPolicyEvidence $withControls)
+        $on0 = @($policies | Where-Object { Test-CAInvPolicyEnabled -Policy $_ })
+        $slim = @(Get-CAInvPolicyEvidence @($withControls + @(Get-CAInvFullBlockPolicy -Policies $on0 | Where-Object { $_ -notin $withControls })))
         if ($on.Count -eq 0) {
             $rows = @($withControls | Sort-Object displayName | ForEach-Object {
                 $row = Get-CAInvPolicyRow -Policy $_
@@ -108,7 +109,7 @@ function Test-MpCAInvCondition03 {
             $row = Get-CAInvPolicyRow -Policy $_
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Session controls' = Get-SessionText $_; Counted = Get-Counted $_ }
         })
-        $expectedAdmins = "Every enabled user with an active administrator role signs in again within $limit hours, through a policy that is on for all resources (Zero Trust Assessment 21825)."
+        $expectedAdmins = "Every enabled user with an active administrator role signs in again within $limit hours (Zero Trust Assessment 21825), and never keeps the browser session (CIS 5.2.2.4), through policies that are on for all resources."
         $facts = [ordered]@{}
         if ($off -gt 0) { $facts['Not counted'] = "$(Format-CAInvCount $off 'policy' 'policies') with a session control $(if ($off -eq 1) { 'is' } else { 'are' }) off or report-only." }
         $affected = @($qualifying + $narrowed)
@@ -123,14 +124,34 @@ function Test-MpCAInvCondition03 {
             if ($roleMap.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Table $rows -Evidence $slim -Fix 'Install the pack again: a file of the pack is missing or damaged, so the administrator roles could not be read.' }
             $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap
             if ($holders.Unread.Count -gt 0) { $facts['Not read'] = "The holders of $($holders.Unread -join ', '), so it is not known whether they are covered." }
+            # Whoever a policy blocks at every sign-in is covered for both. Such a policy is never one to add users to.
+            $full = @(Get-CAInvFullBlockPolicy -Policies $on0)
+            $rows += @($full | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Session controls' = 'Blocks every sign-in'; Counted = 'Yes' } })
+            # A browser session that stays matters only in the browser, so a policy for browsers is enough for that.
+            $never = @($on | Where-Object {
+                (Get-CAInvProperty $_ 'sessionControls.persistentBrowser.isEnabled' $false) -and [string](Get-CAInvProperty $_ 'sessionControls.persistentBrowser.mode' '') -eq 'never' -and
+                $_ -in $clientMap.browser -and (Test-AllResources $_) -and (Test-EverySignIn $_)
+            })
+            $browserCoverage = Get-CAInvUserCoverage -Policies @($never + $full) -Users $holders.Users -Roles $holders.Roles
             # A slice without a policy is open for everyone in it, so the slices count only when there is none.
-            $coverage = if ($qualifying.Count -gt 0) { Get-CAInvUserCoverage -Policies $modern -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles -Slices $(if ($missing.Count -eq 0) { $slices } else { @() }) }
+            $coverage = if ($qualifying.Count -gt 0) { Get-CAInvUserCoverage -Policies @($modern + $full) -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles -Slices $(if ($missing.Count -eq 0) { $slices } else { @() }) }
+            # Everything is read and nobody holds one of the roles, or only accounts that are left out on purpose: nothing is missing.
+            $left = if ($holders.Unread.Count -eq 0 -and -not ($browserCoverage.Verdict -eq 'Passed' -and $coverage.Verdict -eq 'Passed')) { Get-CAInvUserCoverage -Policies @() -Users $holders.Users -Roles $holders.Roles }
+            if ($left -and $left.Total -eq 0) {
+                return Complete-CAInvTest -Passed $true -Summary "$(if ($left.Allowed.Count -gt 0) { 'Besides the accounts that are left out on purpose, nobody' } else { 'Nobody' }) actively holds one of these administrator roles, so there is nobody to judge." -PolicyTable $rows -Table $left.ShortRows -Fact $facts -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = $slim; administrators = @($left.Evidence) }) -Fix 'Nothing to fix.'
+            }
+            # The sign-in frequency is the first question. When that one is not proven to fail, a browser session that stays is.
+            if ($browserCoverage.Verdict -eq 'Failed' -and ($unknown.Count -gt 0 -or $coverage.Verdict -ne 'Failed')) {
+                $settings['Session, sign-in frequency'] = "$limit hours or less, or Every time"
+                $more = if ($never.Count -eq 0) { @{ Fix = (Get-CAInvPolicyFix -Goal 'create a policy that never keeps the browser session of administrators.' -Settings $settings -WatchOut $watch -Link $link) } } else { @{} }
+                return Complete-CAInvUserCoverage -Coverage $browserCoverage -Lead 'The browser session of administrators can stay after the browser is closed.' -Expected $expectedAdmins -AffectedObjects $(if ($never.Count -gt 0) { $never } else { $qualifying }) -CountedPolicy $never -PolicyTable $rows -Fact $facts -EvidencePolicy @($withControls + $full) -Goal 'bring the administrators in the table under a policy that never keeps the browser session.' -Link $link -Permission $permission @more
+            }
             # An interval that is not known decides only when it can cover every administrator that no other policy covers.
             if ($unknown.Count -gt 0 -and (-not $coverage -or $coverage.Verdict -ne 'Passed')) {
                 $either = @($qualifying) + @($unknown)
                 $maybePlain = @($either | Where-Object { Test-CAInvPolicyModernClients -Policy $_ })
                 $maybeSlices = @(Get-CAInvPolicySlice -Policies $either -ClientApp)
-                $maybe = Get-CAInvUserCoverage -Policies $maybePlain -Slices $maybeSlices -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
+                $maybe = Get-CAInvUserCoverage -Policies @($maybePlain + $full) -Slices $maybeSlices -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
                 $maybeRaw = @([pscustomobject]@{ policies = $slim; administrators = @($maybe.Evidence) })
                 if ($maybe.Verdict -eq 'Passed' -and $holders.Unread.Count -gt 0) {
                     return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: the holders of $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read, and a policy has an interval that this check does not know." -PolicyTable $rows -Table $maybe.ShortRows -MaxRows 60 -Fact $facts -Expected $expectedAdmins -AffectedObjects $unknown -AffectedObjectType ConditionalAccess -Evidence $maybeRaw -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
@@ -172,16 +193,15 @@ function Test-MpCAInvCondition03 {
             $plainModern = @($modern | Where-Object { $_ -notin $excludingApps })
             $plainMissing = @()
             $plainSlices = @(Get-CAInvPolicySlice -Policies @($qualifying | Where-Object { $_ -notin $excludingApps }) -ClientApp -Missing ([ref]$plainMissing))
-            if ((Get-CAInvUserCoverage -Policies $plainModern -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles -Slices $(if ($plainMissing.Count -eq 0) { $plainSlices } else { @() })).Verdict -eq 'Passed') { $excludingApps = @() }
+            if ((Get-CAInvUserCoverage -Policies @($plainModern + $full) -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles -Slices $(if ($plainMissing.Count -eq 0) { $plainSlices } else { @() })).Verdict -eq 'Passed') { $excludingApps = @() }
         }
         if ($excludingApps.Count -gt 0) { $facts['Excluded applications'] = "$(Format-CAInvCount $excludingApps.Count 'counted policy' 'counted policies') $(if ($excludingApps.Count -eq 1) { 'excludes' } else { 'exclude' }) applications, by name or with a filter. The limit does not hold there." }
-        $persistent = @($qualifying | Where-Object { [string](Get-CAInvProperty $_ 'sessionControls.persistentBrowser.mode' '') -eq 'never' -and (Get-CAInvProperty $_ 'sessionControls.persistentBrowser.isEnabled' $false) })
-        $cisText = if ($persistent.Count -eq 0) { 'CIS also asks for a browser session that is never persistent for administrators; no counted policy sets that.' } else { '' }
+        $browserText = if ($browserCoverage.Verdict -eq 'Failed') { "Also missing: a browser session that is never persistent. $($browserCoverage.Count)" } else { '' }
 
         if ($coverage.Verdict -ne 'Passed') {
             $roles = @($coverage.Uncovered | ForEach-Object { $holders.Roles[$_.Id] -split ', ' } | Where-Object { $_ } | Sort-Object -Unique)
             if ($roles.Count -gt 0) { $facts['Roles with uncovered holders'] = "$($roles -join ', ')." }
-            if ($cisText -and $coverage.Verdict -eq 'Failed') { $facts['Browser session'] = $cisText }
+            if ($browserText -and $coverage.Verdict -eq 'Failed') { $facts['Browser session'] = $browserText }
             $lead = "Not every administrator has a sign-in session of $limit hours or less."
             $more = @{}
             if ($missing.Count -gt 0) {
@@ -189,7 +209,7 @@ function Test-MpCAInvCondition03 {
                 $openApps = if ($missing -contains 'apps') { 'Mobile apps and desktop clients' } else { 'Browser' }
                 $doneApps = if ($missing -contains 'apps') { 'browsers' } else { 'mobile apps and desktop clients' }
                 # The policies that are there must limit the session of every administrator alone (A1). Otherwise the normal conclusion and a new policy.
-                $half = Get-CAInvUserCoverage -Policies $qualifying -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
+                $half = Get-CAInvUserCoverage -Policies @($qualifying + $full) -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
                 if ($half.Verdict -eq 'Passed') {
                     $lead = "Administrator sign-in sessions are limited to $limit hours only for $doneApps."
                     $settings['Conditions'] = "Only **Client apps**: **$openApps**"
@@ -205,11 +225,13 @@ function Test-MpCAInvCondition03 {
         if ($holders.Unread.Count -gt 0) {
             return Complete-CAInvTest -Investigate -Undecided -Summary "Every administrator that could be read has to sign in again within $limit hours. $(Format-CAInvCount $holders.Unread.Count 'administrator role') could not be read." -PolicyTable $rows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -Expected 'The active role assignments can be read.' -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
         }
+        if ($browserCoverage.Verdict -ne 'Passed') {
+            return Complete-CAInvUserCoverage -Coverage $browserCoverage -Lead 'The browser session of administrators can stay after the browser is closed.' -Expected $expectedAdmins -AffectedObjects @($never) -PolicyTable $rows -Fact $facts -EvidencePolicy @($withControls + $full) -Link $link -Permission $permission
+        }
         if ($coverage.Note) { $facts['Coverage'] = $coverage.Note.Trim() }
-        if ($cisText) { $facts['Browser session'] = $cisText }
         $offText = if ($off -gt 0) { " $(Format-CAInvCount $off 'other policy' 'other policies') with a session control $(if ($off -eq 1) { 'is' } else { 'are' }) not counted." } else { '' }
         $facts.Remove('Not counted')
-        Complete-CAInvTest -Passed $true -Summary "Every active holder of the $(Format-CAInvCount $roleMap.Count 'administrator role') has to sign in again within $limit hours, through $(Format-CAInvCount $qualifying.Count 'enabled policy' 'enabled policies').$offText" -Table $rows -UserTable $coverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix 'Nothing to fix.'
+        Complete-CAInvTest -Passed $true -Summary "Every active holder of the $(Format-CAInvCount $roleMap.Count 'administrator role') has to sign in again within $limit hours and never keeps the browser session.$offText" -Table $rows -UserTable $coverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $qualifying -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Session controls could not be read: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

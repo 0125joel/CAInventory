@@ -40,10 +40,13 @@ function Test-MpCAInvIdentity20 {
             [pscustomobject]@{ Policy = $entry.Policy; Claims = $entry.Claims; Operator = $entry.Operator; Reached = @($reached); Unknown = @($unknownUsers); Trust = '' }
         })
         # Trust: a claim counts only for the field it names. Under AND every claim must be accepted, under OR one.
-        function Test-DeviceClaimTrusted($Settings, $Claims, $Operator) {
+        # Learn: a value that a partner does not set (null) follows the default setting.
+        function Test-DeviceClaimTrusted($Settings, $Claims, $Operator, $Fallback) {
             $flags = @($Claims | ForEach-Object {
                 $field = if ($_ -eq 'compliantDevice') { 'isCompliantDeviceAccepted' } else { 'isHybridAzureADJoinedDeviceAccepted' }
-                (Get-CAInvProperty -InputObject $Settings -Path "inboundTrust.$field" -Default $false) -eq $true
+                $own = Get-CAInvProperty -InputObject $Settings -Path "inboundTrust.$field" -Default $null
+                if ($null -eq $own -and $Fallback) { $own = Get-CAInvProperty -InputObject $Fallback -Path "inboundTrust.$field" -Default $false }
+                $own -eq $true
             })
             if ($Operator -eq 'OR') { return ($flags -contains $true) }
             -not ($flags -contains $false)
@@ -56,7 +59,7 @@ function Test-MpCAInvIdentity20 {
             if ($default.Count -ne 1) { throw 'Cross-tenant default trust unavailable.' }
             foreach ($row in @($reach | Where-Object { $_.Reached.Count -gt 0 })) {
                 if (Test-DeviceClaimTrusted -Settings $default[0] -Claims $row.Claims -Operator $row.Operator) { $row.Trust = 'Default' }
-                elseif (@($partners | Where-Object { Test-DeviceClaimTrusted -Settings $_ -Claims $row.Claims -Operator $row.Operator }).Count -gt 0) { $row.Trust = 'Partner' }
+                elseif (@($partners | Where-Object { Test-DeviceClaimTrusted -Settings $_ -Claims $row.Claims -Operator $row.Operator -Fallback $default[0] }).Count -gt 0) { $row.Trust = 'Partner' }
                 else { $row.Trust = 'None' }
             }
         }

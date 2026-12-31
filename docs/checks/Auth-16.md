@@ -10,6 +10,6 @@ Microsoft's global banned password list applies to every tenant and cannot be tu
 - **Investigate:** More than one Password Rule Settings object exists, a value could not be parsed, or the settings could not be read.
 - **Skipped:** The tenant has no Entra ID P1 and no working custom list.
 
-**Needs:** Graph beta `settings` (permission `GroupSettings.Read.All` or `Directory.Read.All`; Password Rule Settings template `5cf42378-d67d-4f36-ba46-e8b86229381d`; `EnableBannedPasswordCheck` is the custom list toggle, default true); optional setting `CAInventory.TenantId`. The custom list needs Entra ID P1, which is read from `subscribedSkus` (`Organization.Read.All`). When the license cannot be read, a missing list is still Failed.
+**Needs:** Graph beta `settings` (permission `Directory.Read.All`; Password Rule Settings template `5cf42378-d67d-4f36-ba46-e8b86229381d`; `EnableBannedPasswordCheck` is the custom list toggle, default true); optional setting `CAInventory.TenantId`. The custom list needs Entra ID P1, which is read from `subscribedSkus` (`Organization.Read.All`). When the license cannot be read, a missing list is still Failed.
 
 **Not proven:** whether the terms are the right ones for your organization. On-premises password protection (the AD DS agent) is not checked.

@@ -18,7 +18,7 @@ Whether a group in the policy is empty is not judged here.
 
 **Authentication context:** a policy for only an authentication context does not count. It applies when an app or action asks for that context, such as a SharePoint site or a role activation in PIM, so a normal sign-in never meets it. The result names it. Do not exclude users or platforms from such a policy without another policy for the same context: when no policy applies, the context is granted without a control ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity-platform/developer-guide-conditional-access-authentication-context)).
 
-**User actions:** a policy for only a user action, such as registering security information or a device, does not count either. The result names it.
+**User actions:** a policy for only a user action, such as registering security information, does count. Someone on a platform without a compliance policy gets stuck there, or gets in unchecked. The result says that the policy is limited to a user action.
 
 **Accounts of agents:** a policy for users never applies to the user account of an agent, and the other way round (Microsoft Learn). Microsoft Learn: an agent can only use a compliant device through a Windows 365 Cloud PC for Agents. So a policy that targets only accounts of agents is judged for Windows only.
 

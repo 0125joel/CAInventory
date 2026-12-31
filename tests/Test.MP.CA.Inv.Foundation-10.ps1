@@ -26,7 +26,9 @@ function Test-MpCAInvFoundation10 {
         $excludedBy = @{}
         foreach ($policy in $restricting) { $excludedBy[[string]$policy.id] = Get-CAInvPolicyExcludedId -Policy $policy }
         # A policy that does not include the account (agents, guests, workload identities, another group) can never block it.
+        # Only a policy that is on decides; what is not known about one in report-only is a fact.
         $unread = [System.Collections.Generic.List[string]]::new()
+        $unreadOff = [System.Collections.Generic.List[string]]::new()
         $scope = @{}
         $exposure = @(foreach ($account in $accounts) {
             $scope[$account.id] = [System.Collections.Generic.List[object]]::new()
@@ -51,7 +53,7 @@ function Test-MpCAInvFoundation10 {
                 }
                 catch {
                     if (-not (Test-CAInvReadError $_)) { throw }
-                    $unread.Add($_.Exception.Message)
+                    if ($policy.state -eq 'enabled') { $unread.Add($_.Exception.Message) } else { $unreadOff.Add("$($policy.displayName): $($_.Exception.Message)") }
                 }
             }
         })
@@ -87,6 +89,7 @@ function Test-MpCAInvFoundation10 {
         if ($unread.Count -gt 0) { throw $unread[0] }
         $reportOnly = @($managed | Where-Object { $_.Policy.state -eq 'enabledForReportingButNotEnforced' })
         $noAccounts = ($restricting.Count -gt 0 -and $accounts.Count -eq 0)
+        $restrictingOn = @($restricting | Where-Object { $_.state -eq 'enabled' })
         $rows = @($managed | Sort-Object { $_.Policy.displayName } | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_.Policy
             $review = @(
@@ -96,16 +99,18 @@ function Test-MpCAInvFoundation10 {
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Recognized = 'Microsoft-managed name'; Review = $review }
         })
         $affected = @($managed | ForEach-Object { $_.Policy })
-        if ($noAccounts) {
+        if ($noAccounts -and $restrictingOn.Count -gt 0) {
             $fix = Get-CAInvSettingFix -Name 'CAInventory.EmergencyAccountUpn' -Example '["breakglass@contoso.onmicrosoft.com"]' -Goal 'tell the check which accounts are your emergency accounts.'
             return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $restricting.Count 'Microsoft-managed policy' 'Microsoft-managed policies') can restrict sign-in, but no emergency account is configured, so the exclusions could not be checked." -Table $rows -Evidence $evidence -Fix $fix
         }
         $waiting = @($reportOnly | Where-Object { $_.Policy.displayName -like 'Microsoft-managed:*' }).Count
         $reportNote = if ($waiting -gt 0) { "$waiting $(if ($waiting -eq 1) { 'is' } else { 'are' }) still in report-only and can be switched on by Microsoft; set $(if ($waiting -eq 1) { 'it' } else { 'them' }) to Off if you do not want that." } else { '' }
-        if ($notApplicable) {
+        if ($notApplicable -and $unreadOff.Count -eq 0) {
             return Complete-CAInvTest -Passed $true -Summary "None of the $(Format-CAInvCount $restricting.Count 'Microsoft-managed policy' 'Microsoft-managed policies') that can restrict sign-in includes an emergency account, so there is no exclusion to check." -Table $rows -Evidence $evidence -Fix 'Nothing to fix: no managed policy includes your emergency accounts.'
         }
         $facts = [ordered]@{ 'Not excluded yet' = $waitingNote; 'Report-only' = $reportNote }
+        if ($noAccounts) { $facts['Not checked yet'] = 'No emergency account is configured, so whether these policies leave it out is not known. Set `CAInventory.EmergencyAccountUpn` before Microsoft switches them on.' }
+        if ($unreadOff.Count -gt 0) { $facts['Not checked yet'] = (Format-CAInvUnreadNote -Reasons $unreadOff -Singular 'report-only policy' -Plural 'report-only policies').Trim() }
         $fix = 'Nothing to fix.'
         if ($waitingGaps.Count -gt 0) {
             $fix = Format-CAInvFix -Goal "exclude $(Format-CAInvFixName $waitingAccounts) from $(Format-CAInvFixName $waitingPolicies) before Microsoft switches $(if ($waitingPolicies.Count -eq 1) { 'it' } else { 'them' }) on." -Steps @(
@@ -113,7 +118,7 @@ function Test-MpCAInvFoundation10 {
                 'Select **Edit**, exclude the accounts, directly or through a group, and save.'
             ) -Link $link
         }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $managed.Count 'Microsoft-managed policy' 'Microsoft-managed policies'): $(if ($restricting.Count -eq 0) { 'none of them restricts sign-in, so there is nothing to exclude your emergency accounts from.' } elseif ($waitingGaps.Count -gt 0 -and @($restricting | Where-Object state -eq 'enabled').Count -eq 0) { 'none of them is on and restricts sign-in yet.' } elseif ($waitingGaps.Count -gt 0) { 'those that are on and restrict sign-in exclude your emergency accounts.' } else { 'those that restrict sign-in, now or once switched on, exclude your emergency accounts.' })" -Table $(if ($waitingGaps.Count -gt 0) { $gapRows } else { $rows }) -Fact $facts -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $managed.Count 'Microsoft-managed policy' 'Microsoft-managed policies'): $(if ($restricting.Count -eq 0) { 'none of them restricts sign-in, so there is nothing to exclude your emergency accounts from.' } elseif ($restrictingOn.Count -eq 0) { 'none of them is on and restricts sign-in yet.' } elseif ($waitingGaps.Count -gt 0) { 'those that are on and restrict sign-in exclude your emergency accounts.' } else { 'those that restrict sign-in, now or once switched on, exclude your emergency accounts.' })" -Table $(if ($waitingGaps.Count -gt 0) { $gapRows } else { $rows }) -Fact $facts -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix
     }
     catch { Complete-CAInvTest -Investigate -Summary "Managed-policy inventory/exclusion assessment incomplete: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'Group.Read.All', 'User.Read.All', 'RoleManagement.Read.Directory') }
 }

@@ -9,10 +9,17 @@ function Test-MpCAInvIdentity11 {
         $license = Get-CAInvLicense
         if (-not $license.EntraIdP2 -and -not $license.EntraIdGovernance) { return Complete-CAInvTest -Skipped -Summary 'PIM activation policies require Entra ID P2 or Governance; neither capability is present.' -Fix (Get-CAInvLicenseFix -License 'Microsoft Entra ID P2 or Entra ID Governance') }
         $config = Read-CAInvConfig -Name 'admin-roles'
-        $names = @(Get-CAInvProperty -InputObject $config -Path 'phishingResistantRecommended' -Default @())
+        # The roles by their template id: a display name can change, and a role that is not found must not drop out without a word.
+        $roleIds = Get-CAInvProperty -InputObject $config -Path 'phishingResistantRoleTemplateIds.ids' -Default $null
+        $wanted = [ordered]@{}
+        foreach ($property in @($roleIds.PSObject.Properties)) { $wanted[[string]$property.Value] = [string]$property.Name }
+        if ($wanted.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'The administrator roles in config/admin-roles.json could not be read.' -Fix 'Nothing to fix in your tenant: a file of the pack is missing or damaged. Install the pack again.' }
         $definitions = @(Read-CAInvGraph -Uri 'roleManagement/directory/roleDefinitions?$select=id,displayName,templateId' -ApiVersion v1.0)
-        $targets = @($definitions | Where-Object { $_.displayName -in $names })
-        if ($targets.Count -eq 0) { $targets = @([pscustomobject]@{ id='62e90394-69f5-4237-9190-012177145e10'; displayName='Global Administrator' }) }
+        # A built-in role has the same id everywhere, so a role that the list leaves out is still asked for by that id.
+        $targets = @(foreach ($templateId in $wanted.Keys) {
+            $found = @($definitions | Where-Object { $templateId -in [string]$_.id, [string](Get-CAInvProperty -InputObject $_ -Path 'templateId' -Default '') } | Select-Object -First 1)
+            if ($found.Count -gt 0) { $found[0] } else { [pscustomobject]@{ id = $templateId; templateId = $templateId; displayName = $wanted[$templateId] } }
+        })
         # An authentication context only protects activation when an enabled CA policy targets it with MFA or an authentication
         # strength and reaches the eligible users. With no policy in any state targeting it, Entra falls back to plain MFA
         # as a safety net for a configuration mistake; an off or report-only policy, or an excluded eligible user, switches that off.
@@ -192,7 +199,7 @@ function Test-MpCAInvIdentity11 {
                 else { Get-ContextState -Target $target -Claim $claim }
             # Microsoft's example settings require approval for Global Administrator; no other role is judged on it.
             $approval = 'NotJudged'
-            if ($target.id -eq '62e90394-69f5-4237-9190-012177145e10' -or [string](Get-CAInvProperty -InputObject $target -Path 'templateId' -Default '') -eq '62e90394-69f5-4237-9190-012177145e10' -or $target.displayName -eq 'Global Administrator') {
+            if ($target.id -eq '62e90394-69f5-4237-9190-012177145e10' -or [string](Get-CAInvProperty -InputObject $target -Path 'templateId' -Default '') -eq '62e90394-69f5-4237-9190-012177145e10') {
                 $approvalRule = $rules | Where-Object id -eq 'Approval_EndUser_Assignment' | Select-Object -First 1
                 $approvalRequired = Get-CAInvProperty -InputObject $approvalRule -Path 'setting.isApprovalRequired' -Default $null
                 if ($approvalRequired -isnot [bool]) { $approval = 'Unknown' }

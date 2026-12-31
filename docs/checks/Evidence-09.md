@@ -20,7 +20,7 @@ A risk policy acts when Entra ID Protection sees that an account or a sign-in is
   - External users (B2B guests and B2B members) are left out of the coverage, because Microsoft advises excluding them from risk policies: their user risk cannot be remediated in your tenant.
   - When the same policies cover high and medium sign-in risk, the table shows them once.
 - **Passed** also when no enabled internal user was read (external users are left out): there is no user to cover.
-- **Failed:** a part has no policy, its policies leave resources out, a user is not included, an enabled policy combines both risks, or a user who has to remediate is also blocked at high user risk.
+- **Failed:** a part has no policy, its policies leave resources out, a user is not included, an enabled policy combines both risks (also when it is only for old clients), or a user who has to remediate is also blocked at high user risk.
   - The finding lists each gap in a table.
   - Microsoft Learn says that a block overrides remediation and advises to assign a user to only one of these policies.
   - A block that a condition or a platform narrows, or that is for single apps, is not counted here.

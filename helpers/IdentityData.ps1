@@ -77,6 +77,7 @@ function Get-CAInvGroupMemberSet {
     .SYNOPSIS
     The transitive member ids of a group as a set, read once per group and run (run store Directory).
     .DESCRIPTION
+    A group inside the group is not a member itself: its members are already in the transitive list.
     Returns Ids (a case-insensitive HashSet) and Gone. A group that returns 404 no longer exists: Gone is true and
     it has no members, the rule Read-CAInvIdentityMembership applies for MP.CA.Inv.Foundation-05. Any other read
     error is kept for the run and throws on every call.
@@ -88,9 +89,12 @@ function Get-CAInvGroupMemberSet {
     if (-not $store.ContainsKey($key)) {
         try {
             $gone = @()
-            $members = Read-CAInvIdentityMembership -GroupIds @($GroupId) -MissingGroupIds ([ref]$gone)
+            $members = Read-CAInvIdentityMembership -GroupIds @($GroupId) -MissingGroupIds ([ref]$gone) -WithType
             $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-            foreach ($id in @($members[$GroupId])) { if ($id) { [void]$ids.Add([string]$id) } }
+            foreach ($member in @($members[$GroupId])) {
+                $id = if ($member -is [string]) { $member } else { [string](Get-CAInvProperty $member 'id' '') }
+                if ($id -and [string](Get-CAInvProperty $member 'type' '') -ne '#microsoft.graph.group') { [void]$ids.Add($id) }
+            }
             $store[$key] = @{ Ids = $ids; Gone = $GroupId -in @($gone); Error = '' }
         }
         catch {

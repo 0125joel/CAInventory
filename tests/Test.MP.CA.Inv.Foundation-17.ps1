@@ -118,6 +118,10 @@ function Test-MpCAInvFoundation17 {
             if ($coverage.Verdict -eq 'Skipped' -and $coverage.Total -eq 0 -and $unreadText) {
                 return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: the active holders of $(Format-CAInvCount $holders.Unread.Count 'admin role') could not be read." -PolicyTable $policyRows -Fact $facts -Evidence ([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $counted); unreadRoles = @($holders.Unread) }) -Fix (Get-CAInvReadFix -Permission 'RoleManagement.Read.Directory')
             }
+            # Everything is read and nobody is left to judge: nothing is missing.
+            if ($coverage.Total -eq 0) {
+                return Complete-CAInvTest -Passed $true -Summary "$(if ($coverage.Allowed.Count -gt 0) { 'Besides the accounts that are left out on purpose, nobody' } else { 'Nobody' }) actively holds one of these administrator roles, so there is nobody to judge." -PolicyTable $policyRows -Table $coverage.ShortRows -Fact $facts -AffectedObjects $counted -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $counted); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'
+            }
             return Complete-CAInvUserCoverage -Coverage $coverage -Lead 'Not every admin has to use MFA for Microsoft Admin Portals.' -Expected $expected -AffectedObjects $counted -CountedPolicy $reach.Whole -PolicyTable $policyRows -Fact $facts -Link $link -Fix $(if ($reach.Whole.Count -eq 0) { $newPolicy })
         }
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $counted); users = @($coverage.Evidence); unreadRoles = @($holders.Unread) })

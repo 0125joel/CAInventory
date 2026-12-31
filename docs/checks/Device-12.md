@@ -8,6 +8,7 @@ Checks whether access from unknown or unsupported device platforms is blocked fo
   - When nobody is left out, the table lists the policies and the platforms they exclude.
   - A user is covered when at least one such policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways; Microsoft Learn: the exclude action overrides the include action in a policy.
   - The policies may target any users: one all-users policy, a policy per persona (members, guests, admins), numbered schemes or any other design passes when every user ends up covered.
+  - A user whom a policy blocks at every sign-in, on all resources and without any condition, is covered too: a block wins from every other policy (Microsoft Learn). The table shows that policy, and the steps never add people to it.
   - A user that no such policy covers is allowed only as a configured emergency account (`CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`) or as a holder of Directory Synchronization Accounts (Microsoft's Conditional Access templates exclude that role, as Identity-05 notes); the table lists them as Allowed.
   - A group that no longer exists includes and excludes nobody; the table shows it as 'Group no longer exists (see MP.CA.Inv.Foundation-05)'.
   - The conclusion says how many of how many users are covered.

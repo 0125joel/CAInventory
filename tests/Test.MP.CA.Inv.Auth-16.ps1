@@ -4,7 +4,7 @@ function Test-MpCAInvAuth16 {
     [OutputType([bool])]
     param()
 
-    $permission = 'GroupSettings.Read.All'
+    $permission = 'Directory.Read.All'
     try {
         # The global banned password list always applies and cannot be turned off; the tenant's choice is the custom list.
         $expected = 'Enforce custom list is on and the list holds terms such as your brand, product and location names.'

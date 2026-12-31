@@ -410,7 +410,7 @@
     },
     {
       "checkId": "Identity-19",
-      "license": ["EntraIdP2"],
+      "license": ["EntraIdP2|EntraIdGovernance"],
       "layer": 7,
       "category": "Privileged Identity Management",
       "title": "No permanent Global Administrator role for day-to-day admins",
@@ -724,7 +724,7 @@
     },
     {
       "checkId": "Identity-11",
-      "license": ["EntraIdP2"],
+      "license": ["EntraIdP2|EntraIdGovernance"],
       "layer": 1,
       "category": "Privileged Identity Management",
       "title": "Activating an admin role in PIM requires MFA and a justification",

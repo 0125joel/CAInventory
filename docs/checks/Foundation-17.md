@@ -14,9 +14,9 @@ This is the setting of the Microsoft-managed policy "Multifactor authentication 
   - The summary says how many of how many users are covered.
   - The table adds a Roles column with the listed roles each user holds.
   - Every one of the four portals must be covered, by one policy or by several.
+  - Also Passed when a policy requires MFA for the portals and nobody actively holds one of these roles, besides the accounts that are left out on purpose.
 - **Investigate:** Every admin is covered, but for some that depends on an application filter that leaves apps out or adds apps, and What If of Conditional Access does not say whether the admin portals are in the policy. Such a filter matches the custom security attributes of an app when someone signs in ([Microsoft Learn](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications)). When What If gives an answer for all four portals, the result is Passed or Failed. One portal that the filter keeps out of every policy is enough for Failed.
 - **Investigate:** The CA policies cannot be read. The active holders of a listed role could not be read; the finding names those roles.
-  - Also when the only active holders are emergency accounts or Directory Synchronization Accounts that no counted policy covers: nobody is left to judge.
   - A read that decides whether a user is covered fails (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
   - It is also Investigate when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
   - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.

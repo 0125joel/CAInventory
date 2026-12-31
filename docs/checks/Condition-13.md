@@ -12,6 +12,7 @@ With authentication transfer (in preview, on by default) a user scans a QR code 
 
 **What counts**
 - A user is covered when at least one policy that counts includes the user (all users, the user, a group the user is a direct or nested member of, a role the user actively holds, or the guest type) and that same policy does not exclude the user. Which users one policy targets does not matter, as long as everyone ends up covered.
+- A user whom a policy blocks at every sign-in, on all resources and without any condition, is covered too: a block wins from every other policy (Microsoft Learn). The table shows that policy, and the steps never add people to it.
 - A policy that also sets a device platform, location, risk or device filter condition blocks only part of the sign-ins and does not count. The table says what narrows it.
 - A policy for browsers and one for mobile apps and desktop clients count together: each user needs one of each. With only one of the two, the result names the client apps that it is for. A policy for legacy clients only never counts.
 - A policy that excludes `Office365` does not count, because that leaves out Exchange Online, SharePoint Online and Teams. When a counted policy excludes single applications, the finding says so. `MP.CA.Inv.Foundation-12` judges those exclusions.

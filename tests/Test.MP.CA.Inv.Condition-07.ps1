@@ -85,7 +85,10 @@ function Test-MpCAInvCondition07 {
             return Complete-CAInvTest -Passed $false -Summary "Device code flow is not blocked for all users on all resources. $status" -Table $policyRows -Fact $facts -Expected $expected -AffectedObjects $deviceCode -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix
         }
         # A slice without a policy is open for everyone in it, so the slices count only when there is none.
-        $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow AuthenticationFlows -Slices $(if ($missing.Count -eq 0) { $slices } else { @() })
+        # Whoever a policy blocks at every sign-in is covered too. Such a policy is never one to add users to.
+        $full = @(Get-CAInvFullBlockPolicy -Policies $policies)
+        $policyRows += @($full | ForEach-Object { $row = Get-FlowRow $_; $row.Counted = 'Yes, blocks every sign-in'; $row })
+        $coverage = Get-CAInvUserCoverage -Policies @($qualifying + $full) -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow AuthenticationFlows -Slices $(if ($missing.Count -eq 0) { $slices } else { @() })
         if ($coverage.Verdict -ne 'Passed') {
             $lead = 'Device code flow is not blocked for every user.'
             $more = @{}
@@ -94,7 +97,7 @@ function Test-MpCAInvCondition07 {
                 $openApps = if ($missing -contains 'apps') { 'Mobile apps and desktop clients' } else { 'Browser' }
                 $doneApps = if ($missing -contains 'apps') { 'browsers' } else { 'mobile apps and desktop clients' }
                 # The policies that are there must block device code flow for every user alone (A1). Otherwise the normal conclusion and a new policy.
-                $half = Get-CAInvUserCoverage -Policies $pool -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow AuthenticationFlows
+                $half = Get-CAInvUserCoverage -Policies @($pool + $full) -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow AuthenticationFlows
                 if ($half.Verdict -eq 'Passed') {
                     $lead = "Device code flow is blocked only for $doneApps."
                     $settings['Conditions, client apps'] = "**$openApps**"
@@ -105,7 +108,7 @@ function Test-MpCAInvCondition07 {
                     $more = @{ Fix = (Get-CAInvPolicyFix -Goal $createGoal -Settings $settings -WatchOut $deviceNote -Link $link) }
                 }
             }
-            return Complete-CAInvUserCoverage -Block -Coverage $coverage -Lead $lead -Expected $expected -AffectedObjects $pool -PolicyTable $policyRows -EvidencePolicy $deviceCode -Goal 'bring the users in the table under a policy that already blocks device code flow.' -WatchOut $deviceNote -Link $link -Permission $permission @more
+            return Complete-CAInvUserCoverage -Block -Coverage $coverage -Lead $lead -Expected $expected -AffectedObjects $pool -PolicyTable $policyRows -EvidencePolicy @($deviceCode + $full) -Goal 'bring the users in the table under a policy that already blocks device code flow.' -WatchOut $deviceNote -Link $link -Permission $permission @more
         }
         # Authentication transfer is checked by MP.CA.Inv.Condition-13.
         $facts = [ordered]@{}
@@ -120,13 +123,13 @@ function Test-MpCAInvCondition07 {
             $plainPool = @($plainQualifying) + @($sliced | Where-Object { Test-WithoutExclusion $_ })
             $plainMissing = @()
             $plainSlices = @(Get-CAInvPolicySlice -Policies $plainPool -ClientApp -Missing ([ref]$plainMissing))
-            $plainCoverage = Get-CAInvUserCoverage -Policies $plainQualifying -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow AuthenticationFlows -Slices $(if ($plainMissing.Count -eq 0) { $plainSlices } else { @() })
+            $plainCoverage = Get-CAInvUserCoverage -Policies @($plainQualifying + $full) -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow AuthenticationFlows -Slices $(if ($plainMissing.Count -eq 0) { $plainSlices } else { @() })
             if ($plainCoverage.Verdict -eq 'Passed') { $excludedText = '' }
         }
         if ($excludedText.Trim()) { $facts['Excluded applications'] = $excludedText.Trim() }
         # A policy that excludes an app does not block device code flow there: the conclusion says so (E29).
         $scope = if ($excludedText.Trim()) { 'all resources except the excluded applications' } else { 'all resources' }
-        $allEvidence = @([pscustomobject]@{ policies = $evidence[0].policies; users = @($coverage.Evidence) })
+        $allEvidence = @([pscustomobject]@{ policies = @(@($evidence[0].policies) + @(Get-CAInvPolicyEvidence $full)); users = @($coverage.Evidence) })
         Complete-CAInvTest -Passed $true -Summary "Device code flow is blocked for every user on $scope, through $(Format-CAInvCount $pool.Count 'policy' 'policies')." -PolicyTable $policyRows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $pool -AffectedObjectType ConditionalAccess -Evidence $allEvidence -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Authentication flows could not be read: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }

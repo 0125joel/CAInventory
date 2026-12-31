@@ -24,17 +24,16 @@ function Test-MpCAInvEmergency08 {
         $via = $null
         $permanentIds = @(Get-CAInvPermanentGlobalAdminId -Roles $roles -UsersOnly -ViaGroup ([ref]$via))
         $expected = 'Every configured emergency account has a permanent (not PIM-eligible) Global Administrator assignment.'
-        if ($permanentIds.Count -eq 0 -and $via.Unproven.Count -eq 0 -and $via.Unread.Count -eq 0) {
+        $emergency = @(Read-CAInvEmergencyAccount)
+        if ($emergency.Count -gt 0 -and $permanentIds.Count -eq 0 -and $via.Unproven.Count -eq 0 -and $via.Unread.Count -eq 0) {
             $pim = Test-CAInvPimAvailable
             $steps = @(
-                'No two emergency accounts yet? Set them up first and name them in `CAInventory.EmergencyAccountUpn` (`MP.CA.Inv.Emergency-01`).'
                 if ($pim) { $pimPage; $pimSettings; 'Give each of them an **Active** assignment that is **Permanently assigned**.' }
                 else { "$plainPage each of them." }
             )
             $fix = Format-CAInvFix -Goal 'give your emergency accounts a permanent Global Administrator assignment.' -Steps $steps -Link $link
             return Complete-CAInvTest -Passed $false -Summary 'No user has a permanent Global Administrator assignment, directly or through a group.' -Fact ([ordered]@{ 'Global Administrator assignments' = "$($ga.Count) found, none of them a permanent active assignment that reaches a user." }) -Expected $expected -Evidence ([pscustomobject]@{ GlobalAdminAssignments = $ga }) -Fix $fix
         }
-        $emergency = @(Read-CAInvEmergencyAccount)
         if ($emergency.Count -eq 0) {
             $holderIds = @(@($permanentIds) + @($via.Unproven) | Select-Object -Unique)
             $names = if ($holderIds.Count -gt 0) { Resolve-CAInvName -Id $holderIds } else { @{} }

@@ -103,9 +103,13 @@ function Test-MpCAInvCondition10 {
         # Policies count together per user and per legacy client type, as Condition-07 does: a user that no block for a type reaches is
         # Failed, also when an excluded group leaves that user out of the one block. Emergency and Directory Synchronization Accounts are left out.
         $users = @(Get-CAInvCoverageUser)
+        # Whoever a policy blocks at every sign-in, with every client app, is covered too. Such a policy is never one to add users to.
+        $full = @(Get-CAInvFullBlockPolicy -Policies $policies | Where-Object { $types = @(Get-CAInvProperty $_ 'conditions.clientAppTypes' @() | Where-Object { $_ }); $types.Count -eq 0 -or 'all' -in $types })
+        $policyRows += @($full | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Blocks = 'Every sign-in' } })
+        $policyEvidence += @(Get-CAInvPolicyEvidence $full)
         $perType = @(foreach ($type in 'exchangeActiveSync', 'other') {
                 $typed = @($blocking | Where-Object { $type -in @(Get-CoveredType $_) })
-                [pscustomobject]@{ Type = $type; Typed = $typed; Coverage = Get-CAInvUserCoverage -Policies $typed -Users $users -Narrowed $narrowed -Allow 'ClientApps' }
+                [pscustomobject]@{ Type = $type; Typed = $typed; Coverage = Get-CAInvUserCoverage -Policies @($typed + $full) -Users $users -Narrowed $narrowed -Allow 'ClientApps' }
             })
         # A proven gap for one type wins over a type that is not measured.
         $pick = @($perType | Where-Object { $_.Coverage.Verdict -eq 'Failed' }) + @($perType | Where-Object { $_.Coverage.Verdict -ne 'Passed' }) | Select-Object -First 1

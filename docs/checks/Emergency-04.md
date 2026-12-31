@@ -4,10 +4,10 @@ A CA exclusion does not automatically stop a registration campaign (proof-up). T
 
 **How to read the result**
 - **Passed:** the registration campaign is disabled, or every configured emergency account is directly excluded or outside the campaign targeting.
-- **Failed:** an account is not directly excluded and is targeted directly or through a nested group (state `default` counts as all users only without include targets, as in Auth-09; with include targets those targets decide).
-- **Investigate:** the campaign state or targeting is unknown or missing, or a Graph read fails.
+- **Failed:** the campaign is on, and an account is in it, directly or through a direct member of a targeted group, without being excluded.
+- **Investigate:** it is not known whether the campaign can ask an account. The account is in or out of the campaign only through a group inside a group, or the campaign is Microsoft-managed (state `default`) without include targets, so Microsoft decides whom it targets. Also when the campaign state or targeting is unknown or missing, or a Graph read fails.
 - **Investigate:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn).
 
 **Needs:** Graph (`users/{id}`, `policies/authenticationMethodsPolicy` (beta), `groups/{id}/members` and `groups/{id}/transitiveMembers` for targeted groups). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
 
-**Not proven:** a Passed result does not approve any other registration flow. Whether the campaign actually blocks proof-up depends on the method and flow, so a Failed result means the account can be asked, not that it was asked. State `default` means Microsoft-managed: without include targets Microsoft decides whom the campaign targets, and this check treats every user as in scope; with include targets only those targets count. Nested group membership in a campaign exclusion is not documented as honored, so only a direct exclusion counts.
+**Not proven:** a Passed result does not approve any other registration flow. Whether the campaign actually blocks proof-up depends on the method and flow, so a Failed result means the account can be asked, not that it was asked. State `default` means Microsoft-managed; with include targets only those targets count. Microsoft Learn does not say whether a group inside a targeted or excluded group counts, so only a direct exclusion is Passed.

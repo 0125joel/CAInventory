@@ -39,9 +39,14 @@ function Test-MpCAInvCondition15 {
             (Test-CAInvPolicyIncludesApplication -Policy $_ -Application 'All') -and (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -ne 'None'
         })
 
+        # A policy for browsers and one for apps count together. One for only legacy clients never counts.
+        function Test-ModernAny($Policy) {
+            $types = @(Get-CAInvProperty $Policy 'conditions.clientAppTypes' @() | Where-Object { $_ })
+            $types.Count -eq 0 -or @($types | Where-Object { $_ -in 'all', 'browser', 'mobileAppsAndDesktopClients' }).Count -gt 0
+        }
         $definitions = @(
-            @{ Name = 'Sign-in frequency'; Need = 'a sign-in frequency of 7 days or less'; Path = 'signInFrequency'; Allow = @('DeviceFilter') }
-            @{ Name = 'Browser session'; Need = 'a browser session that is never persistent'; Path = 'persistentBrowser'; Allow = @('DeviceFilter', 'ClientApps') }
+            @{ Name = 'Sign-in frequency'; Need = 'a sign-in frequency of 7 days or less'; Path = 'signInFrequency'; Allow = @('DeviceFilter'); Part = @('Platforms', 'ClientApps') }
+            @{ Name = 'Browser session'; Need = 'a browser session that is never persistent'; Path = 'persistentBrowser'; Allow = @('DeviceFilter', 'ClientApps'); Part = @('Platforms') }
         )
         $controls = foreach ($definition in $definitions) {
             $access = $keepers[$definition.Path]
@@ -53,7 +58,7 @@ function Test-MpCAInvCondition15 {
                 # for a person to judge, also when it is one of the policies per device platform.
                 $open = $definition.Path -eq 'signInFrequency' -and -not (Test-CAInvSignInFrequencyKnown -Policy $policy)
                 $onAll = $open -and (Test-CAInvPolicyEnabled $policy) -and @(Get-CAInvPolicyNarrowing -Policy $policy -Allow $definition.Allow).Count -eq 0
-                $onPlatform = $open -and -not $onAll -and (Test-CAInvPolicyEnabled $policy) -and @(Get-CAInvPolicyNarrowing -Policy $policy -Allow @($definition.Allow + 'Platforms')).Count -eq 0
+                $onPlatform = $open -and -not $onAll -and (Test-CAInvPolicyEnabled $policy) -and (Test-ModernAny $policy) -and @(Get-CAInvPolicyNarrowing -Policy $policy -Allow @($definition.Allow + $definition.Part)).Count -eq 0
                 $reason = if (@(@(Get-CAInvProperty $policy 'conditions.applications.excludeApplications' @()) | Where-Object { $_ -in $serviceExclusions }).Count -gt 0) { 'No, excludes Exchange Online, SharePoint Online, Teams or the Office 365 app group' }
                 elseif (Test-CAInvPolicyBlocks $policy) { 'No, the policy blocks' }
                 elseif (-not (Test-CAInvPolicyIncludesApplication -Policy $policy -Application 'All')) { 'No, not all resources' }
@@ -83,14 +88,17 @@ function Test-MpCAInvCondition15 {
             Add-Missing $unclear (@($own.Unclear | Where-Object { $_ -notin $proven }) + @($access.Unclear))
             $narrowed = [System.Collections.Generic.List[object]]::new()
             Add-Missing $narrowed (@($own.Narrowed) + @($access.Narrowed))
-            # Policies per device platform count together when no platform is left out.
-            $byPlatform = @($own.Narrowed | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow @($definition.Allow + 'Platforms')).Count -eq 0 })
+            # Policies per device platform or client app count together when none is left out.
+            $byPlatform = @($own.Narrowed | Where-Object { (Test-ModernAny $_) -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow @($definition.Allow + $definition.Part)).Count -eq 0 })
             $platformProven = [System.Collections.Generic.List[object]]::new()
             Add-Missing $platformProven (@($byPlatform | Where-Object { (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -eq 'All' }) + @($access.ProvenPlatform))
+            # A managed device for only the browser fills the part of the browser.
+            if ('ClientApps' -in $definition.Part) { Add-Missing $platformProven @(@($keepers.persistentBrowser.Proven) + @($keepers.persistentBrowser.ProvenPlatform) | Where-Object { $_ -notin $proven }) }
+            $perClient = 'ClientApps' -in $definition.Part
             $platformUnclear = [System.Collections.Generic.List[object]]::new()
             Add-Missing $platformUnclear (@($byPlatform | Where-Object { $_ -notin $platformProven }) + @(@($own.UnclearPlatform) + @($access.UnclearPlatform) | Where-Object { $_ -notin $platformProven }))
-            $slices = @(Get-CAInvPlatformSlice -Policies @($platformProven))
-            $allSlices = @(Get-CAInvPlatformSlice -Policies @(@($platformProven) + @($platformUnclear)))
+            $slices = @(Get-CAInvPolicySlice -Policies @($platformProven) -Platform -ClientApp:$perClient)
+            $allSlices = @(Get-CAInvPolicySlice -Policies @(@($platformProven) + @($platformUnclear)) -Platform -ClientApp:$perClient)
             [pscustomobject]@{
                 Slices = $slices; AllSlices = $allSlices
                 Together = @(if ($slices.Count -gt 0) { $platformProven })
@@ -267,6 +275,9 @@ function Test-MpCAInvCondition15 {
         }
 
         $policyRows = @(Get-PolicyRow $controls)
+        # Name the client apps when that is what the policies together cover.
+        $clientParts = @($controls | ForEach-Object { @($_.Together) + @($_.Waiting) } | Where-Object { $_ -and -not (Test-CAInvPolicyModernClients $_) } | ForEach-Object { (Get-CAInvPolicyRow -Policy $_).Policy })
+        foreach ($row in $policyRows) { if ($row.Policy -in $clientParts) { $row.Counted = $row.Counted -replace 'the other platforms', 'the other platforms and client apps' } }
         if ($policyRows.Count -eq 0) { $facts['Policies'] = 'None sets a sign-in frequency or persistent browser session, or keeps unmanaged devices out.' }
         $covered = @($controls | ForEach-Object { if ($_.Coverage) { $_.Coverage.Evidence } })
         $raw = @([pscustomobject]@{ policiesRead = $policies.Count; policies = $slim; users = @($covered | Group-Object Id | ForEach-Object { $_.Group[0] }) })

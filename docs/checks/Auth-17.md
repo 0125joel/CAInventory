@@ -9,6 +9,6 @@ Checks whether the lockout threshold is at most 10 attempts and the lockout dura
 - **Failed:** The threshold is above 10 or the duration is below 60 seconds.
 - **Investigate:** The settings could not be read, or the setting lacks exactly one threshold and one duration.
 
-**Needs:** Graph beta `settings` (Password Rule Settings template, permission `GroupSettings.Read.All` or `Directory.Read.All`); optional setting `CAInventory.TenantId`.
+**Needs:** Graph beta `settings` (Password Rule Settings template, permission `Directory.Read.All`); optional setting `CAInventory.TenantId`.
 
 **Not proven:** Only the stated criterion is checked (at most 10 attempts, at least 60 seconds). That criterion is Microsoft's default, not a Microsoft recommendation, so Passed does not mean the values fit your risk. Without saved settings, the Microsoft defaults (10 attempts, 60 seconds) apply and meet it.

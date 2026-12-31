@@ -9,7 +9,7 @@ Emergency-02 judges the state of each configured account. This check judges the 
 **How to read the result**
 - **Passed:** every configured emergency account has a permanent active Global Administrator assignment.
 - **Investigate:** no emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn), a Graph read fails, or an assignment has no principal type. Also when an account holds the role only through a group in a tenant with PIM, because that membership can be temporary, or when such a group cannot be read and may hold an account.
-- **Failed:** no user has a permanent active Global Administrator assignment, or at least one configured account has none. The table shows which account has none. A role held through a group counts in a tenant without PIM. Without Entra ID P2 or Governance the steps point to **Roles & admins**, not to PIM.
+- **Failed:** at least one configured account has no permanent active Global Administrator assignment. When no user has one at all, the conclusion says so. The table shows which account has none. A role held through a group counts in a tenant without PIM. Without Entra ID P2 or Governance the steps point to **Roles & admins**, not to PIM.
 
 **Needs:** Graph (directory role definitions and role assignment schedule instances; `groups/{id}/transitiveMembers` for a group that holds the role; `users/{id}` for configured accounts). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`. In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
 

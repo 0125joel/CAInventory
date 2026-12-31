@@ -136,6 +136,11 @@ function Test-MpCAInvDevice07 {
 
         if ($coverage.Verdict -ne 'Passed') { return Complete-CAInvUserCoverage @common }
 
+        # A limit that Graph does not return is not proven to be 10 or less.
+        if ($null -eq $quota) {
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'MFA is required to register or join a device, but Graph did not return the device limit per user.' -Expected 'The device limit per user is 10 or less (Microsoft Zero Trust Assessment, test 21837).' -Fix 'Run the test again. Still not returned? Look at **Maximum number of devices per user** under **Entra ID** > **Devices** > **Device settings**.' @shown
+        }
+
         Complete-CAInvTest -Passed $true -Summary "A policy that is on requires MFA to register or join a device, and the legacy setting is off.$($coverage.Note)" -PolicyTable $policyRows -Table $rows -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ deviceRegistrationPolicy = $settings[0]; policies = @(Get-CAInvPolicyEvidence $onAction); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'
     }
     catch { Complete-CAInvTest -Investigate -Summary "Device registration could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }

@@ -12,7 +12,7 @@ function Test-MpCAInvEvidence09 {
         $enabled = @($policies | Where-Object { Test-CAInvPolicyEnabled -Policy $_ })
         $userRiskPolicies = @($enabled | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.userRiskLevels' -Default @()).Count -gt 0 })
         $signInRiskPolicies = @($enabled | Where-Object { @(Get-CAInvProperty -InputObject $_ -Path 'conditions.signInRiskLevels' -Default @()).Count -gt 0 })
-        $combined = @($userRiskPolicies | Where-Object { $_.id -in @($signInRiskPolicies.id) -and (Test-CAInvPolicyModernClients -Policy $_) })
+        $combined = @($userRiskPolicies | Where-Object { $_.id -in @($signInRiskPolicies.id) })
 
         # Microsoft recommends one policy per condition: remediation at high user risk, MFA at medium and high sign-in risk.
         function Test-Remediation($Policy) {

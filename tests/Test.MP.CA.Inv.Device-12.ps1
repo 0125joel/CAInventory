@@ -58,8 +58,10 @@ function Test-MpCAInvDevice12 {
             return Complete-CAInvTest -Passed $false -Summary "Access from unknown and unsupported device platforms is not blocked: $why." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $matching -AffectedObjectType ConditionalAccess -Evidence @(Get-CAInvPolicyEvidence $(if ($matching.Count -gt 0) { $matching } else { $policies })) -Fix $fix
         }
         # A slice without a policy is open for everyone in it, so the slices count only when there is none.
-        $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow Platforms -Slices $(if ($missing.Count -eq 0) { $slices } else { @() })
-        $policyRows = @($pool | ForEach-Object { Get-Device12Row $_ })
+        # Whoever a policy blocks at every sign-in is covered too. Such a policy is never one to add users to.
+        $full = @(Get-CAInvFullBlockPolicy -Policies $policies)
+        $coverage = Get-CAInvUserCoverage -Policies @($qualifying + $full) -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow Platforms -Slices $(if ($missing.Count -eq 0) { $slices } else { @() })
+        $policyRows = @(@($pool) + $full | ForEach-Object { Get-Device12Row $_ })
         if ($coverage.Verdict -ne 'Passed') {
             # The client apps without any policy, as the portal names them.
             $openApps = if ($missing -contains 'apps') { 'Mobile apps and desktop clients' } else { 'Browser' }
@@ -69,7 +71,7 @@ function Test-MpCAInvDevice12 {
             $more = @{}
             if ($missing.Count -gt 0) {
                 # The policies that are there must block these platforms for every user alone (A1). Otherwise the normal conclusion and a new policy.
-                $half = Get-CAInvUserCoverage -Policies $pool -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow Platforms
+                $half = Get-CAInvUserCoverage -Policies @($pool + $full) -Users @(Get-CAInvCoverageUser) -Narrowed $narrowed -Allow Platforms
                 if ($half.Verdict -eq 'Passed') {
                     $lead = "Unknown and unsupported device platforms are blocked only for $doneApps."
                     $settings['Client apps'] = "**$openApps**"
@@ -80,7 +82,7 @@ function Test-MpCAInvDevice12 {
                     $more = @{ Fix = (Get-CAInvPolicyFix -Goal 'create a policy that blocks unknown and unsupported device platforms.' -Settings $settings -WatchOut $spoof -Link $link) }
                 }
             }
-            return Complete-CAInvUserCoverage -Block -Coverage $coverage -Lead $lead -Expected $expected -AffectedObjects $pool -PolicyTable $policyRows -Goal $goal -WatchOut $spoof -Link $link -Permission $permission @more
+            return Complete-CAInvUserCoverage -Block -Coverage $coverage -Lead $lead -Expected $expected -AffectedObjects $pool -EvidencePolicy @($pool + $full) -PolicyTable $policyRows -Goal $goal -WatchOut $spoof -Link $link -Permission $permission @more
         }
         # A block wins, so a platform is allowed only where every policy for the user leaves it out.
         $left = @($pool | ForEach-Object { Get-CAInvProperty $_ 'conditions.platforms.excludePlatforms' @() | Sort-Object -Unique } | Group-Object | Sort-Object Name)

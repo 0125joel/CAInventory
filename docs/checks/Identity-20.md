@@ -9,7 +9,7 @@ An external user's device is managed by their home tenant. It can only meet the 
 **How to read the result**
 - **Passed:** No policy that is on and requires a compliant or hybrid joined device applies to any external user. Also Passed when there are no enabled external users.
 - **Failed:** Such a policy applies to an external user, and no partner or default setting accepts the device claim. The first table shows the policy, what it requires, how many external users it reaches and the trust. The second table lists those users.
-- **Investigate:** Such a policy applies and only some partners, or only the default inbound settings, accept the claim. That may not cover every external user's home tenant. Also when data cannot be read. Also when a device policy may apply, but a group or role could not be read, or the policy is limited to specific external tenants.
+- **Investigate:** Such a policy applies and only some partners, or only the default inbound settings, accept the claim. That may not cover every external user's home tenant. A value that a partner does not set follows the default settings (Microsoft Learn). Also when data cannot be read. Also when a device policy may apply, but a group or role could not be read, or the policy is limited to specific external tenants.
 
 **What counts**
 - External users are the enabled B2B collaboration guests and members. They count through every route: all users, guest types, groups, roles and direct assignment.

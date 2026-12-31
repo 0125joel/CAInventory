@@ -6,7 +6,7 @@ Checks what an administrator must do to activate a privileged role in Privileged
 - **Every assessed role:** MFA or an enforced authentication context, and a justification.
 - **Global Administrator only:** also approval, with at least one approver. Microsoft's PIM deployment plan uses this in its example settings, and Microsoft's Zero Trust Assessment (test 21817) and CIS Microsoft 365 Foundations Benchmark v7.0.0 (5.3.4) ask for it.
 
-The assessed roles are the ones Microsoft names for phishing-resistant MFA (config/admin-roles.json), or only Global Administrator when none of those roles is found.
+The assessed roles are the 14 that Microsoft names for phishing-resistant MFA (`config/admin-roles.json`), found by their template id, so a translated or changed role name does not matter.
 
 **When an authentication context counts**
 
@@ -50,4 +50,4 @@ The finding also lists the policies that target the context, with their state an
 
 **Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When something that decides the result cannot be read or was not returned (a role definition, the user conditions of the policy, or which accounts belong to agents), the result is Investigate.
 
-**Not proven:** The result is a point-in-time view of eligibility, groups and active roles. How overlapping named locations, two different device filters or client app choices, or a device filter and a platform relate to each other is not read; when that decides whether several policies cover every activation, the result is Investigate. Users who become eligible through membership of a group in PIM for Groups are not resolved.
+**Not proven:** Privileged roles outside the 14 are not assessed. The result is a point-in-time view of eligibility, groups and active roles. How overlapping named locations, two different device filters or client app choices, or a device filter and a platform relate to each other is not read; when that decides whether several policies cover every activation, the result is Investigate. Users who become eligible through membership of a group in PIM for Groups are not resolved.

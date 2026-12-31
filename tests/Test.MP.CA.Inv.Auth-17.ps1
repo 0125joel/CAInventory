@@ -4,7 +4,7 @@ function Test-MpCAInvAuth17 {
     [OutputType([bool])]
     param()
 
-    $permission = 'GroupSettings.Read.All'
+    $permission = 'Directory.Read.All'
     try {
         $settings = @(Read-CAInvGraph -Uri 'settings' -ApiVersion beta |
             Where-Object { $_.templateId -eq '5cf42378-d67d-4f36-ba46-e8b86229381d' })

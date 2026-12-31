@@ -24,7 +24,6 @@ function Test-MpCAInvDevice04 {
         $hybrid = [System.Collections.Generic.List[object]]::new()
         $linux = [System.Collections.Generic.List[object]]::new()
         $stepUp = [System.Collections.Generic.List[object]]::new()
-        $actionOnly = [System.Collections.Generic.List[object]]::new()
         $gaps = @(foreach ($policy in $policies) {
             try {
                 $state = [string](Get-CAInvProperty $policy 'state' '')
@@ -42,7 +41,6 @@ function Test-MpCAInvDevice04 {
                 if ($nobody -eq 'Yes') { continue }
                 # First where the policy applies, then what it asks: one for only an authentication context never meets a normal sign-in.
                 if (Test-CAInvPolicyOnlyStepUp $policy) { $stepUp.Add($policy); continue }
-                if ((Get-CAInvPolicyTarget -Policy $policy).Kind -eq 'Action') { $actionOnly.Add($policy); continue }
                 $include = @(Get-CAInvProperty $policy 'conditions.platforms.includePlatforms' @())
                 $exclude = @(Get-CAInvProperty $policy 'conditions.platforms.excludePlatforms' @())
                 $target = if ($include.Count -eq 0 -or 'all' -in $include) { @($allPlatforms) } else {
@@ -91,7 +89,6 @@ function Test-MpCAInvDevice04 {
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $policies); compliancePolicies = @($compliancePolicies); gaps = @($gaps) })
         $facts = [ordered]@{}
         if ($stepUp.Count -gt 0) { $facts['Not counted'] = Get-CAInvStepUpNote $stepUp.ToArray() }
-        if ($actionOnly.Count -gt 0) { $facts['Not counted, user action'] = "$(Format-CAInvFixName @($actionOnly | ForEach-Object displayName)): only for an action, such as registering security information or a device, and not for a normal sign-in." }
         if ($hybrid.Count -gt 0) { $facts['Not counted on Windows'] = "$(Format-CAInvFixName @($hybrid | ForEach-Object displayName)): a hybrid joined device is enough there." }
         if ($linux.Count -gt 0) { $facts['Not judged'] = "Linux. $(Format-CAInvFixName @($linux | ForEach-Object displayName)) $(if ($linux.Count -eq 1) { 'covers' } else { 'cover' }) it too." }
         if ($gaps.Count -gt 0) {
@@ -121,7 +118,7 @@ function Test-MpCAInvDevice04 {
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
         if ($relevant -eq 0 -and $nothing -gt 0) { return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $nothing 'policy' 'policies') $(if ($nothing -eq 1) { 'asks' } else { 'ask' }) for a compliant device, but not on a platform that this check can compare." -Fact $facts -Evidence $raw -Fix 'Nothing to fix for this check.' }
-        if ($relevant -eq 0) { return Complete-CAInvTest -Passed $true -Summary "No policy that is on and applies to anybody requires a compliant device$(if ($stepUp.Count + $actionOnly.Count -gt 0) { ' at sign-in' }), so there is no coverage to compare." -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no policy requires a compliant device.' }
+        if ($relevant -eq 0) { return Complete-CAInvTest -Passed $true -Summary "No policy that is on and applies to anybody requires a compliant device$(if ($stepUp.Count -gt 0) { ' at sign-in' }), so there is no coverage to compare." -Fact $facts -Evidence $raw -Fix 'Nothing to fix: no policy requires a compliant device.' }
         Complete-CAInvTest -Passed $true -Summary 'Every checked platform that a compliant-device policy covers has an assigned compliance policy.' -Table $platformRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
     }
     catch {

@@ -121,12 +121,18 @@ function Test-MpCAInvAuth19 {
 
         $holders = Get-CAInvRoleHolderUser -RoleMap $roleMap -IncludeBlocked
         # A slice without a policy is open for everyone in it, so the slices count only when there is none.
-        $coverage = Get-CAInvUserCoverage -Policies $qualifying -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles -Slices $(if ($missing.Count -eq 0) { $slices } else { @() })
+        # Whoever a policy blocks at every sign-in is covered too. Such a policy is never one to add users to.
+        $full = @(Get-CAInvFullBlockPolicy -Policies $policies)
+        $policyRows += @($full | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = 'Yes, blocks every sign-in' } })
+        $near = @($near + $full)
+        $coverage = Get-CAInvUserCoverage -Policies @($qualifying + $full) -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles -Slices $(if ($missing.Count -eq 0) { $slices } else { @() })
         $facts = [ordered]@{}
         if ($holders.Unread.Count -gt 0) { $facts['Not read'] = "The holders of $($holders.Unread -join ', '), so it is not known whether they are covered." }
         $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $near); administrators = @($coverage.Evidence | Select-Object *, @{ Name = 'Roles'; Expression = { $holders.Roles[$_.Id] } }) })
         $common = @{ PolicyTable = $policyRows; Table = $coverage.ShortRows; MaxRows = 60; Fact = $facts; Evidence = $evidence }
-        if ($coverage.Verdict -eq 'Failed') {
+        # Without an administrator the policy still has to be there, for browsers and for apps.
+        $halfOnly = $coverage.Total -eq 0 -and $missing.Count -gt 0 -and $holders.Unread.Count -eq 0
+        if ($coverage.Verdict -eq 'Failed' -or $halfOnly) {
             $goal = 'bring the administrators in the table under a policy that already requires phishing-resistant MFA.'
             $summary = "Not every administrator needs phishing-resistant MFA. $($coverage.Count)"
             $fix = if ($missing.Count -gt 0) {
@@ -134,7 +140,7 @@ function Test-MpCAInvAuth19 {
                 $openApps = if ($missing -contains 'apps') { 'Mobile apps and desktop clients' } else { 'Browser' }
                 $doneApps = if ($missing -contains 'apps') { 'browsers' } else { 'mobile apps and desktop clients' }
                 # The half that is there must cover every administrator alone (A1). Otherwise a new policy for all client apps is the step.
-                $half = Get-CAInvUserCoverage -Policies $pool -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
+                $half = Get-CAInvUserCoverage -Policies @($pool + $full) -Users $holders.Users -Narrowed $narrowed -Roles $holders.Roles
                 # A policy that is on and asks for the strength, but that only an excluded app keeps away from the open client apps (A5).
                 $missingType = if ($missing -contains 'apps') { 'mobileAppsAndDesktopClients' } else { 'browser' }
                 $excludedOnly = @($near | Where-Object {
@@ -143,8 +149,8 @@ function Test-MpCAInvAuth19 {
                         ($missingType -in $types -or 'all' -in $types) -and (Get-CAInvPolicyTarget -Policy $_).LeavesOut -and
                         @(Get-CAInvPolicyNarrowing -Policy $_ -Allow ClientApps).Count -eq 0
                     })
-                if ($half.Verdict -eq 'Passed' -and $excludedOnly.Count -eq 0) { $summary = "Administrators need phishing-resistant MFA only for $doneApps. $($coverage.Count)" }
-                if ($half.Verdict -eq 'Passed') {
+                if (($half.Verdict -eq 'Passed' -or $halfOnly) -and $excludedOnly.Count -eq 0) { $summary = "Administrators need phishing-resistant MFA only for $doneApps. $($coverage.Count)" }
+                if ($half.Verdict -eq 'Passed' -or $halfOnly) {
                     Get-CAInvPolicyFix -Goal 'also require phishing-resistant MFA for the other client apps.' -Settings ([ordered]@{
                             'Users, include' = "Directory roles: $(@($roleMap.Values | Sort-Object) -join ', ')"
                             'Users, exclude' = 'Emergency accounts'

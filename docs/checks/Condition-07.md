@@ -5,6 +5,7 @@ Checks whether device code flow is blocked on all resources for every enabled us
 **How to read the result**
 - **Passed:**
   - Every enabled user, member or guest, is covered by an enabled policy that has device code flow in its authentication flows condition, targets all resources and blocks access.
+  - A user whom a policy blocks at every sign-in, on all resources and without any condition, is covered too: a block wins from every other policy (Microsoft Learn). The table shows that policy, and the steps never add people to it.
   - A browser policy and an apps policy that block device code flow together count together, per client app. A policy for legacy clients only never counts.
   - When a counted policy excludes applications, the summary says the block holds on all resources except the excluded applications, and the facts name them. Only when no policy without such an exclusion covers every user alone; a policy that excludes only the Device Registration Service counts as all resources.
   - A user is covered when at least one such policy includes the user (all users, the user, a group the user is a transitive member of, a role the user actively holds, or the user's guest type) and does not exclude the user in one of those ways; Microsoft Learn: the exclude action overrides the include action in a policy.

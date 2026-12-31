@@ -13,6 +13,7 @@ Checks whether there is an enabled CA policy that blocks legacy authentication (
 - For `exchangeActiveSync` a policy that includes Exchange Online also counts when no application filter leaves apps out, because Microsoft Learn says Exchange Online should be the only app in an Exchange ActiveSync policy. A policy that falls out because of this is shown with 'part of the resources' in the column Counted.
 - Microsoft's template blocks both client types.
 - Policies count together per user and per client type, as Condition-07 does: two policies that together block a user for a type cover that user. Emergency accounts and Directory Synchronization Accounts are left out, as in the other coverage checks.
+- A user whom a policy blocks at every sign-in, on all resources and without any condition, is covered too: a block wins from every other policy (Microsoft Learn). The table shows that policy, and the steps never add people to it.
 
 **Needs:** Graph `identity/conditionalAccess/policies`; the users, groups and roles that the policies name. Permissions: `Policy.Read.All`, `User.Read.All`, `Group.Read.All` and `RoleManagement.Read.Directory`. `CAInventory.TenantId` (optional, checked against the connected tenant).
 

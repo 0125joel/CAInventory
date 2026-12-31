@@ -120,12 +120,13 @@ function Test-MpCAInvDevice09 {
         if ($unknownApps.Count -gt 0) {
             return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $unknownApps.Count 'assigned app protection policy' 'assigned app protection policies') $(if ($unknownApps.Count -eq 1) { 'does' } else { 'do' }) not report how many apps it is deployed to, so the check cannot tell if it protects anything." -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $raw -Fix (Get-Device09ReadFix 'the deployed apps')
         }
+        # The platforms are fine for the policies that could be judged. One that could not may ask for a platform that has none.
+        if ($unread.Count -gt 0) { throw $unread[0] }
         if ($unassigned.Count -gt 0 -or $empty.Count -gt 0) {
             $problem = [System.Collections.Generic.List[string]]::new()
             if ($assigned.Count -gt $empty.Count) { $problem.Add("$(Format-CAInvCount ($assigned.Count - $empty.Count) 'app protection policy is' 'app protection policies are') assigned with apps deployed") }
             if ($unassigned.Count -gt 0) { $problem.Add("$(Format-CAInvCount $unassigned.Count 'app protection policy is' 'app protection policies are') not assigned") }
             if ($empty.Count -gt 0) { $problem.Add("$(Format-CAInvCount $empty.Count 'assigned policy has' 'assigned policies have') no deployed apps") }
-            if ($mam.Count -eq 0 -and $unread.Count -gt 0 -and $filled.Count -eq 0) { throw $unread[0] }
             $facts['Protects nobody'] = 'A policy that is not assigned, or has no apps, protects nobody.'
             return Complete-CAInvTest -Passed $true -Summary "$($problem -join '; ')." -PolicyTable $policyRows -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
         }

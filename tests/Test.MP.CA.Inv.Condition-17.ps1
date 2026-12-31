@@ -125,12 +125,14 @@ function Test-MpCAInvCondition17 {
         $found = "$provenCount of $(Format-CAInvCount $coverage.Total 'user') $(if ($provenCount -eq 1) { 'is' } else { 'are' }) proven covered."
         if ($open -gt 0) { $found = "$found $(Format-CAInvCount $open 'user') $(if ($open -eq 1) { 'has' } else { 'have' }) no restriction at all." }
         $raw = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $all); users = @($coverage.Evidence) })
-        if ($confirmation.Valid) {
+        # A confirmation is about what Graph does not show. A user without any restriction is shown, so it does not count for that user.
+        if ($confirmation.Valid -and $open -eq 0) {
             $facts['Confirmation'] = "Valid until $($confirmation.Expires)."
             Add-ActedFact
             return Complete-CAInvTest -Passed $true -Summary "$found A person confirmed on $($confirmation.Date) that downloads on unmanaged devices are restricted." -PolicyTable $rows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $all -AffectedObjectType ConditionalAccess -Evidence $raw -Fix 'Nothing to fix.'
         }
-        if ($confirmation.Note) { $facts['Confirmation'] = $confirmation.Note.Trim() }
+        if ($confirmation.Valid) { $facts['Confirmation'] = "Valid until $($confirmation.Expires), but it does not count for a user without any restriction." }
+        elseif ($confirmation.Note) { $facts['Confirmation'] = $confirmation.Note.Trim() }
         Add-ActedFact
         $steps = @(
             if ($open -gt 0) { Get-CAInvCoverageStep -Coverage $coverage -Policies $session -HasSettings | Where-Object { $_ -notlike 'Use **What If**' + '*' } }

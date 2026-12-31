@@ -89,6 +89,24 @@ function Test-CAInvPolicyBlocks {
         @(Get-CAInvProperty -InputObject $Policy -Path 'grantControls.builtInControls' -Default @()) -contains 'block'
 }
 
+function Get-CAInvFullBlockPolicy {
+    <#
+    .SYNOPSIS
+    The policies that are on and block at every sign-in: all resources, none left out, no condition.
+    .DESCRIPTION
+    A block wins from every other policy (Microsoft Learn), so a user in one of these is covered in every coverage check
+    (docs/test-sources.md, Covered per user). Never name one as a policy to add users to: that would lock them out.
+    #>
+    [CmdletBinding()]
+    param([AllowEmptyCollection()] [AllowNull()] [object[]] $Policies)
+    Write-CAInvTrace 'helper Get-CAInvFullBlockPolicy'
+    foreach ($policy in @($Policies | Where-Object { $_ })) {
+        if (-not (Test-CAInvPolicyEnabled -Policy $policy) -or -not (Test-CAInvPolicyBlocks -Policy $policy) -or -not (Test-CAInvPolicyModernClients -Policy $policy)) { continue }
+        $target = Get-CAInvPolicyTarget -Policy $policy
+        if ($target.All -and -not $target.LeavesOut -and @(Get-CAInvPolicyNarrowing -Policy $policy).Count -eq 0) { $policy }
+    }
+}
+
 function Get-CAInvSignInFrequencyHour {
     <#
     .SYNOPSIS

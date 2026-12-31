@@ -55,6 +55,21 @@ function Test-MpCAInvAuth13 {
             if ($uncertainExternal[$id] -and $null -eq $map.defaultMinimumWeight) { $open.Remove($id); continue }
             $unknown.Add($user)
         }
+        # An enabled member without a row in the report was not checked, so it can never be Passed.
+        $noRow = @()
+        $noRowError = ''
+        try {
+            $reported = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Read-CAInvGraph 'reports/authenticationMethods/userRegistrationDetails' | ForEach-Object { [string]$_.id }), [System.StringComparer]::OrdinalIgnoreCase)
+            $noRow = @(Get-CAInvCoverageUser | Where-Object { [string]$_.userType -ne 'Guest' -and -not $reported.Contains([string]$_.id) })
+            if ($noRow.Count -gt 0) {
+                $sync = @(Get-CAInvRoleHolderIds -RoleId 'd29b2b05-8046-44ba-8758-1e26182fcf32')
+                $noRow = @($noRow | Where-Object { [string]$_.id -notin $sync })
+            }
+        }
+        catch {
+            if (-not (Test-CAInvReadError $_)) { throw }
+            $noRowError = [string]$_.Exception.Message
+        }
         $rows = @(foreach ($group in @(@{ Users = $below; Issue = $(if ($null -ne $map.defaultMinimumWeight) { 'Strongest method is below the minimum' } else { 'No registered method counts as MFA' }) }, @{ Users = $unknown; Issue = 'Has methods the strength map does not recognize' })) {
             foreach ($user in $group.Users) {
                 $labels = @(foreach ($method in @($user.Methods)) {
@@ -75,9 +90,12 @@ function Test-MpCAInvAuth13 {
                 }
             }
         })
-        $affected = @(@($below.ToArray()) + @($unknown.ToArray()) | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })
+        $rows += @($noRow | ForEach-Object { [pscustomobject]@{ User = [string]$_.userPrincipalName; Issue = 'Not in the registration report'; Methods = 'not known' } })
+        $affected = @(@($below.ToArray()) + @($unknown.ToArray()) + @($noRow) | ForEach-Object { [pscustomobject]@{ id = $_.Id; displayName = $_.UserPrincipalName } })
         $expected = 'Every user has at least one registered method that meets the minimum (by default a method that counts toward MFA).'
         $facts = [ordered]@{ Minimum = $(if ($null -ne $map.defaultMinimumWeight) { "Weight $($map.defaultMinimumWeight) or higher in config/method-strength-map.json." } else { 'A method that counts toward MFA.' }) }
+        if ($noRow.Count -gt 0) { $facts['Not in the report'] = "$(Format-CAInvCount $noRow.Count 'enabled member') $(if ($noRow.Count -eq 1) { 'has' } else { 'have' }) no row in the registration report." }
+        if ($noRowError) { $facts['Not read'] = "Whether every enabled member is in the report: $noRowError" }
         $minimumStep = if ($null -ne $map.defaultMinimumWeight) { 'Check that `defaultMinimumWeight` in `config/method-strength-map.json` is meant to be this high.' }
         $causes = @($open.Values | Sort-Object -Unique)
         $unknownStep = @(
@@ -90,7 +108,7 @@ function Test-MpCAInvAuth13 {
             if ('Method' -in $causes) { 'For a method the pack does not know, look at the user in the Entra admin center and add the method to `config/method-strength-map.json`, or update the pack.' }
         )
         $onlyMethod = @($causes | Where-Object { $_ -ne 'Method' }).Count -eq 0
-        $evidence = @([pscustomobject]@{ minimumWeight = $map.defaultMinimumWeight; usersChecked = $users.Count; belowMinimum = $below.ToArray(); notRecognized = $unknown.ToArray() })
+        $evidence = @([pscustomobject]@{ minimumWeight = $map.defaultMinimumWeight; usersChecked = $users.Count; belowMinimum = $below.ToArray(); notRecognized = $unknown.ToArray(); notInReport = @($noRow | ForEach-Object { [pscustomobject]@{ Id = $_.id; UserPrincipalName = $_.userPrincipalName } }) })
         if ($below.Count -gt 0) {
             $summary = if ($null -ne $map.defaultMinimumWeight) { "$(Format-CAInvCount $below.Count 'user') $(if ($below.Count -eq 1) { 'has' } else { 'have' }) no method that meets the configured minimum." }
                 elseif ($blocked.Count -gt 0) { "$(Format-CAInvCount $below.Count 'user') cannot meet an MFA requirement: no registered method counts as MFA, or it is not allowed." }
@@ -116,6 +134,14 @@ function Test-MpCAInvAuth13 {
                 return Complete-CAInvTest -Investigate -Undecided -Expected $expected -Summary "Not measured for $(Format-CAInvCount $unknown.Count 'user'): $($readReasons -join ' ')" -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
             }
             return Complete-CAInvTest -Investigate -Expected $expected -Summary "$(if ($onlyMethod) { "$(Format-CAInvCount $unknown.Count 'user') $(if ($unknown.Count -eq 1) { 'has' } else { 'have' }) methods that are not recognized, so it is unclear whether they meet the minimum." } else { "It is not known whether $(Format-CAInvCount $unknown.Count 'user') can do MFA. The table says why." })" -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
+        }
+        if ($noRowError) { throw $noRowError }
+        if ($noRow.Count -gt 0) {
+            $fix = Format-CAInvFix -Goal 'find out whether the members in the table can do MFA.' -Steps @(
+                'Was the account made or switched on today? The report can be a day behind: run the test again tomorrow.'
+                'Otherwise open the user in the Entra admin center and look under **Authentication methods**.'
+            )
+            return Complete-CAInvTest -Investigate -Undecided -Expected $expected -Summary "Every member in the registration report has a method that meets the minimum, but $(Format-CAInvCount $noRow.Count 'enabled member') $(if ($noRow.Count -eq 1) { 'is' } else { 'are' }) not in it." -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $evidence -Fix $fix
         }
         $sample = @($users | Select-Object -First 50 | ForEach-Object { [pscustomobject]@{ UserPrincipalName = $_.UserPrincipalName; Methods = $_.Methods } })
         Complete-CAInvTest -Passed $true -Summary "Every user has a registered method that meets the minimum ($(Format-CAInvCount $users.Count 'user') checked)." -Fact $facts -Evidence @([pscustomobject]@{ minimumWeight = $map.defaultMinimumWeight; usersChecked = $users.Count; firstUsers = $sample }) -Fix 'Nothing to fix.'
