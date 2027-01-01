@@ -65,7 +65,7 @@ Every setting with an example or its default. Copy only the ones you need.
 
 ## Log Analytics
 
-With `Connect-Maester -Service Graph, Azure`, the pack finds the workspace through the Entra diagnostic settings. It needs read access to the diagnostic settings and the workspace (for example Log Analytics Reader). A workspace that was deleted or that this account cannot read does not count, as long as another one gets the same sign-in logs. With several workspaces that can be read, the pack uses the one in the subscription selected in Azure (`Connect-AzAccount -Subscription` or `Set-AzContext`), or `CAInventory.WorkspaceId`, which wins. When neither decides, the checks that need Log Analytics end as Review required and the Policy impact page reads Graph.
+With `Connect-Maester -Service Graph, Azure`, the pack finds the workspace through the Entra diagnostic settings. It needs read access to the diagnostic settings and the workspace (for example Log Analytics Reader). `Emergency-10` also reads the alert rules, with Reader on the subscription of the workspace. A workspace that was deleted or that this account cannot read does not count, as long as another one gets the same sign-in logs. With several workspaces that can be read, the pack uses the one in the subscription selected in Azure (`Connect-AzAccount -Subscription` or `Set-AzContext`), or `CAInventory.WorkspaceId`, which wins. When neither decides, the checks that need Log Analytics end as Review required and the Policy impact page reads Graph.
 
 `Condition-13`, `Condition-15`, `Device-13` and `Device-14` add an optional fact from the `SigninLogs` table, and `Condition-17` and `Evidence-09` one from the `CloudAppEvents` table, over `CAInventory.ImpactLookbackDays` days. Without a workspace or the table the fact is left out and the result is the same.
 
@@ -106,7 +106,8 @@ A day that neither holds is named under **Not assessed** in the result, with the
 - Optional, for a faster Policy impact page and for [sign-ins older than 30 days](#sign-ins-older-than-30-days): `ThreatHunting.Read.All`, with Microsoft Entra ID P2 and a role that may hunt, such as Security Reader. `Connect-Maester` requests this permission too. Hunting goes through Microsoft Graph, so there is no separate Defender connection. Without the permission, the license or the role, the page reads the same sign-ins from Graph, and older sign-ins come only from the workspace. It uses the beta address `security/getRunHuntingQuery`, which only reads.
 - Sign-in logs: Microsoft Entra ID P1 and `AuditLog.Read.All`. Without `Policy.Read.All`, Graph leaves the Conditional Access results out of the sign-ins.
 - Risk-based policies (`Evidence-09`): Microsoft Entra ID P2. Without it the check ends as `Skipped`.
-- Risky users and service principals: Microsoft Entra ID P2. Without it `Evidence-07` ends as `Skipped`. `Identity-18` needs Microsoft Entra Workload ID Premium and is also `Skipped` without it.
+- Risky users and service principals: Microsoft Entra ID P2. Without it `Evidence-07` ends as `Skipped`. `Identity-18`, `Identity-27` and `Identity-28` need Microsoft Entra Workload ID Premium and are also `Skipped` without it.
+- Insider risk (`Condition-21`): Microsoft Entra ID P2 and Microsoft Purview Insider Risk Management. Without them the check ends as `Skipped`.
 - Azure: `Az.Accounts` 2.2.0 or later.
 
 ### Connect with every permission

@@ -20,10 +20,12 @@ flowchart TD
     WC -- yes --> LA
     WC -- no --> AZ{"Azure connected to the tenant?"}
     AZ -- no --> NOLA["Log Analytics checks Investigate, method matrix Not measured"]
-    AZ -- yes --> NW{"Workspaces that receive the sign-in logs?"}
+    AZ -- yes --> NW{"Workspaces that receive the sign-in logs and can be read?"}
     NW -- one, or the selected subscription decides --> LA
     NW -- several --> NOLA
-    NW -- none --> GR["Evidence-05 and Evidence-06 judge what Entra keeps: 30 days with Entra ID P1, else 7. Evidence-10 Passed, method matrix Not measured"]
+    NW -- none that can be read --> NOLA
+    NW -- "one cannot be read, and the one in use misses its sign-in logs" --> NOLA
+    NW -- none exists --> GR["Evidence-05 and Evidence-06 judge what Entra keeps: 30 days with Entra ID P1, else 7. Evidence-10 Passed, method matrix Not measured"]
     LA --> LB{"LookbackDays between 1 and 90?"}
     LB -- no --> LBERR["Error in the checks that read sign-ins"]
     LB -- yes --> EFF["Effective lookback = lower of LookbackDays and workspace retention"]
@@ -74,7 +76,7 @@ flowchart TD
     EX -- some missing --> EXF["Emergency-01 Failed, missing entries named"]
     EX -- none found --> EXE["Emergency-01 Failed, other checks that read the accounts error"]
     EX -- all found --> EXOK["Accounts used by the Emergency checks"]
-    EM -- yes --> COV["The 23 coverage checks, and Condition-16 when it judges coverage, allow these accounts to stay uncovered"]
+    EM -- yes --> COV["The 25 coverage checks, and Condition-16 when it judges coverage, allow these accounts to stay uncovered"]
     EM -- no --> COV0["Uncovered Global Administrator gives Investigate, not judged"]
     MC{"ManualConfirmations has TestId=date, valid?"} -- missing or invalid --> MCH["Check shows the hint to record a review"]
     MC -- older than 365 days, or 90 for Emergency-06 and Emergency-10 --> MCH

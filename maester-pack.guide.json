@@ -3,7 +3,7 @@
   "Summary": "See what needs attention before you roll out or replace Conditional Access. CAInventory checks your tenant and adds three report pages: rollout readiness by wave, user registration and methods, and per policy which users it blocks or would block.",
   "Prerequisites": [
     { "Text": "PowerShell 7 and Maester 3.0 or later", "Command": "Install-Module Maester -MinimumVersion 3.0.0" },
-    { "Text": "For Azure and Log Analytics checks: Az.Accounts 2.2.0 or later, and read access to Entra diagnostic settings and the Log Analytics workspace." }
+    { "Text": "For Azure and Log Analytics checks: Az.Accounts 2.2.0 or later, and read access to the Entra diagnostic settings and the Log Analytics workspace. Emergency-10 also reads the alert rules, with Reader on the subscription of the workspace." }
   ],
   "Connect": {
     "Steps": [
@@ -13,9 +13,10 @@
     "Notes": [
       "Connect-Maester does not request every Graph permission of the pack, so a few checks can end as Investigate. docs/configuration.md in the repository shows how to connect with all of them.",
       "Choose one connection option. Without Azure, checks that need Azure or Log Analytics end as Investigate.",
-      "With Azure connected, the pack discovers the workspace receiving both Entra sign-in log categories. Select a workspace in settings if discovery finds more than one.",
+      "With Azure connected, the pack finds the workspace that receives the Entra sign-in logs. A workspace that your account cannot read does not count when another one gets the same logs. When more than one can be read, select the subscription in Azure or set CAInventory.WorkspaceId.",
       "The pack is read-only and declares no tenant writes."
-    ]
+    ],
+    "More": "https://github.com/0125joel/CAInventory/blob/main/docs/configuration.md#connect-with-every-permission"
   },
   "Run": {
     "Commands": [
@@ -26,7 +27,7 @@
       { "Name": "CAInventory.EmergencyAccountUpn", "Text": "Confirmed emergency-access account UPNs. Set these or EmergencyAccountId to assess the accounts." },
       { "Name": "CAInventory.EmergencyAccountId", "Text": "Confirmed emergency-access user object IDs, as an alternative to UPNs." },
       { "Name": "CAInventory.ManualConfirmations", "Text": "Completed manual reviews as TestId=yyyy-MM-dd, for Auth-15, Condition-17, Condition-20, Emergency-06, Emergency-10 and Govern-02. Confirmations are valid for 365 days, for Emergency-06 and Emergency-10 90 days." },
-      { "Name": "CAInventory.AcceptedFindings", "Text": "Objects you accept for one check as TestId|object=yyyy-MM-dd, for example MP.CA.Inv.Device-08|iOS=2026-12-06. For Auth-18, Auth-21, Condition-13, Device-08, Device-13, Device-14, Device-15, Foundation-12, Govern-01, Identity-04, Identity-14, Identity-26, Identity-28 and Identity-29. Valid for 365 days. The object to name per check is in the README below." },
+      { "Name": "CAInventory.AcceptedFindings", "Text": "Objects you accept, as TestId|object=yyyy-MM-dd. Valid for 365 days. For Auth-18, Auth-21, Condition-13, Device-08, Device-13, Device-14, Device-15, Foundation-12, Govern-01, Identity-04, Identity-14, Identity-26, Identity-28 and Identity-29. The object to name per check is in the README below." },
       { "Name": "CAInventory.TenantId", "Text": "Optional expected tenant GUID. When unset, Azure reads use the Graph connection's tenant." },
       { "Name": "CAInventory.WorkspaceId", "Text": "Workspace ID (GUID). Only needed when several workspaces receive the Entra sign-in logs and the selected Azure subscription does not decide." },
       { "Name": "CAInventory.LookbackDays", "Default": "90", "Text": "Requested log lookback in days, 1 to 90; available retention may be shorter; Graph keeps 30 days of sign-ins, older ones come from Log Analytics or Microsoft Defender when they hold them." },
@@ -42,6 +43,7 @@
     ],
     "Notes": [
       "Configuration examples per scenario are in the README below.",
+      "A check that needs a license the tenant does not have ends as Skipped.",
       "With -TestId, add MP.CA.Inv.Report-01 to get the report pages.",
       "The report pages list users. Treat the report as confidential, or turn the pages off with CAInventory.AttachReport.",
       "Not a complete readiness or compliance assessment."
