@@ -1,0 +1,29 @@
+# Condition-15: Sessions limited on unmanaged devices
+
+Checks two limits on sessions on unmanaged devices, for every enabled user: the user has to sign in again within 7 days (sign-in frequency), and the browser does not keep the user signed in after it closes (persistent browser session set to never). An unmanaged device is one that is not compliant and not Microsoft Entra hybrid joined.
+
+A token or session cookie stolen from such a device (T1539) can be used elsewhere to get into the cloud (T1550.004). The sign-in frequency limits how long that works. Without a persistent session, no cookie stays behind when the browser closes.
+
+The limit of 7 days comes from CIS 5.2.2.13. The Microsoft template "Require reauthentication and disable browser persistence" uses 1 hour. That is an example: the finding says when your policies allow longer, and it never decides.
+
+**How to read the result**
+- **Passed:** Every enabled user, member or guest, has both limits on unmanaged devices, or can only get in from a managed device. Only configured emergency accounts and holders of Directory Synchronization Accounts may be left out; the table lists them as Allowed. For the persistent browser session a policy for only the browser that requires a managed device also counts.
+- **Failed:** For at least one of the two limits no policy counts, or an enabled user is not covered. The finding names the missing limit, and the table lists the users.
+- **Investigate:** One of three things needs a person. A limit covers everyone only when a policy counts whose device filter may leave out some unmanaged devices; the table shows the rule. Or only when a policy counts with a sign-in frequency of which this check does not know the interval. Or two policies that are on meet, one with never and one with always persistent, for a user who gets in from an unmanaged device, and Microsoft Learn does not say which policy wins. They meet when both apply to the user on the same platform, also for different apps or locations, because [all tabs in a browser session share one session token](https://learn.microsoft.com/entra/identity/conditional-access/howto-conditional-access-session-lifetime). The result names only the policies that decide. Also when the policies could not be read.
+- **Investigate:** A read that decides whether a user is covered failed, and nothing proves a gap. Also when a policy includes or excludes the guest type of a user only for specific external tenants, because the home tenant of a user cannot be read. Also when no emergency accounts are configured and every uncovered user is a Global Administrator. When the two limits differ, Failed wins over Investigate.
+
+**What counts**
+- The policy is on, targets all resources and does not block. The two limits may come from different policies.
+- A sign-in frequency for browsers and one for mobile apps and desktop clients count together, per user.
+- Sign-in frequency: every time, or at most 7 days (168 hours). An interval that this check does not know is no proof: see Investigate. Browser session: **Never persistent**; that policy may be limited to the browser.
+- A user is covered when at least one policy that counts includes the user (all users, the user, a group the user is a direct or nested member of, a role the user actively holds, or the guest type) and that same policy does not exclude the user. Which users one policy targets does not matter, as long as everyone ends up covered.
+- A device filter must leave every unmanaged device in scope. A device that is not registered in Microsoft Entra has no properties, so only a rule with a negative operator, such as `-ne`, matches it.
+- A platform, location, risk or authentication flows condition makes a policy apply to only part of the sign-ins, so it does not count. Policies per device platform do count together when they leave no platform out, unknown platforms included.
+- A user who can only get in from a compliant or hybrid joined device has no session on an unmanaged device, and counts as covered for both limits.
+- A policy that excludes Exchange Online, SharePoint Online, Teams or the Office 365 app group does not count, the same as `MP.CA.Inv.Condition-16` treats an excluded app: the limits do not hold for those apps. Other excluded apps keep the note in a Passed result.
+
+**Needs:** Graph `identity/conditionalAccess/policies` (permission `Policy.Read.All`). When a policy could count: `users` (`User.Read.All`), `groups/{id}/transitiveMembers` (`Group.Read.All`) and the role assignments (`RoleManagement.Read.Directory`) for the groups and roles that the policies use. Optional: the sign-in logs in Log Analytics, for one sentence about successful interactive sign-ins from devices that are not managed, over `CAInventory.ImpactLookbackDays` days; it never changes the result. Settings `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn` (optional).
+
+**Custom roles:** Conditional Access supports only built-in directory roles (Microsoft Learn), so a custom role in a policy includes and excludes nobody. The same goes for a role that no longer exists. The role definitions (Graph `roleManagement/directory/roleDefinitions`, permission `RoleManagement.Read.Directory`) are read only when a policy uses a role other than the 14 administrator roles and Directory Synchronization Accounts. When a definition that decides the result cannot be read, the check is Investigate.
+
+**Not proven:** The sign-in frequency on managed devices: CIS 5.2.2.13 asks for 7 days or less on every device, and this check proves it for unmanaged devices only. Which limit wins when several policies apply. Mobile apps. The result shows users, groups and roles at the time of the run. Related checks: a browser that stays open (`MP.CA.Inv.Condition-16`), downloads (`MP.CA.Inv.Condition-17`), stricter limits for administrators (`MP.CA.Inv.Condition-03`) and guest sessions (`MP.CA.Inv.Identity-26`).

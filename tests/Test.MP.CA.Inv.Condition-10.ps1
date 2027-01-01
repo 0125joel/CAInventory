@@ -9,14 +9,15 @@ function Test-MpCAInvCondition10 {
         # Microsoft's template targets all resources. For Exchange ActiveSync, Learn says Exchange Online should be the only app, so that counts too.
         # Excluded users and groups are not judged.
         function Get-CoveredType($Policy) {
-            $whole = (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application 'All') -and
-                @(Get-CAInvProperty $Policy 'conditions.applications.excludeApplications' @() | Where-Object { $_ }).Count -eq 0
-            $exchange = Test-CAInvPolicyIncludesApplication -Policy $Policy -Application '00000002-0000-0ff1-ce00-000000000000'
+            $target = Get-CAInvPolicyTarget -Policy $Policy
+            $whole = $target.All -and -not $target.LeavesOut
+            # An application filter that leaves apps out can leave out Exchange Online too.
+            $exchange = (Test-CAInvPolicyIncludesApplication -Policy $Policy -Application '00000002-0000-0ff1-ce00-000000000000') -and -not (Test-CAInvPolicyFiltersAppsOut $Policy)
             @(@(Get-CAInvProperty $Policy 'conditions.clientAppTypes' @()) | Where-Object { $_ -in $legacyTypes -and ($whole -or ($_ -eq 'exchangeActiveSync' -and $exchange)) } | Sort-Object -Unique)
         }
         $blocking = @($policies | Where-Object {
+            # A block for a group or for some users counts too: the coverage below decides per user (E07, as Condition-07 does).
             $_.state -eq 'enabled' -and
-            @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' -and
             @(@(Get-CAInvProperty $_ 'conditions.clientAppTypes' @()) | Where-Object { $_ -in @('exchangeActiveSync', 'other') }).Count -gt 0 -and
             @(Get-CAInvProperty $_ 'grantControls.builtInControls' @()) -contains 'block'
         })
@@ -26,22 +27,55 @@ function Test-MpCAInvCondition10 {
         # A policy that blocks legacy clients only on part of the resources is listed with the narrowed ones.
         $partial = @($blocking | Where-Object { @(Get-CoveredType $_).Count -eq 0 })
         $blocking = @($blocking | Where-Object { $_ -notin $partial })
+        $link = [ordered]@{ 'Block legacy authentication' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-legacy-authentication' }
+        $settings = [ordered]@{
+            'Users, include'           = 'All users'
+            'Users, exclude'           = 'Emergency accounts'
+            'Target resources'         = 'All resources, without exclusions'
+            'Conditions > Client apps' = 'Exchange ActiveSync clients and Other clients, nothing else'
+            'Grant'                    = 'Block access'
+        }
+        $impactNote = '`MP.CA.Inv.Condition-11` shows who still uses legacy clients and would be blocked.'
         if ($blocking.Count -eq 0) {
-            $summary = 'No policy that is on blocks legacy authentication for all users, so legacy clients such as IMAP, POP and SMTP can still sign in without MFA.'
-            $expected = 'A policy that is on blocks Exchange ActiveSync clients and other legacy clients for all users, without another condition. Exclude only your emergency accounts.'
-            if ($narrowed.Count -eq 0 -and $partial.Count -eq 0) { return Complete-CAInvTest -Passed $false -Summary $summary -Expected $expected }
-            $rows = @()
-            if ($narrowed.Count -gt 0) {
-                $finding = Get-CAInvNarrowedFinding -Policies $narrowed -Allow 'ClientApps' -Singular 'blocks legacy clients' -Plural 'block legacy clients'
-                $summary += " $($finding.Summary)"
-                $rows += @($finding.Rows)
+            # The steps make a policy wider, so they name only policies that are meant for all users.
+            $narrowed = @($narrowed | Where-Object { @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' })
+            $partial = @($partial | Where-Object { @(Get-CAInvProperty $_ 'conditions.users.includeUsers' @()) -contains 'All' })
+            $summary = 'No single policy that is on blocks legacy authentication for all users.'
+            $expected = 'A policy that is on blocks Exchange ActiveSync clients and other legacy clients for all users, on all resources, without another condition.'
+            if ($narrowed.Count -gt 0) { $summary += " $(Format-CAInvCount $narrowed.Count 'policy blocks' 'policies block') legacy clients, but only for part of the sign-ins." }
+            if ($partial.Count -gt 0) { $summary += " $(Format-CAInvCount $partial.Count 'policy blocks' 'policies block') legacy clients, but only for part of the resources." }
+            # Every policy that names a legacy client type, with why it does not count.
+            $near = @($policies | Where-Object { @(@(Get-CAInvProperty $_ 'conditions.clientAppTypes' @()) | Where-Object { $_ -in $legacyTypes }).Count -gt 0 } | Sort-Object { [string]$_.displayName })
+            $ready = [System.Collections.Generic.List[string]]::new()
+            $rows = @(foreach ($policy in $near) {
+                $row = Get-CAInvPolicyRow -Policy $policy
+                $labels = @(Get-CAInvPolicyNarrowing -Policy $policy -Allow 'ClientApps' | ForEach-Object Label)
+                $reasons = @(
+                    if ($policy.state -ne 'enabled') { $row.State.ToLowerInvariant() }
+                    if (@(Get-CAInvProperty $policy 'grantControls.builtInControls' @()) -notcontains 'block') { 'does not block' }
+                    if (@(Get-CAInvProperty $policy 'conditions.users.includeUsers' @()) -notcontains 'All') { 'not for all users' }
+                    if ($labels.Count -gt 0) { "narrowed by $($labels -join ', ')" }
+                    if (@(Get-CoveredType $policy).Count -eq 0) { 'part of the resources' }
+                )
+                if ($reasons.Count -eq 1 -and $policy.state -ne 'enabled' -and @(Get-CoveredType $policy).Count -eq 2) { $ready.Add([string]$policy.displayName) }
+                [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = $(if ($reasons.Count -eq 0) { 'Yes' } else { "No, $($reasons -join '; ')" }) }
+            })
+            $facts = [ordered]@{}
+            if ($near.Count -eq 0) { $facts['Policies'] = 'None has Exchange ActiveSync clients or Other clients as a condition.' }
+            # All resources on a policy that also holds browser or mobile clients would block everyone.
+            $legacyOnly = @($partial | Where-Object { @(@(Get-CAInvProperty $_ 'conditions.clientAppTypes' @()) | Where-Object { $_ -notin $legacyTypes }).Count -eq 0 })
+            $fix = if ($narrowed.Count -eq 0 -and $partial.Count -gt 0) {
+                Format-CAInvFix -Goal 'create a separate policy that blocks legacy authentication on all resources.' -Steps @(
+                    "Leave $(Format-CAInvFixName @($partial | ForEach-Object displayName)) as $(if ($partial.Count -eq 1) { 'it is' } else { 'they are' })$(if ($legacyOnly.Count -lt $partial.Count) { ': other client apps are in there too, so **All resources** would block everyone' })."
+                    'Go to **Entra ID** > **Conditional Access** > **Policies** > **New policy** and set the values in the table.'
+                    'Leave the new policy in **Report-only** and use **Policy impact** to see whose sign-ins it would change.'
+                    'Set the new policy to **On**.'
+                ) -Settings $settings -WatchOut $impactNote -Link $link
             }
-            if ($partial.Count -gt 0) {
-                $summary += " $(Format-CAInvCount $partial.Count 'policy' 'policies') $(if ($partial.Count -eq 1) { 'blocks' } else { 'block' }) legacy clients, but only for part of the resources."
-                $rows += @($partial | Sort-Object displayName | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; 'Narrowed by' = 'part of the resources' } })
-            }
+            else { Get-CAInvPolicyFix -Goal 'create a policy that blocks legacy authentication for all users.' -Settings $settings -Narrowed @($narrowed | ForEach-Object displayName) -Ready $ready -WatchOut $impactNote -Link $link }
             $both = @($narrowed) + @($partial)
-            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Expected $expected -AffectedObjects $both -AffectedObjectType ConditionalAccess -Evidence $both
+            $evidence = @([pscustomobject]@{ policiesRead = $policies.Count; legacyPolicies = @(Get-CAInvPolicyEvidence $near) })
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact $facts -Expected $expected -AffectedObjects $both -AffectedObjectType ConditionalAccess -Evidence $evidence -Fix $fix
         }
         $policyRows = @($blocking | Sort-Object displayName | ForEach-Object {
             $row = Get-CAInvPolicyRow -Policy $_
@@ -49,94 +83,41 @@ function Test-MpCAInvCondition10 {
             $covers = @(@(if ('exchangeActiveSync' -in $types) { 'Exchange ActiveSync' }; if ('other' -in $types) { 'Other legacy clients' }))
             [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Blocks = $covers -join ', ' }
         })
+        # An excluded user is not judged, so the result names who the block does not reach.
+        $leftOut = @($blocking | Sort-Object displayName | ForEach-Object { $side = Get-CAInvPolicyUserSideText -Policy $_ -Side exclude; if ($side) { "'$($_.displayName)' leaves out $side" } }) -join '; '
+        $allUsers = "all users$(if ($leftOut) { ', apart from the users it leaves out' })"
+        $passFacts = [ordered]@{}
+        if ($leftOut) { $passFacts['Left out'] = "$leftOut. That policy excludes them." }
+        $policyEvidence = @(Get-CAInvPolicyEvidence $blocking)
         # Microsoft's template blocks both legacy client types; blocking only one leaves the other way in.
         $blockedTypes = @($blocking | ForEach-Object { Get-CoveredType $_ } | Sort-Object -Unique)
         if ($blockedTypes.Count -lt 2) {
             $missing = if ('other' -in $blockedTypes) { 'Exchange ActiveSync clients' } else { 'other legacy clients such as IMAP, POP and SMTP' }
-            return Complete-CAInvTest -Passed $false -Summary "Legacy authentication is only partly blocked: no policy that is on blocks $missing for all users, so those clients can still sign in without MFA." -Table $policyRows -Expected 'Policies that are on block both Exchange ActiveSync clients and other legacy clients for all users. Exclude only your emergency accounts.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
+            $missingName = if ('other' -in $blockedTypes) { 'Exchange ActiveSync clients' } else { 'Other clients' }
+            # A policy that is on is not widened: a new policy shows first in Report-only whom it would block.
+            $steps = @('Go to **Entra ID** > **Conditional Access** > **Policies** > **New policy** and set the values in the table.'
+                'Leave the new policy in **Report-only**, check **Policy impact**, then set it to **On**.')
+            $fix = Format-CAInvFix -Goal "also block $missingName for all users." -Steps $steps -Settings $settings -WatchOut $impactNote -Link $link
+            return Complete-CAInvTest -Passed $false -Summary "Legacy authentication is only partly blocked: no single policy that is on blocks $missing for all users." -Table $policyRows -Expected 'Policies that are on block both Exchange ActiveSync clients and other legacy clients for all users.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $policyEvidence -Fix $fix
         }
-        $signins = @(Read-CAInvSignIn)
-        $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
-        $impactDays = [int](Get-MtSetting -Name 'CAInventory.ImpactLookbackDays' -Default 14)
-        if ($impactDays -lt 1 -or $impactDays -gt 30) { throw 'CAInventory.ImpactLookbackDays must be a whole number of days between 1 and 30.' }
-        # Microsoft Learn (Block legacy authentication with Conditional Access, step 5) also checks the non-interactive sign-ins.
-        $nonInteractive = @()
-        $nonInteractiveError = $null
-        $nonInteractiveEmpty = $false
-        try {
-            $read = Read-CAInvLegacyNonInteractiveSignIn -Days $impactDays
-            $nonInteractive = @($read.Rows)
-            $nonInteractiveEmpty = -not $read.HasData
-        }
-        catch {
-            if (-not (Test-CAInvReadError $_)) { throw }
-            $nonInteractiveError = $_.Exception.Message
-        }
-        if ($signins.Count -eq 0 -and $nonInteractiveEmpty) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No sign-ins returned' -Summary 'A policy blocks legacy authentication, but no sign-ins were returned, so it is unclear whether legacy clients still get in.' -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
-        }
-        $legacy = @(Get-CAInvSuccessfulLegacySignIn -SignIn $signins) + @(Get-CAInvSuccessfulLegacySignIn -SignIn $nonInteractive)
-        if ($legacy.Count -gt 0) {
-            # A sign-in after the last change to a policy that blocks its client type may have got past the block; an older one proves nothing.
-            $enforced = @($blocking | Where-Object { -not (Get-CAInvProperty $_ 'caiInvPromoted' $false) })
-            $typeNames = @{ exchangeActiveSync = 'Exchange ActiveSync'; other = 'other legacy clients' }
-            # A condensed row carries its newest time; with CAInvTimes count only the sign-ins after the change.
-            function Measure-After($rows, $since) {
-                $n = 0
-                foreach ($row in @($rows)) {
-                    $times = Get-CAInvProperty $row 'CAInvTimes' $null
-                    if ($null -ne $times) { foreach ($ticks in $times) { if ($ticks -gt $since.Ticks) { $n++ } } }
-                    elseif (([datetimeoffset]$row.createdDateTime).UtcDateTime -gt $since) { $n += Measure-CAInvSignIn @($row) }
-                }
-                $n
-            }
-            function Get-LegacyType($signIn) { if (([string](Get-CAInvProperty $signIn 'clientAppUsed' '')).Trim() -eq 'Exchange ActiveSync') { 'exchangeActiveSync' } else { 'other' } }
-            $minimumAge = [timespan]::FromDays(7)
-            $states = @{}
-            foreach ($type in 'exchangeActiveSync', 'other') {
-                $ofType = @($legacy | Where-Object { (Get-LegacyType $_) -eq $type })
-                if ($ofType.Count -eq 0) { continue }
-                $blockers = @($enforced | Where-Object { $type -in @(Get-CoveredType $_) })
-                if ($blockers.Count -eq 0) { $states[$type] = [pscustomobject]@{ State = 'not on'; Since = $null; After = @() }; continue }
-                $stamps = @($blockers | ForEach-Object { $stamp = Get-CAInvProperty $_ 'modifiedDateTime'; if (-not $stamp) { $stamp = Get-CAInvProperty $_ 'createdDateTime' }; if ($stamp) { ([datetimeoffset]$stamp).UtcDateTime } })
-                if ($stamps.Count -eq 0) { $states[$type] = [pscustomobject]@{ State = 'no date'; Since = $null; After = @() }; continue }
-                $since = @($stamps | Sort-Object)[0]
-                $after = @($ofType | Where-Object { ([datetimeoffset]$_.createdDateTime).UtcDateTime -gt $since })
-                $state = if ($after.Count -gt 0) { 'after' } elseif (([datetime]::UtcNow - $since) -lt $minimumAge) { 'recent' } else { 'before' }
-                $states[$type] = [pscustomobject]@{ State = $state; Since = $since; After = $after }
-            }
-            $rows = @($legacy | Group-Object { [string](Get-CAInvProperty $_ 'clientAppUsed' '') } | Sort-Object { Measure-CAInvSignIn $_.Group } -Descending | ForEach-Object {
-                $info = $states[(Get-LegacyType $_.Group[0])]
-                $afterRows = @(if ($info.Since) { $_.Group | Where-Object { ([datetimeoffset]$_.createdDateTime).UtcDateTime -gt $info.Since } })
-                [pscustomobject]@{ 'Client app' = $_.Name; 'Sign-ins' = Measure-CAInvSignIn $_.Group; 'After the block' = $(if ($info.Since) { Measure-After $afterRows $info.Since } else { 0 }) }
+        # Policies count together per user and per legacy client type, as Condition-07 does: a user that no block for a type reaches is
+        # Failed, also when an excluded group leaves that user out of the one block. Emergency and Directory Synchronization Accounts are left out.
+        $users = @(Get-CAInvCoverageUser)
+        # Whoever a policy blocks at every sign-in, with every client app, is covered too. Such a policy is never one to add users to.
+        $full = @(Get-CAInvFullBlockPolicy -Policies $policies | Where-Object { $types = @(Get-CAInvProperty $_ 'conditions.clientAppTypes' @() | Where-Object { $_ }); $types.Count -eq 0 -or 'all' -in $types })
+        $policyRows += @($full | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Blocks = 'Every sign-in' } })
+        $policyEvidence += @(Get-CAInvPolicyEvidence $full)
+        $perType = @(foreach ($type in 'exchangeActiveSync', 'other') {
+                $typed = @($blocking | Where-Object { $type -in @(Get-CoveredType $_) })
+                [pscustomobject]@{ Type = $type; Typed = $typed; Coverage = Get-CAInvUserCoverage -Policies @($typed + $full) -Users $users -Narrowed $narrowed -Allow 'ClientApps' }
             })
-            $total = "$(Format-CAInvCount (Measure-CAInvSignIn $legacy) 'successful sign-in') came from legacy clients"
-            $evidence = @(ConvertTo-CAInvSignInEvidence $legacy)
-            function Get-TypeWithState($name) { @($states.Keys | Where-Object { $states[$_].State -eq $name } | Sort-Object) }
-            function Format-BlockDate($keys) { (@($keys | ForEach-Object { "$($typeNames[$_]), last change $($states[$_].Since.ToString('yyyy-MM-dd'))" }) -join ', ') }
-            $afterTypes = Get-TypeWithState 'after'
-            if ($afterTypes.Count -gt 0) {
-                $afterCount = 0; foreach ($t in $afterTypes) { $afterCount += Measure-After $states[$t].After $states[$t].Since }
-                return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $afterCount 'successful sign-in') came from legacy clients after the last change to a policy that blocks them ($(Format-BlockDate $afterTypes)). Check the policy exclusions." -Table $rows -Expected 'No successful legacy sign-in after the last change to the blocking policy.' -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
-            }
-        if ($nonInteractiveError) { return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "The non-interactive sign-in log could not be read, so legacy use after the block is not established: $nonInteractiveError" -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking }
-        if ($nonInteractiveEmpty) { return Complete-CAInvTest -Skipped -SkipReason 'No non-interactive sign-ins returned' -Summary "The non-interactive log returned no sign-ins for the last $impactDays days, so legacy use after the block is not established." -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking }
-            if ((Get-TypeWithState 'no date').Count -gt 0) {
-                return Complete-CAInvTest -Skipped -SkipReason 'Date of the block not known' -Summary "$total, but the policy that blocks them has no date, so it is unclear whether they came after the block." -Table $rows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
-            }
-            $recent = Get-TypeWithState 'recent'
-            if ($recent.Count -gt 0) {
-                $latest = @($recent | ForEach-Object { $states[$_].Since } | Sort-Object -Descending)[0]
-                return Complete-CAInvTest -Skipped -SkipReason 'Block is too new' -Summary "$total. The policy changed on $($latest.ToString('yyyy-MM-dd')), less than 7 days ago, and all legacy sign-ins are from before it. Run the check again after 7 days." -Table $rows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $evidence
-            }
-            if ((Get-TypeWithState 'not on').Count -gt 0) {
-                return Complete-CAInvTest -Passed $true -Summary "Policies block legacy authentication for all users. $total, because the block is not fully on yet: at least one policy is still in report-only. Logs read: interactive, last $days days; non-interactive, last $impactDays days." -Table $rows -Evidence $evidence
-            }
-            return Complete-CAInvTest -Passed $true -Summary "Policies that are on block legacy authentication for all users. $total, all before the last change to the policy that blocks them ($(Format-BlockDate @($states.Keys | Sort-Object))). Logs read: interactive, last $days days; non-interactive, last $impactDays days." -Table $rows -Evidence $evidence
+        # A proven gap for one type wins over a type that is not measured.
+        $pick = @($perType | Where-Object { $_.Coverage.Verdict -eq 'Failed' }) + @($perType | Where-Object { $_.Coverage.Verdict -ne 'Passed' }) | Select-Object -First 1
+        if ($pick) {
+            return Complete-CAInvUserCoverage -Block -Coverage $pick.Coverage -Lead 'Legacy authentication is not blocked for every user.' -Expected 'Every enabled user, except emergency and Directory Synchronization Accounts, is covered by a policy that is on and blocks Exchange ActiveSync clients and other legacy clients for all users.' -AffectedObjects $pick.Typed -PolicyTable $policyRows -EvidencePolicy $policies -Goal "bring the users in the table under a policy that already blocks $(if ($pick.Type -eq 'exchangeActiveSync') { 'Exchange ActiveSync clients' } else { 'other legacy clients' })." -WatchOut $impactNote -Link $link
         }
-        if ($nonInteractiveError) { return Complete-CAInvTest -Skipped -SkipReason 'Non-interactive sign-ins not read' -Summary "The non-interactive sign-in log could not be read, so legacy use after the block is not established: $nonInteractiveError" -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking }
-        if ($nonInteractiveEmpty) { return Complete-CAInvTest -Skipped -SkipReason 'No non-interactive sign-ins returned' -Summary "The non-interactive log returned no sign-ins for the last $impactDays days, so legacy use after the block is not established." -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking }
-        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') that $(if ($blocking.Count -eq 1) { 'is' } else { 'are' }) on $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) legacy authentication for all users, and no legacy client signed in successfully. Logs read: interactive, last $days days; non-interactive, last $impactDays days." -Table $policyRows -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence $blocking
+        $passFacts['Sign-ins'] = 'Whether legacy clients still get in is judged by `MP.CA.Inv.Condition-09`, from the sign-in logs.'
+        Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $blocking.Count 'policy' 'policies') that $(if ($blocking.Count -eq 1) { 'is' } else { 'are' }) on $(if ($blocking.Count -eq 1) { 'blocks' } else { 'block' }) legacy authentication for $allUsers." -Table $policyRows -Fact $passFacts -AffectedObjects $blocking -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = $policyEvidence }) -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Legacy blocking could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Legacy blocking could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvLegacyFix -Message $_.Exception.Message -Permission 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory') }
 }

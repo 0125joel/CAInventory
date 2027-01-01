@@ -1,15 +1,12 @@
-Checks whether the emergency account was tested recently, within the log window. An emergency account that is never tested often turns out not to work in a crisis: an expired credential, a missing method. Microsoft states a cadence: validate that it works at least every ninety days, and again after changes to IT staff or subscriptions. Testing is the only way to avoid finding that out at the worst possible moment.
+An emergency account that is never tested often fails in a crisis, with an expired credential or a missing method.
 
-**How to read the result**
-- **Passed:** every configured emergency account has a last interactive sign-in within the lookback window.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a last sign-in timestamp is invalid, the lookback setting is invalid, or a Graph read fails, and no other account has a proven gap.
-- **Failed:** at least one configured account has no interactive sign-in within the window, including an account that never signed in (Graph then omits `signInActivity`, as in the CAInventory source).
+**Not proven:** that the sign-in was a documented emergency test, with the key you would use in an emergency.
 
-**Needs:** Graph (`users/{id}` with `signInActivity`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; `CAInventory.LookbackDays` (default 90, between 1 and 90); optionally `CAInventory.TenantId`.
+[What counts as recent, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Emergency-05.md).
 
-The result shows the last interactive sign-in date per account.
+## How to fix
 
-**Not proven:** a timestamp does not prove a successful or documented emergency test, nor any log-retention period.
+Sign in with each emergency account at least every 90 days, interactively and successfully. See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
 <!--- Results --->
 %TestResult%

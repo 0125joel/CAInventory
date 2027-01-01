@@ -318,7 +318,7 @@ function Format-CAInvReportNumber {
 function Get-CAInvPolicyImpactGapLine {
     <#
     .SYNOPSIS
-    The line under the Log Analytics detail that names the periods read from Graph, and the daily cap times.
+    The line under the Log Analytics detail that names the periods read from Defender or Graph, and the daily cap times.
     .DESCRIPTION
     Empty without gaps: a window the workspace holds in full needs no explanation. At most 10 periods and 10 daily cap
     times are named; the rest are counted. A period without any sign-in in Graph is marked as such.
@@ -329,17 +329,26 @@ function Get-CAInvPolicyImpactGapLine {
     $culture = [cultureinfo]::InvariantCulture
     $gaps = @(Get-CAInvReportValue $Window 'NonInteractiveGraphGaps' @())
     if ($gaps.Count -eq 0) { return $null }
-    $periods = @(foreach ($gap in $gaps) {
-            $gapFrom = Get-CAInvReportDate (Get-CAInvReportValue $gap 'From')
-            $gapTo = Get-CAInvReportDate (Get-CAInvReportValue $gap 'To')
-            $text = (ConvertTo-CAInvHtmlText ($gapFrom.ToString('d MMM yyyy HH:mm', $culture))) + ' to ' + (ConvertTo-CAInvHtmlText ($gapTo.ToString('d MMM yyyy HH:mm', $culture))) + ' UTC'
-            if ([long](Get-CAInvReportValue $gap 'SignIns' 0) -eq 0) { $text += ' (no sign-ins in Graph either)' }
-            $text
-        })
-    $shown = @($periods | Select-Object -First 10) -join '; '
-    $text = '<b>Log Analytics misses part of the window, so these periods were read from Graph:</b> ' + $shown
-    if ($periods.Count -gt 10) { $text += '; and ' + ($periods.Count - 10) + ' more' }
-    $text += '.'
+    $text = ''
+    foreach ($source in 'Microsoft Defender', 'Graph') {
+        $periods = @(foreach ($gap in $gaps) {
+                $gapSource = if ([string](Get-CAInvReportValue $gap 'Source' 'Graph') -eq 'Defender') { 'Microsoft Defender' } else { 'Graph' }
+                if ($gapSource -ne $source) { continue }
+                $gapFrom = Get-CAInvReportDate (Get-CAInvReportValue $gap 'From')
+                $gapTo = Get-CAInvReportDate (Get-CAInvReportValue $gap 'To')
+                $line = (ConvertTo-CAInvHtmlText ($gapFrom.ToString('d MMM yyyy HH:mm', $culture))) + ' to ' + (ConvertTo-CAInvHtmlText ($gapTo.ToString('d MMM yyyy HH:mm', $culture))) + ' UTC'
+                if ([long](Get-CAInvReportValue $gap 'SignIns' 0) -eq 0) { $line += " (no sign-ins in $source either)" }
+                $line
+            })
+        if ($periods.Count -eq 0) { continue }
+        $text += $(if ($text) { ' <b>And from ' + $source + ':</b> ' } else { '<b>Log Analytics misses part of the window, so these periods were read from ' + $source + ':</b> ' })
+        $text += @($periods | Select-Object -First 10) -join '; '
+        if ($periods.Count -gt 10) { $text += '; and ' + ($periods.Count - 10) + ' more' }
+        $text += '.'
+        if ($source -eq 'Microsoft Defender') { $text += ' Parts of ten minutes, spread over these periods, come from Graph as a check.' }
+    }
+    $reason = [string](Get-CAInvReportValue $Window 'NonInteractiveDefenderReason' '')
+    if ($reason) { $text += ' Microsoft Defender could not be used for every period: ' + (ConvertTo-CAInvHtmlText $reason.TrimEnd('.')) + '.' }
     $capped = @(foreach ($value in @(Get-CAInvReportValue $Window 'NonInteractiveDailyCap' @())) {
             $capTime = Get-CAInvReportDate $value
             if ($capTime) { $capTime }
@@ -616,7 +625,7 @@ function New-CAInvPolicyImpactHtml {
         }
         [void]$legend.Append('</span><span class="viewbar" role="group" aria-label="View"><span class="flabel">View</span><button type="button" class="btn" id="v-pol" aria-pressed="true">Per policy</button><button type="button" class="btn" id="v-usr" aria-pressed="false">Per user</button></span></div>')
 
-        $explain = '<div class="callout" style="max-width:none"><b>Blocked</b> (policy On) = <code>failure</code>: this really happened to the user. <b>Would block</b> (Report-only) = <code>reportOnlyFailure</code>: the user could not have met the policy (no compliant device, blocked location, legacy client). <b>Would prompt</b> = <code>reportOnlyInterrupted</code>: the user would get an extra step (MFA, terms of use) and could probably pass it. A report-only token protection failure with status code 1004, or 1003 on macOS or iOS, also counts as a prompt (only for sign-ins read from Log Analytics; Graph does not return the code): the user upgrades the device registration once at the next sign-in (Microsoft Learn). A policy that is On has no prompt result: a passed prompt is logged as <code>success</code>. <b>Unknown result</b>: Entra could not decide, mostly <code>notEnoughInformationReporting</code> (it lacked the device or other information to evaluate the policy, often with error 50097), or the log returned a result this pack does not know. It proves neither impact nor no impact; check the sign-ins in Entra. <b>App protection: not testable in report-only</b>: report-only does not run <i>Require app protection policy</i>, so Entra logs <code>reportOnlyFailure</code> even for apps that would pass once the policy is On (Microsoft Learn). The users and apps in scope are listed as unknown, not as a block. <b>Too short to judge</b>: a report-only policy without impact seen that has been in report-only for less than ' + $minimumDays + ' days (<code>CAInventory.ReportOnlyMinimumDays</code>), or since a date that could not be determined. No impact seen in that time does not make it ready to switch on. A red edge marks a block rate at or above ' + $thresholdText + '% of evaluated sign-ins. Click a policy for its users.</div>'
+        $explain = '<div class="callout" style="max-width:none"><b>Blocked</b> (policy On) = <code>failure</code>: this really happened to the user. <b>Would block</b> (Report-only) = <code>reportOnlyFailure</code>: the user could not have met the policy (no compliant device, blocked location, legacy client). <b>Would prompt</b> = <code>reportOnlyInterrupted</code>: the user would get an extra step (MFA, terms of use). Report-only does not show whether the user passes that step (Microsoft Learn). A report-only token protection failure with status code 1004, or 1003 on macOS or iOS, also counts as a prompt (only for sign-ins read from Log Analytics; Graph does not return the code): the user upgrades the device registration once at the next sign-in (Microsoft Learn). A policy that is On has no prompt result: a passed prompt is logged as <code>success</code>. <b>Unknown result</b>: Entra could not decide, mostly <code>notEnoughInformationReporting</code> (it lacked the device or other information to evaluate the policy, often with error 50097), or the log returned a result this pack does not know. It proves neither impact nor no impact; check the sign-ins in Entra. <b>App protection: not testable in report-only</b>: report-only does not run <i>Require app protection policy</i>, so Entra logs <code>reportOnlyFailure</code> even for apps that would pass once the policy is On (Microsoft Learn). The users and apps in scope are listed as unknown, not as a block. <b>Too short to judge</b>: a report-only policy without impact seen that has been in report-only for less than ' + $minimumDays + ' days (<code>CAInventory.ReportOnlyMinimumDays</code>), or since a date that could not be determined. No impact seen in that time does not make it ready to switch on. A red edge marks a block rate at or above ' + $thresholdText + '% of evaluated sign-ins. Click a policy for its users.</div>'
 
         $polView = '<section id="polview"><div class="tablewrap"><table id="pol" class="impact"><thead><tr><th class="c-pol">Policy</th><th>State</th><th>Targets</th><th>Requires</th><th class="num">In this state since</th><th class="num">(Would) block</th><th class="num">Would prompt</th><th class="num">Sign-ins evaluated</th><th>Status</th></tr></thead><tbody>' + "`n" + $tb.ToString() + '</tbody></table></div><p class="none" id="polnone" hidden>No policies with the selected status.</p></section>'
 

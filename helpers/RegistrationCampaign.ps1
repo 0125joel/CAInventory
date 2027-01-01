@@ -12,8 +12,16 @@ function Read-CAInvRegistrationCampaign {
     $exclude = @(Get-CAInvProperty $campaign 'excludeTargets' @())
     $unknown = @(@($include) + @($exclude) | Where-Object { $_.targetType -notin @('user', 'group') -or -not $_.id })
     if ($unknown.Count -gt 0) { throw 'The registration campaign contains missing or unrecognized targeting.' }
+    # Graph puts the targeted method (Microsoft Authenticator or fido2) on each include target, not on the campaign.
+    $methods = @($include | ForEach-Object { [string](Get-CAInvProperty $_ 'targetedAuthenticationMethod' '') })
+    $method = @($methods | Where-Object { $_ } | Sort-Object -Unique) -join ', '
+    $kind = if (@($methods | Where-Object { $_ -match 'authenticator' }).Count -gt 0) { 'Authenticator' }
+        elseif ($methods.Count -gt 0 -and @($methods | Where-Object { $_ -notmatch 'passkey|fido' }).Count -eq 0) { 'Passkey' }
+        elseif ($method) { 'Other' } else { '' }
     [pscustomobject]@{
         Raw = $campaign
+        Method = $method
+        MethodKind = $kind
         State = $state
         Include = $include
         Exclude = $exclude

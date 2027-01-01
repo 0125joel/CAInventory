@@ -3,6 +3,8 @@ function Test-MpCAInvIdentity09 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'RoleManagement.Read.Directory', 'User.Read.All', 'Group.Read.All', 'Organization.Read.All'
+    $link = [ordered]@{ 'Best practices for Microsoft Entra roles' = 'https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/best-practices' }
     try {
         $roles = @(Read-CAInvIdentityRole -IncludeEligible)
         $ga = @($roles | Where-Object { $_.roleTemplate -eq '62e90394-69f5-4237-9190-012177145e10' -or $_.roleName -eq 'Global Administrator' })
@@ -60,14 +62,37 @@ function Test-MpCAInvIdentity09 {
         $affected = @($people | Sort-Object id -Unique | ForEach-Object { [pscustomobject]@{ id = $_.id; displayName = $_.displayName } })
         $spCount = @($servicePrincipals | ForEach-Object id | Select-Object -Unique).Count
         $spText = if ($spCount) { " $(Format-CAInvCount $spCount 'service principal') also $(if ($spCount -eq 1) { 'holds the role and is' } else { 'hold the role and are' }) not counted." } else { '' }
-        $summary = "$(Format-CAInvCount $userIds.Count 'user') $(if ($userIds.Count -eq 1) { 'holds' } else { 'hold' }) the Global Administrator role, counting permanent, active time-bound and eligible assignments, directly or through a group. Microsoft recommends fewer than five.$spText"
-        $expected = 'Two to four people hold the Global Administrator role, counting active and eligible assignments together.'
-        if ($userIds.Count -lt 5 -and $unread.Count -gt 0) { throw $unread[0] }
-        if ($userIds.Count -lt 5 -and $untyped -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'Principal type not returned' -Summary "$(Format-CAInvCount $untyped 'Global Administrator principal') $(if ($untyped -eq 1) { 'has' } else { 'have' }) no type that Graph returned, so the number of people with the role is not known.$spText" -Table $rows -Evidence $ga }
-        if ($userIds.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No users with the role' -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Evidence $ga }
-        if ($userIds.Count -eq 1) { return Complete-CAInvTest -Passed $false -Summary "$summary With one, nobody can step in when that account is locked out." -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga }
-        if ($userIds.Count -ge 5) { return Complete-CAInvTest -Passed $false -Summary "$summary$(Format-CAInvUnreadNote -Reasons $unread -Singular 'group')" -Table $rows -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga }
-        Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga
+        $summary = "$(Format-CAInvCount $userIds.Count 'user') $(if ($userIds.Count -eq 1) { 'holds' } else { 'hold' }) the Global Administrator role.$spText"
+        $facts = [ordered]@{ Counted = 'Permanent, active time-bound and eligible assignments, directly or through a group.' }
+        if ($unread.Count -gt 0) { $facts['Not read'] = (Format-CAInvUnreadNote -Reasons $unread -Singular 'group').Trim() }
+        $expected = 'Two to four people hold Global Administrator, active and eligible together (Microsoft: fewer than five; CIS 1.1.3: two to four).'
+        if ($userIds.Count -lt 5 -and $unread.Count -gt 0) {
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Active/eligible role inventory unavailable: $($unread[0])" -Table $rows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission)
+        }
+        if ($userIds.Count -lt 5 -and $untyped -gt 0) { return Complete-CAInvTest -Investigate -Undecided -Summary "$(Format-CAInvCount $untyped 'Global Administrator principal') $(if ($untyped -eq 1) { 'has' } else { 'have' }) no type that Graph returned, so the number of people with the role is not known.$spText" -Table $rows -Evidence $ga -Fix (Get-CAInvReadFix -Permission $permission) }
+        if ($userIds.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary "No user with the Global Administrator role could be read.$spText" -Table $rows -Evidence $ga -Fix 'Nothing to fix from this result: no user with the role was read, so there is nobody to count.' }
+        $groupNames = @($people | ForEach-Object ViaGroup | Where-Object { $_ } | Sort-Object -Unique)
+        $pim = Test-CAInvPimAvailable
+        if ($userIds.Count -eq 1) {
+            $fix = Format-CAInvFix -Goal 'have a second account that can step in: two emergency accounts with the role.' -Steps @(
+                'Create a second emergency access account that is cloud-only.'
+                $(if ($pim) { 'Go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Assignments** and add it to **Global Administrator**, permanently active.' } else { 'Go to **Entra ID** > **Roles & admins**, open **Global Administrator**, select **Add assignments** and add it.' })
+                'Run the test again.'
+            ) -Link $link
+            return Complete-CAInvTest -Passed $false -Summary "$summary With one, nobody can step in when that account is locked out." -Table $rows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga -Fix $fix
+        }
+        if ($userIds.Count -ge 5) {
+            $steps = @(
+                $(if ($pim) { 'Go to **ID Governance** > **Privileged Identity Management** > **Microsoft Entra roles** > **Assignments** and open **Global Administrator**.' } else { 'Go to **Entra ID** > **Roles & admins** and open **Global Administrator**.' })
+                "Ask which work needs this role for each of the $($userIds.Count) people, and give a smaller role that fits, such as Exchange Administrator or User Administrator."
+                if ($groupNames.Count -gt 0) { "Also review $(Format-CAInvFixName $groupNames): every member of a group with the role counts." }
+                "Remove the Global Administrator assignment until two to four people are left.$(if ($pim) { ' Making it eligible does not lower the number.' })"
+                'Run the test again.'
+            )
+            $fix = Format-CAInvFix -Goal "bring the people with Global Administrator from $($userIds.Count) down to four or fewer." -Steps $steps -WatchOut 'Keep your two emergency accounts in the role. They are part of the two to four.' -Link $link
+            return Complete-CAInvTest -Passed $false -Summary $summary -Table $rows -Fact $facts -Expected $expected -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga -Fix $fix
+        }
+        Complete-CAInvTest -Passed $true -Summary $summary -Table $rows -Fact $facts -AffectedObjects $affected -AffectedObjectType Users -Evidence $ga -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Active/eligible role inventory unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Active/eligible role inventory unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

@@ -83,13 +83,17 @@ function Get-CAInvPolicyUserSideText {
     $groups = @(Get-CAInvProperty -InputObject $Policy -Path "conditions.users.$($Side)Groups" -Default @() | Where-Object { $_ })
     $roles = @(Get-CAInvProperty -InputObject $Policy -Path "conditions.users.$($Side)Roles" -Default @() | Where-Object { $_ })
     $guests = $null -ne (Get-CAInvProperty -InputObject $Policy -Path "conditions.users.$($Side)GuestsOrExternalUsers") -or $users -contains 'GuestsOrExternalUsers'
-    $named = @($users | Where-Object { $_ -notin @('All', 'None', 'GuestsOrExternalUsers') })
+    $named = @($users | Where-Object { $_ -notin @('All', 'None', 'GuestsOrExternalUsers', 'AllAgentIdUsers') })
     $parts = [System.Collections.Generic.List[string]]::new()
     if ($users -contains 'All') { $parts.Add('All users') }
     if ($named.Count) { $parts.Add((Format-CAInvCount -Count $named.Count -Singular 'user')) }
     if ($roles.Count) { $parts.Add((Format-CAInvCount -Count $roles.Count -Singular 'role')) }
     if ($groups.Count) { $parts.Add((Format-CAInvCount -Count $groups.Count -Singular 'group')) }
     if ($guests) { $parts.Add('Guests') }
+    $identity = Get-CAInvPolicyIdentity -Policy $Policy
+    $agents = if ($Side -eq 'include') { $identity.Include } else { $identity.Exclude }
+    if ($agents.AgentAll) { $parts.Add('All accounts of agents') }
+    elseif ($agents.Agents.Count) { $parts.Add((Format-CAInvCount -Count $agents.Agents.Count -Singular 'account of an agent' -Plural 'accounts of agents')) }
     $parts -join ', '
 }
 
@@ -299,6 +303,7 @@ function Get-CAInvImpactReason {
     if ($controls -contains 'approvedApplication' -or $controls -contains 'compliantApplication') { $possible.Add('No app protection policy or approved client app') }
     if ($controls -contains 'mfa' -or $Feature.HasStrength) { $possible.Add('MFA or authentication strength not met in this session') }
     if ($Feature.HasTerms) { $possible.Add('Terms of use not accepted') }
+    if ($Feature.HasCustom) { $possible.Add('Custom control not met') }
     if ($controls -contains 'passwordChange') { $possible.Add('Password change required') }
 
     if ($Feature.Operator -eq 'OR') {
@@ -366,12 +371,11 @@ function Get-CAInvPolicyImpact {
                 Operator     = [string](Get-CAInvProperty -InputObject $policy -Path 'grantControls.operator' -Default 'AND')
                 HasStrength  = $null -ne (Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength')
                 HasTerms     = @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ }).Count -gt 0
+                HasCustom    = @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.customAuthenticationFactors' -Default @() | Where-Object { $_ }).Count -gt 0
                 UsesLocation = @(Get-CAInvProperty -InputObject $policy -Path 'conditions.locations.includeLocations' -Default @() | Where-Object { $_ }).Count -gt 0
                 # Token protection is the only control: then a failure is the token protection result.
                 TokenOnly    = [bool](Get-CAInvProperty -InputObject $policy -Path 'sessionControls.secureSignInSession.isEnabled' -Default $false) -and
-                    @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.builtInControls' -Default @() | Where-Object { $_ }).Count -eq 0 -and
-                    $null -eq (Get-CAInvProperty -InputObject $policy -Path 'grantControls.authenticationStrength') -and
-                    @(Get-CAInvProperty -InputObject $policy -Path 'grantControls.termsOfUse' -Default @() | Where-Object { $_ }).Count -eq 0
+                    @(Get-CAInvPolicyControl -Policy $policy).Count -eq 0
             }
         }
     }
@@ -695,8 +699,10 @@ function Get-CAInvPolicyImpactReport {
                     From    = (ConvertTo-CAInvUtcDate $gap.From).ToString('o', $invariant)
                     To      = (ConvertTo-CAInvUtcDate $gap.To).ToString('o', $invariant)
                     SignIns = $gap.SignIns
+                    Source  = [string](Get-CAInvProperty -InputObject $gap -Path 'Source' -Default 'Graph')
                 }
             })
+        $model.Window.NonInteractiveDefenderReason = Get-CAInvProperty -InputObject $nonStats -Path 'DefenderReason'
         $tailFrom = ConvertTo-CAInvUtcDate (Get-CAInvProperty -InputObject $nonStats -Path 'GraphTailFrom')
         if ($tailFrom) { $model.Window.NonInteractiveGraphTailFrom = $tailFrom.ToString('o', $invariant) }
         $model.Window.NonInteractiveDailyCap = [object[]]@(foreach ($value in @(Get-CAInvProperty -InputObject $nonStats -Path 'DailyCapReached' -Default @())) {

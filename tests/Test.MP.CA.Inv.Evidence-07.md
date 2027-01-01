@@ -1,15 +1,14 @@
-Counts the users with active risk (Identity Protection, requires P2). Risk-based CA policies rely on these signals; without P2 they don't exist and every risk-based control is meaningless.
+High risk means Microsoft is highly confident that the account is compromised. As long as the risk stays open, an attacker may be able to keep using it.
 
-**Review question:** Have these risk signals been handled?
+**Not proven:** that somebody investigated a risk that was dismissed. This is a point-in-time view.
 
-**How to read the result**
-- **Passed:** no returned risky user has an active risk state (anything other than none, dismissed or remediated).
-- **Investigate:** one or more users have active risk, or a risky user has no risk state.
-- **Skipped:** Entra ID P2 is not detected. Also when a Graph read fails.
+[Which risk counts, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Evidence-07.md).
 
-**Needs:** Graph (`subscribedSkus`, `identityProtection/riskyUsers`); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
+## How to fix
 
-**Not proven:** the result is a point-in-time observation.
+Investigate each user with open high risk, then remediate, dismiss or confirm safe.
+
+See [Remediate risks and unblock users](https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-remediate-unblock).
 
 <!--- Results --->
 %TestResult%

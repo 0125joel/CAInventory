@@ -3,9 +3,10 @@ function Test-MpCAInvIdentity17 {
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'Application.Read.All', 'Organization.Read.All'
     try {
         $principals = @(Read-CAInvGraph 'servicePrincipals?$select=id,appId,displayName,servicePrincipalType,accountEnabled,appOwnerOrganizationId')
-        if ($principals.Count -eq 0) { return Complete-CAInvTest -Skipped -SkipReason 'No service principals returned' -Summary 'No service principals were returned, so the number of workload identities is not known.' }
+        if ($principals.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'No service principals were returned, so the number of workload identities is not known.' -Fix (Get-CAInvReadFix -Permission $permission) }
         $managed = @($principals | Where-Object { $_.servicePrincipalType -eq 'ManagedIdentity' })
         $applications = @($principals | Where-Object { $_.servicePrincipalType -eq 'Application' })
         # Conditional Access for workload identities covers only service principals of apps registered in this tenant
@@ -18,7 +19,9 @@ function Test-MpCAInvIdentity17 {
             [pscustomobject]@{ Type = 'Managed identities'; Count = $managed.Count; 'Conditional Access for workload identities' = 'Not covered; use access reviews' }
             [pscustomobject]@{ Type = 'Other'; Count = ($principals.Count - $managed.Count - $applications.Count); 'Conditional Access for workload identities' = 'Not covered' }
         )
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Your tenant has $(Format-CAInvCount $principals.Count 'service principal'). Only the $(Format-CAInvCount $own.Count 'app') registered in this tenant can be targeted by Conditional Access for workload identities; the $(Format-CAInvCount $managed.Count 'managed identity' 'managed identities') and other apps cannot." -Table $rows
+        # The list of every service principal can be thousands of lines, so the raw data holds the counts and the apps that can be targeted.
+        $evidence = [pscustomobject]@{ counts = $rows; appsRegisteredInThisTenant = @($own | Sort-Object displayName | Select-Object -First 200); appsInThisTenantNotShown = [math]::Max(0, $own.Count - 200) }
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Your tenant has $(Format-CAInvCount $principals.Count 'service principal'). Conditional Access for workload identities can target only the $(Format-CAInvCount $own.Count 'app') registered in this tenant." -Table $rows -Evidence $evidence -Fix 'Nothing to fix: this check only lists. `MP.CA.Inv.Identity-18` shows which workload identities are at risk.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Workload identities could not be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Workload identities could not be read: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

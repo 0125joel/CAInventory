@@ -1,13 +1,15 @@
 function Test-MpCAInvGovern01 {
-    [MaesterTest(Id='MP.CA.Inv.Govern-01',Title='Exclusion surface',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Govern',HelpUrl='https://learn.microsoft.com/en-us/entra/id-governance/conditional-access-exclusion',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Govern-01',Title='Every exclusion in CA is accounted for',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='ConditionalAccessPolicy',Severity='Medium',UserImpact='Low',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Govern',HelpUrl='https://learn.microsoft.com/en-us/entra/id-governance/conditional-access-exclusion',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
+    $permission = 'Policy.Read.All', 'RoleManagement.Read.Directory', 'User.Read.All', 'Group.Read.All', 'AccessReview.Read.All'
     try {
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         $unread = [System.Collections.Generic.List[string]]::new()
         $signals = @(foreach ($policy in $policies) {
-            if ($policy.state -notin @('enabled', 'disabled', 'enabledForReportingButNotEnforced')) { $unread.Add("The policy '$($policy.displayName)' has an unknown state."); continue }
+            # A state that this pack does not know is not 'on' here; Resolve-CAInvUnknownSetting reads the policy both ways.
+            if (-not (Get-CAInvProperty $policy 'state')) { $unread.Add("The policy '$($policy.displayName)' has no state."); continue }
             $users = Get-CAInvProperty $policy 'conditions.users'
             $apps = Get-CAInvProperty $policy 'conditions.applications'
             if (-not $users -or -not $apps) { $unread.Add("The policy '$($policy.displayName)' has incomplete user or application conditions."); continue }
@@ -26,7 +28,10 @@ function Test-MpCAInvGovern01 {
                 ExcludedGuests = $excludedGuests
                 ExcludedGroups = @(Get-CAInvProperty $users 'excludeGroups' @() | Where-Object { $_ })
                 ExcludedRoles = @(Get-CAInvProperty $users 'excludeRoles' @() | Where-Object { $_ })
-                ExcludedApplications = @(Get-CAInvProperty $apps 'excludeApplications' @() | Where-Object { $_ -and $_ -ne 'Office365' })
+                ExcludedApplications = @(
+                    Get-CAInvProperty $apps 'excludeApplications' @() | Where-Object { $_ }
+                    if (Test-CAInvPolicyFiltersAppsOut $policy) { "Apps that match the filter: $([string](Get-CAInvProperty $apps 'applicationFilter.rule' ''))" }
+                )
                 Open = @(); Candidate = @()
             }
             if (($signal.ExcludedUsers.Count + $signal.ExcludedGuests.Count + $signal.ExcludedGroups.Count + $signal.ExcludedRoles.Count + $signal.ExcludedApplications.Count) -gt 0) { $signal }
@@ -40,6 +45,7 @@ function Test-MpCAInvGovern01 {
             $names = Resolve-CAInvName -Id $ids -Max 60
         }
         $judged = @{}
+        $why = @{}
         # Learn (accessreviews-scope-concept): a review covers a group fully only when it is not limited to guests or
         # to inactive users. Returns the group queries of a review definition that count.
         function Get-CountedReviewQuery {
@@ -78,9 +84,21 @@ function Test-MpCAInvGovern01 {
                 if ($judged.ContainsKey($id)) { continue }
                 $judged[$id] = 'Open'
                 if ($accepted.Names.Contains($id) -or ($names[$id] -and $accepted.Names.Contains([string]$names[$id]))) { $judged[$id] = 'Accepted'; continue }
-                if ($kind -eq 'role') { if ($id -eq $syncRole) { $judged[$id] = 'Allowed' }; continue }
+                if ($kind -eq 'role') {
+                    # An excluded custom role (Microsoft Learn) or deleted role excludes nobody, as a deleted group does.
+                    $roleKind = Get-CAInvPolicyRoleKind -RoleId $id
+                    if ($id -eq $syncRole -or $roleKind -in 'Custom', 'Gone') {
+                        $judged[$id] = 'Allowed'
+                        $why[$id] = if ($id -eq $syncRole) { 'Sync account role' } elseif ($roleKind -eq 'Custom') { 'Custom role: excludes nobody' } else { 'Deleted role: excludes nobody' }
+                    }
+                    elseif ($roleKind -eq 'Unknown') { $judged[$id] = 'Unread'; $unread.Add("The definition of role $id could not be read, so it is not known whether the exclusion works.") }
+                    continue
+                }
                 if ($kind -eq 'user') {
-                    if ($id -in $emergency -or $id -in $sync) { $judged[$id] = 'Allowed' }
+                    if ($id -in $emergency -or $id -in $sync) {
+                        $judged[$id] = 'Allowed'
+                        $why[$id] = if ($id -in $emergency) { 'Emergency account' } else { 'Sync account' }
+                    }
                     elseif ($id -in $candidates) { $judged[$id] = 'Candidate' }
                     elseif ($lookupError) { $judged[$id] = 'Unread'; $unread.Add($lookupError) }
                     continue
@@ -88,7 +106,11 @@ function Test-MpCAInvGovern01 {
                 try {
                     $group = Get-CAInvGroupMemberSet -GroupId $id
                     $others = @($group.Ids | Where-Object { $_ -notin $emergency -and $_ -notin $sync })
-                    if ($group.Gone -or $others.Count -eq 0) { $judged[$id] = 'Allowed'; continue }
+                    if ($group.Gone -or $others.Count -eq 0) {
+                        $judged[$id] = 'Allowed'
+                        $why[$id] = if ($group.Gone) { 'Deleted group' } elseif (@($group.Ids).Count -eq 0) { 'Empty group' } else { 'Only emergency or sync accounts' }
+                        continue
+                    }
                     if ($null -eq $reviewed) {
                         $reviewed = @()
                         $license = Get-CAInvLicense
@@ -117,7 +139,7 @@ function Test-MpCAInvGovern01 {
         }
         $maxRows = 20
         $sorted = @($signals | Sort-Object @{ Expression = { $_.Open.Count -eq 0 } }, @{ Expression = { $_.State -ne 'enabled' } }, PolicyName)
-        $appNames = @{}
+        $appNames = @{ Office365 = 'Office 365'; MicrosoftAdminPortals = 'Microsoft Admin Portals' }
         foreach ($appId in @($sorted | Select-Object -First $maxRows | ForEach-Object { $_.ExcludedApplications } | Select-Object -Unique -First 20)) {
             if ([string]$appId -notmatch '^[0-9a-fA-F-]{36}$') { continue }
             try { $appNames[[string]$appId] = [string](Get-CAInvProperty @(Read-CAInvGraph "servicePrincipals?`$filter=appId eq '$appId'&`$select=displayName")[0] 'displayName' '') }
@@ -140,18 +162,72 @@ function Test-MpCAInvGovern01 {
                 'Excluded apps' = Get-ExclusionLabel $signal.ExcludedApplications $appNames
             }
         })
+        # A column that is empty in every row only makes the table wider.
+        $columns = @('Policy', 'State') + @('Not accounted for', 'Excluded users', 'Excluded groups', 'Excluded roles', 'Excluded guests', 'Excluded apps' | Where-Object { $column = $_; @($rows | Where-Object { @($_.$column | Where-Object { $_ }).Count -gt 0 }).Count -gt 0 })
+        if ($rows.Count -gt 0) { $rows = @($rows | Select-Object $columns) }
+
+        # One row per excluded object of the policies that are on: what it is, what the check found and where it is excluded.
+        $verdictText = @{ Open = 'Not accounted for'; Candidate = 'Global Administrator, not judged'; Unread = 'Not checked'; Accepted = 'Accepted by you'; Reviewed = 'In an access review' }
+        $rank = @{ Open = 0; Candidate = 1; Unread = 2; Accepted = 3; Reviewed = 4; Allowed = 5 }
+        $excluded = @(foreach ($signal in $on) {
+                foreach ($id in $signal.ExcludedUsers) { [pscustomobject]@{ Id = [string]$id; Type = 'User'; Policy = $signal.PolicyName } }
+                foreach ($id in $signal.ExcludedGroups) { [pscustomobject]@{ Id = [string]$id; Type = 'Group'; Policy = $signal.PolicyName } }
+                foreach ($id in $signal.ExcludedRoles) { [pscustomobject]@{ Id = [string]$id; Type = 'Role'; Policy = $signal.PolicyName } }
+            })
+        $objects = @($excluded | Group-Object Id | ForEach-Object {
+                $id = [string]$_.Name
+                [pscustomobject]@{ Id = $id; Name = [string](@(Get-ExclusionLabel $id $names)[0]); Type = $_.Group[0].Type; Judged = [string]$judged[$id]; Policies = @($_.Group.Policy) }
+            } | Sort-Object { $rank[$_.Judged] }, Name)
+        $objectRows = @($objects | ForEach-Object { [pscustomobject]@{ Excluded = $_.Name; Type = $_.Type; Result = $(if ($_.Judged -eq 'Allowed') { $why[$_.Id] } else { $verdictText[$_.Judged] }); 'Excluded from' = $_.Policies } })
+
+        $evidencePolicies = @($policies | Where-Object { $_.id -in @($signals.PolicyId) })
+        if ($evidencePolicies.Count -eq 0) { $evidencePolicies = $policies }
+        $evidence = @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $evidencePolicies); exclusions = $signals; judged = $judged; accessReviewQueries = $reviewed })
+        $facts = [ordered]@{}
+        if ($unread.Count -gt 0) { $facts['Not read'] = ([string](Format-CAInvUnreadNote -Reasons $unread -Singular 'item')).Trim() }
+        if ($accepted.Note) { $facts['Accepted entries'] = ([string]$accepted.Note).Trim() }
+        if (@($signals | Where-Object { $_.ExcludedApplications.Count -gt 0 }).Count -gt 0) { $facts['Excluded apps'] = 'MP.CA.Inv.Foundation-12 judges the excluded applications.' }
+        if (@($signals | Where-Object { $_.ExcludedGuests.Count -gt 0 }).Count -gt 0) { $facts['Excluded guests'] = 'MP.CA.Inv.Identity-21 and MP.CA.Inv.Identity-23 judge MFA for the excluded guest and external users.' }
+        $common = @{ PolicyTable = $rows; Table = $objectRows; MaxRows = $maxRows; Fact = $facts; Evidence = $evidence }
+
         $open = @($on | Where-Object { $_.Open.Count -gt 0 })
         if ($open.Count -gt 0) {
+            $gapObjects = @($objects | Where-Object Judged -EQ 'Open')
             $count = @($open | ForEach-Object { $_.Open } | Select-Object -Unique).Count
             $affected = @($open | ForEach-Object { [pscustomobject]@{ id = $_.PolicyId; displayName = $_.PolicyName } })
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $open.Count 'policy' 'policies') that $(if ($open.Count -eq 1) { 'is' } else { 'are' }) on $(if ($open.Count -eq 1) { 'excludes' } else { 'exclude' }) $(Format-CAInvCount $count 'user, group or role' 'users, groups or roles') that nothing accounts for. Every exclusion is a place where the policy does not apply, so each needs an owner, a reason and an end date.$(Format-CAInvUnreadNote -Reasons $unread -Singular 'item')$($accepted.Note)" -Table $rows -MaxRows $maxRows -Expected "Every excluded user, group and role is an emergency account or Directory Synchronization Account, is in an active access review, or is documented and accepted: add 'MP.CA.Inv.Govern-01|<id or name>=yyyy-MM-dd' to CAInventory.AcceptedFindings." -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $signals
+            $users = @($gapObjects | Where-Object Type -EQ 'User' | ForEach-Object Name)
+            $groups = @($gapObjects | Where-Object Type -EQ 'Group' | ForEach-Object Name)
+            $roles = @($gapObjects | Where-Object Type -EQ 'Role' | ForEach-Object Name)
+            $review = 'under **ID Governance** > **Access Reviews** > **New access review**, scope **Everyone**, repeating (needs Entra ID P2 or ID Governance).'
+            $maybe = @($objects | Where-Object Judged -EQ 'Candidate').Count -gt 0
+            $reviewNote = if ($groups.Count -gt 0) { '' } else { " Create an access review for it $review" }
+            # At most six steps: with every cause at once, users and roles share one.
+            $combine = $users.Count -gt 0 -and $roles.Count -gt 0 -and $groups.Count -gt 0 -and $maybe -and $unread.Count -gt 0
+            $steps = @(
+                "Go to **Entra ID** > **Conditional Access** > **Policies**, open $(Format-CAInvFixName @($open | ForEach-Object PolicyName)) and remove the exclusions that nobody needs."
+                if ($groups.Count -gt 0) { "For a needed group, $(Format-CAInvFixName $groups), create an access review $review" }
+                if ($combine) { "Put a needed user, $(Format-CAInvFixName $users), in a group with such an access review and exclude the group instead. Replace the excluded role $(Format-CAInvFixName $roles) with such a group too." }
+                else {
+                    if ($users.Count -gt 0) { "Put a needed user, $(Format-CAInvFixName $users), in a group$(if ($groups.Count -gt 0) { ' with such an access review' }) and exclude the group instead.$reviewNote" }
+                    if ($roles.Count -gt 0) { "Replace the excluded role $(Format-CAInvFixName $roles) with a group that has an access review: everyone who gets the role skips the policy." }
+                }
+                if ($maybe) { 'Are the rows marked **Global Administrator, not judged** your emergency accounts? Then set them in `CAInventory.EmergencyAccountUpn`.' }
+                if ($unread.Count -gt 0) { "Not everything was read. Give the account or app that runs Maester $(@($permission | ForEach-Object { '`{0}`' -f $_ }) -join ', '), and run the test again." }
+                "To keep one as it is, write down owner, reason and end date, and add ``MP.CA.Inv.Govern-01|$($gapObjects[0].Id)=yyyy-MM-dd`` (one per object, id or name) to ``CAInventory.AcceptedFindings``. It is valid for 365 days."
+            )
+            $fix = Format-CAInvFix -Goal 'give every excluded user, group and role in the table an owner, or remove the exclusion.' -Steps $steps -WatchOut @(
+                'Without the exclusion the policy applies to these accounts at once. Check with **What If** first.'
+                'Do not remove your emergency accounts or the Directory Synchronization Accounts.'
+            ) -Link ([ordered]@{ 'Manage users excluded from Conditional Access policies' = 'https://learn.microsoft.com/en-us/entra/id-governance/conditional-access-exclusion' })
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $open.Count 'policy' 'policies') that $(if ($open.Count -eq 1) { 'is' } else { 'are' }) on $(if ($open.Count -eq 1) { 'excludes' } else { 'exclude' }) $(Format-CAInvCount $count 'user, group or role' 'users, groups or roles') that nothing accounts for." -Expected 'Every excluded user, group and role is an emergency account or Directory Synchronization Account, is in an active access review, or is accepted in CAInventory.AcceptedFindings.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Fix $fix @common
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
         if (@($on | Where-Object { $_.Candidate.Count -gt 0 }).Count -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason 'No emergency accounts configured' -Summary "The only exclusions that nothing accounts for are permanent Global Administrators. No emergency accounts are configured, so it cannot be told whether these are. Set CAInventory.EmergencyAccountId or CAInventory.EmergencyAccountUpn.$($accepted.Note)" -Table $rows -MaxRows $maxRows
+            $fix = Get-CAInvSettingFix -Name 'CAInventory.EmergencyAccountUpn' -Example '["breakglass1@contoso.onmicrosoft.com"]' -Goal 'tell the check which accounts are your emergency accounts.'
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'The only exclusions that nothing accounts for are Global Administrators, and no emergency accounts are configured.' -Fix $fix @common
         }
-        $text = if ($on.Count -eq 0) { 'No policy that is on excludes users, groups or roles.' } else { "Every user, group and role that $(Format-CAInvCount $on.Count 'policy' 'policies') $(if ($on.Count -eq 1) { 'excludes' } else { 'exclude' }) is accounted for: an emergency account, a Directory Synchronization Account, a group without other members or in an active access review, or accepted by you." }
-        Complete-CAInvTest -Passed $true -Summary "$text$(if (@($signals | Where-Object { $_.ExcludedApplications.Count -gt 0 }).Count -gt 0) { ' MP.CA.Inv.Foundation-12 judges the excluded applications.' })$(if (@($signals | Where-Object { $_.ExcludedGuests.Count -gt 0 }).Count -gt 0) { ' MP.CA.Inv.Identity-21 and MP.CA.Inv.Identity-23 judge MFA for the excluded guest and external users.' })$($accepted.Note)" -Table $rows -MaxRows $maxRows -Evidence $signals
+        $text = if ($on.Count -eq 0) { 'No policy that is on excludes users, groups or roles.' } else { "Every exclusion of the $(Format-CAInvCount $on.Count 'policy that is on' 'policies that are on') is accounted for." }
+        Complete-CAInvTest -Passed $true -Summary $text -Fix 'Nothing to fix.' @common
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The exclusion surface could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The exclusion surface could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission $permission) }
 }

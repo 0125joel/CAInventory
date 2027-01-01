@@ -1,12 +1,14 @@
-Lists the registered method types per member user. Sensitive in nature: the per-user calls only run when the setting `CAInventory.IncludeSensitiveMethodDetails` is true, and only method types are kept (no phone numbers or other method data). Microsoft's own API overview advises against this per-user call for tenant-wide audit/reporting (it's meant for user-management scenarios); that's why userRegistrationDetails without the opt-in remains authoritative for readiness.
+A list of method types per user shows who depends on weak methods. It is sensitive data, so it is off by default.
 
-**How to read the result**
-- **Skipped (Inventory, not a control):** Method types were listed for every member user (the table shows the first 20).
-- **Skipped:** `CAInventory.IncludeSensitiveMethodDetails` is not true (default false), or no member users were returned. Also when the setting is not a boolean, or a user's methods could not be read.
+**Not proven:** which method is strong enough, because this check only lists.
 
-**Needs:** Graph `users` and `users/{id}/authentication/methods`; settings `CAInventory.IncludeSensitiveMethodDetails`, optional `CAInventory.TenantId`.
+[When the list is made, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Auth-14.md).
 
-**Not proven:** Only method types are listed; phone numbers and other method data are not included.
+## How to fix
+
+Nothing to fix: this check only lists. Turn it on with `CAInventory.IncludeSensitiveMethodDetails` only when you need the list.
+
+See [Authentication methods overview](https://learn.microsoft.com/en-us/graph/api/resources/authenticationmethods-overview?view=graph-rest-1.0).
 
 <!--- Results --->
 %TestResult%

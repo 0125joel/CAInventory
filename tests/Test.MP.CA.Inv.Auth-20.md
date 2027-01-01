@@ -1,13 +1,14 @@
-Checks whether administrators are blocked from using self-service password reset (SSPR), through the tenant authorization policy setting `allowedToUseSSPR`. Microsoft Zero Trust Assessment test 21842 asks for the same setting.
+Whoever controls an administrator's phone number or email address can set a new password for that account, without anyone in your organization seeing the request.
 
-**How to read the result**
-- **Passed:** `allowedToUseSSPR` is `false`. Administrators cannot reset their own password through SSPR.
-- **Failed:** `allowedToUseSSPR` is `true`. Administrators can reset their password through SSPR, outside the controlled process for privileged accounts.
-- **Skipped:** The authorization policy cannot be read, or the setting is missing from it. The result says what was not returned.
+**Not proven:** that self-service password reset for users is set up well, or that administrators are left out of it.
 
-**Needs:** Graph `policies/authorizationPolicy` (Read-CAInvGraph, v1.0). This is the same read as Identity-16. Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+[What the setting does, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Auth-20.md).
 
-**Not proven:** This is the administrator setting only. It does not show whether SSPR is on for users (that is Auth-15), nor whether administrators are excluded from the user SSPR policy. Microsoft Learn says that exclusion is needed when the administrator setting is off, and this check does not test it.
+## How to fix
+
+Set `allowedToUseSSPR` to false on the tenant authorization policy.
+
+See [Administrator reset policy differences](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sspr-policy#administrator-reset-policy-differences).
 
 <!--- Results --->
 %TestResult%

@@ -8,7 +8,9 @@ function Read-CAInvRegistrationReadiness {
         [ref] $MissingAdmin,
         # Receives the user accounts of agents that hold a role (Id, Name, Role). They are left out of the list: Learn says such
         # an account cannot have a password or passkey, so registration says nothing about it.
-        [ref] $AgentUser
+        [ref] $AgentUser,
+        # Receives the ids of disabled accounts that hold a role and have no row: the report never lists a disabled account (Learn).
+        [ref] $DisabledAdmin
     )
     Write-CAInvTrace 'helper Read-CAInvRegistrationReadiness'
     $details = @(Read-CAInvGraph 'reports/authenticationMethods/userRegistrationDetails')
@@ -60,6 +62,11 @@ function Read-CAInvRegistrationReadiness {
         $_.roleTemplate -eq 'd29b2b05-8046-44ba-8758-1e26182fcf32' -or
             $_.roleName -eq 'Directory Synchronization Accounts'
     } | ForEach-Object { $_.principalId })
+    # Learn: that role is for the synchronization service only. An account that also holds another role is an administrator, so it stays in.
+    $otherRole = @($roles | Where-Object {
+        $_.roleTemplate -ne 'd29b2b05-8046-44ba-8758-1e26182fcf32' -and $_.roleName -ne 'Directory Synchronization Accounts'
+    } | ForEach-Object { $_.principalId })
+    $sync = @($sync | Where-Object { $_ -notin $otherRole })
     $admins = @($roles | ForEach-Object { $_.principalId } | Where-Object { $_ } | Sort-Object -Unique)
     # What counts as phishing-resistant is read once. A read error only leaves the users unknown (NotRead), it does not fail the list.
     $phishRule = $null
@@ -69,6 +76,7 @@ function Read-CAInvRegistrationReadiness {
         if (-not (Test-CAInvReadError $_)) { throw }
         $phishRuleError = [string]$_.Exception.Message
     }
+    $mfaMethods = @((Read-CAInvConfig -Name 'method-strength-map').methods.PSObject.Properties | Where-Object { (Get-CAInvProperty $_.Value 'mfaStrength') -eq $true } | ForEach-Object Name)
     # Which administrators sign in with an account of another organization. Learn: such a user cannot register a passkey
     # here, and a phishing-resistant method counts only when it is used in the home tenant.
     $directory = @{}
@@ -93,7 +101,10 @@ function Read-CAInvRegistrationReadiness {
         $_.principalType -eq '#microsoft.graph.user' -and $_.principalId -and
             ([string]$_.principalId -notin $sync) -and -not $rowIds.Contains([string]$_.principalId)
     } | ForEach-Object { [string]$_.principalId } | Sort-Object -Unique)
-    # A disabled account cannot sign in, so without a row it stays missing instead of a gap.
+    # The report leaves out disabled accounts, so a missing row says nothing about them: they are not missing and no gap.
+    $disabledWithoutRow = @($withoutRow | Where-Object { $directory[$_] -and $false -eq $directory[$_].accountEnabled })
+    if ($null -ne $DisabledAdmin) { $DisabledAdmin.Value = $disabledWithoutRow }
+    $withoutRow = @($withoutRow | Where-Object { $_ -notin $disabledWithoutRow })
     $externalWithoutRow = @(if ($IncludeGuestAdmin) { $withoutRow | Where-Object { $isExternalUser[$_] -and $true -eq $directory[$_].accountEnabled } })
     if ($null -ne $MissingAdmin) { $MissingAdmin.Value = @($withoutRow | Where-Object { $_ -notin $externalWithoutRow }) }
     foreach ($id in $externalWithoutRow) {
@@ -107,6 +118,7 @@ function Read-CAInvRegistrationReadiness {
             IsAdmin = $true
             MfaCapable = $null
             MfaRegistered = $null
+            Allowed = 'Yes'
             Passwordless = $null
             PhishingResistant = $false
             PhishingResistance = [pscustomobject]@{ State = 'No'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = ''; KeyRestrictionsNotChecked = $false }
@@ -175,6 +187,13 @@ function Read-CAInvRegistrationReadiness {
                 $phishing = [pscustomobject]@{ State = 'NotRead'; Strong = @(); TurnedOff = @(); Rules = @(); UnknownValues = @(); Gaps = @(); Reason = $directoryError; KeyRestrictionsNotChecked = $false }
             }
         }
+        # Learn: capable means that the methods policy allows a registered method. So someone who has a method for MFA and is not capable
+        # has none that is allowed. Windows Hello for Business and Platform Credential are not in that policy, so for them it says nothing.
+        # Until the migration is complete the legacy settings can still allow the method.
+        $allowed = if ($capable -or $phishing.State -eq 'Yes' -or @($methods | Where-Object { $_ -in $mfaMethods }).Count -eq 0 -or @($methods | Where-Object { $_ -in 'windowsHelloForBusiness', 'macOsSecureEnclaveKey' }).Count -gt 0) { 'Yes' }
+            elseif ($null -eq $phishRule -or $phishRule.PolicyError) { 'NotRead' }
+            elseif ($phishRule.MigrationState -eq 'migrationComplete') { 'No' }
+            else { 'Legacy' }
         # Yes is $true, No is $false; NotRead and Investigate stay $null.
         $phishCapable = switch ($phishing.State) { 'Yes' { $true } 'No' { $false } default { $null } }
         [pscustomobject]@{
@@ -186,10 +205,12 @@ function Read-CAInvRegistrationReadiness {
             IsAdmin = $isAdmin
             MfaCapable = $capable
             MfaRegistered = $registered
+            # Yes, No (no method for MFA is allowed), Legacy (the legacy settings can still allow it) or NotRead.
+            Allowed = $allowed
             Passwordless = $passwordless
             PhishingResistant = $phishCapable
             PhishingResistance = $phishing
-            NeedsReview = ($capable -and -not $registered) -or ($isAdmin -and $false -eq $phishCapable)
+            NeedsReview = $allowed -eq 'No' -or ($isAdmin -and $false -eq $phishCapable)
             IsGuest = $isGuest
             # Administrators only: '' for a member or when the users were not read, otherwise the type Get-CAInvUserGuestType gives.
             GuestType = $guestType
@@ -197,4 +218,70 @@ function Read-CAInvRegistrationReadiness {
             NoRegistrationRow = $false
         }
     }
+}
+
+function Get-CAInvExternalMfaUser {
+    # Learn: the registration report leaves out external MFA, so a user with only that method looks unable to do MFA. Read only when
+    # the methods policy has an enabled external method, and only for the ids passed in (the users who would otherwise be judged
+    # unable to do MFA). Returns a hashtable: id -> $true when a registered external method counts for the user, otherwise $false.
+    # A registered externalAuthenticationMethod has a configurationId (Learn), read as the id of an externalAuthenticationMethodConfiguration.
+    # It counts only when that configuration is enabled and its includeTargets hold the user (excludeTargets win). The targets are read
+    # with the same rule as the other methods (Get-CAInvMethodTargetDecision, groups transitively).
+    # -Unread receives id -> reason for a user whose answer is not known (a read error, or a target that could not be read). -Gone
+    # receives the ids that Graph no longer knows (404): they are left out. A read error of one user touches that user only.
+    [CmdletBinding()]
+    param(
+        [AllowEmptyCollection()] [string[]] $UserId = @(),
+        [ref] $Unread,
+        [ref] $Gone
+    )
+    Write-CAInvTrace 'helper Get-CAInvExternalMfaUser'
+    $found = @{}
+    $unknown = @{}
+    $removed = [System.Collections.Generic.List[string]]::new()
+    try {
+        if ($UserId.Count -eq 0) { return $found }
+        # A read error throws (Investigate of the caller). A policy that is not returned at all means no external method is known to be on.
+        $policy = @(Read-CAInvGraph 'policies/authenticationMethodsPolicy')
+        if ($policy.Count -gt 1) { throw 'Authentication methods policy returned more than one object.' }
+        $configs = @(if ($policy.Count -eq 1) { Get-CAInvProperty $policy[0] 'authenticationMethodConfigurations' @() })
+        $known = @($configs | Where-Object { [string](Get-CAInvProperty $_ '@odata.type' '') -eq '#microsoft.graph.externalAuthenticationMethodConfiguration' })
+        $on = @($known | Where-Object { [string](Get-CAInvProperty $_ 'state' '') -eq 'enabled' })
+        foreach ($id in $UserId) {
+            # No external method is on for this user, so none can count: the methods of the user are not needed.
+            if (@($on | Where-Object { (Get-CAInvMethodTargetDecision -Config $_ -UserId $id).Verdict -ne 'Off' }).Count -eq 0) { $found[$id] = $false; continue }
+            try { $methods = @(Read-CAInvGraph "users/$id/authentication/externalAuthenticationMethods") }
+            catch {
+                if (Test-CAInvGraphNotFound $_) { $removed.Add($id); continue }
+                if (-not (Test-CAInvReadError $_)) { throw }
+                $status = [string](Get-CAInvProperty -InputObject $_.Exception -Path 'Response.StatusCode' -Default '')
+                $unknown[$id] = if ($status -in @('403', 'Forbidden') -or $_.Exception.Message -match 'Forbidden|Authorization_RequestDenied') {
+                    'Microsoft Graph refused the external MFA methods of a user (Forbidden). It needs the permission UserAuthenticationMethod.Read.All.'
+                } else { "The external MFA methods of a user could not be read: $($_.Exception.Message)" }
+                continue
+            }
+            $found[$id] = $false
+            $reasons = [System.Collections.Generic.List[string]]::new()
+            foreach ($method in $methods) {
+                $configurationId = [string](Get-CAInvProperty $method 'configurationId' '')
+                $config = $on | Where-Object { [string](Get-CAInvProperty $_ 'id' '') -eq $configurationId } | Select-Object -First 1
+                if (-not $config) {
+                    # Off: does not count. In no configuration at all: not known, because Learn does not say in words that the two ids are the same.
+                    if (-not $configurationId -or $configurationId -notin @($known | ForEach-Object { [string](Get-CAInvProperty $_ 'id' '') })) { $reasons.Add('it belongs to no configuration in the methods policy.') }
+                    continue
+                }
+                $decision = Get-CAInvMethodTargetDecision -Config $config -UserId $id
+                if ($decision.Verdict -eq 'Covered') { $found[$id] = $true; break }
+                if ($decision.Verdict -eq 'NotRead') { $reasons.Add([string]$decision.Reason) }
+            }
+            if (-not $found[$id] -and $reasons.Count -gt 0) { $unknown[$id] = "Whether the external MFA method of a user counts could not be decided: $($reasons[0])" }
+        }
+    }
+    finally {
+        if ($null -ne $Unread) { $Unread.Value = $unknown }
+        if ($null -ne $Gone) { $Gone.Value = $removed.ToArray() }
+    }
+    foreach ($id in $removed) { $found.Remove($id) }
+    foreach ($id in @($unknown.Keys)) { if ($found[$id]) { $unknown.Remove($id) } }
+    $found
 }

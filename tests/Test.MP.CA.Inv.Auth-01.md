@@ -1,14 +1,12 @@
-Records per authentication method whether it is on or off and how the targeting looks. This is the 'allowed' axis of the method matrix: what the tenant policy permits, independent of what users have registered or use. Newer methods are often beta.
+This list shows what the tenant allows people to register and use. Check that the right methods are on before you require one.
 
-**Review question:** Are the right authentication methods on for what you're about to require?
+**Not proven:** that people have registered or use a method, or that a group target covers everyone.
 
-**How to read the result**
-- **Skipped (Inventory, not a control):** The authentication methods policy returned one or more method settings. The result lists each method as On or Off with the groups it targets.
-- **Skipped:** The policy could not be read. Also when the policy returned no method settings.
+[Which methods are listed, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Auth-01.md).
 
-**Needs:** Graph `policies/authenticationMethodsPolicy` (beta: v1.0 leaves out hardware OATH tokens, password and federated identity credentials); optional setting `CAInventory.TenantId`.
+## How to fix
 
-**Not proven:** Collection is not proof of enforcement or complete targeting. Targets show group names only; group membership is not expanded.
+Nothing to fix: this check only lists. See [Manage authentication methods](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-methods-manage).
 
 <!--- Results --->
 %TestResult%

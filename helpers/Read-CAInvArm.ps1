@@ -7,7 +7,7 @@ function Read-CAInvArm {
     $context = try { Get-AzContext -ErrorAction Stop } catch { $null }
     $tenant = [string](Get-CAInvTarget).TenantId
     if (-not $context -or -not $tenant -or $context.Tenant.Id -ne $tenant) {
-        # Typed so Complete-CAInvTest reports the test as Skipped (NotConnectedAzure) instead of Investigate.
+        # Typed so Complete-CAInvTest reports a failed read, and the fix can name the connection.
         throw [System.Management.Automation.ErrorRecord]::new(
             [System.InvalidOperationException]::new('ARM reads require an Azure context matching CAInventory.TenantId, or the Graph tenant when it is not set.'),
             'CAInvNotConnectedAzure', 'ConnectionError', $null)
@@ -31,6 +31,7 @@ function Read-CAInvArm {
         $code = try { [string](Get-CAInvProperty ($response.Content | ConvertFrom-Json -ErrorAction Stop) 'error.code' '') } catch { '' }
         $failure = [System.InvalidOperationException]::new("ARM could not read '$Path': HTTP $status.$hint")
         $failure.Data['CAInvRead'] = $true
+        $failure.Data['CAInvArmStatus'] = $status
         # Azure answers these two only to an account that may look there; without access it answers 403 or
         # SubscriptionNotFound. So only these prove that the resource is gone.
         $failure.Data['CAInvArmGone'] = $status -eq 404 -and $code -in @('ResourceNotFound', 'ResourceGroupNotFound')

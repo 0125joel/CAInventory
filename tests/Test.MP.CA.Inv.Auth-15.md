@@ -1,14 +1,14 @@
-SSPR is only partly readable via Graph: the enablement status, target audience, and password writeback remain largely portal-dependent. This check flags that a human needs to confirm this. SSPR and MFA registration share methods; a combined registration avoids double nudges.
+Self-service password reset that is set up weakly lets an attacker reset a password. Set up too narrowly, people depend on the help desk.
 
-**Review question:** Is self-service password reset set up as intended?
+**Not proven:** that reset is set up well. Graph shows only whether a user may reset (`isSsprEnabled`), not the targeting or the writeback.
 
-**How to read the result**
-- **Passed:** `CAInventory.ManualConfirmations` contains `MP.CA.Inv.Auth-15=yyyy-MM-dd` with a date in the last 365 days. The pack records the review; it does not verify the content.
-- **Investigate:** No valid confirmation is recorded, so a manual check is needed. The result lists what to confirm.
+[What to confirm, and how to record it](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Auth-15.md).
 
-**Needs:** No Graph, ARM or Log Analytics read. Optional Maester setting `CAInventory.ManualConfirmations`.
+## How to fix
 
-**Not proven:** Graph does not establish enablement, targeting and password writeback.
+Review the Password reset settings and record the review in `CAInventory.ManualConfirmations`.
+
+See [Enable self-service password reset](https://learn.microsoft.com/en-us/entra/identity/authentication/tutorial-enable-sspr).
 
 <!--- Results --->
 %TestResult%

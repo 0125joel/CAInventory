@@ -1,12 +1,14 @@
-Counts the Entra device objects and the Intune managed devices. Baseline context for device-based CA controls (require compliant/hybrid device).
+Device-based Conditional Access rests on knowing which devices exist. Devices that are registered in Entra ID but not managed by Intune can never be compliant.
 
-**How to read the result**
-- **Skipped (Inventory, not a control):** both lists could be read. The finding shows the number of Entra devices and Intune managed devices.
-- **Skipped:** Either device list could not be read.
+**Not proven:** that the devices are compliant or healthy; the check only counts them.
 
-**Needs:** Graph `devices` and `deviceManagement/managedDevices`; `CAInventory.TenantId` (optional, checked against the connected tenant).
+[What the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Device-01.md).
 
-**Not proven:** compliance or enrollment health; the test only counts the devices.
+## How to fix
+
+Nothing to fix: this check only counts. If far more devices are registered than managed, look at that before a policy requires a compliant device.
+
+See [Device compliance](https://learn.microsoft.com/en-us/intune/device-security/compliance/overview).
 
 <!--- Results --->
 %TestResult%

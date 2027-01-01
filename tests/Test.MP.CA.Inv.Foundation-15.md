@@ -1,13 +1,14 @@
-Inventories Terms of Use and authentication contexts, and checks whether CA points to a deleted instance. If the object is missing, the policy does not do what you think it does.
+A policy that points to a deleted Terms of Use agreement or authentication context does not do what you expect.
 
-**How to read the result**
-- **Passed:** Every Terms of Use and authentication context referenced by any CA policy exists.
-- **Skipped:** The policies cannot be read, or a list that a policy refers to cannot be read. A list that no policy uses does not matter, and a reference that is proven to be missing stays Failed.
-- **Failed:** At least one CA policy references a Terms of Use agreement or authentication context that is not returned.
+**Not proven:** that the policies enforce anything. A context in use that is not published is named, not judged.
 
-**Needs:** Graph `identityGovernance/termsOfUse/agreements`, `identity/conditionalAccess/authenticationContextClassReferences`, `identity/conditionalAccess/policies` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+[Which references are checked, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Foundation-15.md).
 
-**Not proven:** Publication is inventory only, not enforcement validation.
+## How to fix
+
+Create the missing item again and select it in the policy, or remove the reference.
+
+See [Terms of use](https://learn.microsoft.com/en-us/entra/identity/conditional-access/terms-of-use).
 
 <!--- Results --->
 %TestResult%

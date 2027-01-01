@@ -1,15 +1,14 @@
-An enabled policy hits everyone, with no exclusion at all. Usually fine, but if your emergency accounts also fall under it, a migration can lock everyone out in one stroke. Legacy-only policies (exchangeActiveSync and other client app types only) cannot lock out modern sign-ins and are not assessed. This check confirms whether all-users policies include every account with no way out. Report-only and step-up-only policies fall outside this check: they cannot block a sign-in.
+A policy for all users that excludes nobody, or only guests, also applies to your emergency accounts. One mistake in it can then lock everyone out, with no account left to repair it.
 
-**Review question:** Is it deliberate that this policy excludes no one?
+**Not proven:** that the excluded accounts are really emergency accounts, and that they work.
 
-**How to read the result**
-- **Passed:** No enabled sign-in-restricting policy includes All users with zero excluded users, groups and roles. Legacy-only policies are not counted.
-- **Skipped:** Data cannot be read.
-- **Failed:** Such a policy exists and every account is in scope.
+[Which policies count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Foundation-07.md).
 
-**Needs:** Graph `identity/conditionalAccess/policies`. Maester settings `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+## How to fix
 
-**Not proven:** Emergency-account exclusions are not verified. Passed only means no enabled sign-in-restricting all-users policy is without exclusions; it does not say the exclusions are the right ones.
+Exclude your emergency accounts, through a group, from every policy that the finding names.
+
+See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
 <!--- Results --->
 %TestResult%

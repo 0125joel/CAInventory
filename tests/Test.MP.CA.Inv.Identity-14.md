@@ -1,17 +1,14 @@
-Checks whether the tenant trusts MFA or device compliance from an external partner tenant (cross-tenant inbound trust). Precheck: without guests in the tenant this does not apply, and this check is Skipped.
+Trusting a partner tenant means that your policies accept its MFA or device claim. A weak partner then becomes a way in.
 
-**Review question:** Do you trust the MFA and device claims from this partner tenant?
+**Not proven:** that a partner's own MFA is strong. The check reads the trust setting, not the partner's methods. The default setting is judged for every organization without its own setting; if it trusts MFA the result is Failed.
 
-**How to read the result**
-- **Passed:** No explicit cross-tenant partner organization accepts external MFA, compliant-device or hybrid-joined-device claims, or you accepted every one that does.
-- **Investigate:** A partner you did not accept accepts such claims (an organizational trust choice).
-- **Skipped:** No guests are returned. Also when data cannot be read.
+[Which partners count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Identity-14.md).
 
-**Accepting:** to accept a partner organization (by its tenant id) you checked, add an entry to `CAInventory.AcceptedFindings`, for example `MP.CA.Inv.Identity-14|<partner tenant id>=yyyy-MM-dd`. It is valid for 365 days. Accepted items stay in the table with Accepted = Yes. When all are accepted the result is Passed; when others remain, the result says how many you accepted.
+## How to fix
 
-**Needs:** Graph `users` and `policies/crossTenantAccessPolicy/partners` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+Keep trust only for partners you know, and clear the claims for the others.
 
-**Not proven:** Inherited default trust is not evaluated, nor complete guest coverage.
+See [Manage cross-tenant access settings](https://learn.microsoft.com/en-us/entra/external-id/cross-tenant-access-settings-b2b-collaboration).
 
 <!--- Results --->
 %TestResult%

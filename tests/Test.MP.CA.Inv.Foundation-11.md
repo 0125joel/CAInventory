@@ -1,13 +1,14 @@
-A tenant can hold at most 240 Conditional Access policies. Report-only and disabled policies count toward that just as much as enabled ones, and that's the trap: a migration project stacks temporary report-only policies on top of the existing set and hits a ceiling nobody accounted for. At the limit, no more policies fit. Microsoft Learn states: "Conditional Access has a limit of 240 policies per tenant." The warning from 192 policies is 80 percent of that limit; this margin is CAInventory's own judgment, not a Microsoft number.
+A tenant can hold at most 240 Conditional Access policies, and policies that are off or in report-only count too. Rules of policy plans have limits of their own and are not counted. When the limit is reached, you cannot add a policy, not even an urgent one.
 
-**How to read the result**
-- **Passed:** Fewer than 240 CA policies; all states count. From 192 policies (80 percent of the limit of 240) the result adds that room is running out, so less than 20 percent of the room is left.
-- **Skipped:** The policies cannot be read.
-- **Failed:** 240 or more policies: the documented limit is reached.
+**Not proven:** whether your policies could be merged; the warning at 192 is CAInventory's own margin, not a Microsoft number.
 
-**Needs:** Graph `identity/conditionalAccess/policies` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+[Which policies count toward the limit, and when it warns](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Foundation-11.md).
 
-**Not proven:** The 192-policy warning is CAInventory's own 80 percent margin, not a Microsoft requirement; only the 240 limit is Microsoft's. The check does not judge whether the policies could be merged.
+## How to fix
+
+Delete policies that you no longer use, and combine policies that differ only in users or apps.
+
+See [Minimize the number of Conditional Access policies](https://learn.microsoft.com/en-us/entra/identity/conditional-access/plan-conditional-access#minimize-the-number-of-conditional-access-policies).
 
 <!--- Results --->
 %TestResult%

@@ -1,15 +1,14 @@
-Checks whether there are workload identities with active risk (Identity Protection). Requires a Workload Identities Premium license (separate from Entra ID P2; not detectable from Graph, so no precheck up front, a missing license makes the read fail and the result Skipped). Risky service principals should be caught by CA for workload identities.
+An application with an active risk may be in the hands of an attacker. It signs in without MFA.
 
-**How to read the result**
-- **Passed:** No risky service principal has an active risk state. Active means `atRisk` or `confirmedCompromised`; `none`, `confirmedSafe`, `dismissed` and `remediated` are not active.
-- **Failed:** A service principal has an active risk state.
-- **Skipped:** Data cannot be read. Also when a risk state is missing or not recognized and no service principal has an active risk.
+**Not proven:** that other applications are safe.
 
-**Source:** Microsoft Zero Trust Assessment, test 21862.
+[Which risk states count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Identity-18.md).
 
-**Needs:** Graph `identityProtection/riskyServicePrincipals` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+## How to fix
 
-**Not proven:** This is a point-in-time observation. A failed read does not tell you whether Workload Identities Premium is licensed: that is not inferred from Entra ID P2.
+Investigate each service principal in ID Protection, then renew its credentials or dismiss the risk.
+
+See [Securing workload identities](https://learn.microsoft.com/en-us/entra/id-protection/concept-workload-identity-risk).
 
 <!--- Results --->
 %TestResult%

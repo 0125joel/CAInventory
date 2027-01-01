@@ -299,6 +299,20 @@
         "phishingResistant"
       ]
     },
+    "securityQuestion": {
+      "label": "Security questions",
+      "weight": 0,
+      "mfaStrength": false,
+      "modes": [],
+      "builtInStrengths": []
+    },
+    "qrCode": {
+      "label": "QR code",
+      "weight": 0,
+      "mfaStrength": false,
+      "modes": [],
+      "builtInStrengths": []
+    },
     "qrCodePin": {
       "label": "QR code PIN",
       "weight": 0,

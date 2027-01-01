@@ -1,13 +1,14 @@
-Resolves every application excluded via Conditional Access to its service principal and counts the owners. Zero owners means nobody is accountable for why this app falls outside the policy. Follows on from Foundation-12, which only flags the presence of an exclusion.
+An application that is excluded from a policy and has no owner has nobody who answers for that exclusion. It stays, also when nobody needs it anymore.
 
-**How to read the result**
-- **Passed:** Every app excluded by a CA policy resolves to one service principal, and each locally owned one has at least one owner. Also Passed when no app is excluded. Only an app id is looked up: keywords such as Office365 or MicrosoftAdminPortals are Microsoft's own and are left out. An excluded app that does not exist in this tenant is named, not checked: nobody can sign in to it here.
-- **Skipped:** The tenant does not return exactly one organization, an excluded app does not resolve uniquely, or data cannot be read, and no other app has a proven gap.
-- **Failed:** A locally owned excluded app has no service-principal owner.
+**Not proven:** that apps of another tenant have an owner there, or that the owner knows about the exclusion.
 
-**Needs:** Graph `identity/conditionalAccess/policies`, `organization`, `servicePrincipals` filtered by appId, `servicePrincipals/{id}/owners` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+[Which excluded apps are checked, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Foundation-14.md).
 
-**Not proven:** Foreign-owned apps are not applicable to local ownership and are not checked.
+## How to fix
+
+Give each excluded application an owner, or remove the exclusion.
+
+See [Assign enterprise application owners](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-app-owners).
 
 <!--- Results --->
 %TestResult%

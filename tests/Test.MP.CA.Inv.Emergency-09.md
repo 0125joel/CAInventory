@@ -1,17 +1,12 @@
-Microsoft recommends the .onmicrosoft.com domain for an emergency account's UPN, separate from being cloud-only (Emergency-02): Microsoft recommends it so the account has no dependency on federation or your own domain, which may be exactly what fails when you need break-glass. A cloud-only account can still have a UPN on your custom domain and then misses that independence.
+An emergency account on your own domain depends on federation and DNS, which may be exactly what fails.
 
-**Review question:** Does this emergency account have a UPN on the .onmicrosoft.com domain?
+**Not proven:** that the account is cloud-only; Emergency-02 looks at that.
 
-**How to read the result**
-- **Passed:** every configured emergency account has a user principal name ending in `.onmicrosoft.com`.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a Graph read fails.
-- **Failed:** at least one configured account uses another UPN domain.
+[Which domain counts, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Emergency-09.md).
 
-**Needs:** Graph (`users/{id}`). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+## How to fix
 
-The result shows each account's UPN domain.
-
-**Not proven:** only the UPN domain suffix is checked; the rationale is avoiding custom-domain federation and DNS dependencies.
+Move each emergency account to your onmicrosoft domain (.onmicrosoft.com, or .onmicrosoft.us for US Government) and test it. See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
 <!--- Results --->
 %TestResult%

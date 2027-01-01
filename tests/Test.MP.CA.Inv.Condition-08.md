@@ -1,13 +1,14 @@
-Flags CA policies that use the 'approved client app' grant control. From June 30, 2026, this control and the policies containing it are read-only: they can no longer be created or changed, but can still be disabled or deleted. Existing policies keep enforcing as long as they stay enabled, so the effect is a freeze, not a silent loss of enforcement. The migration step Microsoft describes is the combination 'approved client app' OR 'app protection policy', and after that just 'app protection policy'.
+Microsoft retired the approved client app control. A policy that uses it can no longer be changed, so you cannot repair or tune it when something goes wrong.
 
-**How to read the result**
-- **Passed:** no policy that is on or in report-only uses this control, or every one that does also accepts an app protection policy (OR), which is the migration step Microsoft asks for.
-- **Failed:** a policy that is on or in report-only uses it without that alternative. It still works, but can no longer be edited.
-- **Skipped:** The policies could not be read.
+**Not proven:** that disabled policies are free of this control; they are not checked.
 
-**Needs:** Graph `identity/conditionalAccess/policies`; `CAInventory.TenantId` (optional, checked against the connected tenant).
+[Which policies count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Condition-08.md).
 
-**Not proven:** disabled policies are not checked.
+## How to fix
+
+Replace the policy with one that requires an app protection policy, then turn the old one off.
+
+See [Migrate approved client app to app protection policy](https://learn.microsoft.com/en-us/entra/identity/conditional-access/migrate-approved-client-app).
 
 <!--- Results --->
 %TestResult%

@@ -10,7 +10,8 @@ function Test-MpCAInvFoundation13 {
             [pscustomobject]@{ Type = 'Service principals (enterprise applications)'; Count = $principals.Count }
             [pscustomobject]@{ Type = 'App registrations'; Count = $applications.Count }
         )
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Your tenant has $(Format-CAInvCount $principals.Count 'service principal') and $(Format-CAInvCount $applications.Count 'app registration')." -Table $rows
+        $evidence = @([pscustomobject]@{ first500ServicePrincipals = @($principals | Select-Object -First 500); first500Applications = @($applications | Select-Object -First 500) })
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "Your tenant has $(Format-CAInvCount $principals.Count 'service principal') and $(Format-CAInvCount $applications.Count 'app registration')." -Table $rows -Evidence $evidence -Fix 'Nothing to fix: this check only lists. `MP.CA.Inv.Foundation-12` shows which apps are left out of a policy.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The application and service principal population could not both be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The application and service principal population could not both be read: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Application.Read.All') }
 }

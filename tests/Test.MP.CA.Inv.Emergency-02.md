@@ -1,15 +1,12 @@
-An emergency account should be cloud-only and not synced. That way an outage in your on-prem or hybrid chain does not drag your emergency access down with it.
+An emergency account that is synchronized, external or disabled can fail in the same outage you need it for.
 
-**How to read the result**
-- **Passed:** every configured emergency account is not synchronized, is enabled and has a permanent active Global Administrator assignment.
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn). Also when a Graph read fails.
-- **Failed:** at least one configured account is synchronized, disabled, or has no permanent active Global Administrator assignment. Microsoft asks for an active permanent assignment, and CIS 1.1.2 for accounts that are not disabled.
+**Not proven:** that the account can actually sign in.
 
-**Needs:** Graph (`users/{id}`, directory role definitions and role assignment schedule instances). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+[What the check reads per account](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Emergency-02.md).
 
-The result shows per account whether it is cloud-only, enabled and permanently assigned.
+## How to fix
 
-**Not proven:** only the configured accounts are assessed, and only for synchronization, enabled state and permanent Global Administrator assignment.
+Make every emergency account cloud-only and enabled. See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
 <!--- Results --->
 %TestResult%

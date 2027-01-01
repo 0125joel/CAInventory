@@ -1,18 +1,28 @@
 function Test-MpCAInvIdentity02 {
-    [MaesterTest(Id='MP.CA.Inv.Identity-02',Title='Possible service or shared account',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='User',Severity='Medium',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Identity-02',Title='Possible service and shared accounts',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='User',Severity='Info',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Identity',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
     try {
-        $users = @(Read-CAInvIdentityUser)
+        # E28: signInActivity needs Microsoft Entra ID P1 and AuditLog.Read.All. Refused, the list is read without it; only the activity column is lost.
+        $signInRead = $true
+        try { $users = @(Read-CAInvIdentityUser) }
+        catch { if (-not (Test-CAInvReadError $_)) { throw }; $signInRead = $false; $users = @(Read-CAInvDirectoryUser) }
+        # Learn: a policy for users does not apply to the user account of an agent.
+        $agentUsers = Get-CAInvAgentUserId
         $candidates = @($users | Where-Object {
-            $_.userType -eq 'Member' -and "$($_.userPrincipalName) $($_.displayName)" -match '(?i)\b(svc|service|sa-|admin-svc|shared|room|equip|test|automation|noreply|no-reply)\b'
+            # Only the name in front of the domain counts; an external member has the home domain in it (name_domain#EXT#).
+            $_.userType -eq 'Member' -and -not $agentUsers.Contains([string]$_.id) -and ("$($_.userPrincipalName) $($_.displayName)" -replace '(_[^_\s]*#EXT#)?@\S*') -match '(?i)(?<!\p{L})(svc|sa-|(equip|equipment|service|shared|room|test|automation|noreply|no-reply)(?!\p{L}))'
         })
-        # Package 5 (decision 2026-12-19): a name pattern never proves that there are none; a person must confirm it.
+        # Inventory (decision 31 December 2026): a name proves nothing, so this test only lists the accounts and gives no verdict.
+        $fixNothing = 'Nothing to fix: this check only lists. `MP.CA.Inv.Identity-04` asks whether a policy for all users fits these accounts.'
+        $signInFact = if (-not $signInRead) { 'Not read. `signInActivity` needs Microsoft Entra ID P1 or P2 and the permission AuditLog.Read.All. The result does not depend on it.' }
         if ($candidates.Count -eq 0) {
-            $confirmation = Get-CAInvManualConfirmation -Id 'MP.CA.Inv.Identity-02'
-            if ($confirmation.Valid) { return Complete-CAInvTest -Passed $true -Summary "No member account has a name that looks like a service, shared or test account, and a person confirmed on $($confirmation.Date) that there are none. The confirmation is valid until $($confirmation.Expires)." }
-            return Complete-CAInvTest -Investigate -Summary "No member account has a name that looks like a service, shared or test account. A name does not prove that there are none. Confirm it.$($confirmation.Note)" -Expected 'A person confirmed that there are no service, shared or test accounts, recorded in CAInventory.ManualConfirmations.'
+            $members = @($users | Where-Object userType -eq Member)
+            $raw = @([pscustomobject]@{ membersJudged = $members.Count; first500Members = @($members | Select-Object -First 500) })
+            $facts = [ordered]@{ 'Accounts' = "None of the $(Format-CAInvCount $members.Count 'member account') has a matching name." }
+            if ($signInFact) { $facts['Sign-in activity'] = $signInFact }
+            return Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary 'No member account has a name that looks like a service, shared or test account. This check only lists; it does not judge.' -Fact $facts -Evidence $raw -Fix $fixNothing
         }
         $activity = Get-CAInvIdentityActivity -Users $candidates
         $evidence = @(foreach ($row in $activity.Rows) {
@@ -21,26 +31,17 @@ function Test-MpCAInvIdentity02 {
                 ActivityClassification=(Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn)
             }
         })
-        $accepted = Get-CAInvAcceptedFinding -Id 'MP.CA.Inv.Identity-02'
-        function Test-Accepted($user) { $accepted.Names.Contains([string]$user.id) -or $accepted.Names.Contains([string]$user.userPrincipalName) }
-        $open = @($candidates | Where-Object { -not (Test-Accepted $_) })
-        $acceptedCount = $candidates.Count - $open.Count
         $rows = @(foreach ($row in $activity.Rows) {
             $bucket = Get-CAInvUserActivityBucket -HasActivityData $activity.HasActivityData -LastSignIn $row.LastSignIn
-            $line = [ordered]@{
+            [pscustomobject][ordered]@{
                 Account = $row.User.userPrincipalName
-                'Last sign-in' = $(if ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
-                Activity = $(switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } })
+                'Last sign-in' = $(if (-not $signInRead) { 'Not read' } elseif ($row.LastSignIn) { $row.LastSignIn.ToString('yyyy-MM-dd') } else { 'None recorded' })
+                Activity = $(if (-not $signInRead) { 'Not read' } else { switch ($bucket) { 'active' { 'Signed in during the last 90 days' } 'dormant/cleanup' { 'No sign-in in the last 90 days' } default { 'Not known' } } })
             }
-            if ($acceptedCount -gt 0) { $line['Accepted'] = if (Test-Accepted $row.User) { 'Yes' } else { 'No' } }
-            [pscustomobject]$line
         })
-        if ($open.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "$(Format-CAInvCount $candidates.Count 'account') $(if ($candidates.Count -eq 1) { 'has' } else { 'have' }) a name that looks like a service, shared or test account, and you accepted $(if ($candidates.Count -eq 1) { 'it' } else { 'each of them' }) in CAInventory.AcceptedFindings.$($accepted.Note)" -Table $rows -Evidence $evidence
-        }
-        $verb = if ($open.Count -eq 1) { 'has' } else { 'have' }
-        $acceptedNote = if ($acceptedCount -gt 0) { " $(Format-CAInvCount $acceptedCount 'other account') that you accepted in CAInventory.AcceptedFindings $(if ($acceptedCount -eq 1) { 'is' } else { 'are' }) not counted." } else { '' }
-        Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $open.Count 'account') $verb a name that looks like a service, shared or test account. Confirm what each one is used for, because these accounts need different Conditional Access treatment than people.$acceptedNote$($accepted.Note)" -Table $rows -Expected 'Each of these accounts is either a regular user, or is handled as a service or shared account outside the policies meant for people.' -AffectedObjects $open -AffectedObjectType Users -Evidence $evidence
+        $facts = [ordered]@{}
+        if ($signInFact) { $facts['Sign-in activity'] = $signInFact }
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "$(Format-CAInvCount $candidates.Count 'account') $(if ($candidates.Count -eq 1) { 'has' } else { 'have' }) a name that looks like a service, shared or test account. This check only lists them; it does not judge." -Table $rows -Fact $facts -Evidence $evidence -Fix $fixNothing
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Service-account review data unavailable: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Service-account review data unavailable: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'User.Read.All', 'AuditLog.Read.All') }
 }

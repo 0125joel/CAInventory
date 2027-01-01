@@ -10,7 +10,10 @@ function Test-MpCAInvDevice01 {
             [pscustomobject]@{ Source = 'Entra devices'; Devices = $devices.Count }
             [pscustomobject]@{ Source = 'Intune managed devices'; Devices = $managed.Count }
         )
-        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "The tenant has $(Format-CAInvCount $devices.Count 'Entra device') and $(Format-CAInvCount $managed.Count 'Intune managed device')." -Table $rows
+        $facts = [ordered]@{}
+        if ($devices.Count -gt 500 -or $managed.Count -gt 500) { $facts['Raw data'] = 'The raw data holds the first 500 devices of each list.' }
+        $evidence = @([pscustomobject]@{ entraDevices = @($devices | Select-Object -First 500); managedDevices = @($managed | Select-Object -First 500) })
+        Complete-CAInvTest -Skipped -SkipReason 'Inventory, not a control.' -Summary "The tenant has $(Format-CAInvCount $devices.Count 'Entra device') and $(Format-CAInvCount $managed.Count 'Intune managed device')." -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix: this check only lists. `MP.CA.Inv.Device-02` checks that each platform has a compliance policy.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "The device counts could not be read: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "The device counts could not be read: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Device.Read.All', 'DeviceManagementManagedDevices.Read.All') }
 }

@@ -488,7 +488,7 @@ function New-CAInvRolloutHtml {
     $waves = @(Get-CAInvReportValue $Plan 'Waves' @() | Sort-Object { [int](Get-CAInvReportValue $_ 'Order' 0) })
 
     $header = Get-CAInvReportHeader -Title 'Rollout waves' -Meta $Meta `
-        -Lead 'A wave may open once every condition is Ready and none is a Gap. Not assessed never counts as Ready.'
+        -Lead 'A wave may open once every condition is Ready. Not assessed never counts as Ready.'
     # Target policy set line (TargetPolicies.ps1), kept apart from the page layout.
     if ($TargetSet) {
         $header += '<p class="callout">' + (ConvertTo-CAInvHtmlText (Get-CAInvReportValue $TargetSet 'Text' '')) + '</p>'
@@ -640,7 +640,7 @@ function Get-CAInvRegistrationScript {
       if (q && u.upn.toLowerCase().indexOf(q) < 0 && String(u.name).toLowerCase().indexOf(q) < 0) { return false; }
       if (fa && !u.admin) { return false; }
       if (fb && u.meets !== false) { return false; }
-      if (fn && u.mfa) { return false; }
+      if (fn && u.mfa !== false) { return false; }
       if (fm && u.methods.indexOf(fm) < 0) { return false; }
       return true;
     }).sort(function (a, b) {
@@ -671,7 +671,7 @@ function Get-CAInvRegistrationScript {
       tr.appendChild(cell(u.upn, 'upn'));
       tr.appendChild(cell(u.name, u.name === 'Unknown' ? 'unk' : null));
       tr.appendChild(cell(u.admin ? 'Yes' : 'No'));
-      tr.appendChild(cell(yn(u.mfa), u.mfa ? null : 'bad'));
+      tr.appendChild(cell(yn(u.mfa), u.mfa ? null : u.mfa === null ? 'unk' : 'bad'));
       tr.appendChild(cell(yn(u.pr), (u.pr === false && u.admin) ? 'bad' : u.pr === null ? 'unk' : null));
       tr.appendChild(cell(yn(u.meets), u.meets === false ? 'bad' : u.meets === null ? 'unk' : null));
       tr.appendChild(cell(u.strongest, u.strongest === 'None' ? 'unk' : null));
@@ -730,7 +730,8 @@ function Get-CAInvRegistrationUsersData {
             upn       = [string](Get-CAInvReportValue $user 'UserPrincipalName' '')
             name      = $name
             admin     = [bool](Get-CAInvReportValue $user 'IsAdmin' $false)
-            mfa       = [bool](Get-CAInvReportValue $user 'MfaRegistered' $false)
+            # Unknown (null) when the external MFA of a user that is not registered could not be read (E31): not No.
+            mfa       = if ([bool](Get-CAInvReportValue $user 'MfaRegistered' $false)) { $true } elseif ([string](Get-CAInvReportValue $user 'ExternalMfaUnknown' '')) { $null } else { $false }
             pr        = $pr
             meets     = if ($null -eq $meets) { $null } else { [bool]$meets }
             strongest = if ($strongest) { $strongest } else { 'None' }
@@ -774,6 +775,11 @@ function New-CAInvRegistrationHtml {
     $matrixError = [string](Get-CAInvReportValue $matrix 'Error' '')
     if ($matrixError) {
         [void]$banners.AppendLine('<div class="callout fail" role="alert">Method matrix could not be read: ' + (ConvertTo-CAInvHtmlText $matrixError) + '</div>')
+    }
+    $externalMfa = Get-CAInvReportValue $Report 'ExternalMfa'
+    $externalUnknown = [int](Get-CAInvReportValue $externalMfa 'Unknown' 0)
+    if ($externalUnknown -gt 0) {
+        [void]$banners.AppendLine('<div class="callout fail" role="alert">External MFA of ' + (Format-CAInvCount $externalUnknown 'user') + ' could not be read: ' + (ConvertTo-CAInvHtmlText ([string](Get-CAInvReportValue $externalMfa 'Reason' '')).TrimEnd('.')) + '. They are shown as unknown, not as not registered.</div>')
     }
 
     $users = @()
@@ -836,12 +842,16 @@ function New-CAInvRegistrationHtml {
             $obsClass = if ($null -ne $observed) { 'num' } else { 'num unk' }
             $obsTitle = if ($null -eq $observed -and $measured) { ' title="Unknown, unmapped usage present"' } else { '' }
             $state = [string](Get-CAInvReportValue $row 'State' '')
-            $eligible = Get-CAInvYesNo (Get-CAInvReportValue $row 'StrengthEligible')
-            $registered = [long](Get-CAInvReportValue $row 'RegisteredUsers' 0)
+            $method = [string](Get-CAInvReportValue $row 'Method' '')
+            # The same words as in Auth-05.
+            $eligible = if ($method -eq 'password') { 'Only with a second method' } elseif ($method -eq 'x509Certificate' -and $null -eq (Get-CAInvReportValue $row 'StrengthEligible')) { 'Depends on the certificate rules' } else { Get-CAInvYesNo (Get-CAInvReportValue $row 'StrengthEligible') }
+            # External MFA is not in the registration report (Learn), so its number is not known.
+            $registered = Get-CAInvReportValue $row 'RegisteredUsers' $null
+            $registeredText = if ($null -eq $registered) { 'Not in the report' } else { ([long]$registered).ToString('N0', $inv) }
             $default = [long](Get-CAInvReportValue $row 'DefaultUsers' 0)
             $method = [string](Get-CAInvReportValue $row 'Method' '')
-            [void]$sbm.Append('<tr><td class="upn">' + (ConvertTo-CAInvHtmlText $method) + '</td><td' + $(if ($state -eq 'enabled') { '' } else { ' class="unk"' }) + '>' + (ConvertTo-CAInvHtmlText $state) + '</td><td class="num">' + $registered.ToString('N0', $inv) + '</td><td class="num">' + $default.ToString('N0', $inv) + '</td><td' + $(if ($eligible -eq 'Unknown') { ' class="unk"' } else { '' }) + '>' + $eligible + '</td><td class="' + $obsClass + '"' + $obsTitle + '>' + $obsText + '</td></tr>')
-            $matrixCsv += , @($method, $state, [string]$registered, [string]$default, $eligible, $(if ($null -ne $observed) { [string][long]$observed } else { $obsText }))
+            [void]$sbm.Append('<tr><td class="upn">' + (ConvertTo-CAInvHtmlText $method) + '</td><td' + $(if ($state -eq 'enabled') { '' } else { ' class="unk"' }) + '>' + (ConvertTo-CAInvHtmlText $state) + '</td><td class="' + $(if ($null -eq $registered) { 'num unk' } else { 'num' }) + '">' + $registeredText + '</td><td class="num">' + $default.ToString('N0', $inv) + '</td><td' + $(if ($eligible -eq 'Unknown') { ' class="unk"' } else { '' }) + '>' + $eligible + '</td><td class="' + $obsClass + '"' + $obsTitle + '>' + $obsText + '</td></tr>')
+            $matrixCsv += , @($method, $state, $(if ($null -eq $registered) { $registeredText } else { [string][long]$registered }), [string]$default, $eligible, $(if ($null -ne $observed) { [string][long]$observed } else { $obsText }))
         }
         [void]$sbm.Append('</tbody></table></div>')
 

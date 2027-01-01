@@ -1,12 +1,12 @@
-Summarizes the sign-ins within the window: total, failed, and with CA applied. The sign-ins feed the method matrix and the legacy auth check. Not seeing something within the window is not proof of non-use.
+These counts show how much traffic the sign-in based checks can see. A short or empty log makes them weak.
 
-**How to read the result**
-- **Skipped (Inventory, not a control):** interactive sign-ins were returned for the window and every one has a status code.
-- **Skipped:** The lookback setting is outside 1 to 90 or a Graph read fails. Also when no sign-ins were returned, or some lack a status code.
+**Not proven:** that the log is complete.
 
-**Needs:** Graph (`auditLogs/signIns`). Maester setting `CAInventory.LookbackDays` (default 90); optionally `CAInventory.TenantId`. No Log Analytics or ARM.
+[What is counted, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Evidence-01.md).
 
-**Not proven:** a Passed result does not prove complete retention.
+## How to fix
+
+Nothing to fix: this check only lists. If no sign-ins appear, check the license and the lookback setting.
 
 <!--- Results --->
 %TestResult%

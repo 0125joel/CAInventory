@@ -1,13 +1,14 @@
-A user with an admin role is in a group excluded from CA. Sometimes deliberate, but it bypasses security policy for exactly the most sensitive accounts. Only emergency accounts and the directory synchronization account belong there.
+An administrator in an excluded group skips the policy. Without another policy that asks the same, exactly the most powerful accounts are left without it.
 
-**How to read the result**
-- **Passed:** No active or eligible holder of any directory role is among the transitive members of groups excluded from enabled CA policies, other than the configured emergency accounts and holders of Directory Synchronization Accounts. A role held through a role-assignable group counts for the members of that group, also for the Directory Synchronization Accounts role.
-- **Failed:** Any other directory role holder is in an exclusion group. A person who holds a role through a role-assignable group is named, not the group. An excluded group that could not be read does not hide this; the result says how many groups could not be checked.
-- **Skipped:** No enabled policy excludes groups, or every excluded group no longer exists. Also when no emergency accounts are configured and only permanent Global Administrators are left, because one of those may be an emergency account. Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`. Also when data cannot be read and no gap is proven.
+**Not proven:** that the members of groups that could not be read hold no admin role.
 
-**Needs:** Graph `identity/conditionalAccess/policies`, directory role definitions, active and eligible role schedule instances, `groups/{id}/transitiveMembers` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it). In a tenant without Entra ID P2 or Governance (`subscribedSkus`) the roles come from `roleManagement/directory/roleAssignments`, because there are no PIM schedules.
+[Which accounts may be excluded, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Identity-10.md).
 
-**Not proven:** Only successfully read transitive members are covered; groups that no longer exist are listed but not checked. Names of members found through a role-assignable group are looked up for the first 50 only.
+## How to fix
+
+Remove administrators from the excluded groups. Only emergency accounts and the directory synchronization account belong there. Where the finding asks for a decision, decide whether the exclusion is right.
+
+See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
 <!--- Results --->
 %TestResult%

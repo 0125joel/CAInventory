@@ -1,16 +1,12 @@
-Checks every enabled CA policy that requires a compliant or hybrid joined device against your external users (B2B collaboration guests and members) and the cross-tenant trust settings (Identity-14). An external user's device is managed by their home tenant, so it can only meet the requirement when your inbound trust accepts that device claim. Without that trust the policy blocks them. When a partner or the default setting accepts the claim, it is not certain that this covers every external user's home tenant.
+An external user's device is managed by their home tenant. A policy that asks for a compliant or hybrid joined device blocks them, unless your inbound trust accepts that claim from their tenant.
 
-**Review question:** Can your guests still sign in once this policy applies?
+**Not proven:** Trust for some partners or in the default settings does not show that every external user's home tenant is covered.
 
-**How to read the result**
-- **Passed:** No enabled policy that requires a compliant or hybrid joined device applies to any external user. External users are the enabled B2B collaboration guests and members, counted through every route that reaches them: all users, guest types, groups, roles and direct assignment. A policy that excludes all external users, or their guest type for all tenants, does not count.
-- **Failed:** An enabled device policy that applies to an external user has no partner or default cross-tenant setting that accepts the device claim it requires (compliant device, or hybrid joined device for the domain joined control). Under AND every required claim must be accepted, under OR one of them. Trust for MFA does not count: it does not make a device compliant or joined.
-- **Investigate:** A device policy applies to an external user and a partner (or, when no partner is named, the default inbound setting) accepts the claim. That may not cover every external user's home tenant.
-- **Skipped:** No external users are enabled (reason: No external users). Also when a device policy may apply to an external user, but a group or role that the policy uses could not be read, or the policy is limited to specific external tenants, so the home tenant cannot be told (reason: Guest scope not read). Also when data cannot be read.
+[Which users and policies count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Identity-20.md).
 
-**Needs:** Graph `users` with `userType`, `userPrincipalName`, `externalUserState` and `creationType` (external users, Read-CAInvDirectoryUser), `identity/conditionalAccess/policies`, the members of each group and the holders of each role that a device policy uses, and `policies/crossTenantAccessPolicy/partners` and `default` (read only when a device policy applies to an external user). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+## How to fix
 
-**Not proven:** Partner trust does not establish device-trust coverage for every guest home tenant. App protection policies and approved client apps for external users are judged by MP.CA.Inv.Identity-24. A policy limited to specific external tenants is not resolved and is Skipped. User accounts of agents (`users/microsoft.graph.agentUser`) are not counted: policies for users do not apply to them.
+Exclude guest or external users from the device policy, or trust the device claim of their home tenant in the cross-tenant access settings. See [Conditional Access for external users](https://learn.microsoft.com/en-us/entra/external-id/authentication-conditional-access).
 
 <!--- Results --->
 %TestResult%

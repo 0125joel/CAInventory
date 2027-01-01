@@ -1,10 +1,11 @@
 function Test-MpCAInvFoundation14 {
-    [MaesterTest(Id='MP.CA.Inv.Foundation-14',Title='CA app exclusion without an owner (full cross-check)',Product='entra',Feature='applications',Area='identity-lifecycle',ResourceType='ServicePrincipal',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Foundation',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Foundation-14',Title='Every app excluded from CA has an owner',Product='entra',Feature='applications',Area='identity-lifecycle',ResourceType='ServicePrincipal',Severity='High',UserImpact='Low',ImplementationCost='Low',Mitre='None',Service='Graph',Tag='Foundation',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
     try {
-        $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0)
+        # A policy that is off leaves nothing out. One in report-only will, once it is on.
+        $policies = @(Read-CAInvGraph -Uri 'identity/conditionalAccess/policies' -ApiVersion v1.0 | Where-Object { $_.state -ne 'disabled' })
         $organizations = @(Read-CAInvGraph -Uri 'organization?$select=id' -ApiVersion v1.0)
         if ($organizations.Count -ne 1) { throw 'Tenant identity unavailable.' }
         # Only an appId can be looked up. A keyword such as Office365 or MicrosoftAdminPortals is Microsoft's own.
@@ -31,7 +32,7 @@ function Test-MpCAInvFoundation14 {
                 $unread.Add($_.Exception.Message)
             }
         })
-        $absentNote = if ($absent.Count -gt 0) { " $(Format-CAInvCount $absent.Count 'excluded application does' 'excluded applications do') not exist in this tenant: $($absent -join ', ')." } else { '' }
+        $absentNote = if ($absent.Count -gt 0) { "$(Format-CAInvCount $absent.Count 'excluded application does' 'excluded applications do') not exist in this tenant: $($absent -join ', ')." } else { '' }
         $gaps = @($evidence | Where-Object { -not $_.Foreign -and $_.OwnerCount -eq 0 })
         $local = @($evidence | Where-Object { -not $_.Foreign })
         # The policies that exclude an app, by name, so the reader knows where the exclusion sits.
@@ -46,20 +47,56 @@ function Test-MpCAInvFoundation14 {
                 Owners = if ($Entry.Foreign) { '' } else { $Entry.OwnerCount }
             }
         }
+        $facts = [ordered]@{}
+        # A policy does not say which apps its filter leaves out, or which agents the tenant has, so their owners are not known here.
+        $filters = @($policies | Where-Object { Test-CAInvPolicyFiltersAppsOut $_ } | ForEach-Object { [string]$_.displayName } | Sort-Object)
+        $agents = @(Get-ExcludingPolicy $policies 'AllAgentIdResources' | ForEach-Object { [string]$_.displayName } | Sort-Object)
+        $openNote = @(
+            if ($filters.Count -gt 0) { "The apps that the application filter of $(Format-CAInvFixName $filters) leaves out." }
+            if ($agents.Count -gt 0) { "The agents of your tenant, which $(Format-CAInvFixName $agents) $(if ($agents.Count -eq 1) { 'leaves' } else { 'leave' }) out as a group." }
+        ) -join ' '
+        $own = @('Office365', 'MicrosoftAdminPortals' | Where-Object { @(Get-ExcludingPolicy $policies $_).Count -gt 0 } | ForEach-Object { [string](Read-CAInvApplicationGroup)[$_].name })
+        if ($own.Count -gt 0) { $facts['Groups of apps'] = "$($own -join ', ') $(if ($own.Count -eq 1) { 'is' } else { 'are' }) excluded too. The apps are Microsoft's own, so there is no owner to check." }
+        if ($absentNote) { $facts['Not in this tenant'] = $absentNote }
+        $raw = @([pscustomobject]@{ applications = $evidence; notInTenant = @($absent); policies = @(Get-CAInvPolicyEvidence $policies) })
         if ($gaps.Count -gt 0) {
             $rows = @($gaps | Sort-Object Name | ForEach-Object { ConvertTo-AppRow $policies $_ })
             $affected = @($gaps | ForEach-Object { Get-ExcludingPolicy $policies $_.AppId } | Sort-Object id -Unique)
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'application') excluded from Conditional Access and managed in your tenant $(if ($gaps.Count -eq 1) { 'has' } else { 'have' }) no owner, so nobody is accountable for the exclusion.$(Format-CAInvUnreadNote -Reasons $unread -Singular 'excluded application' -Plural 'excluded applications')$absentNote" -Table $rows -Expected 'Every locally managed app that a policy excludes has an owner. Assign an owner, or remove the exclusion.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $gaps
+            $unreadNote = Format-CAInvUnreadNote -Reasons $unread -Singular 'excluded application' -Plural 'excluded applications'
+            $notChecked = @($unreadNote, $openNote | Where-Object { $_ } | ForEach-Object { $_.Trim() }) -join ' '
+            if ($notChecked) { $facts['Not checked'] = $notChecked }
+            $names = Format-CAInvFixName @($gaps | Sort-Object Name | ForEach-Object Name)
+            $fix = Format-CAInvFix -Goal "give $names an owner, or remove the exclusion." -Steps @(
+                "Go to **Entra ID** > **Enterprise apps** > **All applications** and open $names."
+                'Select **Owners** > **Add** and choose someone who can decide whether the exclusion is still needed. Microsoft advises at least two.'
+                "Is the exclusion no longer needed? Remove the app from $(Format-CAInvFixName @($affected | ForEach-Object displayName)) under **Target resources** > **Exclude**."
+            ) -WatchOut 'Add the owner to the enterprise app: an owner of only the app registration does not count.' -Link ([ordered]@{ 'Assign enterprise application owners' = 'https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-app-owners' })
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'excluded application') managed in your tenant $(if ($gaps.Count -eq 1) { 'has' } else { 'have' }) no owner." -Table $rows -Fact $facts -Expected 'Every locally managed app that a policy excludes has an owner.' -AffectedObjects $affected -AffectedObjectType ConditionalAccess -Evidence $raw -Fix $fix
         }
         if ($unread.Count -gt 0) { throw $unread[0] }
+        if ($openNote) {
+            $fix = Format-CAInvFix -Goal 'know who owns every app that a policy leaves out.' -Steps @(
+                if ($filters.Count -gt 0) {
+                    "Go to **Entra ID** > **Conditional Access** > **Policies**, open $(Format-CAInvFixName $filters) and look at the filter under **Target resources** > **Exclude**."
+                    'Go to **Entra ID** > **Enterprise apps** and find the apps with the custom security attributes of that rule.'
+                }
+                if ($agents.Count -gt 0) { 'Go to **Entra ID** > **Agent ID** and look at the agents of your tenant.' }
+                'Check that each of them has an owner who can decide whether the exclusion is still needed.'
+            ) -WatchOut 'This check stays Review required after that, because the policies do not say which apps they leave out.' -Link $(if ($filters.Count -gt 0) { [ordered]@{ 'Filter for applications' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-filter-for-applications' } } else { [ordered]@{ 'Conditional Access for agents' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/agent-id' } })
+            $shown = @($evidence | Sort-Object Name | ForEach-Object { ConvertTo-AppRow $policies $_ })
+            return Complete-CAInvTest -Investigate -Undecided -Summary "Not measured: $(Format-CAInvCount @(@($filters) + @($agents) | Select-Object -Unique).Count 'policy leaves' 'policies leave') apps out $(if ($agents.Count -eq 0) { 'with an application filter' } else { 'without naming them' }), and which apps those are is not known here." -Table $shown -Fact ($facts + [ordered]@{ 'Not checked' = $openNote }) -Evidence $raw -Fix $fix
+        }
         if ($evidence.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "$(if ($absent.Count -gt 0) { 'No application that exists in this tenant' } else { 'No application' }) is excluded from Conditional Access, so there are no owners to check.$absentNote"
+            # V9 (26 December 2026) and E17: without an excluded app there is nothing to check for owners: Passed, because everything was read.
+            return Complete-CAInvTest -Passed $true -Summary "$(if ($absent.Count -gt 0) { 'No application that exists in this tenant' } elseif ($own.Count -gt 0) { 'No single application' } else { 'No application' }) is excluded from Conditional Access, so there are no owners to check." -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
         }
         $rows = @($evidence | Sort-Object Name | ForEach-Object { ConvertTo-AppRow $policies $_ })
         if ($local.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'excluded application') $(if ($evidence.Count -eq 1) { 'is' } else { 'are' }) managed by another tenant, so there are no local owners to check.$absentNote" -Table $rows -Evidence $evidence
+            return Complete-CAInvTest -Passed $true -Summary "All $(Format-CAInvCount $evidence.Count 'excluded application') $(if ($evidence.Count -eq 1) { 'is' } else { 'are' }) managed by another tenant, so there are no local owners to check." -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix: the owners are in the other tenant.'
         }
-        Complete-CAInvTest -Passed $true -Summary "$(if ($local.Count -eq 1) { 'The' } else { 'All' }) $(Format-CAInvCount $local.Count 'locally managed application') excluded from Conditional Access $(if ($local.Count -eq 1) { 'has' } else { 'have' }) an owner. $(Format-CAInvCount ($evidence.Count - $local.Count) 'excluded application') $(if (($evidence.Count - $local.Count) -eq 1) { 'is' } else { 'are' }) managed by another tenant and not checked.$absentNote" -Table $rows -Evidence $evidence
+        $foreignCount = $evidence.Count - $local.Count
+        if ($foreignCount -gt 0) { $facts['Not checked'] = "$(Format-CAInvCount $foreignCount 'excluded application') $(if ($foreignCount -eq 1) { 'is' } else { 'are' }) managed by another tenant." }
+        Complete-CAInvTest -Passed $true -Summary "$(if ($local.Count -eq 1) { 'The' } else { 'All' }) $(Format-CAInvCount $local.Count 'locally managed application') excluded from Conditional Access $(if ($local.Count -eq 1) { 'has' } else { 'have' }) an owner." -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Excluded-app ownership could not be fully checked: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Excluded-app ownership could not be fully checked: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'Organization.Read.All', 'Application.Read.All') }
 }

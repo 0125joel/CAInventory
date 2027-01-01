@@ -1,15 +1,14 @@
-A protected action ties an authentication context to a permission, so someone must first satisfy a Conditional Access policy before they can perform the action. Microsoft lists Conditional Access policy management among the supported protected actions: whoever can change CA can turn off every other control, and that permission isn't tied to a role but to whoever holds it through whatever path. The check looks at whether every CA management action that can take an authentication context (create, update, delete) is tied to one.
+Whoever can change Conditional Access can switch off every other control. A protected action asks for a stronger sign-in at the moment of the change, so a stolen administrator session is not enough.
 
-**Review question:** Do you want to require extra verification before someone changes CA policy?
+**Not proven:** changes by apps with application permissions, and by partners with delegated administration.
 
-**How to read the result**
-- **Passed:** Every attachable CA-management action has an authentication context.
-- **Failed:** At least one attachable CA-management action has no authentication context.
-- **Skipped:** No Entra ID P1. Also when no attachable CA actions are returned, or the licenses or actions cannot be read.
+[Which policies count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Identity-13.md).
 
-**Needs:** Graph `subscribedSkus` and beta `roleManagement/directory/resourceNamespaces/microsoft.directory/resourceActions` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+## How to fix
 
-**Not proven:** Only links are verified; confirm the backing CA policy is enabled, satisfiable and excludes emergency accounts.
+Give every permission that the finding names an authentication context, with a policy that is on and asks for phishing-resistant MFA.
+
+See [Add, test or remove protected actions](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/protected-actions-add).
 
 <!--- Results --->
 %TestResult%

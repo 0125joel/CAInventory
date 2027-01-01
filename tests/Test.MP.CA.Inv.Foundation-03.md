@@ -1,13 +1,14 @@
-Checks whether security defaults are on. Security defaults and Conditional Access cannot be used together: Microsoft requires turning security defaults off before you rely on Conditional Access policies. That makes it the most binary blocker in the whole model, since there is no scenario where a CA go-live succeeds while the defaults are on. The defaults must therefore be off before you cut over; this counts as a hard precondition for the go-live gate.
+Security defaults and Conditional Access cannot be used together. While security defaults are on, your own policies cannot take over. Without Entra ID P1 there is no Conditional Access: Microsoft says to enable security defaults then, so with them off the check fails.
 
-**How to read the result**
-- **Passed:** Security defaults `isEnabled` is false.
-- **Skipped:** `isEnabled` is absent or not a boolean. Also when the policy cannot be read or does not return exactly one object.
-- **Failed:** Security defaults `isEnabled` is true.
+**Not proven:** that the tenant is protected. With security defaults off, only your own policies ask for MFA.
 
-**Needs:** Graph `policies/identitySecurityDefaultsEnforcementPolicy` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+[What counts, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Foundation-03.md).
 
-**Not proven:** That disabled is a universal recommendation; it is the CA migration criterion only.
+## How to fix
+
+Prepare your MFA and legacy authentication policies, turn security defaults off, and switch the policies on straight away.
+
+See [Security defaults in Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/fundamentals/security-defaults).
 
 <!--- Results --->
 %TestResult%

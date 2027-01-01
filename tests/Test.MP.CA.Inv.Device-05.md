@@ -1,13 +1,14 @@
-Checks whether devices with no assigned compliance policy are marked 'not compliant' by default (secureByDefault). Without this setting, such devices are silently treated as compliant, which undermines 'require compliant device' controls. Microsoft lists this among its Level 1 minimal device compliance recommendations (learn.microsoft.com/intune/fundamentals/deploy-compliance-step-3, verified 12-09-2026).
+When devices without a compliance policy count as compliant, an unchecked device passes 'require compliant device'.
 
-**How to read the result**
-- **Passed:** the Intune setting that marks devices without a compliance policy as not compliant (`secureByDefault`) is on.
-- **Failed:** the setting is off, so devices without a compliance policy count as compliant.
-- **Skipped:** the Intune Plan 1 capability was not detected, or the setting is absent or not a boolean. Also when more or fewer than one settings object came back.
+**Not proven:** that any single device has a compliance policy; only the tenant setting is read.
 
-**Needs:** Graph `subscribedSkus` and `deviceManagement/settings` (beta); `CAInventory.TenantId` (optional).
+[What the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Device-05.md).
 
-**Not proven:** that any individual device has a compliance policy; the test reads the tenant setting only.
+## How to fix
+
+Mark devices with no compliance policy as not compliant, after every platform has a policy.
+
+See [Compliance policy settings](https://learn.microsoft.com/en-us/intune/device-security/compliance/overview).
 
 <!--- Results --->
 %TestResult%

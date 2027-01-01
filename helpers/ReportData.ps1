@@ -8,9 +8,11 @@ function Measure-CAInvUserMethodMinimum {
     $strongest = $null
     $hasMfaMethod = $false
     $unresolved = $false
+    $unknownMethod = $false
+    $certificate = $false
     foreach ($method in $User.Methods) {
         $entry = $Map.methods.PSObject.Properties[$method]
-        if (-not $entry) { $unresolved = $true; continue }
+        if (-not $entry) { $unresolved = $true; $unknownMethod = $true; continue }
         $weight = [int]$entry.Value.weight
         if ($weight -gt $best) { $best = $weight }
         if ($null -eq $strongest -or $weight -gt $strongestWeight -or ($weight -eq $strongestWeight -and [string]::CompareOrdinal([string]$method, $strongest) -lt 0)) {
@@ -18,16 +20,26 @@ function Measure-CAInvUserMethodMinimum {
             $strongestWeight = $weight
         }
         if ((Get-CAInvProperty $entry.Value 'mfaStrength') -eq $true) { $hasMfaMethod = $true }
-        elseif ($null -eq (Get-CAInvProperty $entry.Value 'mfaStrength')) { $unresolved = $true }
+        elseif ($null -eq (Get-CAInvProperty $entry.Value 'mfaStrength')) { $unresolved = $true; $certificate = $true }
     }
+    # Why it is open: Method (not in the map), Certificate (the tenant rules decide), Legacy or NotRead.
+    $open = ''
     $meets = $true
     if ($null -ne $Map.defaultMinimumWeight) {
         if ($best -lt [int]$Map.defaultMinimumWeight) { $meets = if ($unresolved) { $null } else { $false } }
     }
     elseif (-not $hasMfaMethod) {
-        $meets = if ($unresolved -and $User.MfaRegistered) { $null } else { $false }
+        # Learn: a multifactor certificate meets the MFA strength. What the tenant made of its certificates is known already.
+        $state = [string](Get-CAInvProperty $User 'PhishingResistance.State' '')
+        if ($certificate -and $state -eq 'Yes') { $meets = $true }
+        elseif ($certificate -and $state -ne 'No') { $meets = $null; $open = if ($state -eq 'NotRead') { 'NotRead' } else { 'Certificate' } }
+        else { $meets = if ($unknownMethod -and $User.MfaRegistered) { $null } else { $false } }
     }
-    @{ StrongestMethod = $strongest; BestWeight = $best; Unresolved = $unresolved; MeetsMinimum = $meets }
+    $allowed = [string](Get-CAInvProperty $User 'Allowed' 'Yes')
+    if ($allowed -eq 'No') { $meets = $false }
+    elseif ($allowed -ne 'Yes' -and $false -ne $meets) { $meets = $null; $open = $allowed }
+    if ($null -eq $meets -and -not $open) { $open = 'Method' }
+    @{ StrongestMethod = $strongest; BestWeight = $best; Unresolved = $unresolved; MeetsMinimum = $meets; NotAllowed = $allowed -eq 'No'; Open = $open }
 }
 
 function Get-CAInvMethodReport {
@@ -96,6 +108,31 @@ function Get-CAInvRegistrationReport {
     $map = $null
     try { $map = Read-CAInvConfig 'method-strength-map' } catch { $map = $null }
 
+    # Learn: the registration report leaves out external MFA. A user with a registered external method counts as registered, as in Auth-13.
+    # One read serves the page and the End users wave: both get the same rows, updated here.
+    $candidates = @($readiness | Where-Object { $_ -and -not $_.IsGuest -and -not $_.NoRegistrationRow -and -not $_.MfaRegistered } | ForEach-Object { [string]$_.Id })
+    $external = @{}
+    $externalUnread = @{}
+    $externalGone = @()
+    try { $external = Get-CAInvExternalMfaUser -UserId $candidates -Unread ([ref]$externalUnread) -Gone ([ref]$externalGone) }
+    catch {
+        # Without the methods policy nobody who is not registered can be told apart: they are unknown, not not registered.
+        Write-CAInvTrace "registration report without external MFA: $($_.Exception.Message)"
+        $externalUnread = @{}
+        foreach ($id in $candidates) { $externalUnread[$id] = "the authentication methods policy could not be read ($($_.Exception.Message))" }
+    }
+    if ($null -ne $readiness) {
+        # Graph no longer knows this user (404): the user is left out of the page and of the waves.
+        $goneIds = [System.Collections.Generic.HashSet[string]]::new([string[]]@($externalGone), [System.StringComparer]::OrdinalIgnoreCase)
+        $readiness = @($readiness | Where-Object { -not ($_ -and $goneIds.Contains([string]$_.Id)) })
+        foreach ($row in $readiness) {
+            $rowId = [string]$row.Id
+            if ($external[$rowId]) { $row.MfaRegistered = $true }
+            $row | Add-Member -NotePropertyName ExternalMfaUnknown -NotePropertyValue ([string]$externalUnread[$rowId]) -Force
+        }
+    }
+    $externalUnknown = @(@($readiness) | Where-Object { $_ -and $_.ExternalMfaUnknown })
+
     $users = @(foreach ($user in $(if ($null -ne $readiness) { $readiness } else { @() })) {
         # This page lists members with a registration row only.
         if ($user.IsGuest -or $user.NoRegistrationRow) { continue }
@@ -118,9 +155,13 @@ function Get-CAInvRegistrationReport {
         }
         $minimum = if ($map) { Measure-CAInvUserMethodMinimum -User $user -Map $map }
             else { @{ StrongestMethod = $null; MeetsMinimum = $null } }
+        # As in Auth-13: external MFA that counts meets the minimum, but a weight minimum cannot judge it. Not read is not No.
+        if ($map -and $external[$id] -and $minimum.MeetsMinimum -ne $true) { $minimum.MeetsMinimum = if ($null -eq $map.defaultMinimumWeight) { $true } else { $null } }
+        elseif ($minimum.MeetsMinimum -eq $false -and $user.ExternalMfaUnknown) { $minimum.MeetsMinimum = $null }
         [pscustomobject]@{
             Id = $id; UserPrincipalName = $user.UserPrincipalName; DisplayName = $displayName
-            IsAdmin = $user.IsAdmin; MfaRegistered = $user.MfaRegistered; PhishingResistant = $user.PhishingResistant
+            IsAdmin = $user.IsAdmin; MfaRegistered = ($user.MfaRegistered -or [bool]$external[$id]); PhishingResistant = $user.PhishingResistant
+            ExternalMfaUnknown = [string]$user.ExternalMfaUnknown
             Methods = [string[]]@($user.Methods); DefaultMethod = $user.DefaultMethod; DefaultMethodKnown = $user.DefaultMethodKnown
             StrongestMethod = $minimum.StrongestMethod; MeetsMinimum = $minimum.MeetsMinimum
             LastSuccessfulSignIn = $lastSignIn; LastSuccessfulSignInKnown = ($null -ne $lastSignIn)
@@ -131,6 +172,7 @@ function Get-CAInvRegistrationReport {
         Users = $users
         Readiness = $readiness
         UsersError = $usersError
+        ExternalMfa = [pscustomobject]@{ Unknown = $externalUnknown.Count; Reason = [string]($externalUnknown | Select-Object -First 1).ExternalMfaUnknown }
         SignIn = @{ Read = $signInRead; Reason = $signInReason }
         Matrix = Get-CAInvMethodReport
     }

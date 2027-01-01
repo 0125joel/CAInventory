@@ -13,8 +13,9 @@ function Find-CAInvLogAnalyticsWorkspace {
     .DESCRIPTION
     Reads the Entra diagnostic settings of the current Az context. When exactly one workspace receives both
     SignInLogs and NonInteractiveUserSignInLogs, that one is used. When several do, the one in the subscription
-    selected in the Az context is used (Connect-AzAccount -Subscription or Set-AzContext). The pack never picks
-    between workspaces itself: with no single match in that subscription, the caller has to name the workspace.
+    selected in the Az context is used (Connect-AzAccount -Subscription or Set-AzContext). Without a match there, the
+    only one that this account can read is used. The pack never picks between workspaces itself: when it can read
+    several, the caller has to name one.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -34,6 +35,14 @@ function Find-CAInvLogAnalyticsWorkspace {
     if ($ids.Count -gt 1) {
         $subscription = [string](Get-AzContext -ErrorAction Stop).Subscription.Id
         $inSubscription = @(if ($subscription) { $ids | Where-Object { ($_ -split '/')[2] -eq $subscription } })
+        if ($inSubscription.Count -eq 0) {
+            # Entra keeps naming a workspace that was deleted or whose subscription is gone. That is no second choice.
+            $answers = @(foreach ($id in $ids) { [pscustomobject]@{ Id = $id; Status = [int](Invoke-AzRestMethod -Method GET -Path "${id}?api-version=2023-09-01" -ErrorAction Stop).StatusCode } })
+            # An error that can pass says nothing about the workspace, so then the choice stays open.
+            if (@($answers | Where-Object { $_.Status -ge 300 -and $_.Status -notin 401, 403, 404 }).Count -eq 0) {
+                $inSubscription = @($answers | Where-Object { $_.Status -ge 200 -and $_.Status -lt 300 } | ForEach-Object Id)
+            }
+        }
         if ($inSubscription.Count -ne 1) {
             throw "Several workspaces receive sign-in logs ($(($ids | ForEach-Object { ($_ -split '/')[-1] }) -join ', ')). Select the subscription of one with Set-AzContext, or set CAInventory.WorkspaceId."
         }

@@ -1,15 +1,14 @@
-Microsoft's global banned password list applies to every tenant and cannot be turned off. What a tenant chooses is the custom list: your own brand, product and location names, which attackers try first and the global list does not know. This check passes when that list is enforced and holds at least one term (CIS Microsoft 365 5.2.3.2). Only the number of terms is shown, not the terms.
+Attackers try your own brand, product and place names first, and Microsoft's global list does not know them.
 
-**Review question:** Is the banned password list set up the way you want?
+**Not proven:** that the terms in your list are the right ones.
 
-**How to read the result**
-- **Passed:** Enforce custom list is on and the list holds at least one term.
-- **Failed:** No Password Rule Settings exist, Enforce custom list is off, or the list is empty. Only the global list applies then.
-- **Skipped:** More than one Password Rule Settings object exists, or a value could not be parsed.
+[When this passes, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Auth-16.md).
 
-**Needs:** Graph beta `settings` (Password Rule Settings template `5cf42378-d67d-4f36-ba46-e8b86229381d`; `EnableBannedPasswordCheck` is the custom list toggle, default true); optional setting `CAInventory.TenantId`. The custom list needs Entra ID P1.
+## How to fix
 
-**Not proven:** whether the terms are the right ones for your organization. On-premises password protection (the AD DS agent) is not checked.
+Turn on the custom banned password list and add your own terms.
+
+See [Configure custom banned passwords](https://learn.microsoft.com/en-us/entra/identity/authentication/tutorial-configure-custom-password-protection).
 
 <!--- Results --->
 %TestResult%

@@ -6,9 +6,6 @@ function Test-MpCAInvCondition01 {
     try {
         $locations = @(Read-CAInvGraph 'identity/conditionalAccess/namedLocations')
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
-        if ($locations.Count -eq 0) {
-            return Complete-CAInvTest -Skipped -Summary 'No named locations exist, so there is nothing to check.'
-        }
         function Get-LocationType($Location) {
             switch -Wildcard ([string](Get-CAInvProperty $Location '@odata.type' '')) {
                 '*countryNamedLocation' { 'Countries' }
@@ -32,12 +29,11 @@ function Test-MpCAInvCondition01 {
         # Global Secure Access creates the compliant network location when signaling is turned on; it cannot be deleted
         # on its own, so an unused one is not dead configuration. Condition-12 covers it.
         $unused = @($locations | Where-Object { $_.id -notin $references -and -not ((Test-TrustedIp $_) -and $allTrustedPolicies.Count -gt 0) })
-        $unreferenced = @($unused | Where-Object { (Get-LocationType $_) -ne 'Compliant network' -and -not (Test-TrustedIp $_) })
         $unusedTrusted = @($unused | Where-Object { Test-TrustedIp $_ })
         $unusedCompliant = @($unused | Where-Object { (Get-LocationType $_) -eq 'Compliant network' })
-        $compliantNote = if ($unusedCompliant.Count -gt 0) { ' The compliant network location, which Global Secure Access creates itself, is not used by a policy yet; MP.CA.Inv.Condition-12 covers it.' } else { '' }
-        $trustedNote = if ($unusedTrusted.Count -gt 0) { " $(Format-CAInvCount $unusedTrusted.Count 'trusted location') $(if ($unusedTrusted.Count -eq 1) { 'is' } else { 'are' }) not used by a policy, but ID Protection uses $(if ($unusedTrusted.Count -eq 1) { 'it' } else { 'them' }) for its risk calculation." } else { '' }
-        $counted = $locations.Count - $unusedCompliant.Count
+        $facts = [ordered]@{}
+        if ($unusedTrusted.Count -gt 0) { $facts['Trusted locations'] = "$(Format-CAInvCount $unusedTrusted.Count 'trusted location') $(if ($unusedTrusted.Count -eq 1) { 'is' } else { 'are' }) not used by a policy, but ID Protection uses $(if ($unusedTrusted.Count -eq 1) { 'it' } else { 'them' }) for its risk calculation." }
+        if ($unusedCompliant.Count -gt 0) { $facts['Compliant network'] = 'Global Secure Access creates this location itself. No policy uses it yet; see MP.CA.Inv.Condition-12.' }
         $rows = @($locations | ForEach-Object {
             $location = $_
             $trusted = Get-CAInvProperty $location 'isTrusted' $null
@@ -53,19 +49,19 @@ function Test-MpCAInvCondition01 {
                 'Used by' = $usedBy
             }
         })
-        if ($unreferenced.Count -eq 0) {
-            $usedCount = $counted - $unusedTrusted.Count
-            $summary = if ($counted -eq 0) { 'No named location to check besides the compliant network location.' }
-            elseif ($usedCount -eq 0) { $trustedNote.TrimStart() }
-            elseif ($unusedTrusted.Count -gt 0) { "Every other named location is used by at least one policy.$trustedNote" }
-            elseif ($counted -eq 1) { 'Your only named location is used by a policy.' }
-            else { "All $counted named locations are used by at least one policy." }
-            $summary += $compliantNote
-            return Complete-CAInvTest -Passed $true -Summary $summary -Table $rows
+        $using = @($policies | Where-Object { @(Get-LocationReference $_).Count -gt 0 })
+        $evidence = @([pscustomobject]@{ namedLocations = $locations; policiesWithLocations = @(Get-CAInvPolicyEvidence $using) })
+        $ipLocations = @($locations | Where-Object { (Get-LocationType $_) -eq 'IP ranges' })
+        $trustedIp = @($ipLocations | Where-Object { Test-TrustedIp $_ })
+        if ($trustedIp.Count -gt 0) {
+            return Complete-CAInvTest -Passed $true -Summary "$($trustedIp.Count) of $(Format-CAInvCount $ipLocations.Count 'named location') with IP ranges $(if ($trustedIp.Count -eq 1) { 'is' } else { 'are' }) marked as trusted." -Table $rows -Fact $facts -Evidence $evidence -Fix 'Nothing to fix.'
         }
-        $failRows = @($rows | Where-Object { $_.'Used by' -eq 'No policy' -and $_.Type -ne 'Compliant network' } | Select-Object Location, Type, Trusted)
-        $summary = "$($unreferenced.Count) of $(Format-CAInvCount $counted 'named location') $(if ($unreferenced.Count -eq 1) { 'is' } else { 'are' }) not used by any policy. An unused location is dead configuration.$trustedNote$compliantNote"
-        Complete-CAInvTest -Passed $false -Summary $summary -Table $failRows -Expected 'Every named location is used by a policy. Delete the ones you no longer need or put them to use.' -Evidence $unreferenced
+        $fix = Format-CAInvFix -Goal 'mark an office or network that you manage as a trusted location.' -Steps @(
+            'Go to **Entra ID** > **Conditional Access** > **Named locations**.'
+            'Open a location with IP ranges for the public addresses of an office or network that you manage, or create one.'
+            'Select **Mark as trusted location**, and save.'
+        ) -WatchOut 'Trust only addresses that you manage: a trusted location lowers the sign-in risk of everyone who signs in from it. Do not use it to leave people out of MFA.' -Link ([ordered]@{ 'Network assignment' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-assignment-network' })
+        Complete-CAInvTest -Passed $false -Summary 'No named location with IP ranges is marked as trusted.' -Table $rows -Fact $facts -Expected 'At least one named location with IP ranges is marked as trusted.' -Evidence $evidence -Fix $fix
     }
-    catch { Complete-CAInvTest -Investigate -Summary "Named locations could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "Named locations could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All') }
 }

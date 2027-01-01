@@ -1,12 +1,14 @@
-Records who the tenant is and which domains are verified. Baseline context. Pay particular attention to federated and onmicrosoft domains, since they help determine what your break-glass setup should look like.
+This records who the tenant is and which domains are verified. Federated and onmicrosoft domains determine how you set up emergency access accounts.
 
-**How to read the result**
-- **Skipped (Inventory, not a control):** Exactly one organization object is returned.
-- **Skipped:** The organization cannot be read or does not return exactly one object.
+**Not proven:** anything about federation or emergency access design. The check only lists.
 
-**Needs:** Graph `organization` (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+[What the check lists and reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Foundation-02.md).
 
-**Not proven:** Federation and emergency-access design; this check only lists the tenant and its verified domains.
+## How to fix
+
+Nothing to fix: this check only lists.
+
+See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
 <!--- Results --->
 %TestResult%

@@ -1,15 +1,16 @@
-Measures per user whether legacy per-user MFA is still on (Enabled/Enforced) via the beta property perUserMfaState. Microsoft no longer recommends per-user MFA and advises moving to MFA enforced through Conditional Access, so this should be off before Conditional Access takes over MFA enforcement. The accounts still set to it are named in the finding. If the measurement fails, the check becomes Not assessed with the portal as the fallback route.
+Legacy per-user MFA clashes with Conditional Access MFA and causes double prompts. Microsoft advises to enforce MFA through Conditional Access instead.
 
-**Review question:** Can the legacy per-user MFA policy be turned off?
+Without Entra ID P1 there is no Conditional Access: keep per-user MFA then, or use security defaults.
 
-**How to read the result**
-- **Passed:** Every enabled member account was assessed and none has per-user MFA `enabled` or `enforced`.
-- **Skipped:** No users or no enabled members are returned. Also when no enabled member has legacy per-user MFA, but some accounts could not be assessed. Also when the user list cannot be read.
-- **Failed:** At least one enabled member has per-user MFA `enabled` or `enforced`.
+**Not proven:** anything about disabled accounts, or per-user MFA that a guest has in the home tenant.
 
-**Needs:** Graph `users`, and beta `users/{id}/authentication/requirements` per enabled member (Read-CAInvGraph). Setting `CAInventory.TenantId` (optional; when set, the Graph connection must match it).
+[Which accounts count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Foundation-04.md).
 
-**Not proven:** Passed says only that no legacy per-user MFA was found among the enabled members.
+## How to fix
+
+Make sure a policy asks for MFA, then disable per-user MFA for the accounts that the finding names.
+
+See [Per-user Microsoft Entra multifactor authentication](https://learn.microsoft.com/en-us/entra/identity/authentication/howto-mfa-userstates).
 
 <!--- Results --->
 %TestResult%

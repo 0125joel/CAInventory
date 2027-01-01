@@ -1,13 +1,14 @@
-Continuous Access Evaluation revokes a session almost immediately when an account is disabled, the password changes, or risk rises; without CAE a token stays valid until it expires. It's on by default, so a policy that sets it to disabled is a deliberate weakening that deserves a reason. When a policy enables strict location enforcement, all traffic must come from known, owned egress addresses recorded as a named location; with shared or undeterminable egress you instead lock out trusted users. This setting only exists in the beta version of Graph.
+Continuous Access Evaluation ends a session almost at once when an account is disabled or a password changes. Turned off, a token stays valid until it expires.
 
-**How to read the result**
-- **Passed:** No policy that is on changes the CAE mode, so CAE runs with standard location enforcement (the default), or a policy that is on enforces strict location (`strictLocation` or `strictEnforcement`). Strict location needs dedicated, known egress IP addresses in IP-based named locations and a test on a small group first; the result says so. Policies in report-only or off that set a mode are listed.
-- **Failed:** A policy that is on turns CAE off (`disabled`).
-- **Skipped:** A policy that is on uses a mode this check does not recognize and no policy turns CAE off. Also when the policies could not be read.
+**Not proven:** that strict location enforcement is safe for your network. That needs dedicated, known egress addresses.
 
-**Needs:** Graph `identity/conditionalAccess/policies` (beta); `CAInventory.TenantId` (optional, checked against the connected tenant).
+[Which CAE modes count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Condition-06.md).
 
-**Not proven:** whether your egress IP addresses are really dedicated and all in named locations. Policies in report-only or off are listed but never need a decision.
+## How to fix
+
+Do not turn Continuous Access Evaluation off in a policy that is on.
+
+See [Continuous Access Evaluation](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation-strict-enforcement).
 
 <!--- Results --->
 %TestResult%

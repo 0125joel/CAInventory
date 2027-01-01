@@ -1,12 +1,12 @@
-Inventories the authentication strength policies and their allowed combinations, and whether they're referenced from CA. This is the 'eligible' axis of the method matrix: a method is only strength-eligible if it appears in the allowedCombinations of a strength in use.
+A policy can require only a strength that people can meet. This list shows which strengths exist, what they accept and which policies use them.
 
-**How to read the result**
-- **Skipped (Inventory, not a control):** Authentication strengths were returned. The result lists each with its type (built-in or custom), its allowed methods in plain words and the Conditional Access policies that use it.
-- **Skipped:** No authentication strengths were returned. Also when the strengths or Conditional Access policies could not be read.
+**Not proven:** that a policy enforces a strength; report-only and off policies count too.
 
-**Needs:** Graph `identity/conditionalAccess/authenticationStrength/policies` and `identity/conditionalAccess/policies`; optional setting `CAInventory.TenantId`.
+[What is listed, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Auth-04.md).
 
-**Not proven:** Policies that use a strength are counted in every state (on, report-only and off), so a reference does not establish enforcement.
+## How to fix
+
+Nothing to fix: this check only lists. See [Authentication strengths](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-authentication-strengths).
 
 <!--- Results --->
 %TestResult%

@@ -2,8 +2,8 @@ function Get-CAInvRolloutEngineRule {
     [CmdletBinding()]
     param()
     [pscustomobject]@{
-        # Emergency-06 is a manual procedure and always Investigate; it must not keep the Emergency wave closed (B6).
-        ManualByDesign   = @('Emergency-06')
+        # Emergency-06 is a manual procedure and Investigate until a person confirms it, and Emergency-10 cannot read an alert in another tool; they must not keep the Emergency wave closed (B6).
+        ManualByDesign   = @('Emergency-06', 'Emergency-10')
         # Auth-12 judges the administrators, so for registration the user list decides (B7). For the administrators Auth-12
         # itself decides: it also knows guest administrators and administrators without a registration row.
         DrilldownReplaces = @{ notMfaRegistered = 'Auth-12' }
@@ -48,22 +48,32 @@ function Get-CAInvRolloutDrilldown {
     }
     $title = $rule.DrilldownTitle[$Key]
     if ($null -eq $Users) {
-        return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = $UsersError }
+        return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = $UsersError; Unknown = 0; UnknownNote = '' }
     }
     if ($Key -eq 'adminsWithoutPhishingResistant') {
         $proven = @($Users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant })
         $notEstablished = @($Users | Where-Object { $_.IsAdmin -and $null -eq $_.PhishingResistant })
         # Without a proven gap, an administrator whose method is not established leaves the verdict to Auth-12 (as an unread user list does).
         if ($proven.Count -eq 0 -and $notEstablished.Count -gt 0) {
-            return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = "The phishing-resistant method of $(Format-CAInvCount $notEstablished.Count 'administrator') could not be established." }
+            return [pscustomobject]@{ Key = $Key; Title = $title; Users = [string[]]@(); Error = "The phishing-resistant method of $(Format-CAInvCount $notEstablished.Count 'administrator') could not be established."; Unknown = 0; UnknownNote = '' }
         }
     }
     $matched = switch ($Key) {
         'adminsWithoutPhishingResistant' { @($Users | Where-Object { $_.IsAdmin -and $false -eq $_.PhishingResistant }) }
-        'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered -and -not $_.IsGuest -and -not $_.NoRegistrationRow }) }
+        # A user whose external MFA could not be read is unknown: not a gap, and not registered either (E31).
+        'notMfaRegistered' { @($Users | Where-Object { -not $_.MfaRegistered -and -not $_.IsGuest -and -not $_.NoRegistrationRow -and -not $_.ExternalMfaUnknown }) }
+    }
+    $unknown = @()
+    $note = ''
+    if ($Key -eq 'notMfaRegistered') {
+        $unknown = @($Users | Where-Object { -not $_.MfaRegistered -and -not $_.IsGuest -and -not $_.NoRegistrationRow -and $_.ExternalMfaUnknown })
+        if ($unknown.Count -gt 0) {
+            $reason = [string]($unknown | Select-Object -First 1).ExternalMfaUnknown
+            $note = "$(Format-CAInvCount $unknown.Count 'user') could not be checked for external MFA: $reason"
+        }
     }
     $upns = [string[]]@($matched | ForEach-Object { if ($_.UserPrincipalName) { $_.UserPrincipalName } else { $_.Id } } | Where-Object { $_ } | Sort-Object -Unique)
-    return [pscustomobject]@{ Key = $Key; Title = $title; Users = $upns; Error = $null }
+    return [pscustomobject]@{ Key = $Key; Title = $title; Users = $upns; Error = $null; Unknown = $unknown.Count; UnknownNote = $note }
 }
 
 function Get-CAInvConditionStatus {
@@ -99,7 +109,8 @@ function Get-CAInvConditionStatus {
     }
     $checks = @($checks)
 
-    $contributors = @($checks | Where-Object { $_.CheckId -notin $rule.ManualByDesign -and $_.CheckId -ne $replaced -and -not $_.Inventory } |
+    # A manual check counts once a person confirmed it: then it is Ready, and otherwise it waits for that person.
+    $contributors = @($checks | Where-Object { ($_.CheckId -notin $rule.ManualByDesign -or $_.Status -eq 'Ready') -and $_.CheckId -ne $replaced -and -not $_.Inventory } |
             ForEach-Object { [pscustomobject]@{ Status = $_.Status; Summary = $_.Summary } })
     if ($drilldown -and $null -eq $drilldown.Error) {
         $count = @($drilldown.Users).Count
@@ -110,6 +121,10 @@ function Get-CAInvConditionStatus {
                 Summary = "$count $($drilldown.Title)"
             }
         }
+    }
+    # Unknown users (E31) are never Ready. They rank with Not assessed, so a proven gap or a Review required still wins.
+    if ($drilldown -and $drilldown.Unknown -gt 0) {
+        $contributors += [pscustomobject]@{ Status = 'Not assessed'; Summary = $drilldown.UnknownNote }
     }
 
     $manual = $false

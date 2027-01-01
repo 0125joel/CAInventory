@@ -1,11 +1,12 @@
 function Test-MpCAInvEvidence02 {
-    [MaesterTest(Id='MP.CA.Inv.Evidence-02',Title='CA coverage gap: traffic without Conditional Access',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='ServicePrincipal',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Evidence',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/monitoring-health/workbook-conditional-access-gap-analyzer',Author='0125joel')]
+    [MaesterTest(Id='MP.CA.Inv.Evidence-02',Title='No sign-ins without Conditional Access',Product='entra',Feature='conditional-access',Area='access-control',ResourceType='ServicePrincipal',Severity='Medium',UserImpact='Medium',ImplementationCost='Medium',Mitre='None',Service='Graph',Tag='Evidence',HelpUrl='https://learn.microsoft.com/en-us/entra/identity/monitoring-health/workbook-conditional-access-gap-analyzer',Author='0125joel')]
     [CmdletBinding()]
     [OutputType([bool])]
     param()
     try {
-        $signins = @(Read-CAInvSignIn)
-        if ($signins.Count -eq 0) { return Complete-CAInvTest -Skipped -Summary 'No interactive sign-ins were returned; coverage cannot be assessed.' }
+        $history = Read-CAInvSignInHistory
+        $signins = @($history.Rows)
+        if ($signins.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'No interactive sign-ins were returned; coverage cannot be assessed.' -Fact (Add-CAInvNotReadFact -History $history) -Evidence ([pscustomobject]@{ SignIns = $signins }) -Fix (Format-CAInvFix -Goal 'get interactive sign-ins to assess.' -Steps @('Check that the tenant has Entra ID P1 and that `CAInventory.LookbackDays` is right.', 'Run the test again.')) }
         $policies = @(Read-CAInvGraph 'identity/conditionalAccess/policies')
         # Coverage is read per policy result in each sign-in, not from conditionalAccessStatus: Learn says that status
         # can show success when no policy applied. A result value this check does not know is named in the result.
@@ -14,11 +15,14 @@ function Test-MpCAInvEvidence02 {
         # monitoring-health/reports-faq), so no policy can close this one.
         $windowsSignInApp = '38aa3b87-a06d-4817-b275-7a316988d93b'
         $windowsSignIns = 0
-        $anyEvaluated = @($signins | Where-Object {
+        # An older sign-in from a log that does not hold the policies says nothing about coverage: left out and named.
+        $signins = @($signins | Where-Object { -not (Get-CAInvProperty $_ 'CAInvNoPolicy' $false) })
+        # Graph leaves the policies out of every row, so older rows from another source say nothing about that.
+        $anyEvaluated = @($(if ($history.Recent.Count -gt 0) { $history.Recent } else { $signins }) | Where-Object {
             @(Get-CAInvProperty $_ 'appliedConditionalAccessPolicies' @()).Count -gt 0
         }).Count -gt 0
-        if (-not $anyEvaluated -and @($policies | Where-Object { $_.state -eq 'enabled' }).Count -gt 0) {
-            return Complete-CAInvTest -Skipped -Summary 'Policies are on, but no sign-in shows an evaluated policy, so coverage could not be measured. Graph leaves the policies out when the account that reads the logs lacks Policy.Read.All or a role that may read Conditional Access.'
+        if ($signins.Count -gt 0 -and -not $anyEvaluated -and @($policies | Where-Object { $_.state -eq 'enabled' }).Count -gt 0) {
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Policies are on, but no sign-in shows an evaluated policy, so coverage could not be measured.' -Fact (Add-CAInvNotReadFact -History $history -Policy -Fact ([ordered]@{ Cause = 'Graph leaves the policies out when the account that reads the logs may not read Conditional Access.' })) -Evidence ([pscustomobject]@{ Policies = @(Get-CAInvPolicyEvidence $policies); SignIns = (Measure-CAInvSignIn $signins) }) -Fix (Get-CAInvReadFix -Permission 'Policy.Read.All', 'AuditLog.Read.All')
         }
 
         # Covered: at least one policy result is success or failure (the policy applied). NotCovered: no policy applied
@@ -39,10 +43,17 @@ function Test-MpCAInvEvidence02 {
         $failedSkipped = 0
         $emergencySignIns = 0
         $open = [System.Collections.Generic.List[object]]::new()
+        # Many sign-ins have the same policy results, so equal results are judged once.
+        $classes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
         foreach ($signin in $signins) {
             $weight = Measure-CAInvSignIn $signin
             $evaluated = @(Get-CAInvProperty $signin 'appliedConditionalAccessPolicies' @())
-            $class = if ($evaluated.Count -eq 0) { 'NotCovered' } else { Get-Evidence02Class $evaluated }
+            $policyKey = @(foreach ($policy in $evaluated) { "$($policy.displayName)`t$($policy.result)" }) -join "`n"
+            $class = $null
+            if (-not $classes.TryGetValue($policyKey, [ref]$class)) {
+                $class = if ($evaluated.Count -eq 0) { 'NotCovered' } else { Get-Evidence02Class $evaluated }
+                $classes[$policyKey] = $class
+            }
             if ($class -eq 'Covered') { $coveredCount += $weight; continue }
             # A sign-in that failed gave no access. One that fails before the user is known (for example a wrong
             # answer to a remote sign-in challenge) never reaches Conditional Access, so it is not a coverage gap.
@@ -50,7 +61,7 @@ function Test-MpCAInvEvidence02 {
             $appId = [string](Get-CAInvProperty $signin 'appId' '')
             $category = if ($appId -eq $windowsSignInApp) { 'Windows sign-in' } else { 'Counted' }
             if ($category -eq 'Windows sign-in') { $windowsSignIns += $weight }
-            $open.Add([pscustomobject]@{ SignIn = $signin; Weight = $weight; Class = $class; Category = $category; Evaluated = $evaluated })
+            $open.Add([pscustomobject]@{ SignIn = $signin; Weight = $weight; Class = $class; Category = $category; Evaluated = $evaluated; PolicyKey = $policyKey })
         }
 
         # Without the emergency account list, an uncovered sign-in may be a break-glass account: read it only then.
@@ -66,18 +77,26 @@ function Test-MpCAInvEvidence02 {
 
         # One row per application and category. The app is the appId, else the display name.
         $groups = @{}
+        $seenPolicies = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
         foreach ($item in $open) {
             $name = [string](Get-CAInvProperty $item.SignIn 'appDisplayName' '')
             $appId = [string](Get-CAInvProperty $item.SignIn 'appId' '')
             $key = if ($appId) { $appId } elseif ($name) { $name } else { '(unknown)' }
             $groupKey = "$key|$($item.Category)"
             if (-not $groups.ContainsKey($groupKey)) {
-                $groups[$groupKey] = [pscustomobject]@{ App = $key; AppName = $name; Category = $item.Category; SignIns = 0; NotCovered = 0
-                    Users = [System.Collections.Generic.SortedSet[string]]::new(); Results = [System.Collections.Generic.SortedSet[string]]::new() }
+                $groups[$groupKey] = [pscustomobject]@{ App = $key; AppName = $name; Category = $item.Category; SignIns = 0; NotCovered = 0; LastSeen = $null
+                    Users = [System.Collections.Generic.SortedSet[string]]::new(); Results = [System.Collections.Generic.SortedSet[string]]::new()
+                    Causes = [System.Collections.Generic.SortedSet[string]]::new() }
             }
             $group = $groups[$groupKey]
             $group.SignIns += $item.Weight
-            if ($item.Class -eq 'NotCovered') { $group.NotCovered += $item.Weight }
+            $seen = ConvertTo-CAInvUtcDate (Get-CAInvProperty $item.SignIn 'createdDateTime')
+            if ($seen -and ($null -eq $group.LastSeen -or $seen -gt $group.LastSeen)) { $group.LastSeen = $seen }
+            $firstSeen = $seenPolicies.Add("$groupKey`n$($item.PolicyKey)")
+            if ($item.Class -eq 'NotCovered') {
+                $group.NotCovered += $item.Weight
+                if ($firstSeen) { foreach ($cause in @(Get-CAInvEvidenceGapCause -Evaluated $item.Evaluated)) { [void]$group.Causes.Add($cause) } }
+            }
             if ($item.Category -eq 'Counted' -and $item.Class -eq 'Unknown') {
                 foreach ($value in @($item.Evaluated | ForEach-Object { [string](Get-CAInvProperty $_ 'result' '') } | Where-Object { $_ -notin @('notApplied', 'notEnabled', 'notAppliedAllAppsExclusion') -and $_ -notlike 'reportOnly*' })) {
                     [void]$unknownValues.Add($(if ($value) { $value } else { '(no result)' }))
@@ -85,6 +104,7 @@ function Test-MpCAInvEvidence02 {
             }
             $upn = [string](Get-CAInvProperty $item.SignIn 'userPrincipalName' '')
             if ($upn) { [void]$group.Users.Add($upn) }
+            if (-not $firstSeen) { continue }
             foreach ($policy in $item.Evaluated) {
                 [void]$group.Results.Add("$([string](Get-CAInvProperty $policy 'displayName' '')): $([string](Get-CAInvProperty $policy 'result' ''))")
             }
@@ -106,7 +126,9 @@ function Test-MpCAInvEvidence02 {
             [pscustomobject]@{
                 App = if ($_.AppName) { $_.AppName } else { $_.App }
                 'Sign-ins' = $_.SignIns
+                'Last seen' = if ($_.LastSeen) { $_.LastSeen.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture) } else { '' }
                 Users = if ($users.Count -gt 5) { "$($users[0..4] -join ', ') and $($users.Count - 5) more" } else { $users -join ', ' }
+                Why = if ($_.Category -ne 'Counted') { '' } elseif ($_.NotCovered -gt 0) { @($_.Causes) -join ', ' } else { 'Result not final' }
                 'Policy results' = if ($results.Count -eq 0) { 'No policy was evaluated' } elseif ($results.Count -gt 5) { "$(($results[0..4]) -join '; ') and $($results.Count - 5) more" } else { $results -join '; ' }
                 Counted = switch ($_.Category) { 'Counted' { 'Yes' } 'Emergency account' { 'No, emergency account' } 'Windows sign-in' { 'No, Windows sign-in' } }
             }
@@ -129,26 +151,51 @@ function Test-MpCAInvEvidence02 {
 
         $notCovered = [int](($open | Where-Object { $_.Category -eq 'Counted' -and $_.Class -eq 'NotCovered' } | Measure-Object -Property Weight -Sum).Sum)
         $unknownCount = [int](($open | Where-Object { $_.Category -eq 'Counted' -and $_.Class -eq 'Unknown' } | Measure-Object -Property Weight -Sum).Sum)
-        $failedNote = if ($failedSkipped -gt 0) { " $(Format-CAInvCount $failedSkipped 'failed sign-in') without an applied policy $(if ($failedSkipped -eq 1) { 'is' } else { 'are' }) not counted, because Conditional Access applies after the first factor and a failed sign-in gives no access." } else { '' }
-        $windowsNote = if ($windowsSignIns -gt 0) { " $(Format-CAInvCount $windowsSignIns 'sign-in') to Windows itself (Windows Sign In) $(if ($windowsSignIns -eq 1) { 'is' } else { 'are' }) not counted, because Conditional Access cannot cover those." } else { '' }
-        $emergencyNote = if ($emergencySignIns -gt 0) { " $(Format-CAInvCount $emergencySignIns 'sign-in') of configured emergency accounts $(if ($emergencySignIns -eq 1) { 'is' } else { 'are' }) shown, not counted." } else { '' }
-        $unknownNote = if ($unknownCount -gt 0) { " For $(Format-CAInvCount $unknownCount 'sign-in') the policy result was not returned or is not final: $($unknownValues -join ', ')." } else { '' }
-        $notes = "$failedNote$windowsNote$emergencyNote"
+        $unknownNote = if ($unknownCount -gt 0) { "For $(Format-CAInvCount $unknownCount 'sign-in') the policy result was not returned or is not final: $($unknownValues -join ', ')." } else { '' }
+        $facts = Add-CAInvNotReadFact -History $history -Policy
+        if ($unknownNote) { $facts['Unknown results'] = $unknownNote }
+        if ($failedSkipped -gt 0) { $facts['Failed sign-ins'] = "$(Format-CAInvCount $failedSkipped 'failed sign-in') without an applied policy $(if ($failedSkipped -eq 1) { 'is' } else { 'are' }) not counted: a failed sign-in gives no access." }
+        if ($windowsSignIns -gt 0) { $facts['Windows sign-in'] = "$(Format-CAInvCount $windowsSignIns 'sign-in') to Windows itself (Windows Sign In) $(if ($windowsSignIns -eq 1) { 'is' } else { 'are' }) not counted: Conditional Access cannot cover those." }
+        if ($emergencySignIns -gt 0) { $facts['Emergency accounts'] = "$(Format-CAInvCount $emergencySignIns 'sign-in') of configured emergency accounts $(if ($emergencySignIns -eq 1) { 'is' } else { 'are' }) shown, not counted." }
+        $raw = [pscustomobject]@{ Applications = $all; Policies = @(Get-CAInvPolicyEvidence $policies) }
 
         if ($notCovered -gt 0) {
-            $apps = @($all | Where-Object { $_.Category -eq 'Counted' -and $_.NotCovered -gt 0 }).Count
-            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $apps 'application') had sign-ins where no enabled Conditional Access policy applied (no policy result success or failure), so those sign-ins were not subject to your policies.$unknownNote$notes" -Table $rows -Expected 'Every sign-in is covered by at least one enabled policy that applied (result success or failure). Exceptions are configured emergency accounts and the Windows sign-in itself.' -Evidence $all
+            $gaps = @($all | Where-Object { $_.Category -eq 'Counted' -and $_.NotCovered -gt 0 })
+            $causes = @($gaps | ForEach-Object { @($_.Causes) } | Select-Object -Unique)
+            $gapNames = @($gaps | ForEach-Object { if ($_.AppName) { $_.AppName } else { $_.App } })
+            $steps = @(
+                if ($causes -contains 'Report-only or off') { 'For **Report-only or off**: test the policy, then set it to **On** under **Entra ID** > **Conditional Access** > **Policies**.' }
+                if ($causes -contains 'Conditions not met') { 'For **Conditions not met**: check the users, resources and conditions of the policy. A policy for all users and all resources (`MP.CA.Inv.Foundation-09`) closes most gaps.' }
+                if ($causes -contains 'App excluded') { 'For **App excluded**: remove the app from the exclusions of the all-resources policy (`MP.CA.Inv.Foundation-12`).' }
+                if ($causes -contains 'No policy evaluated') { 'For **No policy evaluated**: create a policy that covers the app and these users.' }
+                'Check one sign-in under **Entra ID** > **Monitoring & health** > **Sign-in logs**, tab **Conditional Access**.'
+            )
+            $fix = Format-CAInvFix -Goal "bring the sign-ins to $(Format-CAInvFixName $gapNames) under a policy that is on." -Steps $steps -WatchOut 'Exclude your emergency accounts and start a new policy in **Report-only**.', 'Some Microsoft sign-ins, such as device registration, are exempt and stay in the table.', 'Old sign-ins stay in the log: a gap that you closed is no longer counted when its last sign-in falls outside the window.' -Link ([ordered]@{ 'Conditional Access gap analyzer' = 'https://learn.microsoft.com/en-us/entra/identity/monitoring-health/workbook-conditional-access-gap-analyzer' })
+            return Complete-CAInvTest -Passed $false -Summary "$(Format-CAInvCount $gaps.Count 'application') had sign-ins where no Conditional Access policy that is on applied." -Table $rows -Fact $facts -Expected 'Every sign-in has at least one policy result success or failure. Exceptions are emergency accounts and the Windows sign-in.' -Evidence $raw -Fix $fix
+        }
+        $logFix = Format-CAInvFix -Goal 'get a final policy result for these sign-ins.' -Steps @(
+            'Open one of them under **Entra ID** > **Monitoring & health** > **Sign-in logs**, tab **Conditional Access**, to see the result.'
+            'Run the test again later.'
+        )
+        # Read, but the value says nothing about the outcome: a person looks. A result that was not returned was not measured.
+        if ($unknownCount -gt 0 -and $unknownValues -notcontains '(no result)') {
+            $judgeFix = Format-CAInvFix -Goal 'look at these sign-ins yourself.' -Steps @(
+                'Open one of them under **Entra ID** > **Monitoring & health** > **Sign-in logs**, tab **Conditional Access**.'
+                'A policy that is on applied: nothing is wrong. None applied: bring the app under a policy that is on (`MP.CA.Inv.Foundation-09`).'
+            )
+            return Complete-CAInvTest -Investigate -Summary "No sign-in without an applied policy was proven, but the policy result of $(Format-CAInvCount $unknownCount 'sign-in') does not say whether a policy applied: $($unknownValues -join ', ')." -Table $rows -Fact $facts -Expected 'Every sign-in has at least one policy result success or failure. Exceptions are emergency accounts and the Windows sign-in.' -Evidence $raw -Fix $judgeFix
         }
         if ($unknownCount -gt 0) {
-            return Complete-CAInvTest -Skipped -SkipReason "Policy result not returned for $(Format-CAInvCount $unknownCount 'sign-in')" -Summary "No sign-in without an applied policy was proven.$unknownNote$notes" -Table $rows -Evidence $all
+            return Complete-CAInvTest -Investigate -Undecided -Summary "No sign-in without an applied policy was proven, but $(Format-CAInvCount $unknownCount 'sign-in') $(if ($unknownCount -eq 1) { 'has' } else { 'have' }) no final policy result." -Table $rows -Fact $facts -Evidence $raw -Fix $logFix
         }
         if ($coveredCount -eq 0) {
-            if ($rows.Count -gt 0) { return Complete-CAInvTest -Skipped -SkipReason 'No sign-in to assess' -Summary "No sign-in was left to assess.$notes" -Table $rows -Evidence $all }
-            return Complete-CAInvTest -Skipped -SkipReason 'No sign-in to assess' -Summary "No sign-in was left to assess.$notes"
+            $noFix = 'Nothing to fix: there is no sign-in to judge.'
+            if ($rows.Count -gt 0) { return Complete-CAInvTest -Passed $true -Summary 'No sign-in was left to assess.' -Table $rows -Fact $facts -Evidence $raw -Fix $noFix }
+            return Complete-CAInvTest -Passed $true -Summary 'No sign-in was left to assess.' -Fact $facts -Evidence $raw -Fix $noFix
         }
-        $passSummary = "Every assessed sign-in of the $(Measure-CAInvSignIn $signins) returned interactive sign-ins (oldest: $oldest) had at least one enabled Conditional Access policy applied.$notes"
-        if ($rows.Count -gt 0) { return Complete-CAInvTest -Passed $true -Summary $passSummary -Table $rows -Evidence $all }
-        Complete-CAInvTest -Passed $true -Summary $passSummary
+        $passSummary = "$(if ($coveredCount -eq 1) { 'The only assessed sign-in' } else { "All $coveredCount assessed sign-ins" }) had a Conditional Access policy applied. $(Format-CAInvCount (Measure-CAInvSignIn $history.Rows) 'interactive sign-in') of $($history.Period) $(if ((Measure-CAInvSignIn $history.Rows) -eq 1) { 'was' } else { 'were' }) read (oldest: $oldest)."
+        if ($rows.Count -gt 0) { return Complete-CAInvTest -Passed $true -Summary $passSummary -Table $rows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.' }
+        Complete-CAInvTest -Passed $true -Summary $passSummary -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
     }
-    catch { Complete-CAInvTest -Investigate -Summary "CA traffic coverage could not be assessed: $($_.Exception.Message)" }
+    catch { Complete-CAInvTest -Investigate -Summary "CA traffic coverage could not be assessed: $($_.Exception.Message)" -Fix (Get-CAInvEmergencyCatchFix -Message $_.Exception.Message -Permission 'AuditLog.Read.All', 'Policy.Read.All', 'User.Read.All', 'Application.Read.All') }
 }

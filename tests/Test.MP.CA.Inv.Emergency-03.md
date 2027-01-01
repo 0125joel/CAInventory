@@ -1,15 +1,12 @@
-Checks whether the emergency account is explicitly excluded from every CA policy that can block or restrict a sign-in. Report-only policies block nothing and do not need to exclude the emergency account; policies that only act on an authentication context or a user action likewise don't. Neither does a policy that does not include the account: one aimed at agent identities or agent users, only at guests or external users, only at workload identities, or at a group the account is not in can never apply to it. If not, a policy can block your emergency account at exactly the moment you need it.
+A Conditional Access policy that applies to an emergency account can block it at the moment you need it most.
 
-**How to read the result**
-- **Passed:** every configured emergency account is excluded, directly, through a role it holds or through a group (including nested membership), from every enabled sign-in-restricting policy that includes it (all users, the account itself, a group it is a member of, or any directory role).
-- **Skipped:** No emergency accounts are configured (CAInventory.EmergencyAccountId / CAInventory.EmergencyAccountUpn); no enabled sign-in-restricting policy exists; no such policy includes an emergency account. Also when a Graph read fails and no gap is proven: a group or role that cannot be read is named, and a gap in another policy is still reported.
-- **Failed:** an account is not excluded from such a policy. A group or role that could not be read does not hide this; the result says how many policy checks could not be made.
+**Not proven:** that report-only policies or policies for one authentication context would not block it later.
 
-**Needs:** Graph (`identity/conditionalAccess/policies`, `users/{id}`, `groups/{id}/transitiveMembers`, active role assignments for excluded roles). Maester settings `CAInventory.EmergencyAccountId` and/or `CAInventory.EmergencyAccountUpn`; optionally `CAInventory.TenantId`.
+[Which policies count, and what the check reads](https://github.com/0125joel/CAInventory/blob/main/docs/checks/Emergency-03.md).
 
-The result lists each account and policy it is not excluded from. A passed result shows how many policies each account is excluded from.
+## How to fix
 
-**Not proven:** report-only and context/action-only policies are not assessed. Role inclusions are not resolved: a policy that includes any directory role counts as including the account, because emergency accounts hold Global Administrator. A policy without a user include ('None', agent users, guests only) counts as not including the account, also when Graph returns no agent fields.
+Exclude your emergency accounts, through a group, from every policy that the finding names. See [Manage emergency access accounts](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
 
 <!--- Results --->
 %TestResult%
