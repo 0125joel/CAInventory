@@ -18,7 +18,7 @@ function Test-MpCAInvEmergency10 {
     )
 
     # The alert steps of Learn: a custom log search on the sign-ins of the accounts that have no alert yet.
-    function New-Emergency10AlertSteps([string[]]$Ids) {
+    function Get-Emergency10AlertStep([string[]]$Ids) {
         $query = 'SigninLogs | where ' + (@($Ids | ForEach-Object { "UserId == `"$_`"" }) -join ' or ') + ' | project TimeGenerated, UserPrincipalName, UserId, IPAddress, ResultType, ResultDescription'
         @(
             'In the workspace, create an alert rule in Azure Monitor with **Custom log search**, and use this query: `' + $query + '`'
@@ -98,7 +98,7 @@ function Test-MpCAInvEmergency10 {
 
         $window = Read-CAInvLogWindow
         if (-not $window.Workspace -or 'SignInLogs' -notin @($window.Categories)) {
-            $steps = @('In **Entra ID** > **Monitoring & health** > **Diagnostic settings**, send **SignInLogs** to a Log Analytics workspace.') + @(New-Emergency10AlertSteps @($accounts | ForEach-Object { [string]$_.id })) + @($confirmStep)
+            $steps = @('In **Entra ID** > **Monitoring & health** > **Diagnostic settings**, send **SignInLogs** to a Log Analytics workspace.') + @(Get-Emergency10AlertStep @($accounts | ForEach-Object { [string]$_.id })) + @($confirmStep)
             return Complete-CAInvTest -Investigate -Summary 'No workspace gets the interactive sign-in logs, so Azure Monitor and Microsoft Sentinel cannot raise this alert.' -Fix (Format-CAInvFix -Goal 'send the sign-in logs to a workspace first, then set up the alert.' -Steps $steps -Link $link)
         }
         $workspaceId = [string]$window.Workspace
@@ -301,7 +301,7 @@ function Test-MpCAInvEmergency10 {
             $reasons = @($repairs | ForEach-Object { $_.Reason } | Select-Object -Unique)
             $steps.Add("Open the alert rule $(Format-CAInvFixName @($repairs | ForEach-Object { $_.Name })) and repair this: $($reasons -join '; ').")
         }
-        if ($unnamed.Count -gt 0) { foreach ($step in New-Emergency10AlertSteps @($unnamed | ForEach-Object { [string]$_.id })) { $steps.Add($step) } }
+        if ($unnamed.Count -gt 0) { foreach ($step in Get-Emergency10AlertStep @($unnamed | ForEach-Object { [string]$_.id })) { $steps.Add($step) } }
         $steps.Add($confirmStep)
         $fix = Format-CAInvFix -Goal 'make every emergency account raise an alert that this check can prove.' -Steps $steps -Link $link
         $expected = 'Every emergency account is named in an alert rule that is on, reads the sign-in logs of the workspace, filters on the accounts only, goes off at the first sign-in, and reaches somebody.'

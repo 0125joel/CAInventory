@@ -180,6 +180,11 @@ function Test-MpCAInvIdentity10 {
                     "$(Get-AccountLabel $_) $(if ($j.Own) { "has own policy $($j.Own)" } else { "is left out of $($j.Left -join ', ')" })"
                 })
                 if ($toJudge.Count -gt 0) { $facts['To judge'] = "$($toJudge -join '; ')." }
+                # Not counted, because one of them may be an emergency account. The raw data alone would hide it.
+                $possible = @($maybeFail | Group-Object { [string]$_.Principal } | ForEach-Object {
+                    "$(Get-AccountLabel $_.Group[0]) ($(@($_.Group | ForEach-Object { Get-GroupLabel $_.ExclusionGroup } | Select-Object -Unique) -join ', '))"
+                })
+                if ($possible.Count -gt 0) { $facts['Possible emergency accounts'] = "$(Format-CAInvCount $possible.Count 'permanent Global Administrator') in an excluded group $(if ($possible.Count -eq 1) { 'is' } else { 'are' }) not counted: $($possible -join '; ')." }
                 $summary = "$(Format-CAInvCount $failAccounts 'account') with an admin role (active or eligible) $(if ($failAccounts -eq 1) { 'is' } else { 'are' }) in $(Format-CAInvCount $failGroups.Count 'group') excluded from policies that are on."
                 $policyRows = @(Get-PolicyRows $failGroups)
                 $who = @($failRows | ForEach-Object Account)
@@ -206,7 +211,7 @@ function Test-MpCAInvIdentity10 {
                 )
                 $watch = @(
                     if ($asking.Count -gt 0) { 'An account that is no longer excluded gets the policies at once. Without a method that fits, it is locked out.' }
-                    if ($maybe -gt 0) { "$maybe of these $(if ($maybe -eq 1) { 'is a permanent Global Administrator and may be an emergency account' } else { 'are permanent Global Administrators and may be emergency accounts' }): set ``CAInventory.EmergencyAccountUpn`` before you change anything." }
+                    if ($maybe -gt 0) { "$(Format-CAInvCount $maybe 'permanent Global Administrator') outside the table may be $(if ($maybe -eq 1) { 'an emergency account' } else { 'emergency accounts' }): set ``CAInventory.EmergencyAccountUpn`` before you change anything." }
                 )
                 $fix = Format-CAInvFix -Goal $(if ($asking.Count -eq 0) { 'decide whether these administrators need the exclusion from a policy that blocks.' } elseif ($otherGroups.Count -gt 0) { 'take the administrators out of the excluded groups.' } else { 'let the policies in the table apply to the administrators too.' }) -Steps $steps -WatchOut $watch -Link $link
                 return Complete-CAInvTest -Passed $false -Summary $summary -PolicyTable $policyRows -Table $failRows -Fact $facts -MaxRows 40 -Expected 'Only emergency accounts and Directory Synchronization Accounts with an admin role are in a group that a policy excludes.' -AffectedObjects $affected -AffectedObjectType Users -Evidence $exposed -Fix $fix

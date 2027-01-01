@@ -18,15 +18,15 @@ function Test-MpCAInvDevice16 {
 
     # The device filter is judged on a device that is not registered (no properties at all), an ordinary compliant company device,
     # joined to Microsoft Entra ID or hybrid joined, and every other kind of device without a mark. Only these properties are known; a rule on any other property gives Unknown.
-    function New-Device16([string] $TrustType, [string] $System = 'Windows', [string] $Owner = 'Company', [string] $Compliant = 'True') {
+    function Get-Device16Sample([string] $TrustType, [string] $System = 'Windows', [string] $Owner = 'Company', [string] $Compliant = 'True') {
         $device = [ordered]@{ trustType = $TrustType; isCompliant = $Compliant; deviceOwnership = $Owner; operatingSystem = $System; deviceId = '00000000-0000-0000-0000-000000000000' }
         for ($number = 1; $number -le 15; $number++) { $device["extensionAttribute$number"] = '' }
         $device
     }
-    $devices = @($null, (New-Device16 'AzureAD'), (New-Device16 'ServerAD'))
+    $devices = @($null, (Get-Device16Sample 'AzureAD'), (Get-Device16Sample 'ServerAD'))
     $devices += foreach ($system in 'Windows', 'macOS', 'Linux', 'iOS', 'iPadOS', 'iPhone', 'Android', 'AndroidForWork') {
         foreach ($trust in 'AzureAD', 'ServerAD', 'Workplace') {
-            foreach ($owner in 'Company', 'Personal') { foreach ($compliant in 'True', 'False') { New-Device16 $trust $system $owner $compliant } }
+            foreach ($owner in 'Company', 'Personal') { foreach ($compliant in 'True', 'False') { Get-Device16Sample $trust $system $owner $compliant } }
         }
     }
 

@@ -78,7 +78,7 @@ function Test-MpCAInvCondition17 {
         $facts = [ordered]@{}
         if ($elsewhereText) { $facts['Other resources'] = $elsewhereText }
         if ($inactiveText) { $facts['Not counted'] = $inactiveText }
-        function Add-ActedFact { $acted = Get-CAInvSessionControlFact; if ($acted) { $facts['Session controls'] = $acted.Trim() } }
+        function Write-ActedFact { $acted = Get-CAInvSessionControlFact; if ($acted) { $facts['Session controls'] = $acted.Trim() } }
         $settings = [ordered]@{
             'Users, include'                   = 'All users'
             'Users, exclude'                   = 'Emergency accounts'
@@ -87,7 +87,7 @@ function Test-MpCAInvCondition17 {
             'Session'                          = 'Use Conditional Access App Control: Block downloads'
         }
         if ($proven.Count -eq 0 -and $unclear.Count -eq 0 -and $slices.Count -eq 0) {
-            Add-ActedFact
+            Write-ActedFact
             $near = @(@($elsewhere) + @($inactive))
             $rows = @($near | ForEach-Object { $row = Get-CAInvPolicyRow -Policy $_; [pscustomobject]@{ Policy = $row.Policy; State = $row.State; Counted = $(if ($_ -in $elsewhere) { 'No, other resources' } else { 'No, report-only or off' }) } })
             if ($rows.Count -eq 0) { $facts['Policies'] = 'None restricts downloads or keeps unmanaged devices away from SharePoint and OneDrive.' }
@@ -102,7 +102,7 @@ function Test-MpCAInvCondition17 {
         if ($provenCoverage -and $provenCoverage.Verdict -eq 'Passed') {
             $together = $slicePolicies
             $proof = @(@($proven) + $slicePolicies)
-            Add-ActedFact
+            Write-ActedFact
             return Complete-CAInvTest -Passed $true -Summary "Downloads on unmanaged devices are restricted for every user. $($provenCoverage.Count)" -PolicyTable @($proof | ForEach-Object { Get-RestrictionRow $_ }) -Table $provenCoverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $proof -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policies = @(Get-CAInvPolicyEvidence $proof); users = @($provenCoverage.Evidence) }) -Fix 'Nothing to fix.'
         }
         $coverage = Get-CAInvUserCoverage -Policies @(@($proven) + @($unclear)) -Users $users -Allow DeviceFilter, ClientApps -Slices $slices
@@ -117,7 +117,7 @@ function Test-MpCAInvCondition17 {
         elseif ($notRead -gt 0 -and $coverage.Covered -gt 0) { $facts['Not known'] = "For $(Format-CAInvCount $notRead 'user') a read failed; the table says which one." }
         $rows = @($all | ForEach-Object { Get-RestrictionRow $_ })
         if ($coverage.Verdict -eq 'Skipped' -or ($coverage.Covered -eq 0 -and $coverage.Verdict -eq 'Failed')) {
-            if ($coverage.Verdict -eq 'Failed') { Add-ActedFact }
+            if ($coverage.Verdict -eq 'Failed') { Write-ActedFact }
             return Complete-CAInvUserCoverage -CountedPolicy $session -Settings $settings -Coverage $coverage -Lead $(if ($coverage.Verdict -eq 'Failed' -and $notRead -gt 0) { 'Downloads on unmanaged devices are not restricted for every user.' } elseif ($coverage.Verdict -eq 'Failed') { 'No user has downloads restricted on unmanaged devices.' } else { 'Whether downloads are restricted for every user could not be fully measured.' }) -Expected $expected -AffectedObjects $all -PolicyTable $rows -Fact $facts -Goal 'bring the users in the table under a policy that restricts downloads.' -WatchOut $(if ($unclear.Count -gt 0) { 'Graph does not show every restriction. After the users are covered, a confirmation is still needed: `MP.CA.Inv.Condition-17=yyyy-MM-dd` in `CAInventory.ManualConfirmations`.' }) -Link $link
         }
         $provenCount = if ($provenCoverage) { $provenCoverage.Covered } else { 0 }
@@ -128,12 +128,12 @@ function Test-MpCAInvCondition17 {
         # A confirmation is about what Graph does not show. A user without any restriction is shown, so it does not count for that user.
         if ($confirmation.Valid -and $open -eq 0) {
             $facts['Confirmation'] = "Valid until $($confirmation.Expires)."
-            Add-ActedFact
+            Write-ActedFact
             return Complete-CAInvTest -Passed $true -Summary "$found A person confirmed on $($confirmation.Date) that downloads on unmanaged devices are restricted." -PolicyTable $rows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $all -AffectedObjectType ConditionalAccess -Evidence $raw -Fix 'Nothing to fix.'
         }
         if ($confirmation.Valid) { $facts['Confirmation'] = "Valid until $($confirmation.Expires), but it does not count for a user without any restriction." }
         elseif ($confirmation.Note) { $facts['Confirmation'] = $confirmation.Note.Trim() }
-        Add-ActedFact
+        Write-ActedFact
         $steps = @(
             if ($open -gt 0) { Get-CAInvCoverageStep -Coverage $coverage -Policies $session -HasSettings | Where-Object { $_ -notlike 'Use **What If**' + '*' } }
             if ($unclear.Count -gt 0) { 'Check for each policy what the column Confirm names. It is fine when SharePoint and OneDrive cannot be downloaded from on an unmanaged device.' }

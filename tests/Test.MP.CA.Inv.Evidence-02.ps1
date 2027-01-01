@@ -43,10 +43,17 @@ function Test-MpCAInvEvidence02 {
         $failedSkipped = 0
         $emergencySignIns = 0
         $open = [System.Collections.Generic.List[object]]::new()
+        # Many sign-ins have the same policy results, so equal results are judged once.
+        $classes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
         foreach ($signin in $signins) {
             $weight = Measure-CAInvSignIn $signin
             $evaluated = @(Get-CAInvProperty $signin 'appliedConditionalAccessPolicies' @())
-            $class = if ($evaluated.Count -eq 0) { 'NotCovered' } else { Get-Evidence02Class $evaluated }
+            $policyKey = @(foreach ($policy in $evaluated) { "$($policy.displayName)`t$($policy.result)" }) -join "`n"
+            $class = $null
+            if (-not $classes.TryGetValue($policyKey, [ref]$class)) {
+                $class = if ($evaluated.Count -eq 0) { 'NotCovered' } else { Get-Evidence02Class $evaluated }
+                $classes[$policyKey] = $class
+            }
             if ($class -eq 'Covered') { $coveredCount += $weight; continue }
             # A sign-in that failed gave no access. One that fails before the user is known (for example a wrong
             # answer to a remote sign-in challenge) never reaches Conditional Access, so it is not a coverage gap.
@@ -54,7 +61,7 @@ function Test-MpCAInvEvidence02 {
             $appId = [string](Get-CAInvProperty $signin 'appId' '')
             $category = if ($appId -eq $windowsSignInApp) { 'Windows sign-in' } else { 'Counted' }
             if ($category -eq 'Windows sign-in') { $windowsSignIns += $weight }
-            $open.Add([pscustomobject]@{ SignIn = $signin; Weight = $weight; Class = $class; Category = $category; Evaluated = $evaluated })
+            $open.Add([pscustomobject]@{ SignIn = $signin; Weight = $weight; Class = $class; Category = $category; Evaluated = $evaluated; PolicyKey = $policyKey })
         }
 
         # Without the emergency account list, an uncovered sign-in may be a break-glass account: read it only then.
@@ -70,6 +77,7 @@ function Test-MpCAInvEvidence02 {
 
         # One row per application and category. The app is the appId, else the display name.
         $groups = @{}
+        $seenPolicies = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
         foreach ($item in $open) {
             $name = [string](Get-CAInvProperty $item.SignIn 'appDisplayName' '')
             $appId = [string](Get-CAInvProperty $item.SignIn 'appId' '')
@@ -84,9 +92,10 @@ function Test-MpCAInvEvidence02 {
             $group.SignIns += $item.Weight
             $seen = ConvertTo-CAInvUtcDate (Get-CAInvProperty $item.SignIn 'createdDateTime')
             if ($seen -and ($null -eq $group.LastSeen -or $seen -gt $group.LastSeen)) { $group.LastSeen = $seen }
+            $firstSeen = $seenPolicies.Add("$groupKey`n$($item.PolicyKey)")
             if ($item.Class -eq 'NotCovered') {
                 $group.NotCovered += $item.Weight
-                foreach ($cause in @(Get-CAInvEvidenceGapCause -Evaluated $item.Evaluated)) { [void]$group.Causes.Add($cause) }
+                if ($firstSeen) { foreach ($cause in @(Get-CAInvEvidenceGapCause -Evaluated $item.Evaluated)) { [void]$group.Causes.Add($cause) } }
             }
             if ($item.Category -eq 'Counted' -and $item.Class -eq 'Unknown') {
                 foreach ($value in @($item.Evaluated | ForEach-Object { [string](Get-CAInvProperty $_ 'result' '') } | Where-Object { $_ -notin @('notApplied', 'notEnabled', 'notAppliedAllAppsExclusion') -and $_ -notlike 'reportOnly*' })) {
@@ -95,6 +104,7 @@ function Test-MpCAInvEvidence02 {
             }
             $upn = [string](Get-CAInvProperty $item.SignIn 'userPrincipalName' '')
             if ($upn) { [void]$group.Users.Add($upn) }
+            if (-not $firstSeen) { continue }
             foreach ($policy in $item.Evaluated) {
                 [void]$group.Results.Add("$([string](Get-CAInvProperty $policy 'displayName' '')): $([string](Get-CAInvProperty $policy 'result' ''))")
             }

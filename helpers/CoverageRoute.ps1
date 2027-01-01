@@ -25,8 +25,8 @@ function Get-CAInvCoverageRoute {
     )
     Write-CAInvTrace 'helper Get-CAInvCoverageRoute'
     $basis = Get-CAInvProperty $Coverage 'Basis' $null
-    function New-EmptyRoute($Who) { [pscustomobject]@{ User = $Who; Open = @(); Group = $false; Add = @(); Device = @(); Blocked = @(); Found = $false } }
-    if (-not $basis) { foreach ($item in $User) { New-EmptyRoute $item }; return }
+    function Get-EmptyRoute($Who) { [pscustomobject]@{ User = $Who; Open = @(); Group = $false; Add = @(); Device = @(); Blocked = @(); Found = $false } }
+    if (-not $basis) { foreach ($item in $User) { Get-EmptyRoute $item }; return }
     $sets = @{ Groups = $basis.Groups; Roles = $basis.Roles }
     $scopes = [ordered]@{}
     foreach ($scope in @($basis.Plain) + @($basis.Sliced)) { if ($scope) { $scopes[[string]$scope.Policy.id] = $scope } }
@@ -105,7 +105,7 @@ function Get-CAInvCoverageRoute {
                 @{ Expression = { $ids = $_.Ids; @($ids | Where-Object { $change[$_] -ne 'None' -and $facts[$_].Device }).Count } },
                 @{ Expression = { $ids = $_.Ids; [int](@($ids | Where-Object { $change[$_] -ne 'None' } | ForEach-Object { $facts[$_].Peers }) | Measure-Object -Minimum).Minimum }; Descending = $true },
                 @{ Expression = { $ids = $_.Ids; @($ids | Where-Object { $change[$_] -ne 'None' }).Count } }) | Select-Object -First 1
-            $known[$key] = if (-not $best) { New-EmptyRoute $null } else {
+            $known[$key] = if (-not $best) { Get-EmptyRoute $null } else {
                 $open = @($best.Ids | Where-Object { $change[$_] -eq 'Open' })
                 [pscustomobject]@{
                     User = $null; Found = $true; Blocked = $best.Blocked

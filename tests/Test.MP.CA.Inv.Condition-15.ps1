@@ -10,7 +10,7 @@ function Test-MpCAInvCondition15 {
             $types = @(Get-CAInvProperty $Policy 'conditions.clientAppTypes' @() | Where-Object { $_ })
             $types.Count -eq 0 -or $types -contains 'all' -or $types -contains 'browser'
         }
-        function Add-Missing($List, $Items) { foreach ($item in $Items) { if ($item -and $item -notin $List) { $List.Add($item) } } }
+        function Join-Missing($List, $Items) { foreach ($item in $Items) { if ($item -and $item -notin $List) { $List.Add($item) } } }
         function Get-Names($Items) { @($Items | ForEach-Object { "'$($_.displayName)'" }) -join ', ' }
         # What a person has to judge in these policies: a device filter, or an interval that Microsoft added later. In a policy that
         # lets only managed devices in, the interval does not matter.
@@ -82,21 +82,21 @@ function Test-MpCAInvCondition15 {
             }
             # A user who only gets in from a managed device has no session on an unmanaged one.
             $proven = [System.Collections.Generic.List[object]]::new()
-            Add-Missing $proven (@($own.Proven) + @($access.Proven))
+            Join-Missing $proven (@($own.Proven) + @($access.Proven))
             $unclear = [System.Collections.Generic.List[object]]::new()
             # A policy that keeps unmanaged devices out proves the limit, whatever its own interval is.
-            Add-Missing $unclear (@($own.Unclear | Where-Object { $_ -notin $proven }) + @($access.Unclear))
+            Join-Missing $unclear (@($own.Unclear | Where-Object { $_ -notin $proven }) + @($access.Unclear))
             $narrowed = [System.Collections.Generic.List[object]]::new()
-            Add-Missing $narrowed (@($own.Narrowed) + @($access.Narrowed))
+            Join-Missing $narrowed (@($own.Narrowed) + @($access.Narrowed))
             # Policies per device platform or client app count together when none is left out.
             $byPlatform = @($own.Narrowed | Where-Object { (Test-ModernAny $_) -and @(Get-CAInvPolicyNarrowing -Policy $_ -Allow @($definition.Allow + $definition.Part)).Count -eq 0 })
             $platformProven = [System.Collections.Generic.List[object]]::new()
-            Add-Missing $platformProven (@($byPlatform | Where-Object { (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -eq 'All' }) + @($access.ProvenPlatform))
+            Join-Missing $platformProven (@($byPlatform | Where-Object { (Get-CAInvUnmanagedDeviceReach -Policy $_).Reach -eq 'All' }) + @($access.ProvenPlatform))
             # A managed device for only the browser fills the part of the browser.
-            if ('ClientApps' -in $definition.Part) { Add-Missing $platformProven @(@($keepers.persistentBrowser.Proven) + @($keepers.persistentBrowser.ProvenPlatform) | Where-Object { $_ -notin $proven }) }
+            if ('ClientApps' -in $definition.Part) { Join-Missing $platformProven @(@($keepers.persistentBrowser.Proven) + @($keepers.persistentBrowser.ProvenPlatform) | Where-Object { $_ -notin $proven }) }
             $perClient = 'ClientApps' -in $definition.Part
             $platformUnclear = [System.Collections.Generic.List[object]]::new()
-            Add-Missing $platformUnclear (@($byPlatform | Where-Object { $_ -notin $platformProven }) + @(@($own.UnclearPlatform) + @($access.UnclearPlatform) | Where-Object { $_ -notin $platformProven }))
+            Join-Missing $platformUnclear (@($byPlatform | Where-Object { $_ -notin $platformProven }) + @(@($own.UnclearPlatform) + @($access.UnclearPlatform) | Where-Object { $_ -notin $platformProven }))
             $slices = @(Get-CAInvPolicySlice -Policies @($platformProven) -Platform -ClientApp:$perClient)
             $allSlices = @(Get-CAInvPolicySlice -Policies @(@($platformProven) + @($platformUnclear)) -Platform -ClientApp:$perClient)
             [pscustomobject]@{
@@ -208,7 +208,7 @@ function Test-MpCAInvCondition15 {
 
         $verdict = @('Failed', 'Skipped', 'Investigate', 'Passed' | Where-Object { $_ -in $controls.Verdict })[0]
         $counted = [System.Collections.Generic.List[object]]::new()
-        foreach ($control in $controls) { Add-Missing $counted (@($control.Proven) + $control.Together + @($(if ($control.Verdict -eq 'Investigate') { $control.Judge }))) }
+        foreach ($control in $controls) { Join-Missing $counted (@($control.Proven) + $control.Together + @($(if ($control.Verdict -eq 'Investigate') { $control.Judge }))) }
         # One fact per control that does not pass; the label is the control, so its name is cut from the text.
         $facts = [ordered]@{}
         foreach ($control in @($controls | Where-Object Verdict -ne 'Passed')) {

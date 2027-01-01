@@ -91,6 +91,7 @@ Twenty-one new checks: on sessions, devices and authentication flows, on the MFA
 
 - `Foundation-03`: security defaults that are off in a tenant without Entra ID P1 are Failed, where they were Skipped. Microsoft asks to turn them on when Conditional Access cannot be used. **Expect different results** in such a tenant.
 - `Foundation-04`: an account that was deleted while the check ran no longer makes it Skipped.
+- **Faster in a busy tenant:** `Evidence-02` judges sign-ins with the same policy results once. The result does not change.
 - **Per-user MFA for guests:** `Foundation-04` now also judges enabled guests, not only members. **Expect different results** when a guest still uses legacy per-user MFA. The run takes one call more per enabled guest.
 - `Foundation-12` no longer counts a policy for users as cover for an app that a policy for workload identities or accounts of agents excludes, also when the policy names single accounts of agents. Two policies with the same guest types, or with the same excluded guests, now count as the same users. An exclusion that removes nobody the first policy applies to no longer makes a difference. **Expect different results** when you have such policies.
 - **Tenants without Entra ID P1:** `Foundation-03` with security defaults on, and `Foundation-04`, are Skipped and no longer advise to turn off security defaults or per-user MFA, because Conditional Access cannot replace them there. When security defaults are off in such a tenant, `Foundation-03` says how to turn them on.
@@ -103,7 +104,7 @@ Twenty-one new checks: on sessions, devices and authentication flows, on the MFA
 
 #### Identity
 
-- `Identity-10`: the steps no longer remove a whole group from the exclusion of a blocking policy when the group also holds other accounts, such as an emergency account. A policy for only an authentication context, a user action or legacy clients no longer counts as an own policy, unless every policy that leaves the administrator out has that same scope.
+- `Identity-10`: the steps no longer remove a whole group from the exclusion of a blocking policy when the group also holds other accounts, such as an emergency account. A policy for only an authentication context, a user action or legacy clients no longer counts as an own policy, unless every policy that leaves the administrator out has that same scope. Without configured emergency accounts, the result also names a permanent Global Administrator in an excluded group, who was only in the raw data when other administrators failed.
 - `Identity-14`: the default cross-tenant setting is judged too. **Expect different results**: Failed when it trusts the MFA of every organization, with or without partners, and Investigate when it trusts only their devices.
 - `Identity-06`: groups nested in an excluded group count at every depth, because their members skip the policy too. **Expect different results**: Failed when a nested group has fewer than two owners.
 - `Identity-02`, `Identity-03` and `Identity-04` still judge the users when `signInActivity` cannot be read, for example without Entra ID P1; only the activity column says Not read. `Identity-01` no longer reads it. **Expect different results** in such a tenant, where they were Skipped.

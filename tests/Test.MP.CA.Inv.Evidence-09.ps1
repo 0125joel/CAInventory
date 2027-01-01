@@ -19,7 +19,7 @@ function Test-MpCAInvEvidence09 {
             # With OR, any other control meets the policy without remediation.
             (Test-CAInvPolicyRequiresControl -Policy $Policy -Control 'riskRemediation') -or (Test-CAInvPolicyRequiresControl -Policy $Policy -Control 'passwordChange')
         }
-        function New-Part($Label, $Risk, $Level, $Candidates, $Allow, $Need) {
+        function Get-Part($Label, $Risk, $Level, $Candidates, $Allow, $Need) {
             # A policy that anything but its own risk narrows leaves risky sign-ins open, so it does not count.
             $narrowed = @($Candidates | Where-Object { @(Get-CAInvPolicyNarrowing -Policy $_ -Allow $Allow, 'Platforms').Count -gt 0 })
             $counted = @($Candidates | Where-Object { $_ -notin $narrowed })
@@ -36,12 +36,12 @@ function Test-MpCAInvEvidence09 {
                 Slices = @(); Missing = @(); Coverage = $null
             }
         }
-        $userPart = New-Part 'user risk' 'User risk' 'high user risk' @($userRiskPolicies | Where-Object {
+        $userPart = Get-Part 'user risk' 'User risk' 'high user risk' @($userRiskPolicies | Where-Object {
                 @(Get-CAInvProperty -InputObject $_ -Path 'conditions.userRiskLevels' -Default @()) -contains 'high' -and (Test-Remediation $_)
             }) 'UserRisk' 'requires risk remediation or a password change at high user risk'
         $stopping = @($signInRiskPolicies | Where-Object { (Test-CAInvPolicyBlocks -Policy $_) -or (Test-CAInvPolicyRequiresMfa -Policy $_) })
         $signInParts = @(foreach ($level in 'high', 'medium') {
-                New-Part "$level sign-in risk" "Sign-in risk, $level" "$level sign-in risk" @($stopping | Where-Object {
+                Get-Part "$level sign-in risk" "Sign-in risk, $level" "$level sign-in risk" @($stopping | Where-Object {
                         @(Get-CAInvProperty -InputObject $_ -Path 'conditions.signInRiskLevels' -Default @()) -contains $level
                     }) 'SignInRisk' "requires MFA, an authentication strength that is MFA, or a block at $level sign-in risk"
             })

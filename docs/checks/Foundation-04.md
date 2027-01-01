@@ -1,6 +1,6 @@
 # Foundation-04: Legacy per-user MFA
 
-Measures for every enabled account, member or guest, whether legacy per-user MFA is still on (Enabled/Enforced) via the beta property perUserMfaState. Microsoft no longer recommends per-user MFA and advises moving to MFA enforced through Conditional Access, so this should be off before Conditional Access takes over MFA enforcement. The accounts still set to it are named in the finding. If it cannot be measured, the result is Skipped and you can look in the portal.
+Measures for every enabled account, member or guest, whether legacy per-user MFA is still on (Enabled/Enforced) via the beta property perUserMfaState. Microsoft no longer recommends per-user MFA and advises moving to MFA enforced through Conditional Access, so this should be off before Conditional Access takes over MFA enforcement. The accounts still set to it are named in the finding. If it cannot be measured, the result is Review required and you can look in the portal.
 
 **Review question:** Can the legacy per-user MFA policy be turned off?
 
