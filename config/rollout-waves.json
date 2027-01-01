@@ -10,7 +10,8 @@
         { "label": "Both accounts have a phishing-resistant method they can use", "why": "Since MFA became mandatory for the admin portals, the emergency account must be able to sign in itself; Microsoft recommends a passkey (FIDO2) or certificate-based authentication, and preferably a different method than regular admins use, so one failing method doesn't lock everyone out at once.", "checkIds": ["Emergency-07"], "requiresParameter": "-EmergencyAccountUpn or -EmergencyAccountId" },
         { "label": "Both accounts are demonstrably tested (signed in within 90 days)", "why": "An emergency account that is never tested often turns out not to work in a crisis.", "checkIds": ["Emergency-05"] },
         { "label": "The exclusion group is in every blocking and restricting policy", "why": "Not just in the policies you thought of: go through the full set.", "checkIds": ["Emergency-03"] },
-        { "label": "An alert fires on every sign-in by an emergency account, and the emergency procedure is validated", "why": "The account should never be used; every use is by definition an event someone needs to see.", "checkIds": ["Emergency-06"] }
+        { "label": "An alert goes off on every sign-in by an emergency account", "why": "The account should never be used; every use is by definition an event someone needs to see.", "checkIds": ["Emergency-10"] },
+        { "label": "The emergency procedure is validated", "why": "Where the credentials are and who may use them cannot be read from the tenant.", "checkIds": ["Emergency-06"] }
       ]
     },
     {

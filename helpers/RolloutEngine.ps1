@@ -2,8 +2,8 @@ function Get-CAInvRolloutEngineRule {
     [CmdletBinding()]
     param()
     [pscustomobject]@{
-        # Emergency-06 is a manual procedure and Investigate until a person confirms it; it must not keep the Emergency wave closed (B6).
-        ManualByDesign   = @('Emergency-06')
+        # Emergency-06 is a manual procedure and Investigate until a person confirms it, and Emergency-10 cannot read an alert in another tool; they must not keep the Emergency wave closed (B6).
+        ManualByDesign   = @('Emergency-06', 'Emergency-10')
         # Auth-12 judges the administrators, so for registration the user list decides (B7). For the administrators Auth-12
         # itself decides: it also knows guest administrators and administrators without a registration row.
         DrilldownReplaces = @{ notMfaRegistered = 'Auth-12' }

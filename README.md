@@ -2,7 +2,7 @@
 
 See what needs attention before you roll out or replace Conditional Access. CAInventory checks Microsoft Entra ID and Intune, optionally with Log Analytics, and puts the results in your Maester report. It only reads.
 
-- **128 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
+- **129 checks** on policies, identities, authentication, devices, emergency access, evidence and governance.
 - **Three report pages**, added by `MP.CA.Inv.Report-01`: Rollout waves, Registration & methods, and Policy impact.
 
 ```powershell
@@ -17,9 +17,9 @@ Settings go under `GlobalSettings` in `maester-config.json`. Every name starts w
 
 | Setting | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..09`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered permanent Global Administrator (also through a group, where PIM can make that membership temporary) is Review required (Investigate), because it may be one. `Identity-11` uses them for its advice. |
+| `EmergencyAccountUpn` | list | `[]` | UPNs of the emergency accounts. Needed for `Emergency-01..10`. The coverage checks also allow these accounts to stay uncovered; without them an uncovered permanent Global Administrator (also through a group, where PIM can make that membership temporary) is Review required (Investigate), because it may be one. `Identity-11` uses them for its advice. |
 | `EmergencyAccountId` | list | `[]` | Object IDs of the emergency accounts, instead of UPNs. |
-| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Condition-17`, `Condition-20`, `Emergency-06` and `Govern-02`. The test passes for 365 days, `Emergency-06` for 90 days. |
+| `ManualConfirmations` | list | `[]` | `TestId=yyyy-MM-dd` for `Auth-15`, `Condition-17`, `Condition-20`, `Emergency-06`, `Emergency-10` and `Govern-02`. The test passes for 365 days, `Emergency-06` and `Emergency-10` for 90 days. |
 | `AcceptedFindings` | list | `[]` | `TestId\|object=yyyy-MM-dd` for `Identity-04` (user id or user principal name), `Auth-18` (federated domain), `Auth-21` (`Sms` or `Voice`), `Identity-28` (app id of your own app), `Identity-29` (object id of the app, managed identity or agent), `Condition-13` (`All users`, or a user or excluded group, id or name), `Device-08` (platform), `Device-13`, `Device-14`, `Device-15` and `Identity-26` (app id), `Foundation-12` (app id or name), `Govern-01` (id or name of an excluded user, group or role) and `Identity-14` (partner tenant id). Valid for 365 days. The result keeps naming what you accepted. One example per type: [configuration](https://github.com/0125joel/CAInventory/blob/main/docs/configuration.md#accepted-findings). |
 | `TargetPolicyInclude` | list | `[]` | Policy ids or names, `*` allowed. Only these policies are judged, by the checks and the report pages, and report-only ones count as On. |
 | `TargetPolicyExclude` | list | `[]` | All policies except these are judged, and report-only ones count as On. Left out also when On. Wins over Include. |
@@ -98,7 +98,7 @@ Without a workspace the method matrix shows `Not measured`, and the Policy impac
 
 ### Manual reviews
 
-Some checks cannot be read from the tenant. Record the date you reviewed them; the test then passes for 365 days (90 days for `Emergency-06`).
+Some checks cannot be read from the tenant. Record the date you reviewed them; the test then passes for 365 days (90 days for `Emergency-06` and `Emergency-10`).
 
 ```json
 {
@@ -128,7 +128,7 @@ The pages list users. Treat the report as confidential. Details: [report pages](
 | Auth | `01..21` | 21 | Methods, SMS and voice, strengths, registration campaign and readiness, method use, phishing-resistant admins, administrator SSPR | Graph; Log Analytics for `Auth-05..07`; `IncludeSensitiveMethodDetails` for `Auth-14` |
 | Device | `01..16` | 16 | Enrollment, compliance, grace and validity periods, app protection, unknown platforms, managed devices for administrators and users | Graph, Intune |
 | Condition | `01..21` | 21 | Named locations, legacy authentication, device code flow and authentication transfer, client apps, risk, insider risk and session controls, Intune enrollment, sessions and downloads on unmanaged devices, idle session timeout, Remember MFA, MFA trusted IPs and app passwords | Graph, Intune for `Condition-14`; Log Analytics optional for `Condition-09` and `Condition-11` |
-| Emergency | `01..09` | 9 | Emergency accounts: count, exclusions, authentication, sign-in activity | Graph and `EmergencyAccountUpn` or `EmergencyAccountId` |
+| Emergency | `01..10` | 10 | Emergency accounts: count, exclusions, authentication, sign-in activity, alert on a sign-in | Graph, Azure (alert rules) and `EmergencyAccountUpn` or `EmergencyAccountId` |
 | Evidence | `01..10` | 10 | Coverage in the sign-in logs, retention, gaps in the logs, diagnostic settings, risk evidence | Graph; Log Analytics for `Evidence-04..06` and `Evidence-10`, optional for `Evidence-01` and `Evidence-02` |
 | Govern | `01, 02, 04, 05` | 4 | Change governance, Microsoft lifecycle dates, test metadata | Graph |
 | Report | `01` | 1 | The three report pages (not a control) | Graph; Log Analytics for the method matrix and, optionally, Policy impact |

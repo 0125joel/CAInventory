@@ -1,4 +1,4 @@
-Vault, workstation, physical access and the runbook cannot be read from the tenant, and this pack does not read whether an alert fires on a sign-in. If they are not arranged and tested, emergency access may fail when you need it.
+Vault, workstation, physical access and the runbook cannot be read from the tenant. If they are not arranged and tested, emergency access may fail when you need it.
 
 **Not proven:** that the confirmed procedure works; the pack only records your confirmation.
 

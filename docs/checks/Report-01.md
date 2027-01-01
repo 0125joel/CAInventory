@@ -10,9 +10,9 @@ Adds three pages to the Maester report: **Rollout waves** (per wave and per poli
 - Open the pages from the CAInventory pack menu (Reports) or with the buttons on this result.
 
 **How the pages are measured:**
-- The 22 checks that the waves depend on are evaluated again inside this test, by the same functions as their own MP.CA.Inv rows, so the statuses match the rows of this run.
+- The 24 checks that the waves depend on are evaluated again inside this test, by the same functions as their own MP.CA.Inv rows, so the statuses match the rows of this run.
 - With `CAInventory.TargetPolicyInclude` or `CAInventory.TargetPolicyExclude` set, the checks judge only the policies in that set. The waves count its report-only policies as On. A check's own row does the same, but says so when it passes only because of them.
-- A check that is manual by design (Emergency-06) needs your confirmation but does not block a wave.
+- Emergency-06 is manual by design and Emergency-10 cannot read an alert in another tool. Without proof they need your confirmation, but do not block a wave.
 - An inventory check (Auth-01, Auth-11) lists facts and gives no verdict, so it does not block a wave either. When it could not be read, it does. A condition with only an inventory check needs your confirmation.
 - For phishing-resistant admins, Auth-12 decides the status, guest administrators and administrators without a registration row included.
 - For MFA registration the user list decides, so one unregistered end user does not hold back the admin wave.

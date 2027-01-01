@@ -185,6 +185,14 @@
       "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access"
     },
     {
+      "checkId": "Emergency-10",
+      "layer": 1,
+      "category": "Procedure (outside Entra)",
+      "title": "Alert when an emergency account signs in",
+      "defaultSeverity": "Medium",
+      "learnUrl": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access#monitor-sign-in-and-audit-logs"
+    },
+    {
       "checkId": "Identity-14",
       "layer": 1,
       "category": "Cross-tenant access settings",

@@ -77,7 +77,7 @@ flowchart TD
     EM -- yes --> COV["The 23 coverage checks, and Condition-16 when it judges coverage, allow these accounts to stay uncovered"]
     EM -- no --> COV0["Uncovered permanent Global Administrator gives Investigate, one may be an emergency account"]
     MC{"ManualConfirmations has TestId=date, valid?"} -- missing or invalid --> MCH["Check shows the hint to record a review"]
-    MC -- older than 365 days, or 90 for Emergency-06 --> MCH
+    MC -- older than 365 days, or 90 for Emergency-06 and Emergency-10 --> MCH
     MC -- valid --> MCOK["Review recorded, check passes for the validity period"]
     AF{"AcceptedFindings has TestId|object=date, valid?"} -- invalid --> AFN["Entry ignored, the reason is named in the result"]
     AF -- valid --> AFOK["Object marked as accepted, still listed in the result"]
