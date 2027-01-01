@@ -32,7 +32,7 @@ The check judges the outcome per administrator, not the policy design.
 - **Investigate:** every administrator is covered, but for some only by a policy with an interval that this check does not know, for example a new option of Microsoft. A person has to read the setting in the portal and compare it with the limit.
   - A read that decides whether a user is covered fails (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
   - It is also Investigate when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
-  - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
+  - Also when no emergency accounts are configured and every uncovered user is a Global Administrator; the table lists them.
   - Also when the policies, the licenses or the role list could not be read, or the licenses are empty.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
 - **Investigate:**

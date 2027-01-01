@@ -19,20 +19,31 @@ function Read-CAInvSignInHistory {
     [OutputType([pscustomobject])]
     param()
     Write-CAInvTrace 'helper Read-CAInvSignInHistory'
-    $recent = @(Read-CAInvSignIn)
     $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
-    if ($days -le 30) { return [pscustomobject]@{ Rows = $recent; Recent = $recent; Period = "the last $days days"; NotRead = $null; NoPolicy = 0 } }
+    # A number that is not allowed stops here as well, before anything is read.
+    if ($days -le 30 -or $days -gt 90) {
+        $recent = @(Read-CAInvSignIn)
+        return [pscustomobject]@{ Rows = $recent; Recent = $recent; Period = "the last $days days"; NotRead = $null; NoPolicy = 0 }
+    }
 
     $older = (Get-CAInvRunStore -Name SignIn)['History']
-    if (-not $older -or $older.Days -ne $days) {
-        $now = [datetimeoffset]::UtcNow
-        # The older days end exactly where the Graph read starts, so no sign-in is read twice or left out.
-        $stats = Get-CAInvSignInReadStats -Kind Interactive
-        $graphFrom = if ($stats -and $stats.From) { [datetimeoffset]$stats.From } else { $now.AddDays(-30) }
-        $older = Read-CAInvOlderSignIn -From $now.AddDays(-$days) -To $graphFrom -Now $now
-        $older.Days = $days
-        Set-CAInvRunStoreEntry -Name SignIn -Key History -Value $older
+    $readOlder = -not $older -or $older.Days -ne $days
+    # Graph, Log Analytics and Defender each have a limit of their own, so the older days do not have to wait for Graph.
+    $started = if ($readOlder) { Start-CAInvSignInRead } else { $null }
+    try {
+        if (-not $started) { $recent = @(Read-CAInvSignIn) }
+        if ($readOlder) {
+            $now = [datetimeoffset]::UtcNow
+            # The older days end exactly where the Graph read starts, so no sign-in is read twice or left out.
+            $stats = if ($started) { $null } else { Get-CAInvSignInReadStats -Kind Interactive }
+            $graphFrom = if ($started) { $started.Start } elseif ($stats -and $stats.From) { [datetimeoffset]$stats.From } else { $now.AddDays(-30) }
+            $older = Read-CAInvOlderSignIn -From $now.AddDays(-$days) -To $graphFrom -Now $now
+            $older.Days = $days
+            Set-CAInvRunStoreEntry -Name SignIn -Key History -Value $older
+        }
+        if ($started) { $recent = @(Read-CAInvSignIn -Started $started) }
     }
+    finally { if ($started) { Stop-CAInvSignInSlice -Pending $started } }
     $period = if ($older.Missing -eq 0) { "the last $days days" }
     elseif ($older.Read -eq 0) { 'the last 30 days' }
     else { "the last 30 days and $(Format-CAInvCount $older.Read 'older day')$(if ($older.InPart -gt 0) { ", $($older.InPart) in part" })" }

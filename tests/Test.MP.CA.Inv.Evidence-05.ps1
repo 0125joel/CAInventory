@@ -4,7 +4,7 @@ function Test-MpCAInvEvidence05 {
     [OutputType([bool])]
     param()
     try {
-        $window = Read-CAInvLogWindow
+        $window = $read = Read-CAInvLogWindow
         # A workspace that does not receive the sign-in logs keeps none, so then the time that Entra keeps them counts.
         $notSent = ''
         if ($window.Source -ne 'Graph' -and 'SignInLogs' -notin @($window.Categories)) {
@@ -14,7 +14,7 @@ function Test-MpCAInvEvidence05 {
         }
         $retentionText = if ($notSent) { "The workspace '$notSent' does not receive the sign-in logs, and Entra keeps sign-in logs for $($window.Retention) days" } elseif ($window.Source -eq 'Graph') { "Without a diagnostic workspace, Entra keeps sign-in logs for $($window.Retention) days" } else { "The Log Analytics workspace keeps sign-in logs for $($window.Retention) days" }
         $goneNote = Format-CAInvGoneWorkspaceNote -Window $window
-        $facts = [ordered]@{}
+        $facts = [ordered]@{ 'Workspace not read' = Format-CAInvUnreadWorkspaceNote -Window $read }
         if ($goneNote) { $facts['Workspace'] = $goneNote }
         $rows = @(
             [pscustomobject]@{ Setting = 'Log source'; Value = if ($notSent) { 'Entra (the workspace does not receive SignInLogs)' } elseif ($window.Source -eq 'Graph') { 'Entra (no diagnostic workspace)' } else { 'Log Analytics workspace' }; Wanted = '' }

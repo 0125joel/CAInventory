@@ -400,7 +400,7 @@ function Get-CAInvUserCoverage {
     A user that no policy covers is allowed when it holds Directory Synchronization Accounts (Microsoft's
     Conditional Access templates exclude that role, see MP.CA.Inv.Identity-05) or is a configured emergency account
     (CAInventory.EmergencyAccountId or EmergencyAccountUpn). Any other uncovered user fails the check. Without
-    configured emergency accounts, an uncovered permanent Global Administrator may be one: when only those are
+    configured emergency accounts, an uncovered Global Administrator is not judged: when only those are
     left the result is Skipped. A user whose coverage depends on a read that failed is never Passed.
     -Narrowed are the policies that would meet the check but apply to only part of the sign-ins: for an uncovered
     user they are named, using only groups already read for -Policies. -Roles maps user ids to their admin roles and
@@ -416,7 +416,7 @@ function Get-CAInvUserCoverage {
     Evidence, Summary (for Failed and Skipped), Note (for Passed), FirstCover (user id -> the first policy that covers the user),
     Uncovered, Unknown, Allowed and Gone (the deleted group ids). For a short finding: Count ('3 of 5 users are covered.'),
     ShortRows (Rows with a short Why, and the policies that cover a user for part of the sign-ins in a column of their own),
-    EmergencyConfigured, MaybeEmergency (how many uncovered users may be an emergency account), MaybeEmergencyId, CandidatesError and
+    EmergencyConfigured, MaybeEmergency (how many uncovered users are Global Administrator while no emergency account is configured), MaybeEmergencyId, CandidatesError and
     CustomRolePolicies (the policies that target a custom role an uncovered user holds).
     #>
     [CmdletBinding()]
@@ -668,7 +668,7 @@ function Get-CAInvUserCoverage {
                 default {
                     $reason = @($parts | Where-Object { $_ -like "Excluded by '*" -or $_ -eq $item.Inside }) -join '; '
                     if (-not $reason) { $reason = 'Not included' }
-                    if (-not $emergencyConfigured -and $item.Id -in $candidates) { $reason += '; may be an emergency account' }
+                    if (-not $emergencyConfigured -and $item.Id -in $candidates) { $reason += '; Global Administrator' }
                     $reason
                 }
             }

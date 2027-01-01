@@ -9,13 +9,34 @@ function Read-CAInvSignIn {
     older day is asked for: it holds nothing and can still fail the read.
     #>
     [CmdletBinding()]
-    param()
+    param(
+        # The same read, started earlier with Start-CAInvSignInRead: wait for it instead of reading.
+        [AllowNull()] [object] $Started
+    )
     Write-CAInvTrace 'helper Read-CAInvSignIn'
     $days = [int](Get-MtSetting -Name 'CAInventory.LookbackDays' -Default 90)
     if ($days -lt 1 -or $days -gt 90) {
         throw 'CAInventory.LookbackDays must be between 1 and 90.'
     }
-    Read-CAInvSignInLog -Kind Interactive -Days ([Math]::Min($days, 30))
+    Read-CAInvSignInLog -Kind Interactive -Days ([Math]::Min($days, 30)) -Started $Started
+}
+
+function Start-CAInvSignInRead {
+    <#
+    .SYNOPSIS
+    Starts the read of Read-CAInvSignIn for the last 30 days as a job, so the older days can be read meanwhile.
+    .DESCRIPTION
+    Returns $null when those days were read before in this run, or in a session that cannot read in parallel. The caller
+    completes the read (Read-CAInvSignIn -Started) or stops it (Stop-CAInvSignInSlice).
+    #>
+    [CmdletBinding()]
+    param()
+    Write-CAInvTrace 'helper Start-CAInvSignInRead'
+    $cached = (Get-CAInvRunStore -Name SignIn)['Interactive']
+    if ($cached -and $cached.Days -eq 30) { return $null }
+    Assert-CAInvSignInTenant
+    $pending = Read-CAInvSignInSlice -Kind Interactive -Days 30 -Background
+    if ($pending.Job) { $pending } else { $null }
 }
 
 function Read-CAInvNonInteractiveSignIn {
@@ -214,7 +235,9 @@ function Read-CAInvSignInLog {
         [Parameter(Mandatory)] [string] $Kind,
         [Parameter(Mandatory)] [ValidateRange(1, 90)] [int] $Days,
         # Runs every slice in this runspace; the parallel runspaces cannot see test stubs or pack helpers.
-        [switch] $Sequential
+        [switch] $Sequential,
+        # The same read, started earlier with -Background: wait for it instead of reading.
+        [AllowNull()] [object] $Started
     )
     # Kept for the whole run and tenant: the checks and the report are far apart, and reading again costs minutes.
     $cache = Get-CAInvRunStore -Name SignIn
@@ -233,7 +256,7 @@ function Read-CAInvSignInLog {
     $eventType = (Get-CAInvSignInDefinition -Kind $Kind).EventType
     Write-CAInvTrace "signin $Kind read start days=$Days"
     try {
-        $read = Read-CAInvSignInSlice -Kind $Kind -Days $Days -Sequential:$Sequential
+        $read = if ($Started) { Complete-CAInvSignInSlice -Pending $Started } else { Read-CAInvSignInSlice -Kind $Kind -Days $Days -Sequential:$Sequential }
         Write-CAInvTrace "signin $Kind read done seconds=$([Math]::Round([double]$read.Stats.Seconds, 1)) pages=$($read.Stats.Pages) rows=$($read.Stats.Rows) retries=$($read.Stats.Retries)"
     }
     catch {

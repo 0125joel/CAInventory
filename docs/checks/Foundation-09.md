@@ -19,7 +19,7 @@ The check judges the outcome per user, not the policy design. Foundation-07 sepa
 - **Investigate:** The CA policies cannot be read. Also when nothing is left to judge: the only enabled users are emergency accounts that no counted policy covers.
   - A read that decides whether a user is covered fails (the users, the members of a group or the holders of a role), unless another user is proven not to be covered.
   - It is also Investigate when a policy includes or excludes the user's guest type only for specific external tenants, because the home tenant of a user is not on its user object: such a user never counts as covered.
-  - Also when no emergency accounts are configured and every uncovered user holds a permanent Global Administrator assignment, because such a user may be an emergency account; the table lists them.
+  - Also when no emergency accounts are configured and every uncovered user is a Global Administrator; the table lists them.
   - Set `CAInventory.EmergencyAccountId` or `CAInventory.EmergencyAccountUpn`.
 - **Failed, one client app only:** When only a browser policy or only an apps policy covers the users, the fix adds a policy for the other client apps only if that policy already covers every user alone. Otherwise the fix is a new policy for all client apps, without a client-app condition.
 - **Failed:** No enabled policy targets All resources without a narrowing condition and requires MFA.

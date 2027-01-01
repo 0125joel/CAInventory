@@ -277,6 +277,8 @@ function Test-MpCAInvEmergency10 {
             })
         }
         $facts = [ordered]@{ Workspace = $workspaceName }
+        $closedNote = Format-CAInvUnreadWorkspaceNote -Window $window
+        if ($closedNote) { $facts['Workspace not read'] = $closedNote }
         if ($unread.Count -gt 0) { $facts['Not read'] = $unread -join ' ' }
         if ($absent.Count -gt 0) { $facts['Not found'] = $absent -join ', ' }
         $missing = @($accountRows | Where-Object { $_.Result -eq 'No alert found' }).Count
@@ -290,7 +292,7 @@ function Test-MpCAInvEmergency10 {
             return Complete-CAInvTest -Passed $true -Summary 'An alert goes off when any of the emergency accounts signs in.' -Table $accountRows -PolicyTable $ruleRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
         }
 
-        $summary = if ($judged.Count -eq 0 -and $unread.Count -eq 0) { 'No alert rule in Azure Monitor or Microsoft Sentinel names an emergency account. The alert can be in another tool.' } else { "$missing of $(Format-CAInvCount $accounts.Count 'emergency account') $(if ($missing -eq 1) { 'has' } else { 'have' }) no alert rule that this check can prove." }
+        $summary = if ($judged.Count -eq 0 -and $unread.Count -eq 0 -and -not $closedNote) { 'No alert rule in Azure Monitor or Microsoft Sentinel names an emergency account. The alert can be in another tool.' } else { "$missing of $(Format-CAInvCount $accounts.Count 'emergency account') $(if ($missing -eq 1) { 'has' } else { 'have' }) no alert rule that this check can prove." }
         # A rule that names an account but does not count is repaired by name; an account that no rule names gets the steps of Learn.
         $repairs = @($judged | Where-Object { -not $_.Counted -and @($_.Accounts | Where-Object { -not $covered.ContainsKey($_) }).Count -gt 0 })
         $namedIds = @($judged | ForEach-Object { $_.Accounts })

@@ -31,6 +31,7 @@ function Read-CAInvArm {
         $code = try { [string](Get-CAInvProperty ($response.Content | ConvertFrom-Json -ErrorAction Stop) 'error.code' '') } catch { '' }
         $failure = [System.InvalidOperationException]::new("ARM could not read '$Path': HTTP $status.$hint")
         $failure.Data['CAInvRead'] = $true
+        $failure.Data['CAInvArmStatus'] = $status
         # Azure answers these two only to an account that may look there; without access it answers 403 or
         # SubscriptionNotFound. So only these prove that the resource is gone.
         $failure.Data['CAInvArmGone'] = $status -eq 404 -and $code -in @('ResourceNotFound', 'ResourceGroupNotFound')

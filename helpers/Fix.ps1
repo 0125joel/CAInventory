@@ -102,7 +102,7 @@ function Get-CAInvCoverageWatchOut {
     [OutputType([string[]])]
     param(
         [AllowNull()] [object] $Coverage,
-        # The steps come from Get-CAInvCoverageStep, which already names the possible emergency accounts.
+        # The steps come from Get-CAInvCoverageStep, which already names the Global Administrators.
         [switch] $WithStep
     )
     Write-CAInvTrace 'helper Get-CAInvCoverageWatchOut'
@@ -110,7 +110,7 @@ function Get-CAInvCoverageWatchOut {
     if ($Coverage.Uncovered.Count -gt 0 -and -not $Coverage.EmergencyConfigured) {
         $setting = 'set `CAInventory.EmergencyAccountUpn`, so the check can tell them apart'
         if ($Coverage.CandidatesError) { "No emergency accounts are configured, and the Global Administrators could not be read. Exclude your emergency accounts from the policy and $setting." }
-        elseif ($Coverage.MaybeEmergency -gt 0) { if (-not $WithStep) { "$($Coverage.MaybeEmergency) of the users not covered may be $(if ($Coverage.MaybeEmergency -eq 1) { 'an emergency account' } else { 'emergency accounts' }): none are configured. Exclude yours from the policy and $setting." } }
+        elseif ($Coverage.MaybeEmergency -gt 0) { if (-not $WithStep) { "$($Coverage.MaybeEmergency) of the users not covered $(if ($Coverage.MaybeEmergency -eq 1) { 'is a Global Administrator' } else { 'are Global Administrators' }), and no emergency accounts are configured. Exclude yours from the policy and $setting." } }
         else { "No emergency accounts are configured. Exclude yours from the policy and $setting." }
     }
     if ($Coverage.CustomRolePolicies.Count -gt 0) { "$(Format-CAInvFixName $Coverage.CustomRolePolicies) $(if ($Coverage.CustomRolePolicies.Count -eq 1) { 'targets' } else { 'target' }) a custom role. Conditional Access ignores custom roles: include the users or a group instead." }
@@ -128,7 +128,7 @@ function Get-CAInvCoverageSkipFix {
     if ($Coverage.Total -eq 0) { return 'Nothing to fix: there is no user to judge.' }
     $steps = [System.Collections.Generic.List[string]]::new()
     if ($Coverage.Uncovered.Count -gt 0) {
-        $steps.Add('Are the users marked as a possible emergency account really emergency accounts? Then set them in `CAInventory.EmergencyAccountUpn`. If not, bring them under the policy.')
+        $steps.Add('Are the users in the table that no policy covers your emergency accounts? Then set them in `CAInventory.EmergencyAccountUpn`. If not, bring them under the policy.')
     }
     foreach ($step in @(Get-CAInvUnknownStep -Coverage $Coverage -Permission $Permission)) { $steps.Add($step) }
     $steps.Add('Run the test again.')
@@ -187,10 +187,10 @@ function Get-CAInvCoverageStep {
     )
     Write-CAInvTrace 'helper Get-CAInvCoverageStep'
     $readyNames = @($Ready | Where-Object { $_ })
-    # An account that may be an emergency account stays excluded, until the settings tell which ones are.
+    # A Global Administrator stays excluded, until the settings tell which accounts are the emergency accounts.
     $maybe = @(Get-CAInvProperty $Coverage 'MaybeEmergencyId' @())
     $open = @($Coverage.Uncovered | Where-Object { [string]$_.Id -notin $maybe })
-    if ($maybe.Count -gt 0) { "First set your emergency accounts in ``CAInventory.EmergencyAccountUpn``, and keep them excluded. $(if ($maybe.Count -eq 1) { '1 user in the table may be one.' } else { "$($maybe.Count) users in the table may be one." })" }
+    if ($maybe.Count -gt 0) { "First set your emergency accounts in ``CAInventory.EmergencyAccountUpn``, and keep them excluded: none are configured, and $(if ($maybe.Count -eq 1) { '1 user in the table is a Global Administrator.' } else { "$($maybe.Count) users in the table are Global Administrators." })" }
     if ($open.Count -eq 0) { return }
     # The first 500 users are enough to tell which policies are involved.
     $routes = @(Get-CAInvCoverageRoute -Coverage $Coverage -User @($open | Select-Object -First 500) -Policies $Policies -Block:$Block -ManagedDevice:$ManagedDevice)

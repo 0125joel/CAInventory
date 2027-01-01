@@ -386,7 +386,7 @@ function Get-CAInvPermanentGlobalAdminId {
 function Get-CAInvEmergencyCandidateId {
     <#
     .SYNOPSIS
-    Ids of the users that could be an emergency account while none is configured, read once per run.
+    Ids of the Global Administrators that are not judged while no emergency account is configured, read once per run.
     .DESCRIPTION
     Microsoft asks for a permanent Global Administrator assignment, so any other user cannot be one. A member of a
     group with that role counts, also with PIM, where the membership is not proven permanent.

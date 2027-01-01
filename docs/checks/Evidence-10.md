@@ -25,4 +25,4 @@ This is our own rule. Microsoft Learn describes these events and their effect; n
 
 Graph is asked about at most 40 silent periods; a smaller one on days Graph still keeps counts as quiet when Graph confirmed a longer one, and the result says how many. Silence is judged on the non-interactive log, which is almost never quiet; the interactive log is not judged on its own.
 
-The time before the export started, its first day and the last two hours are not judged. Only the workspace of this run is checked; the result names the other workspaces that receive sign-in logs.
+The time before the export started, its first day and the last two hours are not judged. Only the workspace of this run is checked; the result names the other workspaces that receive sign-in logs, and a workspace that this account cannot read.

@@ -370,7 +370,7 @@ function Set-CAInvManagedDeviceReason {
             if ($item.InPolicy) { "In a policy, but open to any device: $($Result.MissingSlices -join '; ')" }
         )
         if ($reasons.Count -eq 0) { continue }
-        $maybe = if ($row.Why -like '*; may be an emergency account') { '; may be an emergency account' } else { '' }
+        $maybe = if ($row.Why -like '*; Global Administrator') { '; Global Administrator' } else { '' }
         $row.Why = "$($reasons -join '; ')$maybe"
     }
 }

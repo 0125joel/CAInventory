@@ -27,9 +27,9 @@ function Test-MpCAInvEvidence04 {
         $destinations = @{}
         $gone = [System.Collections.Generic.List[string]]::new()
         $goneSettings = [System.Collections.Generic.List[string]]::new()
-        $unread = [System.Collections.Generic.List[string]]::new()
+        $unread = [ordered]@{}
         # One ARM read per destination. Gone: ARM says it does not exist. Unread: it could not be read.
-        function Test-Evidence04Destination([string]$Id, [string]$Pattern, [string]$ApiVersion) {
+        function Test-Evidence04Destination([string]$Id, [string]$Label, [string]$Pattern, [string]$ApiVersion) {
             if ($destinations.ContainsKey($Id)) { return $destinations[$Id] }
             $destinations[$Id] = try {
                 if ($Id -notmatch $Pattern) {
@@ -56,7 +56,7 @@ function Test-MpCAInvEvidence04 {
             }
             catch {
                 if (-not (Test-CAInvReadError $_)) { throw }
-                if ($_.Exception.Data['CAInvArmGone'] -eq $true) { 'Gone' } else { $unread.Add($_.Exception.Message); 'Unread' }
+                if ($_.Exception.Data['CAInvArmGone'] -eq $true) { 'Gone' } else { $unread[$Id] = [pscustomobject]@{ Destination = $Id; Label = $Label; Error = $_.Exception.Message }; 'Unread' }
             }
             $destinations[$Id]
         }
@@ -77,7 +77,7 @@ function Test-MpCAInvEvidence04 {
                 $label = "$($check[1]) $(($id -split '/')[$check[4]])"
                 $pattern = [string]$check[2]
                 $api = [string]$check[3]
-                $state = Test-Evidence04Destination -Id $id -Pattern $pattern -ApiVersion $api
+                $state = Test-Evidence04Destination -Id $id -Label $label -Pattern $pattern -ApiVersion $api
                 if ($state -eq 'Exists') { $sent.Add($label) }
                 elseif ($state -eq 'Gone') { $gone.Add("Diagnostic setting '$name' sends logs to $label, which no longer exists."); $goneSettings.Add($name) }
                 else { $unsure.Add($label) }
@@ -92,8 +92,12 @@ function Test-MpCAInvEvidence04 {
             [pscustomobject]@{ Category = $category; 'Sent to' = $(if ($to.Count -gt 0) { $to } elseif ($maybe.Count -gt 0) { "$($maybe -join ', ') (could not be checked)" } else { 'Nowhere' }) }
         })
         $missing = @($rows | Where-Object 'Sent to' -eq 'Nowhere' | ForEach-Object Category)
-        $raw = [pscustomobject]@{ DiagnosticSettings = $settings; Destinations = $evidence }
-        $unreadNote = (Format-CAInvUnreadNote -Reasons $unread -Singular 'destination').Trim()
+        $raw = [pscustomobject]@{ DiagnosticSettings = $settings; Destinations = $evidence; NotChecked = @($unread.Values) }
+        # Every destination that could not be read is named with its own reason; the raw data holds the full errors.
+        $unreadNote = if ($unread.Count -gt 0) {
+            $named = @($unread.Values | ForEach-Object { "$($_.Label) ($(if ($_.Error -match 'HTTP \d+') { $Matches[0] } else { $_.Error.TrimEnd('.') }))" })
+            "$(Format-CAInvCount $unread.Count 'destination') could not be checked: $($named -join ', ')."
+        } else { '' }
         if ($gone.Count -gt 0 -or $missing.Count -gt 0) {
             $parts = @(
                 if ($gone.Count -gt 0) { "$(Format-CAInvCount $gone.Count 'log destination') no longer $(if ($gone.Count -eq 1) { 'exists' } else { 'exist' })." }
@@ -121,7 +125,7 @@ function Test-MpCAInvEvidence04 {
                 'Give the account that runs Maester **Reader** on the resource group or subscription of each destination that the table marks as not checked.'
                 'Run the test again.'
             )
-            return Complete-CAInvTest -Investigate -Undecided -Summary 'Not every destination could be checked, so it is not established that every log category in the table arrives.' -Table $rows -Fact ([ordered]@{ 'Read error' = $unread[0] }) -Evidence $raw -Fix $fix
+            return Complete-CAInvTest -Investigate -Undecided -Summary 'Not every destination could be checked, so it is not established that every log category in the table arrives.' -Table $rows -Fact ([ordered]@{ 'Not checked' = $unreadNote }) -Evidence $raw -Fix $fix
         }
         $facts = [ordered]@{}
         if ($unreadNote) { $facts['Not checked'] = $unreadNote }

@@ -33,6 +33,8 @@ function Read-CAInvLogWindowCore {
     $configured = [string](Get-CAInvTarget -ResolveWorkspace).WorkspaceId
     # A workspace that was deleted still sits in the diagnostic settings. Logs cannot land there, so it counts as absent.
     $gone = [System.Collections.Generic.List[string]]::new()
+    # A workspace that this account cannot read (no access, or its subscription is not found) is not proven absent.
+    $closed = [System.Collections.Generic.List[object]]::new()
     $goneText = 'A workspace that the diagnostic settings send logs to no longer exists.'
     if ($ids.Count -eq 0) {
         if ($configured) { throw 'The configured workspace is not present in the diagnostic settings.' }
@@ -53,7 +55,9 @@ function Read-CAInvLogWindowCore {
         }
         catch {
             if ($_.Exception.Data['CAInvArmGone'] -eq $true) { $gone.Add($id); continue }
-            throw
+            if ($_.Exception.Data['CAInvArmStatus'] -notin 401, 403, 404) { throw }
+            $closed.Add([pscustomobject]@{ ResourceId = $id; Reason = $_.Exception.Message; Record = $_ })
+            continue
         }
         $customer = [string](Get-CAInvProperty $workspace 'properties.customerId' '')
         $customerGuid = [guid]::Empty
@@ -80,6 +84,7 @@ function Read-CAInvLogWindowCore {
             RetentionSource=$retentionSource; Categories=$categories
         }
     })
+    if ($workspaces.Count -eq 0 -and $closed.Count -gt 0) { throw $closed[0].Record }
     if ($workspaces.Count -eq 0) {
         if ($configured) { throw "The configured workspace is not present in the diagnostic settings. $goneText" }
         $license = Get-CAInvLicense
@@ -92,6 +97,8 @@ function Read-CAInvLogWindowCore {
     if ($configured) {
         $selected = @($workspaces | Where-Object { $_.CustomerId -eq $configured })
         if ($selected.Count -ne 1) {
+            # The configured workspace can be the one that cannot be read.
+            if ($closed.Count -gt 0) { throw $closed[0].Record }
             $more = if ($gone.Count -gt 0) { " $goneText" } else { '' }
             throw "The configured workspace customer ID does not uniquely match a diagnostic workspace.$more"
         }
@@ -99,13 +106,35 @@ function Read-CAInvLogWindowCore {
     elseif ($workspaces.Count -eq 1) { $selected = @($workspaces[0]) }
     else { throw 'Several workspaces receive Entra logs: select the subscription of one with Set-AzContext, or set CAInventory.WorkspaceId.' }
     $chosen = $selected[0]
+    # Only a workspace that gets the same sign-in logs can take the place of one that cannot be read.
+    $signInLogs = 'SignInLogs', 'NonInteractiveUserSignInLogs'
+    if (-not $configured) {
+        foreach ($item in $closed) {
+            $sent = @($settings | Where-Object { (Get-CAInvProperty $_ 'properties.workspaceId' '') -eq $item.ResourceId } | ForEach-Object { Get-CAInvProperty $_ 'properties.logs' @() } | Where-Object { $_.enabled -eq $true } | ForEach-Object { if ([string](Get-CAInvProperty $_ 'categoryGroup' '') -eq 'allLogs') { $signInLogs } else { [string]$_.category } })
+            if (@($signInLogs | Where-Object { $_ -in $sent -and $_ -notin $chosen.Categories }).Count -gt 0) { throw $item.Record }
+        }
+    }
     # The run reads one workspace; the others that receive sign-in logs are only named.
     $others = @($workspaces | Where-Object { $_.ResourceId -ne $chosen.ResourceId -and @($_.Categories | Where-Object { $_ -in 'SignInLogs', 'NonInteractiveUserSignInLogs' }).Count -gt 0 } | ForEach-Object ResourceId)
     [pscustomobject]@{
         Source='Log Analytics'; Desired=$desired; Retention=$chosen.Retention
         Effective=[Math]::Min($desired, $chosen.Retention); Workspace=$chosen.ResourceId; Categories=$chosen.Categories; GoneWorkspaces=@($gone)
-        OtherWorkspaces=$others
+        OtherWorkspaces=$others; UnreadWorkspaces=@($closed | Select-Object ResourceId, Reason)
     }
+}
+
+function Format-CAInvUnreadWorkspaceNote {
+    <#
+    .SYNOPSIS
+    Names the workspaces of the diagnostic settings that could not be read, while another one is used. Empty when none.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object] $Window)
+    $closed = @(Get-CAInvProperty $Window 'UnreadWorkspaces' @())
+    if ($closed.Count -eq 0) { return '' }
+    $names = @($closed | ForEach-Object { "$(([string]$_.ResourceId -split '/')[-1]) ($(if ([string]$_.Reason -match 'HTTP \d+') { $Matches[0] } else { 'not read' }))" }) -join ', '
+    "The diagnostic settings also send logs to $names. This account cannot read it, so this check used $(([string]$Window.Workspace -split '/')[-1])."
 }
 
 function Format-CAInvGoneWorkspaceNote {

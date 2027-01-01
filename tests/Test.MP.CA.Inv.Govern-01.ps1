@@ -167,7 +167,7 @@ function Test-MpCAInvGovern01 {
         if ($rows.Count -gt 0) { $rows = @($rows | Select-Object $columns) }
 
         # One row per excluded object of the policies that are on: what it is, what the check found and where it is excluded.
-        $verdictText = @{ Open = 'Not accounted for'; Candidate = 'Maybe an emergency account'; Unread = 'Not checked'; Accepted = 'Accepted by you'; Reviewed = 'In an access review' }
+        $verdictText = @{ Open = 'Not accounted for'; Candidate = 'Global Administrator, not judged'; Unread = 'Not checked'; Accepted = 'Accepted by you'; Reviewed = 'In an access review' }
         $rank = @{ Open = 0; Candidate = 1; Unread = 2; Accepted = 3; Reviewed = 4; Allowed = 5 }
         $excluded = @(foreach ($signal in $on) {
                 foreach ($id in $signal.ExcludedUsers) { [pscustomobject]@{ Id = [string]$id; Type = 'User'; Policy = $signal.PolicyName } }
@@ -211,7 +211,7 @@ function Test-MpCAInvGovern01 {
                     if ($users.Count -gt 0) { "Put a needed user, $(Format-CAInvFixName $users), in a group$(if ($groups.Count -gt 0) { ' with such an access review' }) and exclude the group instead.$reviewNote" }
                     if ($roles.Count -gt 0) { "Replace the excluded role $(Format-CAInvFixName $roles) with a group that has an access review: everyone who gets the role skips the policy." }
                 }
-                if ($maybe) { 'Are the rows marked **Maybe an emergency account** your emergency accounts? Then set them in `CAInventory.EmergencyAccountUpn`.' }
+                if ($maybe) { 'Are the rows marked **Global Administrator, not judged** your emergency accounts? Then set them in `CAInventory.EmergencyAccountUpn`.' }
                 if ($unread.Count -gt 0) { "Not everything was read. Give the account or app that runs Maester $(@($permission | ForEach-Object { '`{0}`' -f $_ }) -join ', '), and run the test again." }
                 "To keep one as it is, write down owner, reason and end date, and add ``MP.CA.Inv.Govern-01|$($gapObjects[0].Id)=yyyy-MM-dd`` (one per object, id or name) to ``CAInventory.AcceptedFindings``. It is valid for 365 days."
             )

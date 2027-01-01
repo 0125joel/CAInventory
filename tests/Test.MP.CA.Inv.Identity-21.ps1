@@ -79,7 +79,7 @@ function Test-MpCAInvIdentity21 {
         if ($missing.Count -eq 0 -and $userCoverage.Verdict -eq 'Skipped') {
             $summary = if ($userCoverage.Total -eq 0) { 'Not measured: there is no B2B collaboration guest to judge.' }
                 elseif ($userCoverage.Unknown.Count -gt 0) { "Not measured: for $(Format-CAInvCount $userCoverage.Unknown.Count 'guest') something that decides the result could not be read." }
-                else { "Not measured: $(Format-CAInvCount $userCoverage.Uncovered.Count 'guest') without a policy may be an emergency account." }
+                else { "Not measured: $(Format-CAInvCount $userCoverage.Uncovered.Count 'guest') without a policy $(if ($userCoverage.Uncovered.Count -eq 1) { 'is a Global Administrator' } else { 'are Global Administrators' }), and no emergency accounts are configured." }
             return Complete-CAInvTest -Investigate -Undecided -Summary $summary -Fix (Get-CAInvCoverageSkipFix -Coverage $userCoverage -Permission $permission) @common
         }
         # Learn: an authentication strength applies only to external users who sign in with Microsoft Entra ID, so those guests do have to do MFA.

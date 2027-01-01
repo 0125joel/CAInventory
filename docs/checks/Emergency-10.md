@@ -24,5 +24,6 @@ Microsoft Sentinel answers 404 when it is not onboarded to the workspace. That i
 - that somebody acts on the alert;
 - alert processing rules, automation, and a mute or suppression time in the rule, which can hide a second sign-in shortly after the first;
 - rules in another subscription than the one of the workspace;
+- rules in a workspace that this account cannot read, which the result names;
 - Defender custom detections and other tools, which are only proven by the manual confirmation;
 - non-interactive sign-ins, because the query shape of Microsoft Learn reads `SigninLogs` only.

@@ -184,7 +184,7 @@ function Test-MpCAInvIdentity23 {
                     $what = @($userCoverage.Unknown | ForEach-Object { $_.Unknown.Via } | Select-Object -Unique | ForEach-Object { switch ($_) { 'group' { 'group members' } 'tenant' { 'the home tenant' } 'application' { 'part of an excluded application' } default { 'role data' } } }) -join ' and '
                     "Not measured: for $(Format-CAInvCount $userCoverage.Unknown.Count 'user') $what could not be read."
                 }
-                else { "Not measured: $(Format-CAInvCount $userCoverage.Uncovered.Count 'user') without a policy may be an emergency account." }
+                else { "Not measured: $(Format-CAInvCount $userCoverage.Uncovered.Count 'user') without a policy $(if ($userCoverage.Uncovered.Count -eq 1) { 'is a Global Administrator' } else { 'are Global Administrators' }), and no emergency accounts are configured." }
             $directText = if ($directUnknown) { "Not measured: whether B2B direct connect is open is not known, because $directReason." } else { '' }
             $summary = "$userSkip $directText".Trim()
             $skipFix = if ($directUnknown) { if ($crossError) { Get-CAInvReadFix -Permission $permission } else { Format-CAInvFix -Goal 'show whether B2B direct connect is open or closed.' -Steps @('Go to **Entra ID** > **External Identities** > **Cross-tenant access settings** and check **B2B direct connect** under **Default settings** and for each partner organization.') -Link $link } }
@@ -193,7 +193,7 @@ function Test-MpCAInvIdentity23 {
         }
         $guestText = if ($userCoverage.Verdict -eq 'Failed') { "$($userCoverage.Uncovered.Count) of $(Format-CAInvCount $userCoverage.Total 'member or local guest' 'members and local guests') can use SMS, voice or no MFA." }
             elseif ($userCoverage.Verdict -eq 'Skipped' -and $userCoverage.Total -gt 0) { 'Coverage of members and local guests is not fully measured.' } else { '' }
-        $typeText = if ($missing.Count -gt 0) { "$(Format-CAInvGuestTypeList $missing) $(if ($missing.Count -eq 1) { 'is' } else { 'are' }) not fully covered." } else { '' }
+        $typeText = if ($missing.Count -gt 0) { "$(Format-CAInvGuestTypeList $missing) are not fully covered." } else { '' }
 
         $link = [ordered]@{ 'Require authentication strength for external users' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-guests-mfa-strength' }
         # Learn (authentication strength for external users): passkeys, Windows Hello, certificates and phone sign-in count only in the home tenant.

@@ -82,7 +82,7 @@ function Get-CAInvGuestCoverageFact {
     if ($Coverage.Allowed.Count -gt 0) { $facts['Allowed'] = "$(Format-CAInvCount $Coverage.Allowed.Count 'user') left out: emergency accounts or Directory Synchronization Accounts." }
     if (-not $Coverage.EmergencyConfigured -and $Coverage.Uncovered.Count -gt 0) {
         $facts['Emergency accounts'] = if ($Coverage.CandidatesError) { "None configured, and the Global Administrators could not be read: $($Coverage.CandidatesError)" }
-        elseif ($Coverage.MaybeEmergency -gt 0) { "None configured. $(Format-CAInvCount $Coverage.MaybeEmergency 'uncovered user') may be one." }
+        elseif ($Coverage.MaybeEmergency -gt 0) { "None configured. $(Format-CAInvCount $Coverage.MaybeEmergency 'uncovered user') $(if ($Coverage.MaybeEmergency -eq 1) { 'is a Global Administrator' } else { 'are Global Administrators' })." }
         else { 'None configured.' }
     }
     if ($Coverage.CustomRolePolicies.Count -gt 0) { $facts['Custom role'] = "Conditional Access ignores the custom role in $(Format-CAInvFixName $Coverage.CustomRolePolicies)." }

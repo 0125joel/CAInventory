@@ -85,6 +85,7 @@ function Test-MpCAInvEvidence10 {
         catch { Write-CAInvTrace "daily cap not read error=$($_.Exception.Message)" }
         $others = @(Get-CAInvProperty $window 'OtherWorkspaces' @() | ForEach-Object { ([string]$_ -split '/')[-1] })
         $facts = [ordered]@{
+            'Workspace not read' = Format-CAInvUnreadWorkspaceNote -Window $window
             'Daily cap' = $capText
             'Not assessed' = if ($silence -and $silence.AssessedFrom -gt $silence.JudgedFrom) { "Silent periods before $(Format-Time $silence.AssessedFrom) UTC: too old, or too close to the end of what Graph keeps, to compare with Graph. Reported stops count over the whole window." }
             'Rate warnings' = if ($loss -and $loss.Warnings.Count -gt 0) { "The workspace also warned $(Format-CAInvCount $loss.Warnings.Count 'time') about its ingestion rate without saying that data was dropped." }
