@@ -93,6 +93,9 @@ function Test-MpCAInvEmergency10 {
         $accounts = @(Read-CAInvEmergencyAccount)
         if ($accounts.Count -eq 0) { return Complete-CAInvTest -Investigate -Undecided -Summary 'No emergency accounts are configured.' -Evidence $accounts -Fix (Get-CAInvEmergencyNoneFix) }
 
+        # Read-CAInvEmergencyAccount leaves out an entry that does not exist. An account that is not there cannot be judged.
+        $absent = @((Resolve-CAInvEmergencyAccount).Missing)
+
         $window = Read-CAInvLogWindow
         if (-not $window.Workspace -or 'SignInLogs' -notin @($window.Categories)) {
             $steps = @('In **Entra ID** > **Monitoring & health** > **Diagnostic settings**, send **SignInLogs** to a Log Analytics workspace.') + @(New-Emergency10AlertSteps @($accounts | ForEach-Object { [string]$_.id })) + @($confirmStep)
@@ -227,7 +230,8 @@ function Test-MpCAInvEmergency10 {
                                     $receivers = 0
                                     if ($properties) {
                                         foreach ($property in @($properties.PSObject.Properties | Where-Object { $_.Name -like '*Receivers' })) {
-                                            if ($null -ne $property.Value) { $receivers += @($property.Value).Count }
+                                            # Only mail and SMS have a status. A receiver that is not Enabled gets nothing (Azure Monitor REST reference).
+                                            $receivers += @($property.Value | Where-Object { $_ -and [string](Get-CAInvProperty $_ 'status' 'Enabled') -eq 'Enabled' }).Count
                                         }
                                     }
                                     $groups += [pscustomobject]@{ Name = [string](Get-CAInvProperty $group 'name' ''); Enabled = (Get-CAInvProperty $properties 'enabled' $false) -eq $true; Receivers = $receivers; Error = $false }
@@ -274,8 +278,13 @@ function Test-MpCAInvEmergency10 {
         }
         $facts = [ordered]@{ Workspace = $workspaceName }
         if ($unread.Count -gt 0) { $facts['Not read'] = $unread -join ' ' }
+        if ($absent.Count -gt 0) { $facts['Not found'] = $absent -join ', ' }
         $missing = @($accountRows | Where-Object { $_.Result -eq 'No alert found' }).Count
 
+        $absentStep = 'Correct the configured emergency accounts under **Not found** in `CAInventory.EmergencyAccountUpn` or `CAInventory.EmergencyAccountId`, and run the test again.'
+        if ($missing -eq 0 -and $absent.Count -gt 0) {
+            return Complete-CAInvTest -Investigate -Summary "$(Format-CAInvCount $absent.Count 'configured emergency account') $(if ($absent.Count -eq 1) { 'does' } else { 'do' }) not exist in this tenant. The others have an alert rule." -Table $accountRows -PolicyTable $ruleRows -Fact $facts -Evidence $raw -Fix (Format-CAInvFix -Goal 'name every emergency account in the settings.' -Steps @($absentStep))
+        }
         if ($missing -eq 0) {
             # A source that could not be read can only hold more rules, so it changes nothing here.
             return Complete-CAInvTest -Passed $true -Summary 'An alert goes off when any of the emergency accounts signs in.' -Table $accountRows -PolicyTable $ruleRows -Fact $facts -Evidence $raw -Fix 'Nothing to fix.'
@@ -287,6 +296,7 @@ function Test-MpCAInvEmergency10 {
         $namedIds = @($judged | ForEach-Object { $_.Accounts })
         $unnamed = @($accounts | Where-Object { -not $covered.ContainsKey([string]$_.id) -and ([string]$_.id) -notin $namedIds })
         $steps = [System.Collections.Generic.List[string]]::new()
+        if ($absent.Count -gt 0) { $steps.Add($absentStep) }
         if ($repairs.Count -gt 0) {
             $reasons = @($repairs | ForEach-Object { $_.Reason } | Select-Object -Unique)
             $steps.Add("Open the alert rule $(Format-CAInvFixName @($repairs | ForEach-Object { $_.Name })) and repair this: $($reasons -join '; ').")

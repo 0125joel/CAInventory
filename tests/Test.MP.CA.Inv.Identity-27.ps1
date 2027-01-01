@@ -150,7 +150,23 @@ function Test-MpCAInvIdentity27 {
             return Complete-CAInvTest -Passed $true -Summary 'No enabled app of this tenant is single-tenant, so there is no own app to block.' -Expected $expected -Fix 'Nothing to fix.' @common
         }
         if ($gaps.Count -gt 0) {
-            $fix = Get-CAInvPolicyFix -Goal 'block own apps at high service principal risk, for all resources.' -Settings $settings -Ready @($readyNames) -Narrowed @($narrowedNames) -WatchOut $watch -Link $link
+            # Own steps: Policy impact does not read the sign-ins of apps, and no emergency account is in such a policy.
+            $look = 'Leave it in **Report-only** and check which apps it would block, under **Entra ID** > **Monitoring & health** > **Sign-in logs** > **Service principal sign-ins**.'
+            if ($readyNames.Count -gt 0) {
+                $fix = Format-CAInvFix -Goal "switch on a policy you already have: $(Format-CAInvFixName $readyNames)." -Steps @(
+                    "Go to **Entra ID** > **Conditional Access** > **Policies** and open $(Format-CAInvFixName $readyNames). Set it to **Report-only** if it is off."
+                    $look
+                    'Set the policy to **On**.'
+                ) -WatchOut $watch -Link $link
+            }
+            else {
+                $fix = Format-CAInvFix -Goal 'block own apps at high service principal risk, for all resources.' -Steps @(
+                    if ($narrowedNames.Count -gt 0) { "Leave $(Format-CAInvFixName $narrowedNames) as $(if ($narrowedNames.Count -eq 1) { 'it is' } else { 'they are' }): a change there stops apps at once." }
+                    'Go to **Entra ID** > **Conditional Access** > **Policies** > **New policy** and set the values in the table.'
+                    $look
+                    'Set the policy to **On**.'
+                ) -Settings $settings -WatchOut $watch -Link $link
+            }
             $summary = if ($cover.Count -eq 0) { 'No policy that is on blocks own apps at high service principal risk.' }
                 else { "$(Format-CAInvCount $gaps.Count 'own app' 'own apps') $(if ($gaps.Count -eq 1) { 'is' } else { 'are' }) not blocked at high service principal risk by a policy that is on." }
             return Complete-CAInvTest -Passed $false -Summary $summary -Expected $expected -Fix $fix @common

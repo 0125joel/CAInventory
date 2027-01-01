@@ -5,7 +5,7 @@ function Test-MpCAInvDevice15 {
     param()
     $permission = 'Policy.Read.All', 'User.Read.All', 'Group.Read.All', 'RoleManagement.Read.Directory', 'Organization.Read.All'
     $platforms = 'android', 'iOS'
-    $expected = 'Every enabled internal user is covered on iOS and on Android, for all resources, by a policy that is on and asks for app protection, or for app protection or an approved client app, or by a block.'
+    $expected = 'Every enabled member is covered on iOS and on Android, for all resources, by a policy that is on and asks for app protection, or for app protection or an approved client app, or by a block.'
     $link = [ordered]@{
         'Require app protection policy'   = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-approved-app-or-app-protection'
         'Migrate the approved client app' = 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/migrate-approved-client-app'
@@ -132,13 +132,13 @@ function Test-MpCAInvDevice15 {
         # A platform or resource without a policy is open for everyone: the users are not needed for that verdict.
         if ($open.Count -gt 0) { return Complete-Device15Open }
 
-        $users = @(Get-CAInvCoverageUser | Where-Object { (Get-CAInvUserGuestType -User $_) -notin 'b2bCollaborationGuest', 'b2bCollaborationMember' })
+        $users = @(Get-CAInvCoverageUser | Where-Object { -not (Get-CAInvUserGuestType -User $_) })
         if ($users.Count -eq 0) {
-            return Complete-CAInvTest -Passed $true -Summary 'There is no enabled internal user to judge.' -PolicyTable $rows -Fact $facts -Fix 'Nothing to fix: there is no user to judge.' -Evidence $evidence
+            return Complete-CAInvTest -Passed $true -Summary 'There is no enabled member to judge.' -PolicyTable $rows -Fact $facts -Fix 'Nothing to fix: there is no user to judge.' -Evidence $evidence
         }
         $coverage = Get-CAInvUserCoverage -Policies @() -Slices $slices -Users $users -Allow Platforms, ClientApps
         if ($coverage.Verdict -eq 'Passed') {
-            return Complete-CAInvTest -Passed $true -Summary "Every enabled internal user is covered on iOS and on Android, for all resources. $($coverage.Count)" -PolicyTable $rows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $pool -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policiesRead = $policies.Count; policies = @(Get-CAInvPolicyEvidence $shown); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'
+            return Complete-CAInvTest -Passed $true -Summary "Every enabled member is covered on iOS and on Android, for all resources. $($coverage.Count)" -PolicyTable $rows -Table $coverage.ShortRows -MaxRows 60 -Fact $facts -AffectedObjects $pool -AffectedObjectType ConditionalAccess -Evidence @([pscustomobject]@{ policiesRead = $policies.Count; policies = @(Get-CAInvPolicyEvidence $shown); users = @($coverage.Evidence) }) -Fix 'Nothing to fix.'
         }
         $fix = Get-CAInvPolicyFix -Goal 'require app protection for all users on iOS and Android.' -Settings $settings -Ready $ready -First $first -WatchOut $watch -Link $link
         Complete-CAInvUserCoverage -Coverage $coverage -Lead 'App protection on iOS and Android is not required for every user.' -Expected $expected -AffectedObjects $pool -PolicyTable $rows -EvidencePolicy $shown -Fact $facts -Fix $fix -Permission $permission

@@ -4,7 +4,7 @@ Checks whether a sign-in of an emergency account sets off an alert. An emergency
 
 **How to read the result**
 - **Passed:** every emergency account is named in an alert rule that counts (see below), or a person confirmed in the last 90 days that another tool raises the alert.
-- **Investigate:** the normal result when the tenant shows no proof. The table gives the reason per rule: no rule names an account, a rule is off, reaches nobody, makes no incident, looks at part of the time only, does not go off at the first sign-in, or its query has more in it than the accounts. Also when no workspace gets the interactive sign-in logs, when no emergency account is configured, or when the Azure connection or a read fails.
+- **Investigate:** the normal result when the tenant shows no proof. The table gives the reason per rule: no rule names an account, a rule is off, reaches nobody, makes no incident, looks at part of the time only, does not go off at the first sign-in, or its query has more in it than the accounts. Also when no workspace gets the interactive sign-in logs, when no emergency account is configured or a configured one does not exist, or when the Azure connection or a read fails.
 - **Failed:** never. An alert in another tool cannot be read, so a missing proof is a question for a person, not a fault.
 
 **What counts:** an alert rule in Azure Monitor (scheduled query rule) or Microsoft Sentinel (Scheduled or near-real-time) of the workspace that receives the Entra sign-in logs, when all of this holds:
@@ -12,7 +12,7 @@ Checks whether a sign-in of an emergency account sets off an alert. An emergency
 - its query reads `SigninLogs` and filters only on the accounts with one `where` of `==`, `=~`, `in` or `in~`, joined by `or`;
 - it goes off at the first sign-in: a threshold of more than 0, counted per evaluation;
 - it looks at all the time: the look-back covers the evaluation frequency;
-- it reaches somebody: an action group that is on and has at least one receiver, or, for Microsoft Sentinel, an incident is created.
+- it reaches somebody: an action group that is on and has at least one receiver that is not switched off, or, for Microsoft Sentinel, an incident is created.
 
 `UserId` has to be compared with the object id and `UserPrincipalName` with the name. With `==` and `in` the value must be in lower case, because these compare case and the log holds lower case. When the rule splits by a dimension, it has to take every value.
 

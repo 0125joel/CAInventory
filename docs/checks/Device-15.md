@@ -1,13 +1,13 @@
 # Device-15: App protection required on iOS and Android
 
-Checks whether every enabled internal user needs an app protection policy on iOS and on Android, for all resources ([Microsoft Learn](https://learn.microsoft.com/entra/identity/conditional-access/policy-all-users-approved-app-or-app-protection)). Zero Trust test 24827 asks only that such a policy is on; this check looks at who it reaches.
+Checks whether every enabled member needs an app protection policy on iOS and on Android, for all resources ([Microsoft Learn](https://learn.microsoft.com/entra/identity/conditional-access/policy-all-users-approved-app-or-app-protection)). Zero Trust test 24827 asks only that such a policy is on; this check looks at who it reaches.
 
 Company data on a phone then stays in apps that Intune protects, also on a phone that the organization does not manage.
 
-**Which users:** members and local guests. External users are left out: app protection is not supported for them (see `MP.CA.Inv.Identity-24`).
+**Which users:** members. Guests are left out, also local ones, because the policy of the fix excludes them, and app protection is not supported for external users (see `MP.CA.Inv.Identity-24`).
 
 **How to read the result**
-- **Passed:** Every enabled internal user is covered on iOS and on Android, for all resources. Also when there is no enabled internal user: nobody needs to be judged.
+- **Passed:** Every enabled member is covered on iOS and on Android, for all resources. Also when there is no enabled member: nobody needs to be judged.
 - **Failed:** No policy that is on asks for app protection, or a platform or client app has no policy for all resources. The summary and the fact **Open** name the platform and the resources that are open. Also when a user is not covered. An approved client app or a compliant device alone is not enough.
 - **Investigate:** The policies, the users or the groups could not be read, and nothing proves a gap. A gap that was proven before a read failed stays Failed.
 

@@ -16,16 +16,21 @@ function Test-MpCAInvDevice16 {
     $first = 'Mark each workstation for administration first: set **extensionAttribute1** of the device to **SAW** in Microsoft Graph, and check that each has the mark. Without the mark the policy locks administrators out.'
     $watch = @('Keep a workstation with the mark at hand before the policy goes On. A new or reset workstation has no mark.')
 
-    # The device filter is judged on three devices: one that is not registered (no properties at all), and an ordinary compliant
-    # company device, joined to Microsoft Entra ID or hybrid joined. Only these properties are known; a rule on any other property gives Unknown.
-    function New-Device16([string] $TrustType) {
-        $device = [ordered]@{ trustType = $TrustType; isCompliant = 'True'; deviceOwnership = 'Company'; operatingSystem = 'Windows'; deviceId = '00000000-0000-0000-0000-000000000000' }
+    # The device filter is judged on a device that is not registered (no properties at all), an ordinary compliant company device,
+    # joined to Microsoft Entra ID or hybrid joined, and every other kind of device without a mark. Only these properties are known; a rule on any other property gives Unknown.
+    function New-Device16([string] $TrustType, [string] $System = 'Windows', [string] $Owner = 'Company', [string] $Compliant = 'True') {
+        $device = [ordered]@{ trustType = $TrustType; isCompliant = $Compliant; deviceOwnership = $Owner; operatingSystem = $System; deviceId = '00000000-0000-0000-0000-000000000000' }
         for ($number = 1; $number -le 15; $number++) { $device["extensionAttribute$number"] = '' }
         $device
     }
     $devices = @($null, (New-Device16 'AzureAD'), (New-Device16 'ServerAD'))
+    $devices += foreach ($system in 'Windows', 'macOS', 'Linux', 'iOS', 'iPadOS', 'iPhone', 'Android', 'AndroidForWork') {
+        foreach ($trust in 'AzureAD', 'ServerAD', 'Workplace') {
+            foreach ($owner in 'Company', 'Personal') { foreach ($compliant in 'True', 'False') { New-Device16 $trust $system $owner $compliant } }
+        }
+    }
 
-    # Sure: the policy applies to all three devices. No: it does not apply to one of them, so it lets that device in.
+    # Sure: the policy applies to all these devices. No: it does not apply to one of them, so it lets that device in.
     # Judge: a rule of which a person must judge what it lets in (an unknown property or mode).
     function Get-Device16Judgment($Policy) {
         $deviceRule = [string](Get-CAInvProperty -InputObject $Policy -Path 'conditions.devices.deviceFilter.rule' -Default '')
@@ -45,6 +50,7 @@ function Test-MpCAInvDevice16 {
         $reasons = @(
             if ($applies[0] -eq 'No') { 'does not stop a device that is not registered' }
             if ($applies[1] -eq 'No' -or $applies[2] -eq 'No') { 'also lets in an ordinary compliant device' }
+            elseif (@($applies | Select-Object -Skip 3) -contains 'No') { 'also lets in other devices without the mark' }
         )
         if ($reasons.Count -gt 0) { return [pscustomobject]@{ Verdict = 'No'; Reason = ($reasons -join '; ') } }
         if (@($applies | Where-Object { $_ -ne 'Yes' }).Count -eq 0) { return [pscustomobject]@{ Verdict = 'Sure'; Reason = '' } }
@@ -159,7 +165,7 @@ function Test-MpCAInvDevice16 {
             catch { $ready = @() }
         }
         $settings = [ordered]@{
-            'Users'            = "**Directory roles**: $($roleNames -join ', '); exclude your **emergency accounts**"
+            'Users'            = "**Directory roles**: $($roleNames -join ', '), and every other role that Microsoft marks as **Privileged**. A custom role cannot be chosen: put its holders in a group and add that group. Exclude your **emergency accounts**"
             'Target resources' = '**Microsoft Admin Portals** and **Windows Azure Service Management API**'
             'Conditions'       = '**Filter for devices**: Exclude, `device.extensionAttribute1 -eq "SAW"`'
             'Grant'            = '**Block access**'

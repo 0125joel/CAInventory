@@ -260,7 +260,9 @@ function Read-CAInvIdentityMembership {
     [CmdletBinding()]
     param([string[]] $GroupIds, [switch] $Direct, [ref] $MissingGroupIds,
         # Return each member as id and @odata.type (empty when Graph does not return it) instead of the id alone.
-        [switch] $WithType)
+        [switch] $WithType,
+        # beta when a service principal among the members decides: v1.0 leaves those out (Microsoft Graph known issues).
+        [ValidateSet('v1.0', 'beta')] [string] $ApiVersion = 'v1.0')
     Write-CAInvTrace 'helper Read-CAInvIdentityMembership'
     $members = @{}
     $missing = [System.Collections.Generic.List[string]]::new()
@@ -268,11 +270,11 @@ function Read-CAInvIdentityMembership {
     # Each group is read once per run and relationship (run store Directory), so the checks that share a group do not read it again.
     $store = Get-CAInvRunStore -Name Directory
     foreach ($id in @($GroupIds | Where-Object { $_ } | Select-Object -Unique)) {
-        $key = "membersRaw|$relationship|$id"
+        $key = "membersRaw|$ApiVersion|$relationship|$id"
         if (-not $store.ContainsKey($key)) {
             try {
                 # Only id and type are kept: the raw Graph objects would be a second copy of every member for the run.
-                $items = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion v1.0 | ForEach-Object {
+                $items = @(Read-CAInvGraph -Uri "groups/$id/$relationship`?`$select=id" -ApiVersion $ApiVersion | ForEach-Object {
                     [pscustomobject]@{ id = [string]$_.id; type = [string](Get-CAInvProperty $_ '@odata.type' '') }
                 })
                 $store[$key] = @{ Items = $items; Gone = $false; Error = $null }

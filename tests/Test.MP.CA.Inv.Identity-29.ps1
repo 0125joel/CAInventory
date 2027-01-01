@@ -42,7 +42,7 @@ function Test-MpCAInvIdentity29 {
                 $through = "Group $(if ($assignment.principalName) { $assignment.principalName } else { $groupId })"
                 if (-not $groups.ContainsKey($groupId)) {
                     # A deleted group has no members. A group that cannot be read never hides a holder found elsewhere.
-                    $groups[$groupId] = try { @((Read-CAInvIdentityMembership -GroupIds @($groupId) -WithType)[$groupId]) }
+                    $groups[$groupId] = try { @((Read-CAInvIdentityMembership -GroupIds @($groupId) -WithType -ApiVersion beta)[$groupId]) }
                         catch {
                             if (-not (Test-CAInvReadError $_)) { throw }
                             $unread.Add([string]$_.Exception.Message)
